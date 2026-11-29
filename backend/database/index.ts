@@ -3,6 +3,7 @@ import { DatabaseManager, MigrationRunner, SeederRunner } from './utils';
 import { migrations } from './migrations';
 import { seeders } from './seeders';
 import { debug } from '$shared/utils/logger';
+import { SERVER_ENV } from '$backend/utils/env';
 
 // Database manager instance
 let dbManager: DatabaseManager | null = null;
@@ -42,8 +43,11 @@ async function runMigrations(db: DatabaseConnection): Promise<void> {
 		migrationRunner.addMigration(migration);
 	}
 
-	// Run migrations
-	await migrationRunner.runMigrations();
+	// Migrations this code does not know mean data from a newer Clopen — refused
+	// for an installed Clopen, tolerated in development, where switching
+	// branches leaves other branches' migrations in the database.
+	const tolerateNewer = SERVER_ENV.isDevelopment || process.env.CLOPEN_ALLOW_NEWER_DATA === '1';
+	await migrationRunner.runMigrations({ newerData: tolerateNewer ? 'warn' : 'refuse' });
 
 	debug.log('database', '✅ Migrations completed');
 }

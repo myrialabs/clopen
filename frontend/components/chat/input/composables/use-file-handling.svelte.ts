@@ -200,6 +200,27 @@ export function useFileHandling() {
 		replaceAttachments([]);
 	}
 
+	/**
+	 * Take the attachments out of the composer without releasing their
+	 * previews — a send that does not reach the server gives them back
+	 * (restoreAttachments), one that does lets them go (releaseAttachments).
+	 */
+	function takeAttachments(): FileAttachment[] {
+		const taken = attachedFiles;
+		attachedFiles = [];
+		return taken;
+	}
+
+	function restoreAttachments(taken: FileAttachment[]) {
+		attachedFiles = [...taken, ...attachedFiles];
+	}
+
+	function releaseAttachments(taken: FileAttachment[]) {
+		for (const attachment of taken) {
+			if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+		}
+	}
+
 	function handleFileSelect(fileInputElement: HTMLInputElement | undefined) {
 		fileInputElement?.click();
 	}
@@ -260,6 +281,9 @@ export function useFileHandling() {
 		removeAttachment,
 		replaceAttachments,
 		clearAllAttachments,
+		takeAttachments,
+		restoreAttachments,
+		releaseAttachments,
 		handleFileSelect,
 		handleFileInputChange,
 		handlePaste,

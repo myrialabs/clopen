@@ -55,6 +55,17 @@ export function atomically(db: DatabaseConnection, step: () => void, options: { 
 	}
 }
 
+/** The database holds migrations this version of Clopen does not have. */
+export class NewerDataError extends Error {
+	constructor(readonly migrationIds: string[]) {
+		super(
+			`This data was last used by a newer Clopen (database changes ${migrationIds.join(', ')}). ` +
+			'Install it: bun add -g @myrialabs/clopen@latest — or, if you went back on purpose, start with CLOPEN_ALLOW_NEWER_DATA=1'
+		);
+		this.name = 'NewerDataError';
+	}
+}
+
 export class MigrationRunner {
 	private db: DatabaseConnection;
 	private migrations: Migration[] = [];
@@ -78,7 +89,13 @@ export class MigrationRunner {
 		this.migrations.push(migration);
 	}
 
-	async runMigrations(): Promise<void> {
+	/**
+	 * `newerData`: what to do about migrations this code does not have. `refuse`
+	 * (an installed Clopen) stops before touching anything; `warn` (development,
+	 * where a database carries other branches' migrations, or an explicit
+	 * CLOPEN_ALLOW_NEWER_DATA) logs them and carries on.
+	 */
+	async runMigrations(options: { newerData?: 'refuse' | 'warn' } = {}): Promise<void> {
 		debug.log('database', '🔄 Running database migrations...');
 
 		// Get already executed migrations
@@ -87,6 +104,16 @@ export class MigrationRunner {
 		`).all() as { id: string }[];
 
 		const executedIds = new Set(executedMigrations.map(m => m.id));
+
+		// Data a newer Clopen already changed. Running older code on it is how
+		// a downgrade breaks quietly — a column it never heard of, a table it
+		// drops into — so refuse, and say what to install.
+		const known = new Set(this.migrations.map(m => m.id));
+		const fromNewer = [...executedIds].filter(id => !known.has(id)).sort();
+		if (fromNewer.length > 0) {
+			if (options.newerData !== 'warn') throw new NewerDataError(fromNewer);
+			debug.warn('database', `⚠️ Database has migrations this code does not know (${fromNewer.join(', ')}) — continuing`);
+		}
 
 		// Sort migrations by ID to ensure order
 		const sortedMigrations = this.migrations.sort((a, b) => a.id.localeCompare(b.id));

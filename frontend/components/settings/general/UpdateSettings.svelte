@@ -158,17 +158,25 @@
 						>
 							What's new
 						</button>
-						<button
-							type="button"
-							onclick={canRestart ? updateAndRestart : runUpdate}
-							class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white transition-colors cursor-pointer"
-						>
-							<Icon name="lucide:download" class="w-3.5 h-3.5" />
-							{status === 'failed' ? 'Try again' : canRestart ? 'Update & restart' : 'Update now'}
-						</button>
+						{#if !updateState.installBlocker}
+							<button
+								type="button"
+								onclick={canRestart ? updateAndRestart : runUpdate}
+								class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white transition-colors cursor-pointer"
+							>
+								<Icon name="lucide:download" class="w-3.5 h-3.5" />
+								{status === 'failed' ? 'Try again' : canRestart ? 'Update & restart' : 'Update now'}
+							</button>
+						{/if}
 					{/if}
 				</div>
 			</div>
+			{#if updateState.installBlocker && updateState.updateAvailable}
+				<p class="flex items-center gap-1.5 px-4 pb-3 -mt-1 text-xs text-amber-700 dark:text-amber-400">
+					<Icon name="lucide:info" class="w-3.5 h-3.5 shrink-0" />
+					{updateState.installBlocker}
+				</p>
+			{/if}
 
 			<div class="flex items-center justify-between gap-4 px-4 py-3 border-t border-slate-200 dark:border-slate-700/50">
 				<div>

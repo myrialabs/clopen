@@ -2,7 +2,7 @@
 
 // Runtime guard — Bun only, reject Node.js and Deno
 if (typeof globalThis.Bun === 'undefined') {
-	console.error('\x1b[31mError: Clopen requires Bun runtime.\x1b[0m');
+	console.error('Error: Clopen requires Bun runtime.');
 	console.error('Node.js and Deno are not supported.');
 	console.error('');
 	console.error('Install Bun: https://bun.sh');
@@ -11,54 +11,56 @@ if (typeof globalThis.Bun === 'undefined') {
 }
 
 /**
- * Clopen CLI Entry Point
+ * Clopen CLI
  *
- * Handles:
- * - CLI argument parsing
- * - Server startup
+ * `clopen` starts Clopen (or says where it already runs); the other commands
+ * look at it, open it, update it, or get back into it. Everything a command
+ * needs to know about a running Clopen comes from its `server.json`
+ * (shared/utils/runtime-info.ts).
  *
- * Note: dist/ is pre-built and included in the published package.
- * Dependencies are installed by the package manager (bun add -g).
+ * This file is the launcher: it supervises the server for as long as Clopen
+ * runs, so it may import only builtins and project files
+ * (shared/utils/launcher-fingerprint.ts). Commands that need the backend load
+ * it with a dynamic import, in their own short-lived process.
+ *
+ * Exit codes: 0 done · 1 failed · 2 wrong usage · 3 not running (status, open)
+ * · 78 cannot start as configured (shared/utils/supervisor-protocol.ts).
  */
 
-import { existsSync, readFileSync } from 'fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
 import { stopOnSignals, stopRequestedBySignal, supervise } from '../shared/utils/process-supervisor';
 import { LAUNCHER_FINGERPRINT_ENV, computeLauncherFingerprint } from '../shared/utils/launcher-fingerprint';
+import { findRunningServer, readRuntimeInfo, type RuntimeInfo } from '../shared/utils/runtime-info';
 
-// CLI Options interface
-interface CLIOptions {
-	port?: number;
-	host?: string;
-	help?: boolean;
-	version?: boolean;
-	update?: boolean;
-	recover?: boolean;
-	clearData?: boolean;
-	log?: boolean;
-	tunnel?: boolean;
-}
+const __dirname = join(import.meta.dir, '..');
+const DIST_DIR = join(__dirname, 'dist');
 
-// Get version from package.json
-function getVersion(): string {
-	try {
-		const packagePath = join(__dirname, 'package.json');
-		const packageJson = JSON.parse(readFileSync(packagePath, 'utf-8'));
-		return packageJson.version || '0.0.0';
-	} catch {
-		return '0.0.0';
-	}
-}
+const DEFAULT_PORT = 9141;
+const MIN_PORT = 1024;
+const MAX_PORT = 65535;
+const EXIT_USAGE = 2;
+const EXIT_NOT_RUNNING = 3;
 
 // ============================================================
-// Simple single-line spinner (used for update / clear-data)
+// Output — colors and the spinner only on a terminal; in a log (Docker,
+// systemd, a platform's log view) every line stays plain.
 // ============================================================
+
+const TTY = process.stdout.isTTY === true;
+const paint = (code: string) => (text: string) => (TTY ? `\x1b[${code}m${text}\x1b[0m` : text);
+const cyan = paint('36');
+const green = paint('32');
+const yellow = paint('33');
+const red = paint('31');
+const dim = paint('2');
 
 let spinnerInterval: Timer | null = null;
 let spinnerMessage = '';
 
 function startSpinner(message: string) {
+	if (!TTY) return;
 	spinnerMessage = message;
 	if (!spinnerInterval) {
 		const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -70,10 +72,6 @@ function startSpinner(message: string) {
 	}
 }
 
-function updateSpinner(message: string) {
-	spinnerMessage = message;
-}
-
 function stopSpinner() {
 	if (spinnerInterval) {
 		clearInterval(spinnerInterval);
@@ -82,301 +80,447 @@ function stopSpinner() {
 	}
 }
 
-// Restore cursor on unexpected exit
 process.on('exit', () => {
 	if (spinnerInterval) clearInterval(spinnerInterval);
 });
 
-// ============================================================
-// Constants
-// ============================================================
-
-const __dirname = join(import.meta.dir, '..');
-const DIST_DIR = join(__dirname, 'dist');
-
-const DEFAULT_PORT = 9141;
-const DEFAULT_HOST = 'localhost';
-const MIN_PORT = 1024;
-const MAX_PORT = 65535;
+function fail(message: string, code = 1, hint?: string): never {
+	stopSpinner();
+	console.error(red(`✗ ${message}`));
+	if (hint) console.error(`  ${hint}`);
+	process.exit(code);
+}
 
 // ============================================================
-// CLI helpers
+// Arguments
 // ============================================================
+
+type Command = 'start' | 'status' | 'open' | 'logs' | 'update' | 'recover' | 'reset' | 'version' | 'help';
+const COMMANDS: Command[] = ['status', 'open', 'logs', 'update', 'recover', 'reset', 'version', 'help'];
+
+interface Options {
+	command: Command;
+	port?: number;
+	host?: string;
+	dataDir?: string;
+	tunnel?: boolean;
+	open?: boolean;
+	debug?: boolean;
+	json?: boolean;
+	check?: boolean;
+	follow?: boolean;
+	yes?: boolean;
+}
 
 function showHelp() {
 	console.log(`
-Clopen - All-in-one web workspace for AI coding agents
+${cyan('Clopen')} — a web workspace for AI coding agents
 
-USAGE:
-  clopen [OPTIONS]
-  clopen <command>
+${dim('USAGE')}
+  clopen [command] [options]
 
-COMMANDS:
-  update                  Update clopen to the latest version
-  recover                 Lost your password? Get a one-time sign-in link
-  clear-data              Delete all projects, sessions, and settings
+${dim('COMMANDS')}
+  (none)            Start Clopen — or show where it already runs
+  status            Is it running? Address, version, data folder
+  open              Open Clopen in your browser
+  logs              Show the server log (-f to keep following)
+  update            Install the latest version and restart Clopen
+  recover           Can't sign in? Get a one-time sign-in link
+  reset             Delete all of Clopen's data (asks first)
+  version           Show the installed version
+  help              Show this help
 
-OPTIONS:
-  -p, --port <number>     Port to run the server on (default: ${DEFAULT_PORT})
-  --host <address>        Host address to bind to (default: ${DEFAULT_HOST})
-  --tunnel                Open a free public https address (changes on restart)
-  --log                   Enable debug logging output
-  -v, --version           Show version number
-  -h, --help              Show this help message
+${dim('OPTIONS')}
+  -p, --port <n>    Port (default ${DEFAULT_PORT})                  ${dim('CLOPEN_PORT')}
+      --host <addr> Address to listen on (default localhost;     ${dim('CLOPEN_HOST')}
+                    0.0.0.0 for every address)
+      --data-dir <d> Data folder (default ~/.clopen)             ${dim('CLOPEN_DATA_DIR')}
+      --tunnel      Free public https address (changes on restart) ${dim('CLOPEN_TUNNEL=1')}
+      --open        Open the browser once Clopen is running
+      --debug       Debug logging                               ${dim('CLOPEN_DEBUG=true')}
+      --json        status: machine-readable output
+      --check       update: only check, don't install
+  -f, --follow      logs: keep following
+  -y, --yes         reset: don't ask
+  -h, --help        Show this help
+  -v, --version     Show the installed version
 
-EXAMPLES:
-  clopen                  # Start with default settings
-  clopen --port 9145      # Start on custom port
-  clopen --log            # Start with debug logging
-  clopen -v               # Show version
-  clopen update           # Update to latest version
+${dim('EXAMPLES')}
+  clopen --open             Start and open the browser
+  clopen --host 0.0.0.0     Reachable from other devices (sign-in required)
+  clopen --tunnel           Get an https address right away (a server with no domain)
+  clopen status --json      For scripts
 
-For more information, visit: https://github.com/myrialabs/clopen
+More: https://github.com/myrialabs/clopen
 `);
 }
 
-function parseArguments(): CLIOptions {
-	const args = process.argv.slice(2);
-	const options: CLIOptions = {};
+function parseArguments(argv: string[]): Options {
+	const options: Options = { command: 'start' };
+	const value = (flag: string, next: string | undefined): string => {
+		if (!next || next.startsWith('-')) fail(`${flag} needs a value`, EXIT_USAGE, 'See: clopen help');
+		return next;
+	};
 
-	for (let i = 0; i < args.length; i++) {
-		const arg = args[i];
-
+	for (let i = 0; i < argv.length; i++) {
+		const arg = argv[i];
 		switch (arg) {
 			case '-h':
 			case '--help':
-				options.help = true;
+				options.command = 'help';
 				break;
-
 			case '-v':
 			case '--version':
-				options.version = true;
+				options.command = 'version';
 				break;
-
 			case '-p':
 			case '--port': {
-				const portValue = args[++i];
-				if (!portValue) {
-					console.error('❌ Error: --port requires a value');
-					console.log('Run "clopen --help" for usage information');
-					process.exit(1);
-				}
-				const port = parseInt(portValue);
-				if (isNaN(port)) {
-					console.error(`❌ Error: Invalid port "${portValue}". Port must be a number.`);
-					process.exit(1);
-				}
-				if (port < MIN_PORT || port > MAX_PORT) {
-					console.error(`❌ Error: Port must be between ${MIN_PORT} and ${MAX_PORT}.`);
-					process.exit(1);
+				const raw = value(arg, argv[++i]);
+				const port = Number(raw);
+				if (!Number.isInteger(port) || port < MIN_PORT || port > MAX_PORT) {
+					fail(`"${raw}" is not a port — use a number from ${MIN_PORT} to ${MAX_PORT}`, EXIT_USAGE);
 				}
 				options.port = port;
 				break;
 			}
-
-			case '--host': {
-				const hostValue = args[++i];
-				if (!hostValue) {
-					console.error('❌ Error: --host requires a value');
-					console.log('Run "clopen --help" for usage information');
-					process.exit(1);
-				}
-				options.host = hostValue;
+			case '--host':
+				options.host = value(arg, argv[++i]);
 				break;
-			}
-
-			case 'update':
-				options.update = true;
+			case '--data-dir':
+				options.dataDir = value(arg, argv[++i]);
 				break;
-
-			case 'recover':
-				options.recover = true;
-				break;
-
-			case 'clear-data':
-				options.clearData = true;
-				break;
-
-			case '--log':
-				options.log = true;
-				break;
-
 			case '--tunnel':
 				options.tunnel = true;
 				break;
-
+			case '--open':
+				options.open = true;
+				break;
+			case '--debug':
+				options.debug = true;
+				break;
+			case '--json':
+				options.json = true;
+				break;
+			case '--check':
+				options.check = true;
+				break;
+			case '-f':
+			case '--follow':
+				options.follow = true;
+				break;
+			case '-y':
+			case '--yes':
+				options.yes = true;
+				break;
 			default:
-				console.error(`❌ Error: Unknown option "${arg}"`);
-				console.log('Run "clopen --help" for usage information');
-				process.exit(1);
+				if (!arg.startsWith('-') && COMMANDS.includes(arg as Command) && options.command === 'start') {
+					options.command = arg as Command;
+					break;
+				}
+				fail(`Unknown ${arg.startsWith('-') ? 'option' : 'command'} "${arg}"`, EXIT_USAGE, 'See: clopen help');
 		}
 	}
-
 	return options;
 }
 
-/** Simple semver comparison: returns true if latest > current */
-function isNewerVersion(current: string, latest: string): boolean {
-	const currentParts = current.split('.').map(Number);
-	const latestParts = latest.split('.').map(Number);
+// ============================================================
+// Helpers
+// ============================================================
 
+function getVersion(): string {
+	try {
+		return (JSON.parse(readFileSync(join(__dirname, 'package.json'), 'utf-8')) as { version?: string }).version || '0.0.0';
+	} catch {
+		return '0.0.0';
+	}
+}
+
+function isNewerVersion(current: string, latest: string): boolean {
+	const a = current.split('.').map(Number);
+	const b = latest.split('.').map(Number);
 	for (let i = 0; i < 3; i++) {
-		const c = currentParts[i] || 0;
-		const l = latestParts[i] || 0;
-		if (l > c) return true;
-		if (l < c) return false;
+		if ((b[i] || 0) > (a[i] || 0)) return true;
+		if ((b[i] || 0) < (a[i] || 0)) return false;
 	}
 	return false;
+}
+
+/** The data folder, as the server resolves it (backend/utils/env.ts). */
+function dataDir(): string {
+	return process.env.CLOPEN_DATA_DIR?.trim() || join(homedir(), '.clopen');
+}
+
+function serverLogPath(): string {
+	return join(dataDir(), 'logs', 'server.log');
+}
+
+/** Open a URL in the browser; false when this machine has no way to (a server without a desktop). */
+function openInBrowser(url: string): boolean {
+	const command = process.platform === 'darwin' ? ['open', url]
+		: process.platform === 'win32' ? ['cmd', '/c', 'start', '', url]
+			: ['xdg-open', url];
+	try {
+		const proc = Bun.spawnSync(command, { stdout: 'ignore', stderr: 'ignore' });
+		return proc.exitCode === 0;
+	} catch {
+		return false;
+	}
+}
+
+function describeRunning(info: RuntimeInfo): string[] {
+	const lines = [`  ${dim('Open:')}    ${info.localUrl}`];
+	if (info.publicUrl) lines.push(`  ${dim('Public:')}  ${info.publicUrl}`);
+	lines.push(`  ${dim('Data:')}    ${dataDir()}`);
+	return lines;
+}
+
+async function fetchLatest(): Promise<string> {
+	const response = await fetch('https://registry.npmjs.org/@myrialabs/clopen/latest', { signal: AbortSignal.timeout(15_000) });
+	if (!response.ok) throw new Error(`the npm registry answered ${response.status}`);
+	return ((await response.json()) as { version: string }).version;
+}
+
+/** Run a backend-backed command quietly: no debug output in a CLI answer. */
+function quietBackend(): void {
+	process.env.NODE_ENV = 'production';
+	delete process.env.CLOPEN_DEBUG;
 }
 
 // ============================================================
 // Commands
 // ============================================================
 
-async function runUpdate() {
-	const currentVersion = getVersion();
-	console.log(`\x1b[36mClopen\x1b[0m v${currentVersion}\n`);
-
-	startSpinner('Checking for updates...');
-
-	let latestVersion: string;
-	try {
-		const response = await fetch('https://registry.npmjs.org/@myrialabs/clopen/latest');
-		if (!response.ok) {
-			stopSpinner();
-			console.error(`❌ Failed to check for updates (HTTP ${response.status})`);
-			process.exit(1);
-		}
-		const data = await response.json() as { version: string };
-		latestVersion = data.version;
-	} catch (err) {
-		stopSpinner();
-		console.error('❌ Failed to reach npm registry:', err instanceof Error ? err.message : err);
-		process.exit(1);
+async function cmdStatus(options: Options) {
+	const info = await findRunningServer(dataDir());
+	if (options.json) {
+		console.log(JSON.stringify(info ? { running: true, ...info, dataDir: dataDir() } : { running: false, dataDir: dataDir() }, null, 2));
+		process.exit(info ? 0 : EXIT_NOT_RUNNING);
 	}
-
-	stopSpinner();
-
-	if (!isNewerVersion(currentVersion, latestVersion)) {
-		console.log(`✓ Already up to date (v${currentVersion})`);
-		process.exit(0);
+	if (!info) {
+		console.log(`Clopen is ${yellow('not running')}.`);
+		console.log(`  Start it with: ${cyan('clopen')}`);
+		process.exit(EXIT_NOT_RUNNING);
 	}
-
-	console.log(`  New version available: v${currentVersion} → \x1b[32mv${latestVersion}\x1b[0m\n`);
-
-	startSpinner(`Updating to v${latestVersion}...`);
-
-	const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], {
-		stdout: 'pipe',
-		stderr: 'pipe'
-	});
-
-	const [stdout, stderr] = await Promise.all([
-		new Response(proc.stdout).text(),
-		new Response(proc.stderr).text()
-	]);
-
-	const exitCode = await proc.exited;
-	stopSpinner();
-
-	if (exitCode !== 0) {
-		const output = (stdout + '\n' + stderr).trim();
-		console.error('❌ Update failed:');
-		console.error(output);
-		process.exit(exitCode);
-	}
-
-	console.log(`✓ Updated to v${latestVersion}`);
-	console.log(`\n  Update installed. Restart Clopen however you normally run it to apply v${latestVersion}.`);
+	const minutes = Math.round((Date.now() - new Date(info.startedAt).getTime()) / 60000);
+	console.log(`Clopen v${info.version} is ${green('running')} ${dim(`(pid ${info.pid}, up ${minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`})`)}`);
+	for (const line of describeRunning(info)) console.log(line);
 }
 
-async function recoverAccess() {
-	const version = getVersion();
-	console.log(`\x1b[36mClopen\x1b[0m v${version} — Recover access\n`);
+async function cmdOpen() {
+	const info = await findRunningServer(dataDir());
+	if (!info) fail('Clopen is not running.', EXIT_NOT_RUNNING, `Start it and open it with: clopen --open`);
+	if (!openInBrowser(info.localUrl)) console.log(`Open ${info.localUrl} in your browser.`);
+}
 
+async function cmdLogs(options: Options) {
+	const path = serverLogPath();
+	if (!existsSync(path)) fail(`No log yet at ${path}`, 1, 'It is written while Clopen runs from `clopen`.');
+	const text = readFileSync(path, 'utf-8');
+	process.stdout.write(text.split('\n').slice(-200).join('\n'));
+	if (!options.follow) return;
+	let offset = statSync(path).size;
+	setInterval(() => {
+		try {
+			const size = statSync(path).size;
+			if (size < offset) offset = 0; // rotated
+			if (size > offset) {
+				const fd = Bun.file(path).slice(offset, size);
+				void fd.text().then((chunk) => process.stdout.write(chunk));
+				offset = size;
+			}
+		} catch {
+			// Rotating; the next tick picks it up.
+		}
+	}, 500);
+	await new Promise(() => {});
+}
+
+async function cmdUpdate(options: Options) {
+	const current = getVersion();
+	startSpinner('Checking for updates...');
+	let latest: string;
+	try {
+		latest = await fetchLatest();
+	} catch (error) {
+		fail(`Couldn't check for updates: ${error instanceof Error ? error.message : error}`);
+	}
+	stopSpinner();
+
+	if (!isNewerVersion(current, latest)) {
+		console.log(`${green('✓')} Clopen v${current} is the latest.`);
+		return;
+	}
+	console.log(`New version: v${current} → ${green(`v${latest}`)}`);
+	if (options.check) {
+		console.log(`  Install it with: ${cyan('clopen update')}`);
+		return;
+	}
+
+	quietBackend();
+	const { updateEnv, updateInstallBlocker } = await import('../backend/update/install-method');
+	const blocker = updateInstallBlocker();
+	if (blocker) fail(blocker);
+
+	startSpinner(`Installing v${latest}...`);
+	const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], { stdout: 'pipe', stderr: 'pipe', env: updateEnv() });
+	const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+	const exitCode = await proc.exited;
+	stopSpinner();
+	if (exitCode !== 0) {
+		console.error(red('✗ The update failed:'));
+		console.error((stdout + '\n' + stderr).trim());
+		process.exit(exitCode);
+	}
+	console.log(`${green('✓')} Installed v${latest}.`);
+
+	// A running Clopen moves onto it by itself when it can: same launcher (the
+	// one running cannot replace itself) and a supervisor to start it again.
+	const running = await findRunningServer(dataDir());
+	if (!running) {
+		console.log(`  Start it with: ${cyan('clopen')}`);
+		return;
+	}
+	let installedLauncher: string | null = null;
+	try {
+		installedLauncher = computeLauncherFingerprint(__dirname);
+	} catch {
+		// Unknown — treated as changed.
+	}
+	const canRestart = process.platform !== 'win32' && running.supervisorPid !== null
+		&& running.launcherFingerprint !== null && running.launcherFingerprint === installedLauncher;
+	if (!canRestart) {
+		console.log(`  Restart Clopen to finish: stop it (Ctrl+C where it runs, or restart its service) and start it again.`);
+		return;
+	}
+	startSpinner('Restarting Clopen...');
+	try {
+		process.kill(running.pid, 'SIGUSR2');
+	} catch {
+		fail('Couldn\'t ask Clopen to restart.', 1, 'Stop it and start it again to finish the update.');
+	}
+	const deadline = Date.now() + 90_000;
+	while (Date.now() < deadline) {
+		await Bun.sleep(1000);
+		const now = readRuntimeInfo(dataDir());
+		if (now && now.pid !== running.pid && now.version === latest && (await findRunningServer(dataDir()))) {
+			stopSpinner();
+			console.log(`${green('✓')} Clopen v${latest} is running at ${now.localUrl}`);
+			return;
+		}
+	}
+	fail('Clopen is taking long to come back.', 1, 'Check with: clopen status (a database upgrade can take a while).');
+}
+
+async function cmdRecover() {
+	console.log(`${cyan('Clopen')} v${getVersion()} — Recover access\n`);
+	quietBackend();
 	const { initializeDatabase } = await import('../backend/database/index');
 	const { createRecoveryCode } = await import('../backend/auth/auth-service');
 	const { recoveryLines, noLoginLines } = await import('../backend/auth/recovery');
 	const { getAuthMode } = await import('../backend/settings/system-settings');
-	const { SERVER_ENV } = await import('../backend/utils/env');
 
 	await initializeDatabase();
-	const port = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_PORT;
+	const running = readRuntimeInfo(dataDir());
+	const port = running?.port ?? (process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_PORT);
 
 	if (getAuthMode() === 'none') {
 		for (const line of noLoginLines(port)) console.log(line);
 		return;
 	}
-
 	try {
 		const { deviceCode, expiresAt } = createRecoveryCode();
 		for (const line of recoveryLines(deviceCode, expiresAt, port)) console.log(line);
 	} catch (error) {
-		console.error(`❌ ${error instanceof Error ? error.message : error}`);
-		console.error(`   Data directory: ${SERVER_ENV.DATA_DIR}`);
-		process.exit(1);
+		fail(error instanceof Error ? error.message : String(error), 1, `Data folder: ${dataDir()}`);
 	}
 }
 
-async function clearAllData() {
-	const version = getVersion();
-	console.log(`\x1b[36mClopen\x1b[0m v${version} — Clear All Data\n`);
+async function cmdReset(options: Options) {
+	const running = await findRunningServer(dataDir());
+	if (running) {
+		fail(`Clopen is running (${running.localUrl}).`, 1, 'Stop it first — or use Settings → Storage → Clear all data while it runs.');
+	}
+	console.log(`${cyan('Clopen')} — Reset\n`);
+	console.log(red(`This deletes everything in ${dataDir()}: projects, chats, settings and sign-in.`));
+	console.log('It cannot be undone.\n');
 
-	console.log('\x1b[31m⚠  WARNING: This will permanently delete all projects, sessions, and settings.\x1b[0m');
-	console.log('   This action cannot be undone.\n');
-
-	process.stdout.write('Are you sure? Type "yes" to confirm: ');
-
-	const response = await new Promise<string>(resolve => {
-		const chunks: Buffer[] = [];
-		process.stdin.once('data', (data: Buffer) => {
-			chunks.push(data);
-			resolve(Buffer.concat(chunks).toString().trim());
+	if (!options.yes) {
+		if (!process.stdin.isTTY) fail('Nothing deleted.', EXIT_USAGE, 'To confirm without a terminal, run: clopen reset --yes');
+		process.stdout.write('Type "yes" to delete everything: ');
+		const answer = await new Promise<string>((resolve) => {
+			process.stdin.once('data', (data: Buffer) => resolve(data.toString().trim()));
 		});
-	});
-
-	if (response !== 'yes') {
-		console.log('\nAborted. No data was deleted.');
-		process.exit(0);
+		process.stdin.pause();
+		if (answer !== 'yes') {
+			console.log('\nNothing deleted.');
+			return;
+		}
 	}
 
-	console.log('');
-	startSpinner('Clearing all data...');
-
+	startSpinner('Deleting...');
+	quietBackend();
 	const { initializeDatabase, closeDatabase } = await import('../backend/database/index');
 	const { getClopenDir } = await import('../backend/utils/paths');
 	const { resetEnvironment } = await import('../backend/engine/adapters/claude/environment');
-	const fs = await import('node:fs/promises');
+	const { emptyDirectory } = await import('../backend/utils/empty-dir');
 
 	await initializeDatabase();
 	closeDatabase();
-
-	const clopenDir = getClopenDir();
-	await fs.rm(clopenDir, { recursive: true, force: true });
-
+	// Its contents, not the folder: it is often a volume's mount point.
+	await emptyDirectory(getClopenDir());
 	resetEnvironment();
-
 	await initializeDatabase();
-
 	stopSpinner();
-	console.log('✓ All data cleared successfully.');
-	console.log('  Database has been reinitialized with a fresh state.');
+	console.log(`${green('✓')} Everything was deleted. Start fresh with: ${cyan('clopen')}`);
 }
 
 // ============================================================
-// Startup sequence
+// Start
 // ============================================================
 
-function ensureBuild() {
-	if (!existsSync(DIST_DIR)) {
-		console.error('❌ Build artifacts not found (dist/ is missing).');
-		console.error('   This usually means the package was not published correctly.');
-		console.error('   Try reinstalling: bun add -g @myrialabs/clopen');
-		process.exit(1);
+/**
+ * The server's output, also kept in `<dataDir>/logs/server.log` for
+ * `clopen logs` — the one place to look when Clopen runs as a service with
+ * nobody watching its terminal. Rotated at 5 MB, one old file kept.
+ */
+function serverLogWriter(): (chunk: Uint8Array) => void {
+	const path = serverLogPath();
+	const MAX_BYTES = 5 * 1024 * 1024;
+	let size = 0;
+	try {
+		mkdirSync(join(dataDir(), 'logs'), { recursive: true });
+		size = existsSync(path) ? statSync(path).size : 0;
+	} catch {
+		return () => {};
 	}
+	return (chunk) => {
+		try {
+			if (size + chunk.byteLength > MAX_BYTES) {
+				renameSync(path, `${path}.1`);
+				size = 0;
+			}
+			appendFileSync(path, chunk);
+			size += chunk.byteLength;
+		} catch {
+			// A log that cannot be written must not stop Clopen.
+		}
+	};
 }
 
-async function startServer(options: CLIOptions) {
+async function startServer(options: Options) {
+	const running = await findRunningServer(dataDir());
+	if (running) {
+		console.log(`Clopen is already ${green('running')}.`);
+		for (const line of describeRunning(running)) console.log(line);
+		if (options.open) openInBrowser(running.localUrl);
+		return;
+	}
+	if (!existsSync(DIST_DIR)) {
+		fail('Clopen is missing its web files (dist/).', 1, 'Reinstall it: bun add -g @myrialabs/clopen');
+	}
+
+	console.log(`\n${cyan('Clopen')} v${getVersion()}\n`);
+
 	// cwd is set to __dirname (package root) below so Bun picks up bunfig.toml,
 	// which preloads the node:v8 isBuildingSnapshot shim before the backend's
 	// import graph — see bunfig.toml and backend/utils/bun-compat.ts.
@@ -386,7 +530,7 @@ async function startServer(options: CLIOptions) {
 	const env = { ...process.env };
 	if (options.port) env.CLOPEN_PORT = options.port.toString();
 	if (options.host) env.CLOPEN_HOST = options.host;
-	if (options.log) env.CLOPEN_DEBUG = 'true';
+	if (options.debug) env.CLOPEN_DEBUG = 'true';
 	if (options.tunnel) env.CLOPEN_TUNNEL = '1';
 	// What this launcher is running, so the server can tell whether an update
 	// changed it (then only a manual restart of `clopen` applies the update).
@@ -398,13 +542,16 @@ async function startServer(options: CLIOptions) {
 
 	startSpinner('Starting server...');
 
-	// Output is forwarded as-is; the first chunk means the server is up.
-	let spinnerActive = true;
+	// Output is forwarded as-is, and kept for `clopen logs`; the first chunk
+	// means the server is up.
+	const writeLog = serverLogWriter();
+	let spinnerActive = TTY;
 	const forward = (target: NodeJS.WriteStream) => (chunk: Uint8Array) => {
 		if (spinnerActive) {
 			stopSpinner();
 			spinnerActive = false;
 		}
+		writeLog(chunk);
 		try {
 			target.write(chunk);
 		} catch {
@@ -412,10 +559,22 @@ async function startServer(options: CLIOptions) {
 		}
 	};
 
+	if (options.open) {
+		void (async () => {
+			for (let i = 0; i < 120; i++) {
+				await Bun.sleep(500);
+				const info = await findRunningServer(dataDir());
+				if (info) {
+					openInBrowser(info.localUrl);
+					return;
+				}
+			}
+		})();
+	}
+
 	// Supervised: its own process group, restarted if it stops without being
 	// asked to, stopped with Ctrl+C / SIGTERM (e.g. `docker stop`) as before.
 	// See shared/utils/process-supervisor.ts.
-	const dataDir = env.CLOPEN_DATA_DIR?.trim() || join(homedir(), '.clopen');
 	const server = supervise({
 		name: 'server',
 		cmd: ['bun', startScript],
@@ -428,9 +587,10 @@ async function startServer(options: CLIOptions) {
 				stopSpinner();
 				spinnerActive = false;
 			}
+			writeLog(new TextEncoder().encode(`${line}\n`));
 			console.error(line);
 		},
-		reportFile: join(dataDir, 'logs', 'supervisor.log')
+		reportFile: join(dataDir(), 'logs', 'supervisor.log')
 	});
 	stopOnSignals([server]);
 
@@ -458,58 +618,40 @@ async function main() {
 		const helperExit = await runGitHelper(process.argv.slice(2));
 		if (helperExit !== null) process.exit(helperExit);
 
-		const options = parseArguments();
+		const options = parseArguments(process.argv.slice(2));
+		// --data-dir is the same as CLOPEN_DATA_DIR, for the server and every command.
+		if (options.dataDir) process.env.CLOPEN_DATA_DIR = options.dataDir;
 
-		if (options.version) {
-			const currentVersion = getVersion();
-			console.log(`v${currentVersion}`);
-
-			try {
-				const response = await fetch('https://registry.npmjs.org/@myrialabs/clopen/latest');
-				if (response.ok) {
-					const data = await response.json() as { version: string };
-					if (isNewerVersion(currentVersion, data.version)) {
-						console.log(`\x1b[33mUpdate available: v${data.version}\x1b[0m — run \x1b[36mclopen update\x1b[0m to update`);
-					} else {
-						console.log('\x1b[32m(latest)\x1b[0m');
-					}
-				}
-			} catch {
-				// Silent fail — network unavailable
-			}
-
-			process.exit(0);
+		switch (options.command) {
+			case 'help':
+				showHelp();
+				return;
+			case 'version':
+				console.log(`v${getVersion()}`);
+				return;
+			case 'status':
+				return await cmdStatus(options);
+			case 'open':
+				return await cmdOpen();
+			case 'logs':
+				return await cmdLogs(options);
+			case 'update':
+				await cmdUpdate(options);
+				process.exit(0);
+			// eslint-disable-next-line no-fallthrough
+			case 'recover':
+				await cmdRecover();
+				process.exit(0);
+			// eslint-disable-next-line no-fallthrough
+			case 'reset':
+				await cmdReset(options);
+				process.exit(0);
+			// eslint-disable-next-line no-fallthrough
+			default:
+				await startServer(options);
 		}
-
-		if (options.help) {
-			showHelp();
-			process.exit(0);
-		}
-
-		if (options.update) {
-			await runUpdate();
-			process.exit(0);
-		}
-
-		if (options.recover) {
-			await recoverAccess();
-			process.exit(0);
-		}
-
-		if (options.clearData) {
-			await clearAllData();
-			process.exit(0);
-		}
-
-		// Print header
-		console.log(`\n\x1b[36mClopen\x1b[0m v${getVersion()}\n`);
-
-		ensureBuild();
-		await startServer(options);
-
 	} catch (error) {
-		console.error('❌ Failed to start Clopen:', error);
-		process.exit(1);
+		fail(`Clopen couldn't start: ${error instanceof Error ? error.message : error}`);
 	}
 }
 

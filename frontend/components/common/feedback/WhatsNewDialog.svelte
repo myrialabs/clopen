@@ -71,7 +71,9 @@
 			case 'launcher-changed':
 				return 'This update changes the clopen command itself, so it has to be restarted from its terminal.';
 			case 'bun-outdated':
-				return `This version needs Bun ${readiness.requiredBun}; you have ${readiness.runningBun}. Run bun upgrade first.`;
+				return updateState.container
+					? `This version needs Bun ${readiness.requiredBun}; you have ${readiness.runningBun}. Pull the newer Clopen image.`
+					: `This version needs Bun ${readiness.requiredBun}; you have ${readiness.runningBun}. Run bun upgrade first.`;
 			default:
 				return '';
 		}
@@ -162,7 +164,7 @@
 						<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">{manualReason}</p>
 					{/if}
 					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
-						{#if readiness?.blocker === 'bun-outdated'}Run {@render code('bun upgrade')}, then in{:else}In{/if}
+						{#if readiness?.blocker === 'bun-outdated' && !updateState.container}Run {@render code('bun upgrade')}, then in{:else}In{/if}
 						the terminal where you ran {@render code('clopen')},
 						press <kbd class="px-1 py-0.5 rounded border border-slate-300 dark:border-slate-600 bg-white/70 dark:bg-slate-800 font-mono text-xs">Ctrl+C</kbd>
 						and run {@render code('clopen')} again. This tab reloads by itself once the new version is running.
@@ -210,6 +212,11 @@
 				<Icon name="lucide:circle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
 				<span class="min-w-0 break-words">The update failed: {updateState.error}</span>
 			</p>
+		{:else if available && updateState.installBlocker}
+			<p class="mt-3 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+				<Icon name="lucide:info" class="w-3.5 h-3.5 shrink-0 mt-px" />
+				<span>{updateState.installBlocker}</span>
+			</p>
 		{:else if available && readiness?.blocker === 'launcher-changed'}
 			<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
 				This update changes the clopen command itself: after installing, restart Clopen from its terminal.
@@ -217,7 +224,7 @@
 		{:else if available && readiness?.blocker === 'bun-outdated'}
 			<p class="mt-3 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
 				<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
-				<span>v{toVersion} needs Bun {readiness.requiredBun}; you have {readiness.runningBun}. Run bun upgrade before restarting.</span>
+				<span>v{toVersion} needs Bun {readiness.requiredBun}; you have {readiness.runningBun}. {updateState.container ? 'Pull the newer Clopen image instead.' : 'Run bun upgrade before restarting.'}</span>
 			</p>
 		{/if}
 
@@ -259,7 +266,7 @@
 				<button
 					type="button"
 					onclick={canRestart ? updateAndRestart : runUpdate}
-					disabled={updateState.updating}
+					disabled={updateState.updating || !!updateState.installBlocker}
 					class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-violet-600 enabled:hover:bg-violet-700 text-white transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-default"
 				>
 					{#if updateState.updating}

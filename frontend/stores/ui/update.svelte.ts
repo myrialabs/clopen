@@ -72,6 +72,10 @@ interface UpdateState {
 	 */
 	restartPhase: 'idle' | 'restarting' | 'timed-out' | 'cut-off';
 	restartError: string | null;
+	/** Why an update can't be installed from here (source checkout, read-only install, the desktop app). */
+	installBlocker: string | null;
+	/** Runs in a container: a newer Bun comes from a newer image. */
+	container: boolean;
 }
 
 export const updateState = $state<UpdateState>({
@@ -95,7 +99,9 @@ export const updateState = $state<UpdateState>({
 	restartReadiness: null,
 	restartReadinessChecked: false,
 	restartPhase: 'idle',
-	restartError: null
+	restartError: null,
+	installBlocker: null,
+	container: false
 });
 
 let restartTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,6 +122,8 @@ export async function checkForUpdate(): Promise<void> {
 		updateState.latestVersion = result.latestVersion;
 		updateState.updateAvailable = result.updateAvailable;
 		updateState.lastCheckedAt = Date.now();
+		updateState.installBlocker = result.installBlocker ?? null;
+		updateState.container = result.container;
 
 		// Restore pending restart state from backend (survives page refresh).
 		// The dialog opens the first time this tab learns of it, not on every
@@ -132,7 +140,7 @@ export async function checkForUpdate(): Promise<void> {
 		void refreshRestartReadiness();
 
 		// Auto-update if enabled and update is available (skip if already pending restart)
-		if (result.updateAvailable && systemSettings.autoUpdate && !result.pendingRestart) {
+		if (result.updateAvailable && systemSettings.autoUpdate && !result.pendingRestart && !result.installBlocker) {
 			debug.log('server', 'Auto-update enabled, starting update...');
 			await runUpdate();
 		} else if (

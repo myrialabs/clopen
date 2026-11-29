@@ -8,9 +8,10 @@
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { findAvailablePort, waitForPortFree } from '../backend/utils/port-utils';
+import { findAvailablePort, isPortInUse, waitForPortFree } from '../backend/utils/port-utils';
 import { readRestartIntent } from '../shared/utils/restart-intent';
-import { SUPERVISOR_PID_ENV } from '../shared/utils/supervisor-protocol';
+import { findRunningServer } from '../shared/utils/runtime-info';
+import { FATAL_EXIT_CODE, SUPERVISOR_PID_ENV } from '../shared/utils/supervisor-protocol';
 
 // The server this script starts is `Bun.main` for every git it runs, so git's
 // credential/askpass helpers come back through here (see backend/index.ts).
@@ -25,7 +26,13 @@ import { SUPERVISOR_PID_ENV } from '../shared/utils/supervisor-protocol';
 	if (helperExit !== null) process.exit(helperExit);
 }
 
-const desiredPort = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : 9141;
+// A port someone asked for (--port, CLOPEN_PORT) is kept or refused, never
+// swapped: a reverse proxy, a firewall rule or a bookmark points at exactly
+// that port, and "using 9142 instead" would break all of them without a word.
+// Only the default may move to the next free port, as on a laptop where
+// something else already took 9141.
+const explicitPort = Boolean(process.env.CLOPEN_PORT?.trim());
+const desiredPort = explicitPort ? parseInt(process.env.CLOPEN_PORT!) : 9141;
 
 // Restarted from the UI: come back on the exact port the open tabs are
 // connected to, once the previous process has let go of it. Moving to the next
@@ -35,9 +42,25 @@ const desiredPort = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) 
 const dataDir = process.env.CLOPEN_DATA_DIR?.trim() || join(homedir(), '.clopen');
 const intent = readRestartIntent(dataDir, Number(process.env[SUPERVISOR_PID_ENV]));
 
+// One Clopen per data directory: a second would run every scheduler and chat
+// bot twice and write the same database. Say where the first one is.
+const running = await findRunningServer(dataDir);
+if (running) {
+	console.error(`❌ Clopen is already running at ${running.localUrl} (pid ${running.pid}).`);
+	console.error(`   Open that one, or stop it first. Data folder: ${dataDir}`);
+	process.exit(FATAL_EXIT_CODE);
+}
+
 let port: number;
 if (intent && (await waitForPortFree(intent.port))) {
 	port = intent.port;
+} else if (explicitPort && !intent) {
+	if (await isPortInUse(desiredPort)) {
+		console.error(`❌ Port ${desiredPort} is already in use by another program.`);
+		console.error('   Choose another with --port (or CLOPEN_PORT), or stop what is using it.');
+		process.exit(FATAL_EXIT_CODE);
+	}
+	port = desiredPort;
 } else {
 	const preferred = intent?.port ?? desiredPort;
 	port = await findAvailablePort(preferred);

@@ -25,6 +25,9 @@
  *   started from a terminal. Run without one — `nohup`, a service, a container
  *   — it is ignored and the server keeps running. Writes to a terminal that is
  *   gone are dropped instead of crashing.
+ * - **Not restarted when it cannot start.** A child that exits with
+ *   FATAL_EXIT_CODE (its port is taken, the data is from a newer Clopen…) has
+ *   printed why; the supervisor exits with that code instead of retrying.
  * - **Restarted on request, too.** A child that exits with RESTART_EXIT_CODE
  *   asked to be replaced — the server does this after an update so the new
  *   code takes over without anyone touching the terminal. It comes back at
@@ -39,7 +42,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { collectDescendants, parentForwardsSignals, signalAll, waitForExit } from './process-tree';
-import { RESTART_EXIT_CODE, SUPERVISOR_PID_ENV } from './supervisor-protocol';
+import { FATAL_EXIT_CODE, RESTART_EXIT_CODE, SUPERVISOR_PID_ENV } from './supervisor-protocol';
 
 type Subprocess = ReturnType<typeof Bun.spawn>;
 
@@ -123,6 +126,12 @@ export function supervise(options: SupervisedProcessOptions): Supervisor {
 			if (code === RESTART_EXIT_CODE && !signal) {
 				log(`[${options.name}] restarting on request…`);
 				spawnChild();
+				return;
+			}
+
+			// It said why on its way out; retrying would only say it again.
+			if (code === FATAL_EXIT_CODE && !signal) {
+				resolveDone(FATAL_EXIT_CODE);
 				return;
 			}
 

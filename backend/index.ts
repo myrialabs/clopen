@@ -33,7 +33,11 @@ import { runGitHelper } from './git/identity/cli';
 }
 
 import { Elysia } from 'elysia';
-import { RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
+import { FATAL_EXIT_CODE, RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
+import { clearRuntimeInfo, findRunningServer, updateRuntimeInfo, writeRuntimeInfo } from '$shared/utils/runtime-info';
+import { detectInstallMethod } from './update/install-method';
+import { LAUNCHER_FINGERPRINT_ENV } from '$shared/utils/launcher-fingerprint';
+import { restartOntoInstalled } from './ws/system/operations';
 import { supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
 import { onRestartRequested } from './update/restart';
 import { clearRestartIntent } from '$shared/utils/restart-intent';
@@ -60,7 +64,7 @@ import { installProcessWarningFilter } from './utils/process-warnings';
 import { debug } from '$shared/utils/logger';
 import { networkInterfaces } from 'os';
 import { resolve } from 'node:path';
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 // Import WebSocket router
 import { wsRouter } from './ws';
@@ -349,6 +353,17 @@ async function startServer() {
 		debug.warn('path', '⚠️ Initial PATH enrichment failed:', error);
 	}
 
+	// One Clopen per data directory (scripts/start.ts checks the same for the
+	// installed CLI; this covers `bun run dev` and anything else that starts the
+	// server directly). Two would run every scheduler and chat bot twice and
+	// write the same database.
+	const running = await findRunningServer(SERVER_ENV.DATA_DIR);
+	if (running) {
+		console.error(`❌ Clopen is already running at ${running.localUrl} (pid ${running.pid}).`);
+		console.error(`   Open that one, or stop it first. Data folder: ${SERVER_ENV.DATA_DIR}`);
+		process.exit(FATAL_EXIT_CODE);
+	}
+
 	// Initialize database first before accepting connections.
 	//
 	// A failure here is fatal on purpose. Serving requests without a database
@@ -387,18 +402,40 @@ async function startServer() {
 		// streaming, or before the interval has passed, returns immediately.
 		startStorageMaintenance();
 	} catch (error) {
-		console.error('❌ Database initialization failed — refusing to start:', error);
+		console.error('❌ Database initialization failed — refusing to start:', error instanceof Error ? error.message : error);
 		console.error(`   Data directory: ${SERVER_ENV.DATA_DIR}`);
-		process.exit(1);
+		// Starting again would fail the same way: the supervisor stops here.
+		process.exit(FATAL_EXIT_CODE);
 	}
 
 	// Start listening after database is ready
 	app.listen({
 		port: PORT,
-		hostname: HOST
+		// "Every address" means IPv6 as well: `::` is dual-stack, `0.0.0.0` is
+		// IPv4 only and leaves an IPv6-only server unreachable.
+		hostname: HOST === '0.0.0.0' ? '::' : HOST
 	}, () => {
 		// Back on the port a restart from the UI asked for; that restart is done.
 		clearRestartIntent(SERVER_ENV.DATA_DIR, supervisorPid());
+		// What `clopen status`/`open`/`update`, the launcher and a second
+		// instance read to find this one (shared/utils/runtime-info.ts).
+		try {
+			writeRuntimeInfo(SERVER_ENV.DATA_DIR, {
+				pid: process.pid,
+				supervisorPid: supervisorPid() || null,
+				port: PORT,
+				host: HOST,
+				version: RUNNING_VERSION,
+				localUrl: `http://localhost:${isDevelopment ? SERVER_ENV.PORT_FRONTEND : PORT}`,
+				publicUrl: null,
+				installMethod: detectInstallMethod(),
+				launcherFingerprint: process.env[LAUNCHER_FINGERPRINT_ENV] || null,
+				startedAt: new Date().toISOString()
+			});
+		} catch (error) {
+			debug.warn('server', 'Could not write server.json:', error);
+		}
+		startHeartbeat();
 		if (isDevelopment) {
 			console.log('🚀 Backend ready — waiting for frontend...');
 		} else {
@@ -420,13 +457,38 @@ async function startServer() {
 			console.error('❌ Could not prepare the sign-in notice:', error);
 		}
 		// `clopen --tunnel` / CLOPEN_TUNNEL=1 — an https address right away.
-		void startRequestedTunnel(publicPort, () => resolvePublicOrigin())
-			.then((lines) => { for (const line of lines) console.log(line); });
+		void startRequestedTunnel(publicPort, async () => {
+			const origin = await resolvePublicOrigin();
+			updateRuntimeInfo(SERVER_ENV.DATA_DIR, { publicUrl: origin.origin });
+			return origin;
+		}).then((lines) => { for (const line of lines) console.log(line); });
 		// Chat apps open only once the server can answer: registering a
 		// webhook makes the platform deliver to it right away, and a tunnel
 		// started for it forwards to this port.
 		void startChatApps();
 	});
+}
+
+/** The version these files are, read once (an update replaces them under a running server). */
+const RUNNING_VERSION = (() => {
+	try {
+		return (JSON.parse(readFileSync(resolve(import.meta.dir, '..', 'package.json'), 'utf-8')) as { version?: string }).version ?? '0.0.0';
+	} catch {
+		return '0.0.0';
+	}
+})();
+
+/**
+ * A ping to every browser every 25 s. A reverse proxy closes a WebSocket
+ * that carries nothing from the server for a while — nginx after 60 s,
+ * Cloudflare after 100 s — so an idle tab kept dropping and reconnecting.
+ * Ping frames are answered by the browser itself and cost nothing.
+ */
+const HEARTBEAT_MS = 25_000;
+let heartbeat: ReturnType<typeof setInterval> | null = null;
+function startHeartbeat(): void {
+	heartbeat = setInterval(() => wsServer.pingAll(), HEARTBEAT_MS);
+	heartbeat.unref?.();
 }
 
 // Supervised (bin/clopen.ts, scripts/dev.ts): if the supervisor disappears
@@ -463,6 +525,8 @@ async function gracefulShutdown(exitCode = 0) {
 	try {
 		// Stop accepting new connections first — release the port ASAP
 		app.stop();
+		if (heartbeat) clearInterval(heartbeat);
+		clearRuntimeInfo(SERVER_ENV.DATA_DIR);
 		// Release DB Client pools up front so remote server sessions are freed
 		// immediately on restart (dev `bun --watch`), before the slower engine
 		// and browser teardown below — otherwise the old process keeps those
@@ -530,6 +594,17 @@ process.on('SIGTERM', () => void gracefulShutdown());
 // Restart from the UI (backend/update/restart.ts): the same clean shutdown,
 // ending in the exit code that tells the supervisor to start us again.
 onRestartRequested(() => void gracefulShutdown(RESTART_EXIT_CODE));
+
+// SIGUSR2: `clopen update` installed a new version and asks this server to
+// move onto it — the same restart as Restart now in the UI, tabs included.
+// Not on Windows, which has no such signal; there the CLI says to restart.
+if (process.platform !== 'win32') {
+	process.on('SIGUSR2', () => {
+		restartOntoInstalled().catch((error) => {
+			console.error(`⚠️ Update installed, but Clopen can't restart itself: ${error instanceof Error ? error.message : error}`);
+		});
+	});
+}
 
 // SIGHUP: the controlling terminal or SSH session closed. Started in a
 // terminal, the server goes with it, like any program run there. Without one
