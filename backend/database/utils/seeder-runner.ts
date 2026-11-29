@@ -1,6 +1,8 @@
 import type { DatabaseConnection } from '$shared/types/database/connection';
 
 import { debug } from '$shared/utils/logger';
+import { atomically } from './migration-runner';
+
 interface Seeder {
 	name: string;
 	description: string;
@@ -47,22 +49,26 @@ export class SeederRunner {
 				debug.log('database', `🌱 Running seeder: ${seeder.name} - ${seeder.description}`);
 				
 				try {
-					// Execute seeder
-					seeder.seed(this.db);
+					// The seeder and its record together, like a migration: an
+					// interrupted seeder must not leave half its rows behind and
+					// then run again on top of them.
+					atomically(this.db, () => {
+						seeder.seed(this.db);
 
-					// Record seeder as executed (replace if force)
-					if (force && executedNames.has(seeder.name)) {
-						this.db.prepare(`
-							UPDATE seeders 
-							SET description = ?, executed_at = ?
-							WHERE name = ?
-						`).run(seeder.description, new Date().toISOString(), seeder.name);
-					} else {
-						this.db.prepare(`
-							INSERT OR REPLACE INTO seeders (name, description, executed_at)
-							VALUES (?, ?, ?)
-						`).run(seeder.name, seeder.description, new Date().toISOString());
-					}
+						// Record seeder as executed (replace if force)
+						if (force && executedNames.has(seeder.name)) {
+							this.db.prepare(`
+								UPDATE seeders 
+								SET description = ?, executed_at = ?
+								WHERE name = ?
+							`).run(seeder.description, new Date().toISOString(), seeder.name);
+						} else {
+							this.db.prepare(`
+								INSERT OR REPLACE INTO seeders (name, description, executed_at)
+								VALUES (?, ?, ?)
+							`).run(seeder.name, seeder.description, new Date().toISOString());
+						}
+					});
 
 					executedCount++;
 					debug.log('database', `✅ Seeder ${seeder.name} completed`);

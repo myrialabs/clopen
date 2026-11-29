@@ -47,6 +47,19 @@ export async function findAvailablePort(startPort: number, maxAttempts = 8): Pro
 	throw new Error(`No available port found starting from ${startPort} (tried ${maxAttempts} ports)`);
 }
 
+/**
+ * Wait until `port` is free, for a process coming back on the port its
+ * predecessor is still letting go of. False if it is still taken at the end.
+ */
+export async function waitForPortFree(port: number, timeoutMs = 15_000, pollMs = 200): Promise<boolean> {
+	const deadline = Date.now() + timeoutMs;
+	while (await isPortInUse(port)) {
+		if (Date.now() >= deadline) return false;
+		await new Promise(resolve => setTimeout(resolve, pollMs));
+	}
+	return true;
+}
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 
 /**

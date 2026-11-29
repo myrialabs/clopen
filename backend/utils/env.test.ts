@@ -24,6 +24,7 @@ describe('getCleanSpawnEnv', () => {
 		setEnv('CLOPEN_PORT_FRONTEND', '9251');
 		setEnv('CLOPEN_PORT_BACKEND', '9261');
 		setEnv('CLOPEN_DEBUG', 'true');
+		setEnv('CLOPEN_LAUNCHER_FINGERPRINT', 'abc123');
 
 		const env = getCleanSpawnEnv();
 		expect(env.CLOPEN_HOST).toBeUndefined();
@@ -31,6 +32,7 @@ describe('getCleanSpawnEnv', () => {
 		expect(env.CLOPEN_PORT_FRONTEND).toBeUndefined();
 		expect(env.CLOPEN_PORT_BACKEND).toBeUndefined();
 		expect(env.CLOPEN_DEBUG).toBeUndefined();
+		expect(env.CLOPEN_LAUNCHER_FINGERPRINT).toBeUndefined();
 	});
 
 	test('drops runtime pollution', () => {

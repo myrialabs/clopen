@@ -10,7 +10,7 @@
  * directly; the guard only waits for it and exits with its code.
  */
 
-import { watchSupervisor } from '../shared/utils/process-supervisor';
+import { watchSupervisor } from '../shared/utils/supervised-child';
 
 let vite: ReturnType<typeof Bun.spawn> | null = null;
 

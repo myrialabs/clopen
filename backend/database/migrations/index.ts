@@ -426,7 +426,8 @@ export const migrations = [
 		id: '056',
 		description: migration056.description,
 		up: migration056.up,
-		down: migration056.down
+		down: migration056.down,
+		foreignKeysOff: migration056.foreignKeysOff
 	},
 	{
 		id: '057',
@@ -552,7 +553,8 @@ export const migrations = [
 		id: '077',
 		description: migration077.description,
 		up: migration077.up,
-		down: migration077.down
+		down: migration077.down,
+		foreignKeysOff: migration077.foreignKeysOff
 	},
 	{
 		id: '078',

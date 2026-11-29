@@ -5,9 +5,11 @@
 	 * Before: what the user would get — every release between the installed
 	 * version and the latest, not just the newest three, so skipping versions
 	 * does not hide what landed in them. After: the same list for what was just
-	 * installed, and how to finish (the server has to restart; this tab reloads
-	 * itself once it is back on the new version). Opened while already up to
-	 * date (the command palette), it shows the latest few releases.
+	 * installed, and how to finish: Restart now when the server can restart
+	 * itself (backend/update/restart.ts), the terminal steps when it cannot —
+	 * with the reason, since "restart by hand" for no stated reason reads like a
+	 * bug. Opened while already up to date (the command palette), it shows the
+	 * latest few releases.
 	 *
 	 * The support strip sits in the footer, outside the scrolling notes, so it
 	 * is seen without scrolling — this is the one moment users are looking at
@@ -18,7 +20,8 @@
 	import ReleaseNotesList from './ReleaseNotesList.svelte';
 	import SupportPanel from '../support/SupportPanel.svelte';
 	import {
-		updateState, runUpdate, dismissWhatsNew, refetchReleaseNotes, releasesBetween
+		updateState, runUpdate, dismissWhatsNew, refetchReleaseNotes, releasesBetween,
+		restartIfStillSafe, updateAndRestart, activeWorkSummary, canRestartHere, connectedThroughTunnel
 	} from '$frontend/stores/ui/update.svelte';
 	import { REPOSITORY_URL } from '$shared/constants/support';
 	import { compareVersions } from '$shared/utils/semver';
@@ -47,7 +50,35 @@
 		].filter(Boolean).join(' · ')
 	);
 	const updateFailed = $derived(updateState.errorType === 'update' && !!updateState.error);
+
+	const readiness = $derived(updateState.restartReadiness);
+	const canRestart = $derived(canRestartHere(readiness));
+	const viaTunnel = $derived(connectedThroughTunnel(readiness));
+	const restarting = $derived(updateState.restartPhase === 'restarting');
+	const restartTimedOut = $derived(updateState.restartPhase === 'timed-out');
+	const restartCutOff = $derived(updateState.restartPhase === 'cut-off');
+	const activeWork = $derived(activeWorkSummary(readiness));
+	const tunnelsUp = $derived(readiness?.tunnelHosts.length ?? 0);
+	const activeWorkCount = $derived(
+		(readiness?.activeChats ?? 0) + (readiness?.activeTerminals ?? 0) + tunnelsUp
+	);
+	/** Why the manual steps are shown instead of Restart now, when that is worth saying. */
+	const manualReason = $derived.by(() => {
+		if (viaTunnel && readiness?.available) {
+			return 'You are connected through a tunnel, and tunnels stop when Clopen restarts, so this device would lose its connection. Restart from the computer running Clopen.';
+		}
+		switch (readiness?.blocker) {
+			case 'launcher-changed':
+				return 'This update changes the clopen command itself, so it has to be restarted from its terminal.';
+			case 'bun-outdated':
+				return `This version needs Bun ${readiness.requiredBun}; you have ${readiness.runningBun}. Run bun upgrade first.`;
+			default:
+				return '';
+		}
+	});
 </script>
+
+{#snippet code(text: string)}<code class="px-1 py-0.5 rounded bg-white/70 dark:bg-slate-800 font-mono text-xs">{text}</code>{/snippet}
 
 <Modal
 	bind:isOpen={updateState.showWhatsNewModal}
@@ -85,14 +116,62 @@
 	<div class="flex-1 min-h-32 overflow-y-auto px-5 py-4">
 		{#if installed}
 			<div class="mb-4 px-3.5 py-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
-				<div class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Restart Clopen to finish</div>
-				<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
-					In the terminal where you ran <code class="px-1 py-0.5 rounded bg-white/70 dark:bg-slate-800 font-mono text-xs">clopen</code>,
-					press <kbd class="px-1 py-0.5 rounded border border-slate-300 dark:border-slate-600 bg-white/70 dark:bg-slate-800 font-mono text-xs">Ctrl+C</kbd>,
-					then run <code class="px-1 py-0.5 rounded bg-white/70 dark:bg-slate-800 font-mono text-xs">clopen</code> again.
-					This tab reloads by itself once the new version is running.
-				</p>
-				<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Use the terminal Clopen was started from, not a terminal inside Clopen.</p>
+				{#if restarting}
+					<div class="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+						<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />
+						Restarting Clopen…
+					</div>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">This tab reloads by itself in a few seconds, once v{toVersion} is running.</p>
+				{:else if restartCutOff}
+					<div class="text-sm font-semibold text-amber-800 dark:text-amber-300">Clopen is restarting</div>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
+						This device reaches Clopen through a tunnel, and tunnels stop when Clopen restarts. Once it is running again, start the tunnel from the computer running Clopen (Settings → Tunnel) and open Clopen here again — through a new link if it was a temporary one.
+					</p>
+				{:else if restartTimedOut}
+					<!-- Not "press Ctrl+C": a slow start is usually a database upgrade, and
+					     stopping Clopen in the middle of one is the worst thing to do. The tab
+					     keeps reconnecting and reloads the moment the server answers. -->
+					<div class="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-300">
+						<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />
+						Clopen is taking longer than usual to start
+					</div>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
+						Upgrading the database of a large install can take a few minutes. Leave it running; this tab reloads by itself once Clopen answers.
+					</p>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
+						If the terminal where you ran {@render code('clopen')} shows an error or has returned to its prompt, run {@render code('clopen')} again there.
+					</p>
+				{:else if !updateState.restartReadinessChecked}
+					<div class="flex items-center gap-2 text-sm font-semibold text-emerald-800 dark:text-emerald-300">
+						<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />
+						Restart Clopen to finish
+					</div>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">Checking whether Clopen can restart itself…</p>
+				{:else if canRestart}
+					<div class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Restart Clopen to finish</div>
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">It takes a few seconds and this tab reloads by itself.</p>
+					{#if activeWork}
+						<p class="mt-2 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+							<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
+							{activeWork}. Restarting stops {activeWorkCount === 1 ? 'it' : 'them'}{tunnelsUp ? ', and tunnels have to be started again from Settings → Tunnel' : ''}.
+						</p>
+					{/if}
+				{:else}
+					<div class="text-sm font-semibold text-emerald-800 dark:text-emerald-300">Restart Clopen to finish</div>
+					{#if manualReason}
+						<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">{manualReason}</p>
+					{/if}
+					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
+						{#if readiness?.blocker === 'bun-outdated'}Run {@render code('bun upgrade')}, then in{:else}In{/if}
+						the terminal where you ran {@render code('clopen')},
+						press <kbd class="px-1 py-0.5 rounded border border-slate-300 dark:border-slate-600 bg-white/70 dark:bg-slate-800 font-mono text-xs">Ctrl+C</kbd>
+						and run {@render code('clopen')} again. This tab reloads by itself once the new version is running.
+					</p>
+					<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Use the terminal Clopen was started from, not a terminal inside Clopen.</p>
+				{/if}
+				{#if updateState.restartError}
+					<p class="mt-2 text-xs text-red-600 dark:text-red-400 break-words">Could not restart: {updateState.restartError}</p>
+				{/if}
 			</div>
 		{/if}
 
@@ -131,10 +210,37 @@
 				<Icon name="lucide:circle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
 				<span class="min-w-0 break-words">The update failed: {updateState.error}</span>
 			</p>
+		{:else if available && readiness?.blocker === 'launcher-changed'}
+			<p class="mt-3 text-xs text-slate-500 dark:text-slate-400">
+				This update changes the clopen command itself: after installing, restart Clopen from its terminal.
+			</p>
+		{:else if available && readiness?.blocker === 'bun-outdated'}
+			<p class="mt-3 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+				<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
+				<span>v{toVersion} needs Bun {readiness.requiredBun}; you have {readiness.runningBun}. Run bun upgrade before restarting.</span>
+			</p>
 		{/if}
 
 		<div class="flex justify-end gap-2 mt-4">
-			{#if !available}
+			{#if installed && canRestart && !restartTimedOut && !restartCutOff}
+				<button
+					type="button"
+					onclick={dismissWhatsNew}
+					disabled={restarting}
+					class="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 enabled:hover:bg-slate-100 dark:enabled:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-default"
+				>
+					Later
+				</button>
+				<button
+					type="button"
+					onclick={() => restartIfStillSafe(readiness)}
+					disabled={restarting}
+					class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-600 enabled:hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-default"
+				>
+					<Icon name={restarting ? 'lucide:loader-circle' : 'lucide:rotate-cw'} class="w-4 h-4 {restarting ? 'animate-spin' : ''}" />
+					{restarting ? 'Restarting…' : 'Restart now'}
+				</button>
+			{:else if !available}
 				<button
 					type="button"
 					onclick={dismissWhatsNew}
@@ -152,7 +258,7 @@
 				</button>
 				<button
 					type="button"
-					onclick={runUpdate}
+					onclick={canRestart ? updateAndRestart : runUpdate}
 					disabled={updateState.updating}
 					class="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg bg-violet-600 enabled:hover:bg-violet-700 text-white transition-colors cursor-pointer disabled:opacity-70 disabled:cursor-default"
 				>
@@ -161,7 +267,7 @@
 						Updating…
 					{:else}
 						<Icon name="lucide:download" class="w-4 h-4" />
-						{updateFailed ? 'Try again' : 'Update now'}
+						{updateFailed ? 'Try again' : canRestart ? 'Update & restart' : 'Update now'}
 					{/if}
 				</button>
 			{/if}

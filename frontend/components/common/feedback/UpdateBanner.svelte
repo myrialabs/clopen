@@ -1,6 +1,7 @@
 <script lang="ts">
 	import {
-		updateState, runUpdate, dismissUpdate, checkForUpdate, openWhatsNew, releasesBetween
+		updateState, runUpdate, dismissUpdate, checkForUpdate, openWhatsNew, releasesBetween, restartIfStillSafe,
+		canRestartHere
 	} from '$frontend/stores/ui/update.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { slide } from 'svelte/transition';
@@ -20,6 +21,16 @@
 			? releasesBetween(updateState.releaseNotes, updateState.currentVersion, updateState.latestVersion).length
 			: 0
 	);
+
+	const readiness = $derived(updateState.restartReadiness);
+
+	// Straight to the restart when nothing would be cut off right now — the
+	// banner shows no warning, so "accepted" is nothing. Otherwise the dialog,
+	// which says what would stop and lets the user confirm.
+	async function finishUpdate() {
+		if (canRestartHere(readiness) && updateState.restartPhase === 'idle' && (await restartIfStillSafe(null))) return;
+		openWhatsNew();
+	}
 </script>
 
 {#if showBanner}
@@ -36,14 +47,23 @@
 		role="status"
 		aria-live="polite"
 	>
-		{#if updateState.updateSuccess || updateState.pendingRestart}
+		{#if updateState.restartPhase !== 'idle'}
+			<Icon name="lucide:loader-circle" class="w-4 h-4 shrink-0 animate-spin" />
+			<span class="truncate">
+				{updateState.restartPhase === 'restarting'
+					? 'Restarting Clopen — this tab reloads in a few seconds'
+					: updateState.restartPhase === 'cut-off'
+						? 'Clopen is restarting, and the tunnel this device uses stops with it'
+						: 'Clopen is taking longer than usual to start — this tab reloads once it answers'}
+			</span>
+		{:else if updateState.updateSuccess || updateState.pendingRestart}
 			<Icon name="lucide:package-check" class="w-4 h-4 shrink-0" />
 			<span class="truncate">v{updateState.latestVersion} is installed — restart Clopen to finish</span>
 			<button
-				onclick={openWhatsNew}
+				onclick={finishUpdate}
 				class="ml-1 shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
 			>
-				How to finish
+				{canRestartHere(readiness) && updateState.restartPhase === 'idle' ? 'Restart now' : 'How to finish'}
 			</button>
 		{:else if updateState.error}
 			<Icon name="lucide:package-x" class="w-4 h-4 shrink-0" />

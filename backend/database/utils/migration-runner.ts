@@ -1,11 +1,58 @@
 import type { DatabaseConnection } from '$shared/types/database/connection';
 
 import { debug } from '$shared/utils/logger';
-interface Migration {
+
+export interface Migration {
 	id: string;
 	description: string;
 	up: (db: DatabaseConnection) => void;
 	down: (db: DatabaseConnection) => void;
+	/**
+	 * Run with foreign keys off, for a migration that rebuilds a table (SQLite
+	 * cannot alter a constraint in place). Dropping the old table with foreign
+	 * keys on would cascade-delete every row that references it. The pragma is
+	 * a no-op inside a transaction, so the migration cannot switch it itself —
+	 * the runner switches it before opening the transaction and back after,
+	 * the order SQLite documents for a table rebuild. migration-runner.test.ts
+	 * keeps this flag in agreement with each migration's SQL.
+	 */
+	foreignKeysOff?: boolean;
+}
+
+/**
+ * Run `step` so that it either happens completely or not at all — a
+ * migration with its record, or a seeder with its record.
+ *
+ * A migration that stopped halfway — a crash, an error, Ctrl+C, a restart —
+ * used to leave its first statements applied and itself unrecorded, so the
+ * next start ran it again over a half-changed schema and failed for good
+ * ("table already exists"). Inside one transaction with its record, an
+ * interrupted migration simply has not happened, and the next start does it.
+ */
+export function atomically(db: DatabaseConnection, step: () => void, options: { foreignKeysOff?: boolean } = {}): void {
+	// Put back what the connection had, rather than assume it was on.
+	const foreignKeysWere = options.foreignKeysOff
+		? (db.prepare('PRAGMA foreign_keys').get() as { foreign_keys: number }).foreign_keys
+		: null;
+	if (foreignKeysWere !== null) db.exec('PRAGMA foreign_keys = OFF');
+	try {
+		db.exec('BEGIN IMMEDIATE');
+		try {
+			step();
+			db.exec('COMMIT');
+		} catch (error) {
+			// Some failures (a full disk) end the transaction themselves; the
+			// ROLLBACK then fails too, and must not hide the error that matters.
+			try {
+				db.exec('ROLLBACK');
+			} catch {
+				// Already rolled back.
+			}
+			throw error;
+		}
+	} finally {
+		if (foreignKeysWere !== null) db.exec(`PRAGMA foreign_keys = ${foreignKeysWere ? 'ON' : 'OFF'}`);
+	}
 }
 
 export class MigrationRunner {
@@ -51,14 +98,13 @@ export class MigrationRunner {
 				debug.log('database', `📋 Running migration: ${migration.id} - ${migration.description}`);
 				
 				try {
-					// Execute migration
-					migration.up(this.db);
-
-					// Record migration as executed
-					this.db.prepare(`
-						INSERT INTO migrations (id, description, executed_at)
-						VALUES (?, ?, ?)
-					`).run(migration.id, migration.description, new Date().toISOString());
+					atomically(this.db, () => {
+						migration.up(this.db);
+						this.db.prepare(`
+							INSERT INTO migrations (id, description, executed_at)
+							VALUES (?, ?, ?)
+						`).run(migration.id, migration.description, new Date().toISOString());
+					}, migration);
 
 					executedCount++;
 					debug.log('database', `✅ Migration ${migration.id} completed`);
@@ -85,13 +131,12 @@ export class MigrationRunner {
 		}
 
 		try {
-			// Execute rollback
-			migration.down(this.db);
-
-			// Remove migration record
-			this.db.prepare(`
-				DELETE FROM migrations WHERE id = ?
-			`).run(migrationId);
+			atomically(this.db, () => {
+				migration.down(this.db);
+				this.db.prepare(`
+					DELETE FROM migrations WHERE id = ?
+				`).run(migrationId);
+			}, migration);
 
 			debug.log('database', `✅ Migration ${migrationId} rolled back successfully`);
 		} catch (error) {

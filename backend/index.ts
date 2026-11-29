@@ -33,7 +33,10 @@ import { runGitHelper } from './git/identity/cli';
 }
 
 import { Elysia } from 'elysia';
-import { watchSupervisor } from '$shared/utils/process-supervisor';
+import { RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
+import { supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
+import { onRestartRequested } from './update/restart';
+import { clearRestartIntent } from '$shared/utils/restart-intent';
 import { collectDescendants, signalAll } from '$shared/utils/process-tree';
 import { ptyKitManager } from './terminal/ptykit';
 import { tunnelKit } from './tunnel/tunnel-config';
@@ -383,6 +386,8 @@ async function startServer() {
 		port: PORT,
 		hostname: HOST
 	}, () => {
+		// Back on the port a restart from the UI asked for; that restart is done.
+		clearRestartIntent(SERVER_ENV.DATA_DIR, supervisorPid());
 		if (isDevelopment) {
 			console.log('🚀 Backend ready — waiting for frontend...');
 		} else {
@@ -417,7 +422,7 @@ startServer().catch((error) => {
 // Graceful shutdown - properly close server and database
 let isShuttingDown = false;
 
-async function gracefulShutdown() {
+async function gracefulShutdown(exitCode = 0) {
 	if (isShuttingDown) return;
 	isShuttingDown = true;
 
@@ -491,11 +496,17 @@ async function gracefulShutdown() {
 		debug.error('server', '❌ Error during shutdown:', error);
 	}
 	clearTimeout(forceExitTimer);
-	process.exit(0);
+	process.exit(exitCode);
 }
 
-process.on('SIGINT', gracefulShutdown);
-process.on('SIGTERM', gracefulShutdown);
+// Wrapped: a signal handler is called with the signal's name, which must not
+// become the exit code.
+process.on('SIGINT', () => void gracefulShutdown());
+process.on('SIGTERM', () => void gracefulShutdown());
+
+// Restart from the UI (backend/update/restart.ts): the same clean shutdown,
+// ending in the exit code that tells the supervisor to start us again.
+onRestartRequested(() => void gracefulShutdown(RESTART_EXIT_CODE));
 
 // SIGHUP: the controlling terminal or SSH session closed. Started in a
 // terminal, the server goes with it, like any program run there. Without one

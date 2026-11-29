@@ -24,8 +24,8 @@ if (typeof globalThis.Bun === 'undefined') {
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { homedir } from 'os';
-import { runGitHelper } from '../backend/git/identity/cli';
 import { stopOnSignals, stopRequestedBySignal, supervise } from '../shared/utils/process-supervisor';
+import { LAUNCHER_FINGERPRINT_ENV, computeLauncherFingerprint } from '../shared/utils/launcher-fingerprint';
 
 // CLI Options interface
 interface CLIOptions {
@@ -376,6 +376,13 @@ async function startServer(options: CLIOptions) {
 	if (options.port) env.CLOPEN_PORT = options.port.toString();
 	if (options.host) env.CLOPEN_HOST = options.host;
 	if (options.log) env.CLOPEN_DEBUG = 'true';
+	// What this launcher is running, so the server can tell whether an update
+	// changed it (then only a manual restart of `clopen` applies the update).
+	try {
+		env[LAUNCHER_FINGERPRINT_ENV] = computeLauncherFingerprint(__dirname);
+	} catch {
+		// Without it the server just offers the manual restart.
+	}
 
 	startSpinner('Starting server...');
 
@@ -432,6 +439,10 @@ async function main() {
 		// on stdout, and expects the process to exit. They are not user-facing, so
 		// they are deliberately absent from `--help` and from the option parser,
 		// which would reject them as unknown.
+		// Imported here rather than at the top: the git helper runs in a process
+		// of its own each time git calls it, so it is not part of the long-running
+		// launcher — and must stay out of its fingerprint (launcher-fingerprint.ts).
+		const { runGitHelper } = await import('../backend/git/identity/cli');
 		const helperExit = await runGitHelper(process.argv.slice(2));
 		if (helperExit !== null) process.exit(helperExit);
 

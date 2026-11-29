@@ -5,6 +5,7 @@
  * - Clear all database data
  * - Check for package updates
  * - Run package update
+ * - Restart the server onto the installed version
  */
 
 import { t } from 'elysia';
@@ -19,6 +20,8 @@ import { getClopenDir } from '$backend/utils/index';
 import { resetEnvironment } from '$backend/engine/adapters/claude/environment';
 import { bootstrapAfterDbInit } from '$backend/bootstrap';
 import { fetchReleaseNotes } from '$backend/update/release-notes';
+import { fetchLatestManifest } from '$backend/update/registry';
+import { getRestartReadiness, isInstalling, requestRestart, setInstalling } from '$backend/update/restart';
 import { isNewerVersion } from '$shared/utils/semver';
 
 /** In-memory flag: set after successful update, cleared on server restart */
@@ -44,15 +47,81 @@ function readVersionFromDisk(): string {
  */
 const runningVersion = readVersionFromDisk();
 
-/** Fetch latest version from npm registry */
 async function fetchLatestVersion(): Promise<string> {
-	const response = await fetch('https://registry.npmjs.org/@myrialabs/clopen/latest');
-	if (!response.ok) {
-		throw new Error(`npm registry returned ${response.status}`);
-	}
-	const data = await response.json() as { version: string };
-	return data.version;
+	return (await fetchLatestManifest()).version;
 }
+
+const INSTALL_TIMEOUT_MS = 10 * 60_000;
+
+/** `bun add -g` the latest version, then mark the restart that applies it as pending. */
+async function installLatest(): Promise<{ success: boolean; output: string; newVersion: string }> {
+	debug.log('server', 'Running package update...');
+
+	const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], {
+		stdout: 'pipe',
+		stderr: 'pipe'
+	});
+	// A registry that stops answering would otherwise hold the install — and
+	// with it every restart, which waits for installs to finish — forever.
+	let timedOut = false;
+	const timer = setTimeout(() => {
+		timedOut = true;
+		proc.kill();
+	}, INSTALL_TIMEOUT_MS);
+
+	const [stdout, stderr] = await Promise.all([
+		new Response(proc.stdout).text(),
+		new Response(proc.stderr).text()
+	]);
+
+	const exitCode = await proc.exited;
+	clearTimeout(timer);
+	const output = (stdout + '\n' + stderr).trim();
+
+	if (timedOut) {
+		throw new Error(`Update timed out after ${INSTALL_TIMEOUT_MS / 60_000} minutes: ${output}`);
+	}
+	if (exitCode !== 0) {
+		throw new Error(`Update failed (exit code ${exitCode}): ${output}`);
+	}
+
+	const fromVersion = runningVersion;
+
+	// What actually got installed — not a second registry read, which a
+	// release published in between would get wrong. A server that does not run
+	// from the global install (a checkout) sees no change on disk; for it the
+	// registry is the only answer there is.
+	const installed = readVersionFromDisk();
+	const newVersion = installed !== runningVersion ? installed : await fetchLatestVersion();
+
+	// Set pending restart flag (persists until server restarts)
+	pendingUpdate = { fromVersion, toVersion: newVersion };
+
+	// Broadcast to all connected clients
+	ws.emit.global('system:update-completed', {
+		fromVersion,
+		toVersion: newVersion
+	});
+
+	debug.log('server', `Update completed. New version: ${newVersion}`);
+
+	return { success: true, output, newVersion };
+}
+
+const restartReadinessSchema = t.Object({
+	available: t.Boolean(),
+	blocker: t.Optional(t.Union([
+		t.Literal('unsupervised'),
+		t.Literal('launcher-unknown'),
+		t.Literal('launcher-changed'),
+		t.Literal('bun-outdated')
+	])),
+	requiredBun: t.Optional(t.String()),
+	runningBun: t.String(),
+	activeChats: t.Number(),
+	activeTerminals: t.Number(),
+	tunnelHosts: t.Array(t.String())
+});
 
 export const operationsHandler = createRouter()
 	// Check for package updates
@@ -123,42 +192,43 @@ export const operationsHandler = createRouter()
 			newVersion: t.String()
 		})
 	}, async () => {
-		debug.log('server', 'Running package update...');
-
-		const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], {
-			stdout: 'pipe',
-			stderr: 'pipe'
-		});
-
-		const [stdout, stderr] = await Promise.all([
-			new Response(proc.stdout).text(),
-			new Response(proc.stderr).text()
-		]);
-
-		const exitCode = await proc.exited;
-		const output = (stdout + '\n' + stderr).trim();
-
-		if (exitCode !== 0) {
-			throw new Error(`Update failed (exit code ${exitCode}): ${output}`);
+		// One install at a time: two tabs pressing Update would run two
+		// `bun add -g` into the same directory at once.
+		if (isInstalling()) throw new Error('An update is already being installed');
+		setInstalling(true);
+		try {
+			return await installLatest();
+		} finally {
+			setInstalling(false);
 		}
+	})
 
-		const fromVersion = runningVersion;
+	// Whether the server can restart onto `target` by itself (see backend/update/restart.ts)
+	.http('system:restart-readiness', {
+		data: t.Object({
+			target: t.Union([t.Literal('installed'), t.Literal('latest')])
+		}),
+		response: restartReadinessSchema
+	}, async ({ data }) => getRestartReadiness(data.target))
 
-		// Re-fetch to confirm new version
-		const newVersion = await fetchLatestVersion();
-
-		// Set pending restart flag (persists until server restarts)
-		pendingUpdate = { fromVersion, toVersion: newVersion };
-
-		// Broadcast to all connected clients
-		ws.emit.global('system:update-completed', {
-			fromVersion,
-			toVersion: newVersion
-		});
-
-		debug.log('server', `Update completed. New version: ${newVersion}`);
-
-		return { success: true, output, newVersion };
+	// Restart onto the installed version. Every connected client is told first,
+	// so each tab waits for the server instead of reporting a lost connection.
+	.http('system:restart', {
+		data: t.Object({}),
+		response: t.Object({ restarting: t.Boolean() })
+	}, async () => {
+		// Exiting mid-install would leave a half-written package to start from.
+		if (isInstalling()) throw new Error('An update is being installed; restart once it has finished');
+		const readiness = await getRestartReadiness('installed');
+		if (!readiness.available) {
+			throw new Error(`Restart is not available here (${readiness.blocker})`);
+		}
+		debug.log('server', 'Restarting onto the installed version...');
+		// Scheduled first: it throws if this process cannot restart, and then
+		// no tab may be told to wait for a restart that is not coming.
+		requestRestart();
+		ws.emit.global('system:restarting', { toVersion: readVersionFromDisk(), tunnelHosts: readiness.tunnelHosts });
+		return { restarting: true };
 	})
 
 	// Clear all database data

@@ -1,6 +1,13 @@
 import type { DatabaseConnection } from '$shared/types/database/connection';
 import { debug } from '$shared/utils/logger';
 
+/**
+ * Rebuilds a table, so the runner runs it with foreign keys off (see
+ * Migration.foreignKeysOff). The pragma lines below are kept from before the
+ * runner did this; inside its transaction they do nothing.
+ */
+export const foreignKeysOff = true;
+
 export const description = 'Create integration_db_links and widen integration_projections to many rows per capability';
 
 /**

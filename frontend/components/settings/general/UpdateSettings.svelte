@@ -8,7 +8,8 @@
 	import { onMount } from 'svelte';
 	import { systemSettings, updateSystemSettings } from '$frontend/stores/features/settings.svelte';
 	import {
-		updateState, checkForUpdate, runUpdate, openWhatsNew, fetchReleaseNotes, refetchReleaseNotes, releasesBetween
+		updateState, checkForUpdate, runUpdate, openWhatsNew, fetchReleaseNotes, refetchReleaseNotes, releasesBetween,
+		refreshRestartReadiness, updateAndRestart, canRestartHere
 	} from '$frontend/stores/ui/update.svelte';
 	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { formatRelativeTime } from '$frontend/utils/format';
@@ -24,11 +25,14 @@
 
 	onMount(() => {
 		fetchReleaseNotes();
+		void refreshRestartReadiness();
 		const timer = setInterval(() => { now = Date.now(); }, 30_000);
 		return () => clearInterval(timer);
 	});
 
 	type Status = 'loading' | 'restart' | 'installing' | 'available' | 'failed' | 'current';
+
+	const canRestart = $derived(canRestartHere(updateState.restartReadiness));
 
 	const status = $derived<Status>(
 		updateState.pendingRestart ? 'restart'
@@ -117,7 +121,9 @@
 						{/if}
 					</div>
 					<div class="text-xs text-slate-600 dark:text-slate-500 mt-0.5">
-						{#if status === 'restart'}
+						{#if status === 'restart' && updateState.restartPhase === 'restarting'}
+							Restarting — this tab reloads in a few seconds
+						{:else if status === 'restart'}
 							Restart Clopen to start using it
 						{:else if status === 'available'}
 							You have v{updateState.currentVersion}{behind > 1 ? ` · ${behind} releases behind` : ''}
@@ -134,9 +140,15 @@
 						<button
 							type="button"
 							onclick={openWhatsNew}
-							class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer"
+							disabled={updateState.restartPhase === 'restarting'}
+							class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-emerald-600 enabled:hover:bg-emerald-700 text-white transition-colors cursor-pointer disabled:opacity-70"
 						>
-							How to finish
+							{#if canRestart}
+								<Icon name="lucide:rotate-cw" class="w-3.5 h-3.5" />
+								Restart…
+							{:else}
+								How to finish
+							{/if}
 						</button>
 					{:else if status === 'available' || (status === 'failed' && updateState.errorType === 'update')}
 						<button
@@ -148,11 +160,11 @@
 						</button>
 						<button
 							type="button"
-							onclick={runUpdate}
+							onclick={canRestart ? updateAndRestart : runUpdate}
 							class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-violet-600 hover:bg-violet-700 text-white transition-colors cursor-pointer"
 						>
 							<Icon name="lucide:download" class="w-3.5 h-3.5" />
-							{status === 'failed' ? 'Try again' : 'Update now'}
+							{status === 'failed' ? 'Try again' : canRestart ? 'Update & restart' : 'Update now'}
 						</button>
 					{/if}
 				</div>
@@ -161,7 +173,7 @@
 			<div class="flex items-center justify-between gap-4 px-4 py-3 border-t border-slate-200 dark:border-slate-700/50">
 				<div>
 					<div class="text-sm font-medium text-slate-900 dark:text-slate-100">Install updates automatically</div>
-					<div class="text-xs text-slate-600 dark:text-slate-400">New versions download as soon as they are out; a restart finishes them</div>
+					<div class="text-xs text-slate-600 dark:text-slate-400">New versions install as soon as they are out; you choose when to restart</div>
 				</div>
 				<button
 					type="button"

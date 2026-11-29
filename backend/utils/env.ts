@@ -78,7 +78,8 @@ const FILTERED_NAMES = new Set([
 	'CLOPEN_PORT',
 	'CLOPEN_PORT_FRONTEND',
 	'CLOPEN_PORT_BACKEND',
-	'CLOPEN_DEBUG'
+	'CLOPEN_DEBUG',
+	'CLOPEN_LAUNCHER_FINGERPRINT'
 ]);
 
 /** Remove node_modules/.bin entries from PATH. */
