@@ -13,8 +13,8 @@
  * surface a copy-able command and a docs link, regardless of platform.
  */
 
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { debug } from '$shared/utils/logger';
 import { isElevated } from '$backend/utils/privilege';
 import { getClopenDir } from '$backend/utils/paths';
@@ -252,11 +252,90 @@ function listClopenChromeBuilds(): { dir: string; executable: string }[] {
 
 /**
  * Resolve the newest Chrome for Testing executable under ~/.clopen/bin (the
- * @puppeteer/browsers cache layout). Only macOS and Windows install Chrome
- * this way — on Linux we install Google Chrome via the distro package manager.
+ * @puppeteer/browsers cache layout) — macOS, Windows, and Linux wherever
+ * Google Chrome can't come from the package manager (arm64, no root).
  */
 export function resolveClopenChromePath(): string | null {
 	return listClopenChromeBuilds()[0]?.executable ?? null;
+}
+
+/**
+ * Remove build folders an interrupted download left without a browser in
+ * them. @puppeteer/browsers takes an existing folder for a finished install
+ * and skips the download, so one left behind made every retry "succeed" with
+ * nothing to run. Called right before an install, never during one.
+ */
+export function removeIncompleteChromeBuilds(): string[] {
+	const cacheDir = getClopenChromeCacheDir();
+	if (!existsSync(cacheDir)) return [];
+	const removed: string[] = [];
+	try {
+		for (const entry of readdirSync(cacheDir)) {
+			if (!entry.includes('-')) continue;
+			const dir = join(cacheDir, entry);
+			if (chromeExecutableIn(dir)) continue;
+			rmSync(dir, { recursive: true, force: true });
+			removed.push(entry);
+		}
+	} catch (error) {
+		debug.warn('server', 'Could not clean up incomplete Chrome downloads:', error);
+	}
+	return removed;
+}
+
+/**
+ * Libraries Chrome needs on Linux, by their Debian/Ubuntu package names (apt
+ * picks the `t64` variant on releases that renamed them). A minimal server or
+ * container image has few of them, and Chrome then exits at launch.
+ */
+const CHROME_LINUX_LIBRARIES = [
+	'libnss3', 'libnspr4', 'libatk1.0-0', 'libatk-bridge2.0-0', 'libcups2', 'libdrm2',
+	'libxkbcommon0', 'libxcomposite1', 'libxdamage1', 'libxfixes3', 'libxrandr2', 'libgbm1',
+	'libpango-1.0-0', 'libcairo2', 'libasound2', 'libdbus-1-3', 'fonts-liberation'
+];
+
+/** Renamed with a `t64` suffix on Debian 13 / Ubuntu 24.04; apt won't take the old name for them. */
+const T64_RENAMED = ['libatk1.0-0', 'libatk-bridge2.0-0', 'libcups2', 'libasound2'];
+
+let chromeLibraryPackages: string[] | null = null;
+
+/** {@link CHROME_LINUX_LIBRARIES} as this system's apt names them. */
+export function chromeLinuxLibraries(): string[] {
+	if (chromeLibraryPackages) return chromeLibraryPackages;
+	let renamed = new Set<string>();
+	try {
+		const proc = Bun.spawnSync(['apt-cache', 'policy', ...T64_RENAMED.map(name => `${name}t64`)], { stdout: 'pipe', stderr: 'ignore' });
+		// Each package is a block: "name:" then "  Candidate: <version>" — "(none)" when there is none.
+		renamed = new Set([...proc.stdout.toString().matchAll(/^(\S+)t64:\n(?:\s+.*\n)*?\s+Candidate: [0-9]/gm)].map(match => match[1]));
+	} catch {
+		// No apt here: the plain names are as good a hint as any.
+	}
+	chromeLibraryPackages = CHROME_LINUX_LIBRARIES.map(name => (renamed.has(name) ? `${name}t64` : name));
+	return chromeLibraryPackages;
+}
+
+export function chromeLinuxLibrariesCommand(): string {
+	return `sudo apt-get install -y ${chromeLinuxLibraries().join(' ')}`;
+}
+
+/**
+ * The shared libraries `executable` needs and this Linux system lacks, as ldd
+ * names them. Empty when nothing is missing — and on other systems, or when
+ * ldd itself is unavailable.
+ */
+export async function missingChromeLibraries(executable: string): Promise<string[]> {
+	if (process.platform !== 'linux') return [];
+	try {
+		const proc = Bun.spawn(['ldd', executable], { stdout: 'pipe', stderr: 'ignore', stdin: 'ignore' });
+		const [out] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		const missing = out.split('\n')
+			.filter(line => line.includes('not found'))
+			.map(line => line.trim().split(/\s+/)[0])
+			.filter(Boolean);
+		return [...new Set(missing)];
+	} catch {
+		return [];
+	}
 }
 
 /**
@@ -541,6 +620,38 @@ function resolveEngineRecipe(tool: ToolId): Recipe {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const PPTR_CHROME_DOCS = 'https://pptr.dev/browsers-api';
+
+/**
+ * The @puppeteer/browsers CLI that came with Clopen (a dependency of
+ * puppeteer), run in place: the version Clopen was tested with, nothing to
+ * download first, and it unpacks the zip itself. `bun x @puppeteer/browsers`
+ * took whatever was latest, and the latest needs an `unzip` program minimal
+ * servers lack — the download then failed halfway.
+ */
+function shellQuote(value: string): string {
+	return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+function puppeteerBrowsersCommand(cacheDir: string): { args: string[]; display: string } {
+	const install = ['install', 'chrome@stable', '--path', cacheDir];
+	try {
+		const pkgDir = dirname(Bun.resolveSync('@puppeteer/browsers/package.json', import.meta.dir));
+		const version = (JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf-8')) as { version: string }).version;
+		const cli = join(pkgDir, 'lib', 'cjs', 'main-cli.js');
+		if (existsSync(cli)) {
+			return {
+				args: [process.execPath, cli, ...install],
+				display: `bun x @puppeteer/browsers@${version} install chrome@stable --path "${cacheDir}"`
+			};
+		}
+	} catch {
+		// Not resolvable from here — fall back to fetching it.
+	}
+	return {
+		args: ['bun', 'x', '@puppeteer/browsers', ...install],
+		display: `bun x @puppeteer/browsers install chrome@stable --path "${cacheDir}"`
+	};
+}
 const CHROME_LINUX_DOCS = 'https://www.google.com/chrome/';
 
 // Google Chrome Linux package URLs. Google only publishes Linux x86_64
@@ -550,9 +661,7 @@ const GOOGLE_CHROME_DEB_URL = 'https://dl.google.com/linux/direct/google-chrome-
 const GOOGLE_CHROME_RPM_URL = 'https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm';
 
 async function resolveChromeRecipe(): Promise<Recipe> {
-	const cacheDir = join(getClopenDir(), 'bin');
-	const pptrArgs = ['bun', 'x', '@puppeteer/browsers', 'install', 'chrome@stable', '--path', cacheDir];
-	const pptrDisplay = `bun x @puppeteer/browsers install chrome@stable --path "${cacheDir}"`;
+	const { args: pptrArgs, display: pptrDisplay } = puppeteerBrowsersCommand(join(getClopenDir(), 'bin'));
 
 	// macOS / Windows: Puppeteer downloads Chrome for Testing, self-contained.
 	if (process.platform === 'darwin' || process.platform === 'win32') {
@@ -590,9 +699,7 @@ interface LinuxChromeStrategy {
 async function resolveLinuxChromeRecipe(): Promise<Recipe> {
 	const mgr = detectLinuxPkgMgr();
 	const arch = process.arch;
-	const cacheDir = join(getClopenDir(), 'bin');
-	const pptrArgs = ['bun', 'x', '@puppeteer/browsers', 'install', 'chrome@stable', '--path', cacheDir];
-	const pptrDisplay = `bun x @puppeteer/browsers install chrome@stable --path "${cacheDir}"`;
+	const { args: pptrArgs, display: pptrDisplay } = puppeteerBrowsersCommand(join(getClopenDir(), 'bin'));
 
 	const manual: ManualInstruction[] = [];
 	const strategy = pickLinuxChromeStrategy(mgr, arch);
@@ -632,7 +739,23 @@ async function resolveLinuxChromeRecipe(): Promise<Recipe> {
 		}
 	}
 
-	// Fallback: puppeteer Chrome for Testing (no root needed, all distros and arm64).
+	// Fallback: puppeteer Chrome for Testing (no root needed, all distros and
+	// arm64). It brings the browser, not the system libraries it links to;
+	// with root and apt those come first, otherwise the runner names what is
+	// missing once the download is done.
+	if (mgr === 'apt' && await isElevated()) {
+		const libraries = `apt-get update && apt-get install -y --no-install-recommends ${chromeLinuxLibraries().join(' ')}`;
+		return {
+			tool: 'chrome',
+			autoInstallable: true,
+			missingPrereqs: [],
+			manualInstructions: [{ label: 'Libraries Chrome needs', command: chromeLinuxLibrariesCommand() }, ...manual],
+			shell: { program: 'sh', args: ['-c'] },
+			command: [`${libraries} && ${pptrArgs.map(shellQuote).join(' ')}`],
+			displayCommand: `${chromeLinuxLibrariesCommand()} && ${pptrDisplay}`,
+			env: { DEBIAN_FRONTEND: 'noninteractive' }
+		};
+	}
 	return {
 		tool: 'chrome',
 		autoInstallable: true,

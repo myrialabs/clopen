@@ -95,11 +95,15 @@ function fail(message: string, code = 1, hint?: string): never {
 // Arguments
 // ============================================================
 
-type Command = 'start' | 'status' | 'open' | 'logs' | 'update' | 'recover' | 'reset' | 'version' | 'help';
-const COMMANDS: Command[] = ['status', 'open', 'logs', 'update', 'recover', 'reset', 'version', 'help'];
+type Command = 'start' | 'status' | 'open' | 'logs' | 'doctor' | 'update' | 'service' | 'recover' | 'reset' | 'version' | 'help';
+const COMMANDS: Command[] = ['status', 'open', 'logs', 'doctor', 'update', 'service', 'recover', 'reset', 'version', 'help'];
+const SERVICE_ACTIONS = ['install', 'uninstall', 'status'] as const;
+type ServiceAction = (typeof SERVICE_ACTIONS)[number];
 
 interface Options {
 	command: Command;
+	serviceAction?: ServiceAction;
+	user?: string;
 	port?: number;
 	host?: string;
 	dataDir?: string;
@@ -124,7 +128,11 @@ ${dim('COMMANDS')}
   status            Is it running? Address, version, data folder
   open              Open Clopen in your browser
   logs              Show the server log (-f to keep following)
+  doctor            Check this setup and say what to fix
   update            Install the latest version and restart Clopen
+  service install   Keep Clopen running: start it with the machine
+  service uninstall Stop doing that
+  service status    Is the service installed and running?
   recover           Can't sign in? Get a one-time sign-in link
   reset             Delete all of Clopen's data (asks first)
   version           Show the installed version
@@ -138,10 +146,11 @@ ${dim('OPTIONS')}
       --tunnel      Free public https address (changes on restart) ${dim('CLOPEN_TUNNEL=1')}
       --open        Open the browser once Clopen is running
       --debug       Debug logging                               ${dim('CLOPEN_DEBUG=true')}
-      --json        status: machine-readable output
+      --json        status, doctor: machine-readable output
       --check       update: only check, don't install
   -f, --follow      logs: keep following
   -y, --yes         reset: don't ask
+      --user <name> service install, as root: the user it runs as
   -h, --help        Show this help
   -v, --version     Show the installed version
 
@@ -150,6 +159,7 @@ ${dim('EXAMPLES')}
   clopen --host 0.0.0.0     Reachable from other devices (sign-in required)
   clopen --tunnel           Get an https address right away (a server with no domain)
   clopen status --json      For scripts
+  clopen service install --tunnel   Always running, with an https address
 
 More: https://github.com/myrialabs/clopen
 `);
@@ -212,13 +222,23 @@ function parseArguments(argv: string[]): Options {
 			case '--yes':
 				options.yes = true;
 				break;
+			case '--user':
+				options.user = value(arg, argv[++i]);
+				break;
 			default:
 				if (!arg.startsWith('-') && COMMANDS.includes(arg as Command) && options.command === 'start') {
 					options.command = arg as Command;
 					break;
 				}
+				if (options.command === 'service' && !options.serviceAction && SERVICE_ACTIONS.includes(arg as ServiceAction)) {
+					options.serviceAction = arg as ServiceAction;
+					break;
+				}
 				fail(`Unknown ${arg.startsWith('-') ? 'option' : 'command'} "${arg}"`, EXIT_USAGE, 'See: clopen help');
 		}
+	}
+	if (options.command === 'service' && !options.serviceAction) {
+		fail('Which one: clopen service install, uninstall or status?', EXIT_USAGE);
 	}
 	return options;
 }
@@ -411,11 +431,113 @@ async function cmdUpdate(options: Options) {
 	fail('Clopen is taking long to come back.', 1, 'Check with: clopen status (a database upgrade can take a while).');
 }
 
+/** `code` in a check's text: a command or a place in the UI. */
+function withCommands(text: string): string {
+	return text.replace(/`([^`]+)`/g, (_, code: string) => cyan(code));
+}
+
+async function cmdDoctor(options: Options) {
+	quietBackend();
+	const running = await findRunningServer(dataDir());
+	const { runDoctor } = await import('../backend/deploy/doctor');
+	const publicUrls = new Set<string>();
+	if (running?.publicUrl) publicUrls.add(running.publicUrl.replace(/\/+$/, ''));
+	// The configured public address lives in the database: read it, never migrate it.
+	if (existsSync(join(dataDir(), 'app.db'))) {
+		try {
+			const { connectExistingDatabase } = await import('../backend/database/index');
+			const { readSystemSetting } = await import('../backend/settings/system-settings');
+			await connectExistingDatabase();
+			const configured = readSystemSetting((s) => (typeof s.publicBaseUrl === 'string' && s.publicBaseUrl.trim() ? s.publicBaseUrl.trim() : undefined), null);
+			if (configured) publicUrls.add(configured.replace(/\/+$/, ''));
+		} catch {
+			// An unreadable database is the server's to report.
+		}
+	}
+
+	if (!options.json) startSpinner('Checking...');
+	const checks = await runDoctor({
+		dataDir: dataDir(),
+		port: running?.port ?? (options.port ?? (process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_PORT)),
+		host: running?.host ?? options.host ?? process.env.CLOPEN_HOST ?? 'localhost',
+		running: running !== null,
+		inServer: false,
+		publicUrls: [...publicUrls],
+		tunnelRequested: running?.tunnelRequested ?? false,
+		version: running?.version ?? getVersion()
+	});
+	stopSpinner();
+	const failed = checks.some((check) => check.status === 'fail');
+
+	if (options.json) {
+		console.log(JSON.stringify({ ok: !failed, checks }, null, 2));
+		process.exit(failed ? 1 : 0);
+	}
+	const marks = { ok: green('✓'), warn: yellow('!'), fail: red('✗'), info: dim('·') };
+	console.log(`${cyan('Clopen')} v${getVersion()} — Doctor\n`);
+	for (const check of checks) {
+		console.log(`${marks[check.status]} ${check.title}${check.detail ? dim(` — ${withCommands(check.detail)}`) : ''}`);
+		if (check.fix && check.status !== 'ok') console.log(`  ${withCommands(check.fix)}`);
+	}
+	const problems = checks.filter((check) => check.status === 'fail' || check.status === 'warn').length;
+	console.log(problems === 0 ? `\n${green('✓')} Nothing to fix.` : `\n${problems} to look at. Guide: https://github.com/myrialabs/clopen/blob/main/docs/deploy.md`);
+	process.exit(failed ? 1 : 0);
+}
+
+async function cmdService(options: Options) {
+	quietBackend();
+	const { installService, uninstallService, serviceState, serviceLogCommand, ServiceError, SERVICE_ENV_KEYS } = await import('../backend/deploy/service');
+	try {
+		if (options.serviceAction === 'status') {
+			const state = serviceState();
+			if (!state.manager) {
+				console.log('This system has no service manager Clopen can use.');
+				return;
+			}
+			if (!state.installed) {
+				console.log(`No Clopen service is installed. Add one: ${cyan('clopen service install')}`);
+				return;
+			}
+			console.log(`Service: ${state.running ? green('running') : yellow('not running')} ${dim(`(${state.manager}, ${state.file})`)}`);
+			const log = serviceLogCommand(state);
+			if (!state.running && log) console.log(`  Why: ${cyan(log)}`);
+			return;
+		}
+		if (options.serviceAction === 'uninstall') {
+			for (const line of uninstallService()) console.log(line);
+			return;
+		}
+
+		// install
+		const running = await findRunningServer(dataDir());
+		if (running && !serviceState().running) {
+			fail(`Clopen is already running (${running.localUrl}).`, 1, 'Stop it first — the service starts its own.');
+		}
+		const env: Record<string, string> = {};
+		for (const key of SERVICE_ENV_KEYS) {
+			const value = process.env[key]?.trim();
+			if (value) env[key] = value;
+		}
+		if (options.port) env.CLOPEN_PORT = String(options.port);
+		if (options.host) env.CLOPEN_HOST = options.host;
+		if (options.tunnel) env.CLOPEN_TUNNEL = '1';
+		if (options.debug) env.CLOPEN_DEBUG = 'true';
+		startSpinner('Installing the service...');
+		const notes = installService({ user: options.user, env });
+		stopSpinner();
+		for (const line of notes) console.log(`${green('✓')} ${line}`);
+		console.log(`  Logs: ${cyan('clopen logs')}   Remove: ${cyan('clopen service uninstall')}`);
+	} catch (error) {
+		if (error instanceof ServiceError) fail(error.message);
+		throw error;
+	}
+}
+
 async function cmdRecover() {
 	console.log(`${cyan('Clopen')} v${getVersion()} — Recover access\n`);
 	quietBackend();
 	const { initializeDatabase } = await import('../backend/database/index');
-	const { createRecoveryCode } = await import('../backend/auth/auth-service');
+	const { createRecoveryCode, needsSetup } = await import('../backend/auth/auth-service');
 	const { recoveryLines, noLoginLines } = await import('../backend/auth/recovery');
 	const { getAuthMode } = await import('../backend/settings/system-settings');
 
@@ -423,6 +545,13 @@ async function cmdRecover() {
 	const running = readRuntimeInfo(dataDir());
 	const port = running?.port ?? (process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_PORT);
 
+	// Nothing to recover yet. The setup code lives only in the running server,
+	// which printed it — and the launcher kept that output.
+	if (needsSetup()) {
+		console.log(`Clopen isn't set up yet. Open http://localhost:${port} on this computer — no code needed.`);
+		console.log(`  From another device, use the setup code the server printed: ${cyan('clopen logs')}`);
+		return;
+	}
 	if (getAuthMode() === 'none') {
 		for (const line of noLoginLines(port)) console.log(line);
 		return;
@@ -635,6 +764,12 @@ async function main() {
 				return await cmdOpen();
 			case 'logs':
 				return await cmdLogs(options);
+			case 'doctor':
+				return await cmdDoctor(options);
+			case 'service':
+				await cmdService(options);
+				process.exit(0);
+			// eslint-disable-next-line no-fallthrough
 			case 'update':
 				await cmdUpdate(options);
 				process.exit(0);

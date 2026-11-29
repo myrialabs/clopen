@@ -24,7 +24,7 @@ import { getCleanSpawnEnv } from '$backend/utils/env';
 import { refreshProcessPath } from '$backend/utils/path-enrich';
 import { ensureCurlAvailable } from '$backend/utils/static-curl';
 import type { Recipe, ToolId } from './install-recipes';
-import { knownStackEnginePackages, resolveRecipe } from './install-recipes';
+import { chromeLinuxLibrariesCommand, getChromeExecutablePath, knownStackEnginePackages, missingChromeLibraries, removeIncompleteChromeBuilds, resolveRecipe } from './install-recipes';
 import { ensureStackProject, staleStackDependencies, sweepOrphanedModules } from './stack-project';
 import { invalidateEngineCliCache } from './engine-cli';
 
@@ -281,6 +281,11 @@ async function runInstall(session: Session, env: Record<string, string>): Promis
 	// make sure it exists as a minimal bun project before `bun add` runs.
 	ensureRecipeCwd(recipe);
 
+	if (recipe.tool === 'chrome') {
+		const removed = removeIncompleteChromeBuilds();
+		if (removed.length > 0) emitStream(session, 'stdout', `» Removed an unfinished Chrome download: ${removed.join(', ')}\n`);
+	}
+
 	debug.log('path', `[install:${session.id}] Spawning: ${spawnArgs.join(' ')}${recipe.cwd ? ` (cwd: ${recipe.cwd})` : ''}`);
 
 	try {
@@ -305,8 +310,29 @@ async function runInstall(session: Session, env: Record<string, string>): Promis
 		if (hint) emitStream(session, 'stderr', hint + '\n');
 	} else if (recipe.cwd && session.status === 'running') {
 		await pruneStackDependencies(session, recipe.cwd, env);
+	} else if (recipe.tool === 'chrome' && session.status === 'running' && !(await chromeCanRun(session))) {
+		finalizeSession(session, 'failed', exitCode);
+		return;
 	}
 	finalizeSession(session, exitCode === 0 ? 'success' : 'failed', exitCode);
+}
+
+/**
+ * A downloaded Chrome that can't start is not an install. On Linux it links
+ * to system libraries a minimal server lacks; say which, and how to add them.
+ */
+async function chromeCanRun(session: Session): Promise<boolean> {
+	const executable = getChromeExecutablePath();
+	if (!executable) return true;
+	const missing = await missingChromeLibraries(executable);
+	if (missing.length === 0) return true;
+	emitStream(session, 'stderr', [
+		'',
+		`⚠ Chrome is downloaded, but this system lacks libraries it needs: ${missing.join(', ')}`,
+		`  Add them, then install again: ${chromeLinuxLibrariesCommand()}`,
+		''
+	].join('\n'));
+	return false;
 }
 
 /**

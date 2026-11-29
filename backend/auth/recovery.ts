@@ -78,9 +78,14 @@ export function startupNotices(port: number): string[] {
  * this the first visit would have nowhere to go. Prints the address, and on a
  * fresh install the setup link with the code already in it.
  */
-export async function startRequestedTunnel(port: number, start: () => Promise<{ origin: string; source: string }>): Promise<string[]> {
+/** `clopen --tunnel` / `CLOPEN_TUNNEL=1` is set. */
+export function tunnelRequested(): boolean {
 	const value = process.env.CLOPEN_TUNNEL?.trim().toLowerCase();
-	if (!value || value === '0' || value === 'false' || value === 'no') return [];
+	return Boolean(value) && value !== '0' && value !== 'false' && value !== 'no';
+}
+
+export async function startRequestedTunnel(port: number, start: () => Promise<{ origin: string; source: string }>): Promise<string[]> {
+	if (!tunnelRequested()) return [];
 	try {
 		const found = await start();
 		const url = found.origin.replace(/\/+$/, '');

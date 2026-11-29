@@ -77,6 +77,7 @@
 	import { debug } from '$shared/utils/logger';
 	import type { ProjectResourceEntry } from './device-types';
 	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import HealthChecks from './HealthChecks.svelte';
 
 	// Single 3s refresh heartbeat for the whole panel: device cards and the
 	// per-project usage list update together. Cheap per tick — both endpoints
@@ -223,7 +224,7 @@
 	// --- Tabs ---
 	// The device cards and the project list answer different questions and
 	// together run to a page of scrolling, so only one is mounted at a time.
-	type Tab = 'device' | 'projects';
+	type Tab = 'device' | 'projects' | 'health';
 	let activeTab = $state<Tab>('device');
 
 	function selectTab(tab: Tab) {
@@ -241,6 +242,8 @@
 	// running, so slow responses can never pile up. The keyed list + untouched
 	// search input mean no scroll or focus jumps.
 	async function refreshActive() {
+		// Health runs its checks once when opened: they reach the network.
+		if (activeTab === 'health') return;
 		await (activeTab === 'device' ? fetchInfo() : fetchOverview());
 	}
 
@@ -373,6 +376,17 @@
 			onclick={() => selectTab('projects')}
 		>
 			Project Usage
+		</button>
+		<button
+			type="button"
+			aria-pressed={activeTab === 'health'}
+			class="px-3.5 py-1.5 text-sm font-semibold rounded-md transition-colors cursor-pointer
+				{activeTab === 'health'
+				? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
+				: 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}"
+			onclick={() => selectTab('health')}
+		>
+			Health
 		</button>
 	</div>
 
@@ -677,6 +691,9 @@
 			</div>
 		</div>
 	{/if}
+
+	{:else if activeTab === 'health'}
+	<HealthChecks />
 
 	{:else}
 	<!-- Per-project usage: the same figures Project Info reports, for every
