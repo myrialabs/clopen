@@ -12,6 +12,19 @@ import { findAvailablePort, waitForPortFree } from '../backend/utils/port-utils'
 import { readRestartIntent } from '../shared/utils/restart-intent';
 import { SUPERVISOR_PID_ENV } from '../shared/utils/supervisor-protocol';
 
+// The server this script starts is `Bun.main` for every git it runs, so git's
+// credential/askpass helpers come back through here (see backend/index.ts).
+// Answer them before resolving a port: with the server already listening, the
+// port fallback below prints "Port … in use" to stdout, which git reads as a
+// credential line and rejects, failing every HTTPS push, pull and fetch. A
+// restart intent left by the server would also make the helper wait for a
+// port it never binds.
+{
+	const { runGitHelper } = await import('../backend/git/identity/cli');
+	const helperExit = await runGitHelper(process.argv.slice(2));
+	if (helperExit !== null) process.exit(helperExit);
+}
+
 const desiredPort = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : 9141;
 
 // Restarted from the UI: come back on the exact port the open tabs are
