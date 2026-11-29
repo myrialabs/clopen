@@ -99,7 +99,7 @@ import { getAuthMode } from './settings/system-settings';
 import { authQueries } from './database/queries';
 import { authRateLimiter } from './auth';
 import { touchSession } from './auth/auth-service';
-import { startupNotices, startRequestedTunnel } from './auth/recovery';
+import { startupNotices, startRequestedTunnel, tunnelRequested } from './auth/recovery';
 import { resolvePublicOrigin } from './tunnel/public-origin';
 import { sessionCleanupScheduler } from './auth/session-cleanup';
 import { portMonitor } from './ports/monitor';
@@ -409,12 +409,7 @@ async function startServer() {
 	}
 
 	// Start listening after database is ready
-	app.listen({
-		port: PORT,
-		// "Every address" means IPv6 as well: `::` is dual-stack, `0.0.0.0` is
-		// IPv4 only and leaves an IPv6-only server unreachable.
-		hostname: HOST === '0.0.0.0' ? '::' : HOST
-	}, () => {
+	const onListening = () => {
 		// Back on the port a restart from the UI asked for; that restart is done.
 		clearRestartIntent(SERVER_ENV.DATA_DIR, supervisorPid());
 		// What `clopen status`/`open`/`update`, the launcher and a second
@@ -428,6 +423,7 @@ async function startServer() {
 				version: RUNNING_VERSION,
 				localUrl: `http://localhost:${isDevelopment ? SERVER_ENV.PORT_FRONTEND : PORT}`,
 				publicUrl: null,
+				tunnelRequested: tunnelRequested(),
 				installMethod: detectInstallMethod(),
 				launcherFingerprint: process.env[LAUNCHER_FINGERPRINT_ENV] || null,
 				startedAt: new Date().toISOString()
@@ -466,7 +462,25 @@ async function startServer() {
 		// webhook makes the platform deliver to it right away, and a tunnel
 		// started for it forwards to this port.
 		void startChatApps();
-	});
+	};
+
+	// "Every address" means IPv6 as well: `::` is dual-stack, `0.0.0.0` is
+	// IPv4 only and leaves an IPv6-only server unreachable. A kernel without
+	// IPv6 at all refuses `::`; there IPv4 is every address there is.
+	if (HOST === '0.0.0.0') {
+		try {
+			app.listen({ port: PORT, hostname: '::' }, onListening);
+		} catch (error) {
+			debug.warn('server', 'IPv6 is not available here; listening on IPv4 only:', error);
+			app.listen({ port: PORT, hostname: '0.0.0.0' }, onListening);
+		}
+	} else {
+		// `localhost` resolves to [::1] alone on macOS and on many Linux
+		// servers, where a proxy, a health check or a tunnel pointed at
+		// 127.0.0.1 — the usual way to write it — then finds nothing. Browsers
+		// opening http://localhost fall back to 127.0.0.1 at once.
+		app.listen({ port: PORT, hostname: HOST === 'localhost' ? '127.0.0.1' : HOST }, onListening);
+	}
 }
 
 /** The version these files are, read once (an update replaces them under a running server). */

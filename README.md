@@ -111,7 +111,9 @@ Starts the server on `http://localhost:9141`. Run it again while it runs and it 
 | `clopen status` | Is it running, and where (`--json` for scripts) |
 | `clopen open` | Open it in the browser |
 | `clopen logs` | Show the server log (`-f` to follow) |
+| `clopen doctor` | Check the setup and say what to fix (`--json` for scripts) |
 | `clopen update` | Install the latest version and restart (`--check` to only check) |
+| `clopen service install` | Keep Clopen running and start it with the machine (`uninstall`, `status`) |
 | `clopen recover` | Can't sign in? Get a one-time sign-in link |
 | `clopen reset` | Delete all of Clopen's data (`--yes` to skip the question) |
 
@@ -137,6 +139,22 @@ clopen recover
 ```
 
 This signs every device out and prints a one-time link that lets you choose a new password. Can't run commands on your server (Docker, a hosting panel)? Set `CLOPEN_RECOVERY=1` in its environment and restart — the link appears in the logs.
+
+### Run It Anywhere
+
+On a Linux server, one command installs Clopen, keeps it running and gives you an https link to set it up:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/myrialabs/clopen/main/install.sh | sudo bash
+```
+
+With Docker (also Dokploy, Coolify, Portainer):
+
+```bash
+docker run -d --name clopen -p 9141:9141 -v clopen_data:/data ghcr.io/myrialabs/clopen
+```
+
+Domains, hosting platforms, Kubernetes and your own proxy: **[docs/deploy.md](docs/deploy.md)**.
 
 ---
 
@@ -176,6 +194,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [DECISIONS.md](DECISIO
 ---
 
 ## Troubleshooting
+
+```bash
+clopen doctor
+```
+
+Checks the setup — port, https, proxy, disk, memory, Chrome — and says what to fix for each. Also at **Settings → Machine → Health**.
 
 ### Port 9141 Already in Use
 

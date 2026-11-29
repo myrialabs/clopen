@@ -1,36 +1,26 @@
+# Clopen with Docker Compose — also what Dokploy, Coolify and Portainer use.
+#
+#   docker compose up -d
+#   docker compose logs clopen     ← the setup link is printed here
+#
+# Open it over https (a domain on your platform, or CLOPEN_TUNNEL=1 below) or
+# at http://localhost:9141 on this machine. Guide: docs/deploy.md
+
 services:
   clopen:
-    build:
-      context: .
-      dockerfile_inline: |
-        FROM oven/bun:latest
-        USER root
-        RUN apt-get update && apt-get install -y --no-install-recommends \
-            git \
-            curl \
-            ca-certificates \
-            && curl -fsSL -o /tmp/google-chrome-stable.deb \
-                https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb \
-            && apt-get install -y /tmp/google-chrome-stable.deb \
-            && rm -f /tmp/google-chrome-stable.deb \
-            && curl -fsSL -o /usr/local/bin/cloudflared \
-                https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
-            && chmod +x /usr/local/bin/cloudflared \
-            && rm -rf /var/lib/apt/lists/*
-        RUN curl -fsSL https://claude.ai/install.sh | bash
-        ENV PATH="/root/.claude/local:$PATH"
-        RUN curl -fsSL https://opencode.ai/install | bash
-        RUN bun add -g @myrialabs/clopen
-        EXPOSE 9141
-        CMD ["clopen", "--host", "0.0.0.0"]
+    image: ghcr.io/myrialabs/clopen:latest
     restart: unless-stopped
     ports:
-      - "${PORT:-9141}:9141"
+      - "${CLOPEN_PORT:-9141}:9141"
     volumes:
-      - clopen_data:/root/.clopen
-      - ${PROJECTS_DIR:-./projects}:/root/projects
+      # Everything: data, sign-ins, projects and Clopen's own updates.
+      - clopen_data:/data
+      # Projects from this machine too (they appear at /projects):
+      # - ./projects:/projects
     environment:
-      - NODE_ENV=production
+      # A free https address for a server with no domain (it changes on restart).
+      - CLOPEN_TUNNEL=${CLOPEN_TUNNEL:-0}
 
 volumes:
+  # The same name as before: an older setup's data moves over by itself.
   clopen_data:

@@ -31,6 +31,8 @@ export interface RuntimeInfo {
 	localUrl: string;
 	/** A public https address, when one is known (configured, or `--tunnel`). */
 	publicUrl: string | null;
+	/** `--tunnel` was asked for — so a missing publicUrl means it is still opening. */
+	tunnelRequested?: boolean;
 	/** How this Clopen was installed — decides how it updates (backend/update/install-method.ts). */
 	installMethod: string;
 	/** The launcher it runs under (launcher-fingerprint.ts) — `clopen update` restarts it only when that is unchanged. */

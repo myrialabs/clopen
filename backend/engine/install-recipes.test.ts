@@ -28,7 +28,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EngineType } from '$shared/types/unified';
-import { ENGINE_PACKAGES, engineInstallArgs, knownStackEnginePackages, pruneStaleChromeBuilds, resolveClopenChromePath, type ToolId } from './install-recipes';
+import { ENGINE_PACKAGES, engineInstallArgs, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
 import { getClopenDir } from '$backend/utils/paths';
 import { ENGINE_SDK, TOOL_FOR_ENGINE } from './engine-setup';
 import { getRequiredSdkVersion } from './sdk-loader';
@@ -295,5 +295,32 @@ describe('managed Chrome builds', () => {
 		} finally {
 			rmSync(cacheDir, { recursive: true, force: true });
 		}
+	});
+
+	test('an interrupted download is cleared, so the next install downloads again', () => {
+		rmSync(cacheDir, { recursive: true, force: true });
+		try {
+			const finished = fakeBuild('141.0.7390.54');
+			// What a failed unzip leaves: the build folder, no browser in it.
+			const partial = join(cacheDir, `${process.platform === 'win32' ? 'win64' : process.platform === 'darwin' ? 'mac_arm' : 'linux'}-142.0.7444.0`);
+			mkdirSync(join(partial, 'chrome-linux64'), { recursive: true });
+
+			expect(removeIncompleteChromeBuilds()).toEqual([partial.slice(cacheDir.length + 1)]);
+			expect(existsSync(partial)).toBe(false);
+			expect(existsSync(finished)).toBe(true);
+		} finally {
+			rmSync(cacheDir, { recursive: true, force: true });
+		}
+	});
+
+	test('the Chrome download runs the @puppeteer/browsers that came with Clopen', async () => {
+		const recipe = await resolveRecipe('chrome');
+		// As root on x64 Linux, Google Chrome comes from the package manager instead.
+		if (!recipe.command?.join(' ').includes('main-cli.js') && recipe.shell) return;
+		const pinned = (JSON.parse(readFileSync(require.resolve('@puppeteer/browsers/package.json'), 'utf8')) as { version: string }).version;
+		const command = recipe.command!.join(' ');
+		expect(command).toContain(join('@puppeteer', 'browsers', 'lib', 'cjs', 'main-cli.js'));
+		expect(command).not.toContain('bun x');
+		expect(recipe.displayCommand).toContain(`@puppeteer/browsers@${pinned}`);
 	});
 });

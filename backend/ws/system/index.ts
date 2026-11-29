@@ -11,10 +11,12 @@ import { createRouter } from '$shared/utils/ws-server';
 import { t } from 'elysia';
 import { operationsHandler } from './operations';
 import { deviceInfoHandler } from './device-info';
+import { doctorHandler } from './doctor';
 
 export const systemRouter = createRouter()
 	.merge(operationsHandler)
 	.merge(deviceInfoHandler)
+	.merge(doctorHandler)
 	// Declare system:update-completed event (broadcast after successful package update)
 	.emit('system:update-completed', t.Object({
 		fromVersion: t.String(),
