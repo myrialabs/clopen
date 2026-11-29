@@ -110,6 +110,15 @@ export function cleanupProjectSessions(projectId: string): number {
 	return killed;
 }
 
+/** Shells still running anywhere — what a server restart would end. */
+export function countLiveSessions(): number {
+	let count = 0;
+	for (const namespace of knownNamespaces) {
+		count += ptyKitManager.list(namespace).filter((session) => session.status === 'active').length;
+	}
+	return count;
+}
+
 /**
  * Shells still running in a project's main tree. Worktrees are left out: they
  * live in their own folders, which a rename of the project folder never moves.

@@ -73,7 +73,7 @@
     "lint:fix": "eslint . --fix",
     "test": "bun test --isolate",
     "generate-icons": "bun scripts/generate-icons.ts",
-    "prepublishOnly": "bun run build"
+    "prepublishOnly": "bun run build && bun scripts/stamp-launcher-fingerprint.ts"
   },
   "devDependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.296",

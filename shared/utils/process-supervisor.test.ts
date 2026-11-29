@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { elapsedSeconds, supervise } from './process-supervisor';
+import { RESTART_EXIT_CODE } from './supervisor-protocol';
 
 const posix = process.platform !== 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'clopen-supervisor-'));
@@ -148,7 +149,7 @@ describe.if(posix)('supervise', () => {
 		const child = join(dir, 'watching-child.ts');
 		writeFileSync(
 			child,
-			`import { watchSupervisor } from ${JSON.stringify(join(import.meta.dir, 'process-supervisor.ts'))};
+			`import { watchSupervisor } from ${JSON.stringify(join(import.meta.dir, 'supervised-child.ts'))};
 			watchSupervisor(() => { require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'gone'); process.exit(0); }, 100);
 			console.log('watching'); setInterval(() => {}, 1000);`
 		);
@@ -164,6 +165,22 @@ describe.if(posix)('supervise', () => {
 		proc.kill('SIGKILL'); // gone without stopping anything
 		await waitFor(() => existsSync(marker), 5000);
 		expect(readFileSync(marker, 'utf8')).toBe('gone');
+	});
+
+	test('a child that asks for a restart comes back at once, undiagnosed and off the crash budget', async () => {
+		const counter = join(dir, 'restart-count');
+		writeFileSync(counter, '');
+		const logs: string[] = [];
+		const reportFile = join(dir, 'restart-report.log');
+		// Asks for a restart three times, then stays up: more than maxRestarts
+		// allows for crashes, and with a restart delay far longer than the test.
+		const script = `echo x >> ${counter}; [ $(wc -l < ${counter}) -le 3 ] && exit ${RESTART_EXIT_CODE}; sleep 30`;
+		const s = supervise({ name: 'server', cmd: ['sh', '-c', script], log: (line) => logs.push(line), reportFile, restartDelayMs: 60_000, maxRestarts: 1 });
+
+		await waitFor(() => readFileSync(counter, 'utf8').split('\n').filter(Boolean).length === 4);
+		expect(logs.filter((line) => line.includes('restarting on request'))).toHaveLength(3);
+		expect(existsSync(reportFile)).toBe(false);
+		await s.stop();
 	});
 
 	test('gives up on a child that keeps dying', async () => {

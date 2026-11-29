@@ -187,82 +187,75 @@ function rebuildGitIdentities(db: DatabaseConnection): void {
 export const up = (db: DatabaseConnection): void => {
 	debug.log('migration', '📋 Collapsing collaboration into a single owner...');
 
-	db.exec('BEGIN');
-	try {
-		const ownerId = pickOwner(db);
-		if (ownerId) {
-			const removed = removeOtherUsers(db, ownerId);
-			if (removed.length > 0) debug.log('migration', `Removed ${removed.length} non-owner account(s) and their data`);
-		}
+	// One transaction with its record, opened by the migration runner.
+	const ownerId = pickOwner(db);
+	if (ownerId) {
+		const removed = removeOtherUsers(db, ownerId);
+		if (removed.length > 0) debug.log('migration', `Removed ${removed.length} non-owner account(s) and their data`);
+	}
 
-		// Invites only ever created members.
-		db.exec('DROP TABLE IF EXISTS invite_tokens');
+	// Invites only ever created members.
+	db.exec('DROP TABLE IF EXISTS invite_tokens');
 
-		db.exec('ALTER TABLE users DROP COLUMN role');
+	db.exec('ALTER TABLE users DROP COLUMN role');
 
-		// Projects in the workspace list, with their saved workspace state. A
-		// project absent from here was "removed" (kept so its chats can be
-		// restored by adding the same folder again).
-		db.exec(`
-			CREATE TABLE workspace_projects (
-				project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
-				joined_at TEXT NOT NULL,
-				current_session_id TEXT,
-				files_panel_state TEXT,
-				workspace_state TEXT
-			)
-		`);
-		if (ownerId) {
-			db.prepare(`
-				INSERT OR IGNORE INTO workspace_projects (project_id, joined_at, current_session_id, files_panel_state, workspace_state)
-				SELECT project_id, joined_at, current_session_id, files_panel_state, workspace_state
-				FROM user_projects
-				WHERE user_id = ? AND project_id IN (SELECT id FROM projects)
-			`).run(ownerId);
-		}
-		db.exec('DROP TABLE user_projects');
+	// Projects in the workspace list, with their saved workspace state. A
+	// project absent from here was "removed" (kept so its chats can be
+	// restored by adding the same folder again).
+	db.exec(`
+		CREATE TABLE workspace_projects (
+			project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+			joined_at TEXT NOT NULL,
+			current_session_id TEXT,
+			files_panel_state TEXT,
+			workspace_state TEXT
+		)
+	`);
+	if (ownerId) {
+		db.prepare(`
+			INSERT OR IGNORE INTO workspace_projects (project_id, joined_at, current_session_id, files_panel_state, workspace_state)
+			SELECT project_id, joined_at, current_session_id, files_panel_state, workspace_state
+			FROM user_projects
+			WHERE user_id = ? AND project_id IN (SELECT id FROM projects)
+		`).run(ownerId);
+	}
+	db.exec('DROP TABLE user_projects');
 
-		db.exec(`
-			CREATE TABLE unread_sessions (
-				session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
-				project_id TEXT NOT NULL,
-				marked_at TEXT NOT NULL
-			)
-		`);
-		db.exec('CREATE INDEX idx_unread_sessions_project ON unread_sessions(project_id)');
-		db.exec(`
-			INSERT OR IGNORE INTO unread_sessions (session_id, project_id, marked_at)
-			SELECT session_id, project_id, MAX(marked_at) FROM user_unread_sessions
-			WHERE session_id IN (SELECT id FROM chat_sessions)
-			GROUP BY session_id
-		`);
-		db.exec('DROP TABLE user_unread_sessions');
+	db.exec(`
+		CREATE TABLE unread_sessions (
+			session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+			project_id TEXT NOT NULL,
+			marked_at TEXT NOT NULL
+		)
+	`);
+	db.exec('CREATE INDEX idx_unread_sessions_project ON unread_sessions(project_id)');
+	db.exec(`
+		INSERT OR IGNORE INTO unread_sessions (session_id, project_id, marked_at)
+		SELECT session_id, project_id, MAX(marked_at) FROM user_unread_sessions
+		WHERE session_id IN (SELECT id FROM chat_sessions)
+		GROUP BY session_id
+	`);
+	db.exec('DROP TABLE user_unread_sessions');
 
-		// One Home for the install.
-		db.exec('DROP INDEX IF EXISTS idx_projects_home_owner');
-		db.exec('ALTER TABLE projects DROP COLUMN owner_user_id');
-		db.exec(`CREATE UNIQUE INDEX idx_projects_single_home ON projects (kind) WHERE kind = 'home'`);
+	// One Home for the install.
+	db.exec('DROP INDEX IF EXISTS idx_projects_home_owner');
+	db.exec('ALTER TABLE projects DROP COLUMN owner_user_id');
+	db.exec(`CREATE UNIQUE INDEX idx_projects_single_home ON projects (kind) WHERE kind = 'home'`);
 
-		db.exec('DROP INDEX IF EXISTS idx_db_client_conn_owner');
-		db.exec('ALTER TABLE db_client_connections DROP COLUMN owner_user_id');
-		db.exec('DROP INDEX IF EXISTS idx_ssh_conn_owner');
-		db.exec('ALTER TABLE ssh_connections DROP COLUMN owner_user_id');
+	db.exec('DROP INDEX IF EXISTS idx_db_client_conn_owner');
+	db.exec('ALTER TABLE db_client_connections DROP COLUMN owner_user_id');
+	db.exec('DROP INDEX IF EXISTS idx_ssh_conn_owner');
+	db.exec('ALTER TABLE ssh_connections DROP COLUMN owner_user_id');
 
-		if (hasColumn(db, 'chat_sessions', 'sender_id')) db.exec('ALTER TABLE chat_sessions DROP COLUMN sender_id');
-		if (hasColumn(db, 'chat_sessions', 'sender_name')) db.exec('ALTER TABLE chat_sessions DROP COLUMN sender_name');
+	if (hasColumn(db, 'chat_sessions', 'sender_id')) db.exec('ALTER TABLE chat_sessions DROP COLUMN sender_id');
+	if (hasColumn(db, 'chat_sessions', 'sender_name')) db.exec('ALTER TABLE chat_sessions DROP COLUMN sender_name');
 
-		rebuildGitIdentities(db);
+	rebuildGitIdentities(db);
 
-		if (tableExists(db, 'channel_links') && hasColumn(db, 'channel_links', 'status')) {
-			// Only a member's chat could still be waiting for approval.
-			db.exec(`DELETE FROM channel_links WHERE status != 'approved'`);
-			db.exec('ALTER TABLE channel_links DROP COLUMN status');
-		}
-
-		db.exec('COMMIT');
-	} catch (error) {
-		db.exec('ROLLBACK');
-		throw error;
+	if (tableExists(db, 'channel_links') && hasColumn(db, 'channel_links', 'status')) {
+		// Only a member's chat could still be waiting for approval.
+		db.exec(`DELETE FROM channel_links WHERE status != 'approved'`);
+		db.exec('ALTER TABLE channel_links DROP COLUMN status');
 	}
 
 	debug.log('migration', '✅ Single owner in place');

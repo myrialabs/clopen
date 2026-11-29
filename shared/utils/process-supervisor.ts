@@ -25,6 +25,10 @@
  *   started from a terminal. Run without one — `nohup`, a service, a container
  *   — it is ignored and the server keeps running. Writes to a terminal that is
  *   gone are dropped instead of crashing.
+ * - **Restarted on request, too.** A child that exits with RESTART_EXIT_CODE
+ *   asked to be replaced — the server does this after an update so the new
+ *   code takes over without anyone touching the terminal. It comes back at
+ *   once, is not diagnosed, and does not count towards the crash budget.
  * - **Diagnosed.** Each unrequested exit is logged with its code or signal and
  *   the processes started shortly before it (pid, ppid, pgid, command), to the
  *   console and to `reportFile`, so the next occurrence leaves a trail. The OS
@@ -35,6 +39,7 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { collectDescendants, parentForwardsSignals, signalAll, waitForExit } from './process-tree';
+import { RESTART_EXIT_CODE, SUPERVISOR_PID_ENV } from './supervisor-protocol';
 
 type Subprocess = ReturnType<typeof Bun.spawn>;
 
@@ -69,28 +74,6 @@ export interface Supervisor {
 
 const IS_WINDOWS = process.platform === 'win32';
 
-/** Tells a supervised child which process supervises it. */
-export const SUPERVISOR_PID_ENV = 'CLOPEN_SUPERVISOR_PID';
-
-/**
- * In a supervised child: run `onGone` once the supervisor that started it is
- * gone (its parent pid changes), so the child does not outlive an ungraceful
- * end of its supervisor. The variable is removed from the environment at once:
- * everything the child starts inherits it — terminal shells included — and a
- * dev server started from one would otherwise watch the wrong supervisor.
- */
-export function watchSupervisor(onGone: () => void, pollMs = 1000): void {
-	const supervisorPid = Number(process.env[SUPERVISOR_PID_ENV]);
-	delete process.env[SUPERVISOR_PID_ENV];
-	if (!(supervisorPid > 0) || process.ppid !== supervisorPid) return;
-	const timer = setInterval(() => {
-		if (process.ppid === supervisorPid) return;
-		clearInterval(timer);
-		onGone();
-	}, pollMs);
-	timer.unref?.();
-}
-
 /** Run `options.cmd` under supervision until it is stopped. */
 export function supervise(options: SupervisedProcessOptions): Supervisor {
 	const log = options.log ?? ((line: string) => console.error(line));
@@ -109,7 +92,7 @@ export function supervise(options: SupervisedProcessOptions): Supervisor {
 		child = Bun.spawn(options.cmd, {
 			cwd: options.cwd,
 			// The child stops itself if this supervisor disappears without stopping
-			// it (see watchSupervisor) — killed outright, a terminal runner's own
+			// it (see supervised-child.ts) — killed outright, a terminal runner's own
 			// SIGKILL — instead of running on, unowned, holding its port.
 			env: { ...(options.env ?? process.env), [SUPERVISOR_PID_ENV]: String(process.pid) } as Record<string, string>,
 			stdin: 'ignore',
@@ -134,6 +117,12 @@ export function supervise(options: SupervisedProcessOptions): Supervisor {
 					await waitForExit(survivors, 2000);
 				}
 				resolveDone(code ?? (signal ? 1 : 0));
+				return;
+			}
+
+			if (code === RESTART_EXIT_CODE && !signal) {
+				log(`[${options.name}] restarting on request…`);
+				spawnChild();
 				return;
 			}
 
