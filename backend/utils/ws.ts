@@ -739,6 +739,18 @@ class WSServer {
 		return count;
 	}
 
+	/** Send a WebSocket ping to every live connection (the server heartbeat, backend/index.ts). */
+	pingAll(): void {
+		for (const conn of this.connections.values()) {
+			if (conn.readyState !== 1) continue;
+			try {
+				(conn as unknown as { raw?: { ping?: () => void } }).raw?.ping?.();
+			} catch {
+				// Closing; the close handler cleans up.
+			}
+		}
+	}
+
 	/**
 	 * Invalidate every live connection except those on `keepHash` — the device
 	 * that just turned sign-in on stays signed in, every other one signs in again.

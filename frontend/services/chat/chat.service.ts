@@ -661,13 +661,16 @@ class ChatService {
   }
 
   /**
-   * Send a message using WebSocket
+   * Send a message using WebSocket. Resolves true once the message has been
+   * handed to the server; false when it never left the browser (no project, no
+   * session, an error before sending) — the caller then gives it back to the
+   * composer, so a failed send never loses what was typed.
    */
   async sendMessage(
     message: string,
     options: ChatServiceOptions = {}
-  ): Promise<void> {
-    if ((!message.trim() && !options.attachedFiles?.length) || appState.isLoading) return;
+  ): Promise<boolean> {
+    if ((!message.trim() && !options.attachedFiles?.length) || appState.isLoading) return false;
 
     // Check if project is selected
     if (!projectState.currentProject) {
@@ -677,7 +680,7 @@ class ChatService {
         message: 'Please select a project from the sidebar before sending messages',
         duration: 3000
       });
-      return;
+      return false;
     }
 
     const userMessage = message.trim();
@@ -697,7 +700,7 @@ class ChatService {
           message: 'Failed to create chat session. Please try again.',
           duration: 5000
         });
-        return;
+        return false;
       }
     }
 
@@ -709,7 +712,7 @@ class ChatService {
         message: 'No valid chat session available. Please refresh and try again.',
         duration: 5000
       });
-      return;
+      return false;
     }
 
     // Set loading state for the session being sent to
@@ -731,6 +734,10 @@ class ChatService {
     // wrong insertion positions for new reasoning/text streams.
     this.cleanupStreamEvents();
 
+    // Set once the message is on its way; anything that fails before that
+    // takes the optimistic bubble back out and returns the text to the composer.
+    let sent = false;
+    let optimisticId: string | null = null;
     try {
       // Determine the SDK session ID for the current branch HEAD.
       // After non-linear operations (edit/undo/restore), sessionState.messages
@@ -772,6 +779,7 @@ class ChatService {
         optimisticId: userMsgId,
       };
       (sessionState.messages as FrontendMessage[]).push(optimisticMessage);
+      optimisticId = userMsgId;
       const selectedAccountId = chatModelState.accountId;
       const selectedAccountName = chatModelState.accountName;
 
@@ -780,6 +788,7 @@ class ChatService {
         sessionId: crypto.randomUUID(), // ephemeral session ID for this stream
         ...request
       });
+      sent = true;
 
       // Persist engine/model/account to frontend session state immediately.
       // Backend also saves to DB (for refresh/project-switch restore),
@@ -803,8 +812,18 @@ class ChatService {
         });
       }
 
+      return true;
     } catch (error) {
+      if (!sent) {
+        if (optimisticId) {
+          const index = sessionState.messages.findIndex((m) => (m as OptimisticUserMessage).optimisticId === optimisticId);
+          if (index >= 0) sessionState.messages.splice(index, 1);
+        }
+        this.clearStartPending(targetSessionId);
+        this.setProcessState({ isLoading: false, isWaitingInput: false, isCancelling: false }, targetSessionId);
+      }
       this.handleError(error as Error, options);
+      return sent;
     }
   }
 

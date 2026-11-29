@@ -9,7 +9,7 @@ import { Database } from 'bun:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseConnection } from '$shared/types/database/connection';
-import { MigrationRunner, type Migration } from './migration-runner';
+import { MigrationRunner, NewerDataError, type Migration } from './migration-runner';
 import { migrations } from '../migrations';
 
 /** As production opens it (backend/database/utils/connection.ts). */
@@ -35,6 +35,38 @@ describe('MigrationRunner', () => {
 		const migrationRunner = runner(db, migrations as Migration[]);
 		await migrationRunner.runMigrations();
 		expect(migrationRunner.getPendingMigrations()).toEqual([]);
+	});
+
+	test('refuses data a newer Clopen already migrated, and changes nothing', async () => {
+		const db = freshDb();
+		const newer = runner(db, [
+			{ id: '001', description: 'a', up: (d) => d.exec('CREATE TABLE a (x)'), down: () => {} },
+			{ id: '002', description: 'b', up: (d) => d.exec('CREATE TABLE b (x)'), down: () => {} }
+		]);
+		await newer.runMigrations();
+		const older = runner(db, [
+			{ id: '001', description: 'a', up: (d) => d.exec('CREATE TABLE a (x)'), down: () => {} },
+			{ id: '003', description: 'c', up: (d) => d.exec('CREATE TABLE c (x)'), down: () => {} }
+		]);
+		const error = await older.runMigrations().catch((e: unknown) => e);
+		expect(error).toBeInstanceOf(NewerDataError);
+		expect((error as NewerDataError).migrationIds).toEqual(['002']);
+		expect((error as Error).message).toContain('bun add -g @myrialabs/clopen@latest');
+		expect(tableExists(db, 'c')).toBe(false);
+	});
+
+	test('in development (or when allowed) it carries on past them and runs its own', async () => {
+		const db = freshDb();
+		await runner(db, [
+			{ id: '001', description: 'a', up: (d) => d.exec('CREATE TABLE a (x)'), down: () => {} },
+			{ id: '093', description: 'another branch', up: (d) => d.exec('CREATE TABLE z (x)'), down: () => {} }
+		]).runMigrations();
+		const ours = runner(db, [
+			{ id: '001', description: 'a', up: (d) => d.exec('CREATE TABLE a (x)'), down: () => {} },
+			{ id: '091', description: 'ours', up: (d) => d.exec('CREATE TABLE ours (x)'), down: () => {} }
+		]);
+		await ours.runMigrations({ newerData: 'warn' });
+		expect(tableExists(db, 'ours')).toBe(true);
 	});
 
 	test('a migration that fails halfway leaves nothing behind, and runs again next time', async () => {

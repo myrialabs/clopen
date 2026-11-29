@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { elapsedSeconds, supervise } from './process-supervisor';
-import { RESTART_EXIT_CODE } from './supervisor-protocol';
+import { FATAL_EXIT_CODE, RESTART_EXIT_CODE } from './supervisor-protocol';
 
 const posix = process.platform !== 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'clopen-supervisor-'));
@@ -181,6 +181,16 @@ describe.if(posix)('supervise', () => {
 		expect(logs.filter((line) => line.includes('restarting on request'))).toHaveLength(3);
 		expect(existsSync(reportFile)).toBe(false);
 		await s.stop();
+	});
+
+	test('stops at once, without a report, when the child cannot start as configured', async () => {
+		const counter = join(dir, 'fatal-count');
+		writeFileSync(counter, '');
+		const reportFile = join(dir, 'fatal-report.log');
+		const s = supervise({ name: 'server', cmd: ['sh', '-c', `echo x >> ${counter}; exit ${FATAL_EXIT_CODE}`], log: () => {}, reportFile, restartDelayMs: 10 });
+		expect(await s.done).toBe(FATAL_EXIT_CODE);
+		expect(readFileSync(counter, 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+		expect(existsSync(reportFile)).toBe(false);
 	});
 
 	test('gives up on a child that keeps dying', async () => {

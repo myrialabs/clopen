@@ -95,13 +95,7 @@ bun add -g @myrialabs/clopen
 clopen update
 ```
 
-Or manually via Bun:
-
-```bash
-bun add -g @myrialabs/clopen
-```
-
-You can also update from the **Settings → Maintenance → Updates** section in the web UI.
+It installs the latest version and restarts a running Clopen onto it. You can also update from **Settings → Updates** in the web UI.
 
 ### Usage
 
@@ -109,7 +103,17 @@ You can also update from the **Settings → Maintenance → Updates** section in
 clopen
 ```
 
-Starts the server on `http://localhost:9141`.
+Starts the server on `http://localhost:9141`. Run it again while it runs and it tells you where it is.
+
+| Command | What it does |
+| --- | --- |
+| `clopen` | Start Clopen (`--open` to open the browser, `--port`, `--host`, `--data-dir`, `--tunnel`, `--debug`) |
+| `clopen status` | Is it running, and where (`--json` for scripts) |
+| `clopen open` | Open it in the browser |
+| `clopen logs` | Show the server log (`-f` to follow) |
+| `clopen update` | Install the latest version and restart (`--check` to only check) |
+| `clopen recover` | Can't sign in? Get a one-time sign-in link |
+| `clopen reset` | Delete all of Clopen's data (`--yes` to skip the question) |
 
 ### First-Time Setup
 

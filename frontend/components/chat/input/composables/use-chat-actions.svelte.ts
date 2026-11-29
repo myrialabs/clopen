@@ -15,6 +15,10 @@ interface ChatActionsParams {
 	getAttachedFiles: () => FileAttachment[];
 	isProcessingFiles: () => boolean;
 	clearAllAttachments: () => void;
+	takeAttachments: () => FileAttachment[];
+	restoreAttachments: (files: FileAttachment[]) => void;
+	releaseAttachments: (files: FileAttachment[]) => void;
+	getMessageText: () => string;
 	setMessageText: (text: string) => void;
 	adjustTextareaHeight: () => void;
 	focusTextarea: () => void;
@@ -69,12 +73,31 @@ export function useChatActions(params: ChatActionsParams) {
 	async function sendNow(text: string, files: FileAttachment[]) {
 		// Initialize sound notifications on first user interaction (browser policy requirement)
 		soundNotification.initialize();
-		resetComposer();
+		// The composer empties at once, but nothing is thrown away until the
+		// message has reached the server: a send that fails before then (no
+		// project, no session, an error in the browser) puts it all back.
+		const taken = params.takeAttachments();
+		params.clearDraft();
+		params.setMessageText('');
+		params.adjustTextareaHeight();
+		params.focusTextarea();
 
 		const attachedFiles = toWireAttachments(files);
-		await chatService.sendMessage(text, {
-			attachedFiles: attachedFiles.length > 0 ? attachedFiles : undefined
-		});
+		let sent = false;
+		try {
+			sent = await chatService.sendMessage(text, {
+				attachedFiles: attachedFiles.length > 0 ? attachedFiles : undefined
+			});
+		} finally {
+			if (sent) {
+				params.releaseAttachments(taken);
+			} else {
+				// Only into an empty box: what the user started typing meanwhile wins.
+				if (!params.getMessageText().trim()) params.setMessageText(text);
+				params.restoreAttachments(taken);
+				params.adjustTextareaHeight();
+			}
+		}
 	}
 
 	function queue(text: string, files: FileAttachment[]) {

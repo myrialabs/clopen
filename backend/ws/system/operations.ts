@@ -11,7 +11,6 @@
 import { t } from 'elysia';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
-import fs from 'node:fs/promises';
 import { createRouter } from '$shared/utils/ws-server';
 import { closeDatabase, initializeDatabase } from '../../database';
 import { debug } from '$shared/utils/logger';
@@ -22,6 +21,8 @@ import { bootstrapAfterDbInit } from '$backend/bootstrap';
 import { fetchReleaseNotes } from '$backend/update/release-notes';
 import { fetchLatestManifest } from '$backend/update/registry';
 import { getRestartReadiness, isInstalling, requestRestart, setInstalling } from '$backend/update/restart';
+import { inContainer, updateEnv, updateInstallBlocker } from '$backend/update/install-method';
+import { emptyDirectory } from '$backend/utils/empty-dir';
 import { isNewerVersion } from '$shared/utils/semver';
 
 /** In-memory flag: set after successful update, cleared on server restart */
@@ -57,9 +58,12 @@ const INSTALL_TIMEOUT_MS = 10 * 60_000;
 async function installLatest(): Promise<{ success: boolean; output: string; newVersion: string }> {
 	debug.log('server', 'Running package update...');
 
+	// Into the folder this Clopen runs from (install-method.ts), whatever the
+	// service's environment says the global folder is.
 	const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], {
 		stdout: 'pipe',
-		stderr: 'pipe'
+		stderr: 'pipe',
+		env: updateEnv()
 	});
 	// A registry that stops answering would otherwise hold the install — and
 	// with it every restart, which waits for installs to finish — forever.
@@ -108,6 +112,25 @@ async function installLatest(): Promise<{ success: boolean; output: string; newV
 	return { success: true, output, newVersion };
 }
 
+/**
+ * Restart onto the version installed on disk, telling every tab first so it
+ * waits instead of reporting a lost connection. Used by Restart now in the UI
+ * and by `clopen update` (SIGUSR2, backend/index.ts). Throws when it can't.
+ */
+export async function restartOntoInstalled(): Promise<void> {
+	// Exiting mid-install would leave a half-written package to start from.
+	if (isInstalling()) throw new Error('An update is being installed; restart once it has finished');
+	const readiness = await getRestartReadiness('installed');
+	if (!readiness.available) {
+		throw new Error(`Restart is not available here (${readiness.blocker})`);
+	}
+	debug.log('server', 'Restarting onto the installed version...');
+	// Scheduled first: it throws if this process cannot restart, and then
+	// no tab may be told to wait for a restart that is not coming.
+	requestRestart();
+	ws.emit.global('system:restarting', { toVersion: readVersionFromDisk(), tunnelHosts: readiness.tunnelHosts });
+}
+
 const restartReadinessSchema = t.Object({
 	available: t.Boolean(),
 	blocker: t.Optional(t.Union([
@@ -135,7 +158,11 @@ export const operationsHandler = createRouter()
 			pendingUpdate: t.Optional(t.Object({
 				fromVersion: t.String(),
 				toVersion: t.String()
-			}))
+			})),
+			/** Why an update can't be installed from here (a source checkout, a read-only install…). */
+			installBlocker: t.Optional(t.String()),
+			/** Runs in a container: a newer Bun comes from a newer image. */
+			container: t.Boolean()
 		})
 	}, async () => {
 		debug.log('server', `Checking for updates... running version: ${runningVersion}`);
@@ -158,7 +185,9 @@ export const operationsHandler = createRouter()
 			latestVersion,
 			updateAvailable,
 			pendingRestart: pendingUpdate !== null,
-			pendingUpdate: pendingUpdate ?? undefined
+			pendingUpdate: pendingUpdate ?? undefined,
+			installBlocker: updateInstallBlocker() ?? undefined,
+			container: inContainer()
 		};
 	})
 
@@ -195,6 +224,8 @@ export const operationsHandler = createRouter()
 		// One install at a time: two tabs pressing Update would run two
 		// `bun add -g` into the same directory at once.
 		if (isInstalling()) throw new Error('An update is already being installed');
+		const blocker = updateInstallBlocker();
+		if (blocker) throw new Error(blocker);
 		setInstalling(true);
 		try {
 			return await installLatest();
@@ -217,17 +248,7 @@ export const operationsHandler = createRouter()
 		data: t.Object({}),
 		response: t.Object({ restarting: t.Boolean() })
 	}, async () => {
-		// Exiting mid-install would leave a half-written package to start from.
-		if (isInstalling()) throw new Error('An update is being installed; restart once it has finished');
-		const readiness = await getRestartReadiness('installed');
-		if (!readiness.available) {
-			throw new Error(`Restart is not available here (${readiness.blocker})`);
-		}
-		debug.log('server', 'Restarting onto the installed version...');
-		// Scheduled first: it throws if this process cannot restart, and then
-		// no tab may be told to wait for a restart that is not coming.
-		requestRestart();
-		ws.emit.global('system:restarting', { toVersion: readVersionFromDisk(), tunnelHosts: readiness.tunnelHosts });
+		await restartOntoInstalled();
 		return { restarting: true };
 	})
 
@@ -246,7 +267,9 @@ export const operationsHandler = createRouter()
 
 		// Delete entire clopen directory
 		const clopenDir = getClopenDir();
-		await fs.rm(clopenDir, { recursive: true, force: true });
+		// Its contents, not the folder: it is often a volume's mount point. This
+		// server's own server.json and logs stay — it is still running.
+		await emptyDirectory(clopenDir, ['server.json', 'logs']);
 		debug.log('server', 'Deleted clopen directory:', clopenDir);
 
 		// Reset environment state

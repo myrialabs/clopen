@@ -98,12 +98,14 @@
 			>
 				What's new
 			</button>
-			<button
-				onclick={runUpdate}
-				class="shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
-			>
-				Update now
-			</button>
+			{#if !updateState.installBlocker}
+				<button
+					onclick={runUpdate}
+					class="shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
+				>
+					Update now
+				</button>
+			{/if}
 			<button
 				onclick={dismissUpdate}
 				class="ml-1 shrink-0 px-1.5 py-0.5 text-xs rounded bg-white/10 hover:bg-white/20 transition-colors"
