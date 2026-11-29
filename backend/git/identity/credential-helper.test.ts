@@ -84,6 +84,14 @@ beforeAll(async () => {
 			httpsUsername: 'ada',
 			httpsToken: 'test-token-value'
 		});
+		gitIdentityQueries.create('id-ssh', {
+			label: 'Key',
+			name: 'Ada Lovelace',
+			email: 'ada@example.com',
+			authMethod: 'ssh-key',
+			hosts: ['github.com'],
+			sshPassphrase: 'test-passphrase'
+		});
 	`;
 	const seedFile = join(REPO_ROOT, `.seed-identity-${process.pid}.ts`);
 	await Bun.write(seedFile, seed);
@@ -149,6 +157,36 @@ describe('the git credential helper', () => {
 			stdin: 'protocol=https\nhost=github.com\n\n'
 		});
 		expect(after.stdout).toContain('password=test-token-value');
+	}, 120_000);
+
+	test('both helpers answer through every entry point the server can run as, while its port is taken', async () => {
+		// The helper is re-invoked through `Bun.main`, which is scripts/start.ts
+		// under a global install and `bun run start`, and backend/index.ts under
+		// `bun run dev`. With the server listening on the configured port,
+		// start.ts used to print its "Port … in use" fallback to stdout first,
+		// and git rejected it as an invalid credential line.
+		const busy = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
+		try {
+			for (const entry of [CLI_ENTRY, join(REPO_ROOT, 'scripts/start.ts'), join(REPO_ROOT, 'backend/index.ts')]) {
+				const result = await run([process.execPath, entry, 'git-credential', '--identity=id-test', 'get'], {
+					cwd: REPO_ROOT,
+					env: { CLOPEN_DATA_DIR: dataDir, CLOPEN_PORT: String(busy.port) },
+					stdin: 'protocol=https\nhost=github.com\n\n'
+				});
+				expect(result.stdout.trim().split('\n')).toEqual(['username=ada', 'password=test-token-value']);
+
+				// ssh reads the askpass answer from stdout the same way, so a
+				// passphrased key failed through start.ts for the same reason.
+				const askpass = await run(
+					[process.execPath, entry, 'git-askpass', '--identity=id-ssh', "Enter passphrase for key '/k':"],
+					{ cwd: REPO_ROOT, env: { CLOPEN_DATA_DIR: dataDir, CLOPEN_PORT: String(busy.port) } }
+				);
+				expect(askpass.code).toBe(0);
+				expect(askpass.stdout).toBe('test-passphrase\n');
+			}
+		} finally {
+			busy.stop(true);
+		}
 	}, 120_000);
 });
 
