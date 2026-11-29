@@ -69,7 +69,7 @@ A complete development environment designed around AI-assisted workflows, built 
 - **Cloudflare Tunnel** — One-click public HTTPS URL for your local dev server. Built-in QR code for instant mobile access. Share your work without deploying
 - **Integrations** — Connect a third-party account once and every engine and project can use it. Credentials are sealed at rest with AES-256-GCM. Includes the full MCP surface: browse the official Model Context Protocol registry, connect with OAuth or custom env/headers, control tool exposure per engine, and sync every connector across all your AI engines
 - **Skills, Commands & Subagents** — Build reusable Skills, slash Commands, delegated Subagents, shared Instructions, and tool Permissions or Profiles once, synced automatically across every engine
-- **Flexible Authentication** — No Login or With Login mode, one-time device pairing links, rate-limited login, and CLI token recovery
+- **Flexible Sign-in** — Password or passkey, No Login for this computer only, one-time device pairing links, rate-limited sign-in, and one-time recovery links
 - **Stack** — Install AI engines, Git, Chrome, and Cloudflared (for Public Tunnel) from a one-click panel. Engines install on demand into a clopen-managed directory (`~/.clopen/stack/engines`) — isolated from your global setup, no PATH pollution
 - **Background Processing** — Chat, terminal, and other processes continue running even when you close the browser — come back later and pick up where you left off
 - **Works on Any Device** — Fully responsive across desktop, laptop, tablet, and mobile. Open your workspace from any device and continue exactly where you left off
@@ -115,23 +115,24 @@ Starts the server on `http://localhost:9141`.
 
 On first launch, a setup wizard guides you through:
 
-1. **Authentication mode** — Choose between **No Login** (no authentication required, ideal for personal/local use) or **With Login** (login with a Personal Access Token, recommended when Clopen is reachable from other devices or the internet)
-2. **Account** — If With Login mode is selected, create your account and save the generated PAT
-3. **Stack** — Install Git, Chrome, Cloudflared, and any AI engine you don't have yet — straight from the wizard, no terminal needed
-4. **AI Engines** — Check installation status for every engine and sign in to the ones you'll use. An engine that isn't installed yet links straight back to the Stack step
-5. **Preferences** — Set dark mode, font size, sound notifications, and message layout (Classic cards or Compact lines)
+1. **Sign-in** — **No Login** opens straight to the app on the computer Clopen runs on, and nowhere else. **With Login** asks for a password you choose, and is what lets you use Clopen from your phone or another computer. Opening Clopen from another device the first time? It asks for the setup code Clopen printed when it started
+2. **Stack** — Install Git, Chrome, Cloudflared, and any AI engine you don't have yet — straight from the wizard, no terminal needed
+3. **AI Engines** — Check installation status for every engine and sign in to the ones you'll use. An engine that isn't installed yet links straight back to the Stack step
+4. **Preferences** — Set dark mode, font size, sound notifications, and message layout (Classic cards or Compact lines)
 
-You can change the authentication mode anytime in **Settings → Sign-in & Devices**.
+You can turn sign-in on or off anytime in **Settings → Sign-in & Devices**, and add a passkey there to sign in with Face ID, Touch ID or Windows Hello.
 
 To sign in another of your devices, open **Remote Access → Add a device** and scan the one-time link (valid for 5 minutes).
 
-If you lose your token:
+Clopen opens over **https**, or on the computer it runs on at `http://localhost`. On a server without a domain yet, `clopen --tunnel` gives you a free https address right away.
+
+Forgot your password?
 
 ```bash
-clopen reset-pat
+clopen recover
 ```
 
-This regenerates and displays a new PAT.
+This signs every device out and prints a one-time link that lets you choose a new password. Can't run commands on your server (Docker, a hosting panel)? Set `CLOPEN_RECOVERY=1` in its environment and restart — the link appears in the logs.
 
 ---
 

@@ -646,7 +646,7 @@ export const lucideIconRegistry = {
 	'lucide:film': icons['film'],
 	'lucide:filter': icons['filter'],
 	'lucide:filter-x': icons['filter-x'],
-	'lucide:fingerprint': icons['fingerprint'],
+	'lucide:fingerprint-pattern': icons['fingerprint'],
 	'lucide:fire-extinguisher': icons['fire-extinguisher'],
 	'lucide:fish': icons['fish'],
 	'lucide:fish-off': icons['fish-off'],

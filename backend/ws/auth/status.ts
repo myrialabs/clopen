@@ -1,6 +1,7 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
-import { needsSetup, getUserById, isOnboardingComplete, markOnboardingComplete } from '$backend/auth/auth-service';
+import { needsSetup, getUserById, isOnboardingComplete, markOnboardingComplete, ownerHasPassword } from '$backend/auth/auth-service';
+import { hasPasskeys } from '$backend/auth/passkeys';
 import { getAuthMode } from '$backend/settings/system-settings';
 import { ws } from '$backend/utils/ws';
 
@@ -12,6 +13,14 @@ export const statusHandler = createRouter()
 			onboardingComplete: t.Boolean(),
 			authenticated: t.Boolean(),
 			authMode: t.Union([t.Literal('none'), t.Literal('required')]),
+			/** This browser runs on the machine Clopen runs on (backend/auth/access.ts). */
+			local: t.Boolean(),
+			/** The owner has a password (an older install may only have an access token). */
+			hasPassword: t.Boolean(),
+			/** At least one passkey exists, so the sign-in screen offers one. */
+			hasPasskeys: t.Boolean(),
+			/** Setting up from here needs the code in the server log. */
+			setupCodeRequired: t.Boolean(),
 			user: t.Optional(t.Object({
 				id: t.String(),
 				name: t.String(),
@@ -41,7 +50,18 @@ export const statusHandler = createRouter()
 			}
 		}
 
-		return { needsSetup: setup, onboardingComplete: onboardingDone, authenticated, authMode, user };
+		const local = ws.isLocal(conn);
+		return {
+			needsSetup: setup,
+			onboardingComplete: onboardingDone,
+			authenticated,
+			authMode,
+			local,
+			hasPassword: !setup && ownerHasPassword(),
+			hasPasskeys: !setup && hasPasskeys(),
+			setupCodeRequired: setup && !local,
+			user
+		};
 	})
 
 	// Mark the setup wizard as finished.

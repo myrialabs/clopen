@@ -161,9 +161,9 @@
 			<div class="flex gap-3 p-4 bg-amber-500/10 border border-amber-500/30 rounded-xl">
 				<Icon name="lucide:shield-alert" class="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
 				<div class="flex-1 text-sm">
-					<p class="font-semibold text-amber-800 dark:text-amber-200 mb-1">No Login mode is active</p>
+					<p class="font-semibold text-amber-800 dark:text-amber-200 mb-1">Sign-in is off</p>
 					<p class="text-amber-700 dark:text-amber-300">
-						Anyone with the link gets <span class="font-semibold">full access</span>. Switch to With Login to protect it.
+						Turn on sign-in to connect other devices.
 					</p>
 					<button
 						type="button"
@@ -171,7 +171,7 @@
 						class="inline-flex items-center gap-1.5 mt-2.5 py-1.5 px-3 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-md text-amber-800 dark:text-amber-200 text-xs font-semibold transition-colors"
 					>
 						<Icon name="lucide:shield-check" class="w-3.5 h-3.5" />
-						Switch to With Login in Sign-in & Devices
+						Turn on sign-in
 					</button>
 				</div>
 			</div>
@@ -285,7 +285,7 @@
 			<button
 				type="button"
 				onclick={generate}
-				disabled={generating}
+				disabled={generating || isNoAuth}
 				class="inline-flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
 			>
 				{#if generating}

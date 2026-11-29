@@ -74,6 +74,9 @@ export const crudHandler = createRouter()
 		}),
 		response: t.Any()
 	}, async ({ data }) => {
+		// Sign-in has rules of its own (a password first, this machine only to
+		// turn it off, no tunnel to Clopen) — auth:set-mode applies them.
+		if ('authMode' in data.patch) throw new Error('Use auth:set-mode to turn sign-in on or off');
 		writeSystemSettings(data.patch);
 		return settingsQueries.get(SYSTEM_SETTINGS_KEY);
 	})

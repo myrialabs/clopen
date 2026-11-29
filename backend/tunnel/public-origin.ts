@@ -15,6 +15,7 @@
  */
 
 import { tunnelKit, portFromService } from './tunnel-config';
+import { assertExposureAllowed } from './guard';
 import { SERVER_ENV } from '../utils/env';
 import { readSystemSetting } from '$backend/settings/system-settings';
 import { debug } from '$shared/utils/logger';
@@ -105,6 +106,8 @@ export function findPublicOrigin(requestOrigin?: string): PublicOrigin | null {
 export async function resolvePublicOrigin(requestOrigin?: string): Promise<PublicOrigin> {
 	const found = findPublicOrigin(requestOrigin);
 	if (found) return found;
+	// Everything below opens Clopen to the internet.
+	assertExposureAllowed();
 
 	// Local install — tunnel Clopen's own port. In dev the app is served by
 	// Vite on PORT_FRONTEND (which proxies to the backend), so tunnel that; in

@@ -10,6 +10,8 @@
 	import SetupPage from '$frontend/components/auth/SetupPage.svelte';
 	import LoginPage from '$frontend/components/auth/LoginPage.svelte';
 	import DeviceClaimPage from '$frontend/components/auth/DeviceClaimPage.svelte';
+	import SetPasswordPage from '$frontend/components/auth/SetPasswordPage.svelte';
+	import InsecureAccessPage from '$frontend/components/auth/InsecureAccessPage.svelte';
 	import { backgroundTerminalService } from '$frontend/services/terminal/background';
 	import { initializeMCPPreview } from '$frontend/services/preview';
 	import { initPreviewTabSync } from '$frontend/stores/features/preview-tabs-workspace.svelte';
@@ -27,8 +29,14 @@
 
 	let servicesInitialized = false;
 
+	// Plain http on an address other than this computer: browsers switch off
+	// much of what Clopen needs there, so it does not start at all — the page
+	// explains how to open it over https instead.
+	const insecure = typeof window !== 'undefined' && !window.isSecureContext;
+
 	// Initialize auth on mount
 	onMount(async () => {
+		if (insecure) return;
 		// A file dropped outside a drop zone must not replace the app with it.
 		installFileDropGuard();
 		await authStore.initialize();
@@ -95,7 +103,9 @@
 	cannot navigate away from.
 -->
 <svelte:boundary onerror={(error) => debug.error('workspace', 'Unhandled render error:', error)}>
-{#if authStore.authState === 'loading'}
+{#if insecure}
+	<InsecureAccessPage />
+{:else if authStore.authState === 'loading'}
 	<LoadingScreen isVisible={true} progress={30} loadingText="Connecting..." />
 {:else if authStore.authState === 'setup'}
 	<SetupPage />
@@ -103,6 +113,8 @@
 	<LoginPage />
 {:else if authStore.authState === 'device'}
 	<DeviceClaimPage />
+{:else if authStore.authState === 'set-password'}
+	<SetPasswordPage />
 {:else}
 	<!-- authState === 'ready' -->
 	<div class="flex flex-col h-dvh w-screen overflow-hidden">
