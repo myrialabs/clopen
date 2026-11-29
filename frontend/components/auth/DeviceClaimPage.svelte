@@ -39,9 +39,11 @@
 			: error
 	);
 
-	// Extract device code from URL hash (#device/<code>)
+	// The code from the URL hash: `#device/<code>` (Remote Access → Add a
+	// device) or `#recover/<code>` (`clopen recover`, CLOPEN_RECOVERY).
 	const hash = window.location.hash;
-	const deviceCode = hash.startsWith('#device/') ? hash.slice(8) : '';
+	const isRecovery = hash.startsWith('#recover/');
+	const deviceCode = isRecovery ? hash.slice(9) : hash.startsWith('#device/') ? hash.slice(8) : '';
 
 	async function claim() {
 		if (!deviceCode) {
@@ -71,7 +73,7 @@
 	});
 
 	function goToLogin() {
-		window.location.hash = '';
+		history.replaceState(null, '', window.location.pathname + window.location.search);
 		window.location.reload();
 	}
 </script>
@@ -85,8 +87,8 @@
 
 		{#if isClaiming}
 			<div class="space-y-2">
-				<h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100">Signing in this device…</h1>
-				<p class="text-sm text-slate-500 dark:text-slate-400">Verifying your access link</p>
+				<h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100">{isRecovery ? 'Recovering access…' : 'Signing in this device…'}</h1>
+				<p class="text-sm text-slate-500 dark:text-slate-400">Verifying your link</p>
 			</div>
 			<div class="w-6 h-6 border-2 border-violet-500/20 border-t-violet-600 rounded-full animate-spin"></div>
 		{:else if displayError}
@@ -94,7 +96,11 @@
 				<h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100">Couldn't sign in</h1>
 				<p class="text-sm text-red-500">{displayError}</p>
 				<p class="text-xs text-slate-400 dark:text-slate-500">
-					Device links are single-use and expire quickly. Ask for a fresh link, or sign in with your access token instead.
+					{#if isRecovery}
+						Run <code class="font-mono font-semibold text-[0.92em] text-slate-800 dark:text-slate-100 bg-slate-200 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-1.5 py-0.5 rounded">clopen recover</code> for a new link.
+					{:else}
+						Device links work once. Ask for a new one.
+					{/if}
 				</p>
 				<div class="flex items-center justify-center gap-2">
 					{#if !isLockedOut}

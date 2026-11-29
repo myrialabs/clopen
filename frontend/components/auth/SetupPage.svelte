@@ -15,12 +15,14 @@
 	});
 
 	// ─── Wizard state ───
-	type WizardStep = 'auth-mode' | 'token' | 'stack' | 'engines' | 'preferences';
-	const ALL_STEPS: WizardStep[] = ['auth-mode', 'token', 'stack', 'engines', 'preferences'];
+	type WizardStep = 'auth-mode' | 'stack' | 'engines' | 'preferences';
+	const ALL_STEPS: WizardStep[] = ['auth-mode', 'stack', 'engines', 'preferences'];
 
 	let currentStep = $state<WizardStep>('auth-mode');
 	let completedSteps = $state<Set<WizardStep>>(new Set());
-	let selectedAuthMode = $state<AuthMode>('none');
+	// No Login only exists on the computer Clopen runs on; anywhere else the
+	// choice is With Login from the start.
+	let selectedAuthMode = $state<AuthMode>(authStore.local ? 'none' : 'required');
 
 	// Whether the owner already exists (data exists, just re-onboarding)
 	let isExistingUser = $state(false);
@@ -31,46 +33,35 @@
 		}
 	});
 
-	// Sync auth mode from server only for existing users (re-onboarding);
-	// on fresh setup, keep the default 'none' so "No Login" is pre-selected.
+	// Sync auth mode from server only for existing users (re-onboarding).
 	$effect(() => {
 		if (isExistingUser && authStore.authMode) {
 			selectedAuthMode = authStore.authMode;
 		}
 	});
 
-	// The token step only exists to show a freshly created token once.
-	let showTokenStep = $state(false);
-
-	function getVisibleSteps(): WizardStep[] {
-		if (selectedAuthMode === 'required' && showTokenStep) return [...ALL_STEPS];
-		return ALL_STEPS.filter(s => s !== 'token');
-	}
-
-	const visibleSteps = $derived(getVisibleSteps());
+	const visibleSteps = $derived(ALL_STEPS);
 
 	function goToNextStep() {
 		completedSteps.add(currentStep);
 		completedSteps = new Set(completedSteps);
 
-		const visible = getVisibleSteps();
-		const idx = visible.indexOf(currentStep);
-		if (idx < visible.length - 1) {
-			currentStep = visible[idx + 1];
+		const idx = ALL_STEPS.indexOf(currentStep);
+		if (idx < ALL_STEPS.length - 1) {
+			currentStep = ALL_STEPS[idx + 1];
 		}
 	}
 
 	function goToPrevStep() {
-		const visible = getVisibleSteps();
-		const idx = visible.indexOf(currentStep);
+		const idx = ALL_STEPS.indexOf(currentStep);
 		if (idx > 0) {
 			const destIdx = idx - 1;
 			// Clear destination and all forward steps from completed
-			for (let i = destIdx; i < visible.length; i++) {
-				completedSteps.delete(visible[i]);
+			for (let i = destIdx; i < ALL_STEPS.length; i++) {
+				completedSteps.delete(ALL_STEPS[i]);
 			}
 			completedSteps = new Set(completedSteps);
-			currentStep = visible[destIdx];
+			currentStep = ALL_STEPS[destIdx];
 		}
 	}
 
@@ -95,69 +86,56 @@
 
 	// ─── Step Labels ───
 	const stepLabels: Record<WizardStep, { label: string; icon: IconName }> = {
-		'auth-mode': { label: 'Login', icon: 'lucide:shield' },
-		'token': { label: 'Token', icon: 'lucide:key-round' },
+		'auth-mode': { label: 'Sign-in', icon: 'lucide:shield' },
 		'stack': { label: 'Stack', icon: 'lucide:hammer' },
 		'engines': { label: 'Engines', icon: 'lucide:plug' },
 		'preferences': { label: 'Preferences', icon: 'lucide:palette' }
 	};
 
-	// ─── Step 1: Auth Mode ───
+	// ─── Step 1: Sign-in ───
 	let authModeLoading = $state(false);
 	let authModeError = $state('');
+	let password = $state('');
+	let passwordAgain = $state('');
+	// Opened from the server log's link (`#setup/CODE`) the code is already here.
+	let setupCode = $state(window.location.hash.startsWith('#setup/') ? decodeURIComponent(window.location.hash.slice(7)) : '');
 
-	/** Leave the auth step: to the token when one was just created, else to Stack. */
-	function leaveAuthStep(tokenCreated: boolean) {
-		showTokenStep = tokenCreated;
-		completedSteps.add('auth-mode');
-		completedSteps = new Set(completedSteps);
-		currentStep = tokenCreated ? 'token' : 'stack';
+	// A password is asked for when sign-in is chosen and none exists yet.
+	const needsPassword = $derived(selectedAuthMode === 'required' && (!isExistingUser || !authStore.hasPassword));
+
+	function passwordError(): string {
+		if (!needsPassword) return '';
+		if (password.length < 8) return 'Use at least 8 characters for your password';
+		if (password !== passwordAgain) return 'The two passwords are not the same';
+		return '';
 	}
 
 	async function confirmAuthMode() {
-		authModeError = '';
+		authModeError = passwordError();
+		if (!authModeError && !isExistingUser && authStore.setupCodeRequired && !setupCode.trim()) {
+			authModeError = 'Enter the setup code from Clopen\'s server log';
+		}
+		if (authModeError) return;
 		authModeLoading = true;
 
 		try {
 			if (!isExistingUser) {
 				// Fresh setup — create the owner in the chosen mode
-				if (selectedAuthMode === 'none') {
-					await authStore.setupNoAuth();
-					leaveAuthStep(false);
-				} else {
-					await authStore.setup();
-					leaveAuthStep(true);
-				}
-			} else {
+				if (selectedAuthMode === 'none') await authStore.setupNoAuth();
+				else await authStore.setup(password, setupCode.trim() || undefined);
+				if (window.location.hash.startsWith('#setup/')) history.replaceState(null, '', window.location.pathname);
+			} else if (selectedAuthMode !== authStore.authMode) {
 				// Returning (wizard shown again after refresh) — apply the selected mode
-				const previousMode = authStore.authMode;
-				if (selectedAuthMode === 'none' && previousMode !== 'none') {
-					await authStore.switchToNoAuth();
-					leaveAuthStep(false);
-				} else if (selectedAuthMode === 'required' && previousMode !== 'required') {
-					// no-auth → with-auth creates a token, which must be shown once
-					await authStore.switchToWithAuth();
-					leaveAuthStep(true);
-				} else {
-					// Same mode — nothing new to show
-					leaveAuthStep(Boolean(authStore.personalAccessToken));
-				}
+				if (selectedAuthMode === 'none') await authStore.turnOffSignIn();
+				else await authStore.turnOnSignIn(needsPassword ? password : undefined);
 			}
+			password = '';
+			passwordAgain = '';
+			goToNextStep();
 		} catch (err) {
 			authModeError = err instanceof Error ? err.message : 'Setup failed';
 		} finally {
 			authModeLoading = false;
-		}
-	}
-
-	// ─── Step 2: Token ───
-	let patCopied = $state(false);
-
-	async function copyPAT() {
-		if (authStore.personalAccessToken) {
-			await navigator.clipboard.writeText(authStore.personalAccessToken);
-			patCopied = true;
-			setTimeout(() => { patCopied = false; }, 2000);
 		}
 	}
 
@@ -225,21 +203,40 @@
 
 		<!-- Step Content -->
 		<div class="w-full">
-			<!-- ════════ Step 1: Auth Mode ════════ -->
+			<!-- ════════ Step 1: Sign-in ════════ -->
 			{#if currentStep === 'auth-mode'}
 				<div class="space-y-4">
 					<div class="text-center">
 						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Sign-in</h2>
 						<p class="text-sm text-slate-500 dark:text-slate-400">
-							Choose how your devices sign in to Clopen.
+							Who can open Clopen.
 						</p>
 					</div>
+
+					{#if !isExistingUser && authStore.setupCodeRequired}
+						<div class="text-left p-4 rounded-xl border border-violet-200 dark:border-violet-800/60 bg-violet-50/60 dark:bg-violet-950/20">
+							<label for="setup-code" class="block text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">Setup code</label>
+							<p class="text-xs text-slate-600 dark:text-slate-400 mb-2.5">
+								Shown in the server log (terminal or <code class="font-mono font-semibold text-[0.92em] text-slate-800 dark:text-slate-100 bg-slate-200 dark:bg-slate-700 border border-slate-300 dark:border-slate-600 px-1.5 py-0.5 rounded">docker logs</code>).
+							</p>
+							<input
+								id="setup-code"
+								type="text"
+								autocomplete="off"
+								spellcheck="false"
+								bind:value={setupCode}
+								placeholder="ABCD-EFGH"
+								class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm font-mono tracking-widest uppercase focus:outline-none focus:ring-2 focus:ring-violet-500"
+							/>
+						</div>
+					{/if}
 
 					<div class="grid gap-3">
 						<!-- No Login -->
 						<button
 							type="button"
-							class="w-full text-left p-4 rounded-xl border-2 transition-all
+							disabled={!authStore.local}
+							class="w-full text-left p-4 rounded-xl border-2 transition-all disabled:opacity-60 disabled:cursor-not-allowed
 								{selectedAuthMode === 'none'
 									? 'border-violet-500 bg-violet-50/50 dark:bg-violet-900/10'
 									: 'border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600'}"
@@ -255,7 +252,11 @@
 								<div class="flex-1 min-w-0">
 									<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">No Login</div>
 									<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-										Opens straight to the app. Best for your own computer.
+										{#if authStore.local}
+											No password. This computer only.
+										{:else}
+											Only on the computer Clopen runs on.
+										{/if}
 									</div>
 								</div>
 								{#if selectedAuthMode === 'none'}
@@ -283,7 +284,7 @@
 								<div class="flex-1 min-w-0">
 									<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">With Login</div>
 									<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-										Requires sign-in. Best for reaching Clopen from other devices.
+										Password required. Use it from any device.
 									</div>
 								</div>
 								{#if selectedAuthMode === 'required'}
@@ -292,6 +293,35 @@
 							</div>
 						</button>
 					</div>
+
+					{#if needsPassword}
+						<div class="text-left space-y-2.5">
+							<div>
+								<label for="setup-password" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Choose a password</label>
+								<input
+									id="setup-password"
+									type="password"
+									autocomplete="new-password"
+									bind:value={password}
+									class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+								/>
+							</div>
+							<div>
+								<label for="setup-password-again" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Type it again</label>
+								<input
+									id="setup-password-again"
+									type="password"
+									autocomplete="new-password"
+									bind:value={passwordAgain}
+									onkeydown={(e) => { if (e.key === 'Enter') confirmAuthMode(); }}
+									class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+								/>
+							</div>
+							<p class="text-xs text-slate-500 dark:text-slate-400">
+								At least 8 characters.
+							</p>
+						</div>
+					{/if}
 
 					{#if authModeError}
 						<p class="text-sm text-red-500">{authModeError}</p>
@@ -313,46 +343,7 @@
 					</button>
 				</div>
 
-			<!-- ════════ Step 2: Token ════════ -->
-			{:else if currentStep === 'token'}
-				<div class="space-y-4">
-					<!-- PAT Display -->
-					<div class="text-left">
-						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Save Your Token</h2>
-					</div>
-
-					<div class="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 text-left">
-						<p class="text-sm font-medium text-amber-800 dark:text-amber-200 mb-2">
-							Your Personal Access Token
-						</p>
-						<p class="text-xs text-amber-700 dark:text-amber-300 mb-3">
-							This is the token for the sign-in screen. It won't be shown again — to add your phone or another computer later, Remote Access gives you a one-time link instead.
-						</p>
-						<div class="flex items-center gap-2">
-							<code class="flex-1 px-3 py-2 rounded bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-700 text-xs font-mono text-slate-900 dark:text-slate-100 select-all break-all">
-								{authStore.personalAccessToken}
-							</code>
-							<button
-								onclick={copyPAT}
-								class="shrink-0 px-3 py-2 rounded bg-amber-100 dark:bg-amber-900 hover:bg-amber-200 dark:hover:bg-amber-800 text-amber-800 dark:text-amber-200 text-xs font-medium transition-colors"
-							>
-								{patCopied ? 'Copied!' : 'Copy'}
-							</button>
-						</div>
-						<p class="text-xs text-amber-600 dark:text-amber-400 mt-3">
-							Lost your token? You can reset it anytime by running <code class="font-mono font-semibold text-amber-900 dark:text-amber-100 bg-amber-200/70 dark:bg-amber-800/60 border border-amber-400/50 dark:border-amber-600/50 px-1.5 py-0.5 rounded">clopen reset-pat</code> in your terminal.
-						</p>
-					</div>
-
-					<button
-						onclick={goToNextStep}
-						class="w-full py-2.5 px-4 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-sm font-medium transition-colors"
-					>
-						Continue
-					</button>
-				</div>
-
-			<!-- ════════ Step 3: Stack ════════ -->
+			<!-- ════════ Step 2: Stack ════════ -->
 			{:else if currentStep === 'stack'}
 				<div class="space-y-4">
 					<div class="text-center">

@@ -15,12 +15,20 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { tunnelKit, tunnelStore, namedIngress, mapActiveTunnel } from '../../tunnel/tunnel-config';
+import { assertExposureAllowed, ingressReachesClopen, isClopenPort } from '../../tunnel/guard';
+import { getAuthMode } from '$backend/settings/system-settings';
 import { debug } from '$shared/utils/logger';
 import { ws } from '$backend/utils/ws';
 
 // Wire up ingress update callback to push via WS
 tunnelKit.on('ingress-update', ({ id, ingress }) => {
 	ws.emit.global('tunnel:remote:ingress-update', { id, ingress });
+	// A dashboard-managed tunnel learns its routes only once it runs; one that
+	// turns out to reach Clopen itself is stopped while sign-in is off.
+	if (getAuthMode() === 'none' && ingressReachesClopen(ingress)) {
+		debug.warn('tunnel', `Stopping remote tunnel ${id}: it reaches Clopen and sign-in is off`);
+		void tunnelKit.stop(id);
+	}
 });
 
 // Wire up status changed callback to push tunnel list via WS
@@ -43,6 +51,7 @@ export const operationsHandler = createRouter()
 	}, async ({ data }) => {
 		const { port, autoStopMinutes = 60 } = data;
 		debug.log('tunnel', `[WS] Quick tunnel start: port=${port}, autoStop=${autoStopMinutes}`);
+		if (isClopenPort(port)) assertExposureAllowed();
 
 		await tunnelKit.bin.ensure();
 		const { publicUrl, timings } = await tunnelKit.quick.start({ service: port, autoStopMinutes });
@@ -77,6 +86,10 @@ export const operationsHandler = createRouter()
 		const { timings } = await tunnelKit.remote.start(
 			{ id: config.id, token: config.token, name: config.name }
 		);
+		if (getAuthMode() === 'none' && ingressReachesClopen(tunnelKit.remote.ingress(config.id))) {
+			await tunnelKit.stop(config.id);
+			assertExposureAllowed();
+		}
 		return { timings };
 	})
 
@@ -278,6 +291,7 @@ export const operationsHandler = createRouter()
 		if (!config) throw new Error('Local tunnel config not found');
 
 		debug.log('tunnel', `[WS] Starting local tunnel: ${config.name}`);
+		if (ingressReachesClopen(config.ingress)) assertExposureAllowed();
 		await tunnelKit.bin.ensure();
 		const { timings } = await tunnelKit.local.start(config);
 		return { timings };

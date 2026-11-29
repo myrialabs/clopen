@@ -89,6 +89,7 @@ import * as migration087 from './087_create_blob_line_stats';
 import * as migration088 from './088_create_messages_fts_map';
 import * as migration089 from './089_add_memory_layout_tiles';
 import * as migration090 from './090_create_storage_tables';
+import * as migration091 from './091_add_password_and_passkeys';
 
 // Export all migrations in order
 export const migrations = [
@@ -633,6 +634,12 @@ export const migrations = [
 		description: migration090.description,
 		up: migration090.up,
 		down: migration090.down
+	},
+	{
+		id: '091',
+		description: migration091.description,
+		up: migration091.up,
+		down: migration091.down
 	}
 ];
 

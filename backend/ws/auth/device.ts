@@ -24,6 +24,8 @@ import { auditLogQueries } from '$backend/database/queries';
 import { authRateLimiter } from '$backend/auth/rate-limiter';
 import { ws } from '$backend/utils/ws';
 import { clientIpFromConnection } from '$backend/utils/client-ip';
+import { assertExposureAllowed } from '$backend/tunnel/guard';
+import { getAuthMode } from '$backend/settings/system-settings';
 
 const authUserSchema = t.Object({
 	id: t.String(),
@@ -44,6 +46,8 @@ export const deviceHandler = createRouter()
 			expiresAt: t.String()
 		})
 	}, async ({ data, conn }) => {
+		// Another device could not get past No Login (this computer only).
+		assertExposureAllowed();
 		const userId = ws.getUserId(conn);
 		const result = createDeviceCode(userId, data.label);
 
@@ -70,9 +74,14 @@ export const deviceHandler = createRouter()
 		response: t.Object({
 			user: authUserSchema,
 			sessionToken: t.String(),
-			expiresAt: t.String()
+			expiresAt: t.String(),
+			/** 'recovery' — the browser must now choose a new password. */
+			purpose: t.Union([t.Literal('pair'), t.Literal('recovery')])
 		})
 	}, async ({ data, conn }) => {
+		if (getAuthMode() === 'none' && !ws.isLocal(conn)) {
+			throw new Error('Sign-in is off: Clopen only opens on the computer it runs on');
+		}
 		const ip = ws.getRemoteAddress(conn);
 
 		const rateLimitError = authRateLimiter.check(ip, 'auth:claim-device-code');
@@ -92,7 +101,7 @@ export const deviceHandler = createRouter()
 				userId: result.user.id,
 				actorUserId: result.user.id,
 				eventType: 'auth:claim-device-code',
-				eventDetails: 'A new device signed in',
+				eventDetails: result.purpose === 'recovery' ? 'Signed in with a recovery link' : 'A new device signed in',
 				ipAddress: clientIpFromConnection(conn)
 			});
 
@@ -105,7 +114,8 @@ export const deviceHandler = createRouter()
 			return {
 				user: result.user,
 				sessionToken: result.sessionToken,
-				expiresAt: result.expiresAt
+				expiresAt: result.expiresAt,
+				purpose: result.purpose
 			};
 		} catch (err) {
 			authRateLimiter.recordFailure(ip, 'auth:claim-device-code');

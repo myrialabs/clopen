@@ -34,9 +34,10 @@ interface CLIOptions {
 	help?: boolean;
 	version?: boolean;
 	update?: boolean;
-	resetPat?: boolean;
+	recover?: boolean;
 	clearData?: boolean;
 	log?: boolean;
+	tunnel?: boolean;
 }
 
 // Get version from package.json
@@ -104,7 +105,7 @@ const MAX_PORT = 65535;
 
 function showHelp() {
 	console.log(`
-Clopen - All-in-one web workspace for Claude Code & OpenCode
+Clopen - All-in-one web workspace for AI coding agents
 
 USAGE:
   clopen [OPTIONS]
@@ -112,12 +113,13 @@ USAGE:
 
 COMMANDS:
   update                  Update clopen to the latest version
-  reset-pat               Regenerate the owner's Personal Access Token
+  recover                 Lost your password? Get a one-time sign-in link
   clear-data              Delete all projects, sessions, and settings
 
 OPTIONS:
   -p, --port <number>     Port to run the server on (default: ${DEFAULT_PORT})
   --host <address>        Host address to bind to (default: ${DEFAULT_HOST})
+  --tunnel                Open a free public https address (changes on restart)
   --log                   Enable debug logging output
   -v, --version           Show version number
   -h, --help              Show this help message
@@ -187,8 +189,8 @@ function parseArguments(): CLIOptions {
 				options.update = true;
 				break;
 
-			case 'reset-pat':
-				options.resetPat = true;
+			case 'recover':
+				options.recover = true;
 				break;
 
 			case 'clear-data':
@@ -197,6 +199,10 @@ function parseArguments(): CLIOptions {
 
 			case '--log':
 				options.log = true;
+				break;
+
+			case '--tunnel':
+				options.tunnel = true;
 				break;
 
 			default:
@@ -284,27 +290,32 @@ async function runUpdate() {
 	console.log(`\n  Update installed. Restart Clopen however you normally run it to apply v${latestVersion}.`);
 }
 
-async function recoverOwnerToken() {
+async function recoverAccess() {
 	const version = getVersion();
-	console.log(`\x1b[36mClopen\x1b[0m v${version} — Token Recovery\n`);
+	console.log(`\x1b[36mClopen\x1b[0m v${version} — Recover access\n`);
 
 	const { initializeDatabase } = await import('../backend/database/index');
-	const { getOwner, regeneratePAT } = await import('../backend/auth/auth-service');
+	const { createRecoveryCode } = await import('../backend/auth/auth-service');
+	const { recoveryLines, noLoginLines } = await import('../backend/auth/recovery');
+	const { getAuthMode } = await import('../backend/settings/system-settings');
+	const { SERVER_ENV } = await import('../backend/utils/env');
 
 	await initializeDatabase();
+	const port = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_PORT;
 
-	const owner = getOwner();
-
-	if (!owner) {
-		console.error('❌ No account found. Start clopen first to complete setup.');
-		process.exit(1);
+	if (getAuthMode() === 'none') {
+		for (const line of noLoginLines(port)) console.log(line);
+		return;
 	}
 
-	const newPAT = regeneratePAT(owner.id);
-
-	console.log(`  Owner  : ${owner.name}`);
-	console.log(`  New PAT: \x1b[32m${newPAT}\x1b[0m`);
-	console.log(`\n  Use this token to log in. Keep it safe — it won't be shown again.`);
+	try {
+		const { deviceCode, expiresAt } = createRecoveryCode();
+		for (const line of recoveryLines(deviceCode, expiresAt, port)) console.log(line);
+	} catch (error) {
+		console.error(`❌ ${error instanceof Error ? error.message : error}`);
+		console.error(`   Data directory: ${SERVER_ENV.DATA_DIR}`);
+		process.exit(1);
+	}
 }
 
 async function clearAllData() {
@@ -376,6 +387,7 @@ async function startServer(options: CLIOptions) {
 	if (options.port) env.CLOPEN_PORT = options.port.toString();
 	if (options.host) env.CLOPEN_HOST = options.host;
 	if (options.log) env.CLOPEN_DEBUG = 'true';
+	if (options.tunnel) env.CLOPEN_TUNNEL = '1';
 	// What this launcher is running, so the server can tell whether an update
 	// changed it (then only a manual restart of `clopen` applies the update).
 	try {
@@ -479,8 +491,8 @@ async function main() {
 			process.exit(0);
 		}
 
-		if (options.resetPat) {
-			await recoverOwnerToken();
+		if (options.recover) {
+			await recoverAccess();
 			process.exit(0);
 		}
 

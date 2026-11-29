@@ -5,14 +5,24 @@
  * signs in from any number of devices; every device is an auth session.
  */
 
-import { authQueries } from '$backend/database/queries';
+import { authQueries, type DBAuthSession } from '$backend/database/queries';
 import { readSystemSettings, writeSystemSettings } from '$backend/settings/system-settings';
 import { generateSessionToken, generatePAT, generateDeviceCode, hashToken, getTokenType } from './tokens';
 import { generateColorFromString, getInitials } from '$backend/utils/user-helpers';
+import { hashPassword, passwordProblem, verifyPassword } from './password';
 import { debug } from '$shared/utils/logger';
 
 /** Default session lifetime in days */
 const DEFAULT_SESSION_DAYS = 30;
+
+/**
+ * A session in use is renewed once it has less than this left, so a device
+ * that is used keeps working and only one left alone for a month signs out.
+ */
+const RENEW_WITHIN_DAYS = 15;
+
+/** How long a recovery link works, and how long after it a new password needs no old one. */
+const RECOVERY_TTL_MINUTES = 60;
 
 /**
  * The owner's account name. Clopen has one account, so nobody is ever asked
@@ -37,9 +47,6 @@ export interface AuthResult {
 	expiresAt: string;
 }
 
-export interface SetupResult extends AuthResult {
-	personalAccessToken: string;
-}
 
 function toAuthUser(dbUser: { id: string; name: string; color: string; avatar: string; created_at: string }): AuthUser {
 	return {
@@ -58,7 +65,7 @@ export interface SessionMeta {
 }
 
 /** How a session was created — surfaced in the "Your devices" list. */
-export type SessionSource = 'setup' | 'device-link' | 'login' | 'pat' | 'no-auth';
+export type SessionSource = 'setup' | 'device-link' | 'login' | 'pat' | 'no-auth' | 'password' | 'passkey' | 'recovery';
 
 function createSessionForUser(userId: string, source: SessionSource, meta?: SessionMeta, sessionDays?: number): { sessionToken: string; expiresAt: string; tokenHash: string } {
 	const days = sessionDays ?? DEFAULT_SESSION_DAYS;
@@ -80,6 +87,27 @@ function createSessionForUser(userId: string, source: SessionSource, meta?: Sess
 	});
 
 	return { sessionToken, expiresAt, tokenHash };
+}
+
+/** A new session for `userId` — what every way of signing in ends with. */
+export function issueSession(userId: string, source: SessionSource, meta?: SessionMeta): AuthResult & { tokenHash: string } {
+	const user = authQueries.getUserById(userId);
+	if (!user) throw new Error('User not found');
+	const session = createSessionForUser(userId, source, meta);
+	return { user: toAuthUser(user), sessionToken: session.sessionToken, expiresAt: session.expiresAt, tokenHash: session.tokenHash };
+}
+
+/**
+ * Mark a session as used and renew it when it is past half its life. Returns
+ * its (possibly new) expiry.
+ */
+export function touchSession(session: Pick<DBAuthSession, 'id' | 'expires_at'>): string {
+	authQueries.updateLastActive(session.id);
+	const renewBefore = Date.now() + RENEW_WITHIN_DAYS * 24 * 60 * 60 * 1000;
+	if (new Date(session.expires_at).getTime() >= renewBefore) return session.expires_at;
+	const expiresAt = new Date(Date.now() + DEFAULT_SESSION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+	authQueries.extendSession(session.id, expiresAt);
+	return expiresAt;
 }
 
 /**
@@ -183,37 +211,74 @@ export function createOrGetNoAuthOwner(): AuthResult {
 }
 
 /**
- * Create the owner account (setup flow). Only works before setup.
+ * Create the owner account with a password (setup flow). Only works before
+ * setup. No access token is made: signing in is the password's job, and a
+ * token for scripts is created in Settings when one is wanted.
  */
-export function createOwner(meta?: SessionMeta): SetupResult {
+export async function createOwner(password: string, meta?: SessionMeta): Promise<AuthResult & { tokenHash: string }> {
+	const problem = passwordProblem(password);
+	if (problem) throw new Error(problem);
+	const passwordHash = await hashPassword(password);
 	if (!needsSetup()) {
 		throw new Error('Setup already completed. The owner account exists.');
 	}
 
 	const userId = `user-${crypto.randomUUID()}`;
-	const now = new Date().toISOString();
-	const pat = generatePAT();
-	const patHash = hashToken(pat);
-
-	const dbUser = authQueries.createUser({
+	authQueries.createUser({
 		id: userId,
 		name: OWNER_NAME,
 		color: generateColorFromString(OWNER_NAME),
 		avatar: getInitials(OWNER_NAME),
-		personal_access_token_hash: patHash,
-		created_at: now
+		personal_access_token_hash: '',
+		password_hash: passwordHash,
+		created_at: new Date().toISOString()
 	});
 
-	const { sessionToken, expiresAt } = createSessionForUser(userId, 'setup', meta);
-
 	debug.log('auth', `Owner account created (${userId})`);
+	return issueSession(userId, 'setup', meta);
+}
 
-	return {
-		user: toAuthUser(dbUser),
-		sessionToken,
-		expiresAt,
-		personalAccessToken: pat
-	};
+/** Whether the owner has chosen a password (an install from before passwords may not have). */
+export function ownerHasPassword(): boolean {
+	return !!authQueries.getOwner()?.password_hash;
+}
+
+/** Sign in with the owner's password. */
+export async function loginWithPassword(password: string, meta?: SessionMeta): Promise<AuthResult & { tokenHash: string }> {
+	const owner = authQueries.getOwner();
+	if (!owner || !(await verifyPassword(password, owner.password_hash))) {
+		throw new Error('Wrong password');
+	}
+	debug.log('auth', `Password login (${owner.id})`);
+	return issueSession(owner.id, 'password', meta);
+}
+
+/**
+ * Set or change the password. Changing one needs the current password —
+ * unless this session came from a recovery link in the last hour, which is the
+ * whole point of one.
+ */
+export async function setPassword(
+	userId: string,
+	newPassword: string,
+	options: { currentPassword?: string; sessionTokenHash?: string | null }
+): Promise<void> {
+	const user = authQueries.getUserById(userId);
+	if (!user) throw new Error('User not found');
+	const problem = passwordProblem(newPassword);
+	if (problem) throw new Error(problem);
+
+	if (user.password_hash) {
+		const session = options.sessionTokenHash ? authQueries.getSessionByTokenHash(options.sessionTokenHash) : null;
+		const recovering = session?.source === 'recovery'
+			&& Date.now() - new Date(session.created_at).getTime() < RECOVERY_TTL_MINUTES * 60 * 1000;
+		if (!recovering && !(await verifyPassword(options.currentPassword ?? '', user.password_hash))) {
+			throw new Error('Your current password is not right');
+		}
+	}
+
+	authQueries.updateUser(userId, { password_hash: await hashPassword(newPassword) });
+	debug.log('auth', `Password ${user.password_hash ? 'changed' : 'set'} (${userId})`);
 }
 
 /**
@@ -254,8 +319,8 @@ export function loginWithToken(token: string, meta?: SessionMeta): AuthResult & 
 			throw new Error('Session expired');
 		}
 
-		// Update last active
-		authQueries.updateLastActive(session.id);
+		// In use: mark it, and renew it if it is getting old.
+		const expiresAt = touchSession(session);
 
 		const user = authQueries.getUserById(session.user_id);
 		if (!user) {
@@ -268,7 +333,7 @@ export function loginWithToken(token: string, meta?: SessionMeta): AuthResult & 
 		return {
 			user: toAuthUser(user),
 			sessionToken: token,
-			expiresAt: session.expires_at,
+			expiresAt,
 			tokenHash
 		};
 	}
@@ -325,7 +390,13 @@ export function regeneratePAT(userId: string): string {
  * Remote Access share link so another device can claim it and sign in as this
  * user without transferring a persistent credential.
  */
-export function createDeviceCode(userId: string, label?: string): { deviceCode: string; expiresAt: string } {
+export type DeviceCodePurpose = 'pair' | 'recovery';
+
+export function createDeviceCode(
+	userId: string,
+	label?: string,
+	options: { purpose?: DeviceCodePurpose; ttlMinutes?: number } = {}
+): { deviceCode: string; expiresAt: string } {
 	const user = authQueries.getUserById(userId);
 	if (!user) {
 		throw new Error('User not found');
@@ -334,13 +405,14 @@ export function createDeviceCode(userId: string, label?: string): { deviceCode: 
 	const rawCode = generateDeviceCode();
 	const codeHash = hashToken(rawCode);
 	const now = new Date().toISOString();
-	const expiresAt = new Date(Date.now() + DEVICE_CODE_TTL_MINUTES * 60 * 1000).toISOString();
+	const expiresAt = new Date(Date.now() + (options.ttlMinutes ?? DEVICE_CODE_TTL_MINUTES) * 60 * 1000).toISOString();
 
 	authQueries.createDeviceCode({
 		id: `device-${crypto.randomUUID()}`,
 		code_hash: codeHash,
 		user_id: userId,
 		label: label?.trim() || null,
+		purpose: options.purpose ?? 'pair',
 		expires_at: expiresAt,
 		claimed_at: null,
 		created_at: now
@@ -355,7 +427,7 @@ export function createDeviceCode(userId: string, label?: string): { deviceCode: 
  * Claim a device-pairing code — single-use. Validates the code is unexpired and
  * unclaimed, burns it, and issues a fresh auth session for the owning user.
  */
-export function claimDeviceCode(rawCode: string, meta?: SessionMeta): AuthResult & { tokenHash: string } {
+export function claimDeviceCode(rawCode: string, meta?: SessionMeta): AuthResult & { tokenHash: string; purpose: DeviceCodePurpose } {
 	if (getTokenType(rawCode) !== 'device') {
 		throw new Error('Invalid device code');
 	}
@@ -388,14 +460,16 @@ export function claimDeviceCode(rawCode: string, meta?: SessionMeta): AuthResult
 		throw new Error('Invalid device code');
 	}
 
-	const session = createSessionForUser(user.id, 'device-link', meta);
-	debug.log('auth', `Device code claimed: ${user.name} (${user.id})`);
+	const purpose: DeviceCodePurpose = record.purpose === 'recovery' ? 'recovery' : 'pair';
+	const session = createSessionForUser(user.id, purpose === 'recovery' ? 'recovery' : 'device-link', meta);
+	debug.log('auth', `Device code claimed (${purpose}): ${user.name} (${user.id})`);
 
 	return {
 		user: toAuthUser(user),
 		sessionToken: session.sessionToken,
 		expiresAt: session.expiresAt,
-		tokenHash: session.tokenHash
+		tokenHash: session.tokenHash,
+		purpose
 	};
 }
 
@@ -412,6 +486,18 @@ export function revokeDeviceCode(userId: string, rawCode: string): boolean {
 	authQueries.deleteDeviceCode(record.id);
 	debug.log('auth', `Device code revoked (user ${userId})`);
 	return true;
+}
+
+/**
+ * A one-time recovery link for an owner who cannot sign in: every device is
+ * signed out first, and the link signs one browser in to choose a new
+ * password. Throws before setup — there is nothing to recover yet.
+ */
+export function createRecoveryCode(): { deviceCode: string; expiresAt: string } {
+	const owner = authQueries.getOwner();
+	if (!owner) throw new Error('Clopen has not been set up yet — open it in your browser to set it up.');
+	logoutAllSessions();
+	return createDeviceCode(owner.id, 'Recovery link', { purpose: 'recovery', ttlMinutes: RECOVERY_TTL_MINUTES });
 }
 
 /**

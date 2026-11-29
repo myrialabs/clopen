@@ -6,6 +6,8 @@ export interface DBUser {
 	color: string;
 	avatar: string;
 	personal_access_token_hash: string | null;
+	/** argon2id hash; null/empty until the owner chooses a password. */
+	password_hash: string | null;
 	created_at: string;
 	updated_at: string;
 }
@@ -28,26 +30,48 @@ export interface DBDeviceCode {
 	code_hash: string;
 	user_id: string;
 	label: string | null;
+	/** 'pair' — Remote Access "Add a device"; 'recovery' — `clopen recover`. */
+	purpose: string;
 	expires_at: string;
 	claimed_at: string | null;
 	created_at: string;
 }
 
+export interface DBPasskey {
+	id: string;
+	user_id: string;
+	/** base64url credential id, as the browser reports it. */
+	credential_id: string;
+	/** The credential's public key as a JWK (JSON). */
+	public_key: string;
+	/** COSE algorithm id (-7 ES256, -257 RS256, -8 EdDSA). */
+	algorithm: number;
+	sign_count: number;
+	/** JSON array of transports, as the browser reported them. */
+	transports: string | null;
+	name: string;
+	/** The hostname it was registered on — a passkey only works there. */
+	rp_id: string;
+	created_at: string;
+	last_used_at: string | null;
+}
+
 export const authQueries = {
 	// ===================== Users =====================
 
-	createUser(user: Omit<DBUser, 'updated_at'> & { updated_at?: string }): DBUser {
+	createUser(user: Omit<DBUser, 'updated_at' | 'password_hash'> & { updated_at?: string; password_hash?: string | null }): DBUser {
 		const db = getDatabase();
 		const now = new Date().toISOString();
 		db.prepare(`
-			INSERT INTO users (id, name, color, avatar, personal_access_token_hash, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO users (id, name, color, avatar, personal_access_token_hash, password_hash, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(
 			user.id,
 			user.name,
 			user.color,
 			user.avatar,
 			user.personal_access_token_hash,
+			user.password_hash ?? null,
 			user.created_at,
 			user.updated_at ?? now
 		);
@@ -76,7 +100,7 @@ export const authQueries = {
 		return result.count;
 	},
 
-	updateUser(id: string, fields: Partial<Pick<DBUser, 'name' | 'color' | 'avatar' | 'personal_access_token_hash'>>): void {
+	updateUser(id: string, fields: Partial<Pick<DBUser, 'name' | 'color' | 'avatar' | 'personal_access_token_hash' | 'password_hash'>>): void {
 		const db = getDatabase();
 		const now = new Date().toISOString();
 		const sets: string[] = ['updated_at = ?'];
@@ -86,6 +110,7 @@ export const authQueries = {
 		if (fields.color !== undefined) { sets.push('color = ?'); values.push(fields.color); }
 		if (fields.avatar !== undefined) { sets.push('avatar = ?'); values.push(fields.avatar); }
 		if (fields.personal_access_token_hash !== undefined) { sets.push('personal_access_token_hash = ?'); values.push(fields.personal_access_token_hash); }
+		if (fields.password_hash !== undefined) { sets.push('password_hash = ?'); values.push(fields.password_hash); }
 
 		values.push(id);
 		db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...values);
@@ -128,6 +153,12 @@ export const authQueries = {
 		return db.prepare('SELECT * FROM auth_sessions WHERE id = ?').get(id) as DBAuthSession | null;
 	},
 
+	/** Move a session's expiry (sliding sessions: a device in use stays signed in). */
+	extendSession(id: string, expiresAt: string): void {
+		const db = getDatabase();
+		db.prepare('UPDATE auth_sessions SET expires_at = ? WHERE id = ?').run(expiresAt, id);
+	},
+
 	updateLastActive(id: string): void {
 		const db = getDatabase();
 		const now = new Date().toISOString();
@@ -151,6 +182,15 @@ export const authQueries = {
 		return result.changes;
 	},
 
+	/** Delete every session but one (the device that is making the change). */
+	deleteSessionsExcept(keepHash: string | null): number {
+		const db = getDatabase();
+		const result = (keepHash
+			? db.prepare('DELETE FROM auth_sessions WHERE token_hash != ?').run(keepHash)
+			: db.prepare('DELETE FROM auth_sessions').run()) as { changes: number };
+		return result.changes;
+	},
+
 	deleteAllSessions(): number {
 		const db = getDatabase();
 		const result = db.prepare('DELETE FROM auth_sessions').run() as { changes: number };
@@ -162,13 +202,14 @@ export const authQueries = {
 	createDeviceCode(code: DBDeviceCode): DBDeviceCode {
 		const db = getDatabase();
 		db.prepare(`
-			INSERT INTO device_codes (id, code_hash, user_id, label, expires_at, claimed_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO device_codes (id, code_hash, user_id, label, purpose, expires_at, claimed_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(
 			code.id,
 			code.code_hash,
 			code.user_id,
 			code.label,
+			code.purpose,
 			code.expires_at,
 			code.claimed_at,
 			code.created_at
@@ -213,5 +254,52 @@ export const authQueries = {
 			'DELETE FROM device_codes WHERE expires_at < ? OR claimed_at IS NOT NULL'
 		).run(now) as { changes: number };
 		return result.changes;
+	},
+
+	// ===================== Passkeys =====================
+
+	createPasskey(passkey: DBPasskey): void {
+		const db = getDatabase();
+		db.prepare(`
+			INSERT INTO passkeys (id, user_id, credential_id, public_key, algorithm, sign_count, transports, name, rp_id, created_at, last_used_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`).run(
+			passkey.id,
+			passkey.user_id,
+			passkey.credential_id,
+			passkey.public_key,
+			passkey.algorithm,
+			passkey.sign_count,
+			passkey.transports,
+			passkey.name,
+			passkey.rp_id,
+			passkey.created_at,
+			passkey.last_used_at
+		);
+	},
+
+	getPasskeyByCredentialId(credentialId: string): DBPasskey | null {
+		const db = getDatabase();
+		return db.prepare('SELECT * FROM passkeys WHERE credential_id = ?').get(credentialId) as DBPasskey | null;
+	},
+
+	listPasskeys(userId: string): DBPasskey[] {
+		const db = getDatabase();
+		return db.prepare('SELECT * FROM passkeys WHERE user_id = ? ORDER BY created_at').all(userId) as DBPasskey[];
+	},
+
+	countPasskeys(): number {
+		const db = getDatabase();
+		return (db.prepare('SELECT COUNT(*) as count FROM passkeys').get() as { count: number }).count;
+	},
+
+	markPasskeyUsed(id: string, signCount: number): void {
+		const db = getDatabase();
+		db.prepare('UPDATE passkeys SET sign_count = ?, last_used_at = ? WHERE id = ?').run(signCount, new Date().toISOString(), id);
+	},
+
+	deletePasskey(id: string, userId: string): number {
+		const db = getDatabase();
+		return (db.prepare('DELETE FROM passkeys WHERE id = ? AND user_id = ?').run(id, userId) as { changes: number }).changes;
 	}
 };

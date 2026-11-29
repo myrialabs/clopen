@@ -94,6 +94,9 @@ import { checkRouteAccess, PUBLIC_ROUTES } from './auth/permissions';
 import { getAuthMode } from './settings/system-settings';
 import { authQueries } from './database/queries';
 import { authRateLimiter } from './auth';
+import { touchSession } from './auth/auth-service';
+import { startupNotices, startRequestedTunnel } from './auth/recovery';
+import { resolvePublicOrigin } from './tunnel/public-origin';
 import { sessionCleanupScheduler } from './auth/session-cleanup';
 import { portMonitor } from './ports/monitor';
 import { containerMonitor } from './containers/monitor';
@@ -109,6 +112,8 @@ import { stopMemoryMaintenance } from './memory/maintenance';
 import { startStorageMaintenance, stopStorageMaintenance } from './storage/policy';
 import { WS_SERVER_OPTIONS } from './utils/ws-wire';
 import { serveIndexHtml, serveStaticFile } from './http/static-assets';
+import { noteDirectRequest } from './http/bearer-auth';
+import { isDirectLoopbackRequest } from './utils/client-ip';
 
 /** How often (ms) the auth gate re-confirms a connection's session against the DB. */
 const SESSION_REVALIDATE_MS = 15_000;
@@ -116,7 +121,7 @@ const SESSION_REVALIDATE_MS = 15_000;
 // Register auth gate on WebSocket router — blocks unauthenticated access
 wsRouter.setAuthMiddleware(async (conn, action) => {
 	const isAuth = wsServer.isAuthenticated(conn);
-	const result = checkRouteAccess(action, isAuth);
+	const result = checkRouteAccess(action, { authenticated: isAuth, local: wsServer.isLocal(conn), virtual: wsServer.isVirtual(conn) });
 	if (!result.allowed) return result;
 
 	// Defense-in-depth: an authenticated connection trusts the in-memory auth set
@@ -130,11 +135,12 @@ wsRouter.setAuthMiddleware(async (conn, action) => {
 		if (wsServer.dueForSessionCheck(conn, SESSION_REVALIDATE_MS)) {
 			const hash = wsServer.getSessionTokenHash(conn);
 			const session = hash ? authQueries.getSessionByTokenHash(hash) : null;
-			const valid = !!session && new Date(session.expires_at) >= new Date();
-			if (!valid) {
+			if (!session || new Date(session.expires_at) < new Date()) {
 				wsServer.invalidateConnection(conn, 'Your session has ended');
 				return { allowed: false, error: 'Session ended' };
 			}
+			// A device in use stays signed in: renew its session as it ages.
+			touchSession(session);
 		}
 	}
 
@@ -176,6 +182,11 @@ const HOST = SERVER_ENV.HOST;
 // server-wide `websocket` config to Bun.serve and silently ignores the same
 // keys on a `.ws()` route (see WS_SERVER_OPTIONS).
 const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
+	// Whether each request comes straight from this machine — what No Login
+	// allows on the HTTP routes (backend/http/bearer-auth.ts).
+	.onRequest(({ request, server }) => {
+		noteDirectRequest(request, isDirectLoopbackRequest(request, server));
+	})
 	// Apply middleware
 	.use(corsMiddleware)
 	.use(securityMiddleware)
@@ -399,6 +410,18 @@ async function startServer() {
 				console.log(`🌐 Network access: http://${ip}:${PORT}`);
 			}
 		}
+		// The setup code on a fresh install, or a recovery link when
+		// CLOPEN_RECOVERY asks for one — the server's output is the one place
+		// every way of running Clopen can show (backend/auth/recovery.ts).
+		const publicPort = isDevelopment ? SERVER_ENV.PORT_FRONTEND : PORT;
+		try {
+			for (const line of startupNotices(publicPort)) console.log(line);
+		} catch (error) {
+			console.error('❌ Could not prepare the sign-in notice:', error);
+		}
+		// `clopen --tunnel` / CLOPEN_TUNNEL=1 — an https address right away.
+		void startRequestedTunnel(publicPort, () => resolvePublicOrigin())
+			.then((lines) => { for (const line of lines) console.log(line); });
 		// Chat apps open only once the server can answer: registering a
 		// webhook makes the platform deliver to it right away, and a tunnel
 		// started for it forwards to this port.

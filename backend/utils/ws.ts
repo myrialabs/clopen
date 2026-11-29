@@ -33,7 +33,7 @@ import type { WSAPI } from '$backend/ws';
 import type { WSConnection } from '$shared/utils/ws-server';
 import { encodeBinaryMessage, isBinaryAction } from '$shared/utils/ws-server';
 import { debug } from '$shared/utils/logger';
-import { clientIpFromConnection } from './client-ip';
+import { accessFromConnection, clientIpFromConnection } from './client-ip';
 import { sendBinary, sendText } from './ws-wire';
 
 /** The action of a serialized `{"action":"…",…}` event, for the traffic meter. */
@@ -70,6 +70,8 @@ interface ConnectionState {
 	sessionTokenHash: string | null;
 	/** Epoch ms of the last DB session re-validation (throttles the auth-gate check). */
 	lastSessionCheck: number;
+	/** Whether this is the user's own browser on this machine (backend/auth/access.ts); read once. */
+	local: boolean | null;
 }
 
 /**
@@ -148,7 +150,7 @@ class WSServer {
 		const id = crypto.randomUUID();
 		this.rawToId.set(raw, id);
 		this.connections.set(id, conn);
-		this.connectionState.set(id, { userId: null, projectId: null, worktreeId: null, chatSessionIds: new Set(), cleanups: new Set(), authenticated: false, sessionTokenHash: null, lastSessionCheck: 0 });
+		this.connectionState.set(id, { userId: null, projectId: null, worktreeId: null, chatSessionIds: new Set(), cleanups: new Set(), authenticated: false, sessionTokenHash: null, lastSessionCheck: 0, local: null });
 
 		this.metrics.totalConnections = this.connections.size;
 		debug.log('websocket', `Connection registered: ${id} (total: ${this.connections.size})`);
@@ -529,7 +531,8 @@ class WSServer {
 			cleanups: new Set(),
 			authenticated: true,
 			sessionTokenHash: null,
-			lastSessionCheck: Date.now()
+			lastSessionCheck: Date.now(),
+			local: false
 		});
 		return conn;
 	}
@@ -562,6 +565,19 @@ class WSServer {
 		const id = this.resolveId(conn);
 		if (!id) return false;
 		return this.connectionState.get(id)?.authenticated ?? false;
+	}
+
+	/**
+	 * Whether the connection is the user's own browser on this machine — the
+	 * only kind No Login applies to (see backend/auth/access.ts). Decided from
+	 * the upgrade request, which does not change for the socket's lifetime.
+	 */
+	isLocal(conn: WSConnection): boolean {
+		const id = this.ensureRegistered(conn);
+		const state = this.connectionState.get(id);
+		if (!state) return false;
+		if (state.local === null) state.local = accessFromConnection(conn).local;
+		return state.local;
 	}
 
 	/**
@@ -719,6 +735,22 @@ class WSServer {
 		}
 		if (count > 0) {
 			debug.log('websocket', `Invalidated ${count} connection(s) for revoked session`);
+		}
+		return count;
+	}
+
+	/**
+	 * Invalidate every live connection except those on `keepHash` — the device
+	 * that just turned sign-in on stays signed in, every other one signs in again.
+	 */
+	invalidateAllExcept(keepHash: string | null, reason: string): number {
+		let count = 0;
+		for (const [id, state] of this.connectionState) {
+			if (this.virtualIds.has(id) || (keepHash && state.sessionTokenHash === keepHash)) continue;
+			const conn = this.connections.get(id);
+			if (!conn) continue;
+			this.invalidateConnection(conn, reason);
+			count++;
 		}
 		return count;
 	}

@@ -11,6 +11,7 @@ export { worktreeQueries } from './worktree-queries';
 export { checkpointQueries } from './checkpoint-queries';
 export { engineQueries } from './engine-queries';
 export { authQueries } from './auth-queries';
+export type { DBPasskey, DBUser, DBAuthSession, DBDeviceCode } from './auth-queries';
 export { dbClientConnectionQueries } from './db-client-connection-queries';
 export { dbClientQueryHistoryQueries } from './db-client-query-history-queries';
 export { sshConnectionQueries } from './ssh-connection-queries';

@@ -1,26 +1,34 @@
 /**
  * Auth Store — Svelte 5 Runes
  *
- * Manages authentication state: setup, login, device pairing, and session
- * persistence. Clopen has one account — the owner — signed in on any number of
- * devices.
- * Session token is stored in localStorage for cross-refresh persistence.
- * The token is validated against the server on each app load.
- * Supports no-auth mode (single user, no login required).
+ * Manages authentication state: setup, sign-in (password, passkey, or an
+ * access token), device pairing and recovery links, and session persistence.
+ * Clopen has one account — the owner — signed in on any number of devices.
+ * The session token is stored in localStorage for cross-refresh persistence
+ * and validated against the server on each app load.
+ *
+ * No Login (sign-in off) means "this computer only": the server lets the
+ * user's own browser on the machine Clopen runs on straight in, and nothing
+ * else (backend/auth/access.ts). `local` from auth:status says which this is.
  */
 
 import ws from '$frontend/utils/ws';
 import {
 	hydrateSettings,
 	resetSettingsHydration,
-	updateSystemSettings
+	systemSettings
 } from '$frontend/stores/features/settings.svelte';
+import { currentRpId, usePasskey } from '$frontend/utils/passkeys';
 import { debug } from '$shared/utils/logger';
 import type { AuthMode } from '$shared/types/stores/settings';
 
 const SESSION_TOKEN_KEY = 'clopen-session-token';
 
-export type AuthState = 'loading' | 'setup' | 'login' | 'device' | 'ready';
+/**
+ * - `set-password`: signed in through a recovery link, and must choose a new
+ *   password before anything else.
+ */
+export type AuthState = 'loading' | 'setup' | 'login' | 'device' | 'set-password' | 'ready';
 
 export interface AuthUser {
 	id: string;
@@ -30,12 +38,20 @@ export interface AuthUser {
 	createdAt: string;
 }
 
+interface SignedIn {
+	user: AuthUser;
+	sessionToken: string;
+}
+
 // Reactive state
 let authState = $state<AuthState>('loading');
 let currentUser = $state<AuthUser | null>(null);
 let sessionToken = $state<string | null>(null);
-let personalAccessToken = $state<string | null>(null);
 let authMode = $state<AuthMode>('required');
+let local = $state(false);
+let hasPassword = $state(true);
+let hasPasskeys = $state(false);
+let setupCodeRequired = $state(false);
 
 /**
  * Load the saved settings before showing any screen that can write them
@@ -57,13 +73,35 @@ async function hydrateSession(): Promise<void> {
 function clearSessionState(): void {
 	currentUser = null;
 	sessionToken = null;
-	personalAccessToken = null;
 	localStorage.removeItem(SESSION_TOKEN_KEY);
 	ws.setSessionToken(null);
 	resetSettingsHydration();
 }
 
-// Listen for server-side force-logout (auth mode switched to required)
+/** Fetch auth:status and keep what the screens need from it. */
+async function refreshStatus() {
+	const status = await ws.http('auth:status', {});
+	authMode = status.authMode;
+	local = status.local;
+	hasPassword = status.hasPassword;
+	hasPasskeys = status.hasPasskeys;
+	setupCodeRequired = status.setupCodeRequired;
+	return status;
+}
+
+/** Keep a fresh session and move on — to the wizard if setup is unfinished. */
+async function enter(result: SignedIn): Promise<void> {
+	currentUser = result.user;
+	sessionToken = result.sessionToken;
+	localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
+	ws.setSessionToken(result.sessionToken);
+	const status = await refreshStatus();
+	await hydrateSession();
+	authState = status.onboardingComplete ? 'ready' : 'setup';
+	debug.log('auth', `Signed in: ${result.user.name}${status.onboardingComplete ? '' : ' (onboarding pending)'}`);
+}
+
+// Listen for server-side force-logout (sign-in turned on, signed out everywhere)
 ws.on('auth:force-logout', (payload) => {
 	debug.log('auth', `Force logout received: ${payload.reason}`);
 	clearSessionState();
@@ -75,6 +113,7 @@ ws.on('auth:force-logout', (payload) => {
 ws.on('auth:force-logout-user', (payload) => {
 	debug.log('auth', `Device force-logout received: ${payload.reason}`);
 	clearSessionState();
+	void refreshStatus().catch(() => {});
 	authState = 'login';
 });
 
@@ -82,10 +121,16 @@ export const authStore = {
 	get authState() { return authState; },
 	get currentUser() { return currentUser; },
 	get sessionToken() { return sessionToken; },
-	/** PAT is only available right after setup — shown once */
-	get personalAccessToken() { return personalAccessToken; },
 	/** Current auth mode from server */
 	get authMode() { return authMode; },
+	/** This browser runs on the machine Clopen runs on. */
+	get local() { return local; },
+	/** The owner has a password (an older install may only have an access token). */
+	get hasPassword() { return hasPassword; },
+	/** At least one passkey exists. */
+	get hasPasskeys() { return hasPasskeys; },
+	/** Setting up from here needs the code in the server log. */
+	get setupCodeRequired() { return setupCodeRequired; },
 
 	get isAuthenticated() { return authState === 'ready' && currentUser !== null; },
 	get isNoAuth() { return authMode === 'none'; },
@@ -101,37 +146,18 @@ export const authStore = {
 			// Wait for WebSocket connection
 			await ws.waitUntilConnected(10000);
 
-			// Read stored session token
-			const storedToken = localStorage.getItem(SESSION_TOKEN_KEY);
+			// A pairing or recovery link wins over anything stored: it is what the
+			// person just opened.
+			if (window.location.hash.startsWith('#device/') || window.location.hash.startsWith('#recover/')) {
+				await refreshStatus();
+				authState = 'device';
+				return;
+			}
 
-			// If we have a stored token, try to authenticate
+			const storedToken = localStorage.getItem(SESSION_TOKEN_KEY);
 			if (storedToken) {
 				try {
-					const result = await ws.http('auth:login', { token: storedToken, userAgent: navigator.userAgent });
-					currentUser = result.user;
-					sessionToken = result.sessionToken;
-					// Update stored token (may have been refreshed)
-					localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
-					// Set token on WS client for reconnection auth
-					ws.setSessionToken(result.sessionToken);
-
-					// Fetch auth mode and onboarding status from server
-					const status = await ws.http('auth:status', {});
-					authMode = status.authMode;
-
-					// Load saved settings before any screen renders — the wizard can
-					// write them too, so this must not wait for the workspace.
-					await hydrateSession();
-
-					// If onboarding not yet completed, show wizard instead of going to ready
-					if (!status.onboardingComplete) {
-						authState = 'setup';
-						debug.log('auth', `Authenticated but onboarding pending: ${result.user.name}`);
-						return;
-					}
-
-					authState = 'ready';
-					debug.log('auth', `Authenticated: ${result.user.name}, authMode: ${authMode}`);
+					await enter(await ws.http('auth:login', { token: storedToken, userAgent: navigator.userAgent }));
 					return;
 				} catch {
 					// Token invalid or expired — clear and continue
@@ -141,40 +167,23 @@ export const authStore = {
 				}
 			}
 
-			// Check if a device-pairing code is in URL hash (Remote Access "Add a device")
-			if (window.location.hash.startsWith('#device/')) {
-				authState = 'device';
-				return;
-			}
+			const status = await refreshStatus();
 
-			// Check server status
-			const status = await ws.http('auth:status', {});
-			authMode = status.authMode;
-
-			if (!status.onboardingComplete) {
-				if (status.needsSetup) {
-					// Fresh install — show wizard
-					authState = 'setup';
-				} else if (authMode === 'none') {
-					// No-auth mode, existing data — auto-login then show wizard
-					await this.autoLoginNoAuth();
-					authState = 'setup';
-				} else {
-					// With-auth mode, owner exists, no session — need to login first
-					// After login, the login() method will redirect to setup wizard
-					authState = 'login';
-				}
-			} else if (authMode === 'none') {
-				// Onboarding done, no-auth mode: auto-login
+			if (status.needsSetup) {
+				authState = 'setup';
+			} else if (authMode === 'none' && local) {
+				// Sign-in off and this is the machine Clopen runs on: straight in.
 				await this.autoLoginNoAuth();
+				if (!status.onboardingComplete) authState = 'setup';
 			} else {
+				// Sign-in on — or off, but this is another device: the login page
+				// explains which.
 				authState = 'login';
 			}
 		} catch (error) {
 			debug.error('auth', 'Auth initialization failed:', error);
 			try {
-				const status = await ws.http('auth:status', {});
-				authMode = status.authMode;
+				const status = await refreshStatus();
 				authState = status.needsSetup ? 'setup' : 'login';
 			} catch {
 				authState = 'login';
@@ -182,9 +191,7 @@ export const authStore = {
 		}
 	},
 
-	/**
-	 * Auto-login for no-auth mode (returning visitors).
-	 */
+	/** Auto-login with sign-in off (this machine only). */
 	async autoLoginNoAuth() {
 		const result = await ws.http('auth:auto-login-no-auth', {});
 		currentUser = result.user;
@@ -196,25 +203,21 @@ export const authStore = {
 		debug.log('auth', `No-auth auto-login: ${result.user.name}`);
 	},
 
-	/**
-	 * Setup — create the owner account (with-auth mode).
-	 */
-	async setup() {
-		const result = await ws.http('auth:setup', { userAgent: navigator.userAgent });
+	/** Setup — create the owner with a password. `setupCode` only from another device. */
+	async setup(password: string, setupCode?: string) {
+		const result = await ws.http('auth:setup', { password, setupCode, userAgent: navigator.userAgent });
 		currentUser = result.user;
 		sessionToken = result.sessionToken;
-		personalAccessToken = result.personalAccessToken;
 		localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
 		ws.setSessionToken(result.sessionToken);
 		authMode = 'required';
+		hasPassword = true;
 		await hydrateSession();
-		// Don't set authState to 'ready' yet — setup page shows PAT first
+		// The wizard continues to its next step.
 		debug.log('auth', 'Owner setup complete');
 	},
 
-	/**
-	 * Setup no-auth mode — create the default owner, no PAT needed.
-	 */
+	/** Setup without sign-in — only possible on this machine. */
 	async setupNoAuth() {
 		const result = await ws.http('auth:setup-no-auth', {});
 		currentUser = result.user;
@@ -223,36 +226,28 @@ export const authStore = {
 		ws.setSessionToken(result.sessionToken);
 		authMode = 'none';
 		await hydrateSession();
-		// Don't set authState to 'ready' yet — wizard continues to next step
 		debug.log('auth', `No-auth setup complete: ${result.user.name}`);
 	},
 
 	/**
-	 * Switch to with-auth mode mid-wizard (e.g. user changed selection after refresh).
-	 * Regenerates PAT for the existing no-auth owner and updates authMode setting.
+	 * Turn sign-in on: sets the password first when there is none yet. This
+	 * device stays signed in; every other one signs in again.
 	 */
-	async switchToWithAuth() {
-		if (!(await updateSystemSettings({ authMode: 'required' }))) {
-			throw new Error('Could not switch to login mode. Please try again.');
-		}
-
-		const result = await ws.http('auth:regenerate-pat', {});
-		personalAccessToken = result.personalAccessToken;
+	async turnOnSignIn(password?: string) {
+		if (password) await ws.http('auth:set-password', { newPassword: password });
+		hasPassword = true;
+		await ws.http('auth:set-mode', { mode: 'required' });
 		authMode = 'required';
-		debug.log('auth', 'Switched to with-auth mode, PAT regenerated');
+		systemSettings.authMode = 'required';
+		debug.log('auth', 'Sign-in turned on');
 	},
 
-	/**
-	 * Switch to no-auth mode mid-wizard (e.g. user changed selection after refresh).
-	 * Only updates the authMode setting; the owner remains unchanged.
-	 */
-	async switchToNoAuth() {
-		if (!(await updateSystemSettings({ authMode: 'none' }))) {
-			throw new Error('Could not switch to no-login mode. Please try again.');
-		}
-
+	/** Turn sign-in off — the server allows it only from this machine. */
+	async turnOffSignIn() {
+		await ws.http('auth:set-mode', { mode: 'none' });
 		authMode = 'none';
-		debug.log('auth', 'Switched to no-auth mode');
+		systemSettings.authMode = 'none';
+		debug.log('auth', 'Sign-in turned off');
 	},
 
 	/**
@@ -268,66 +263,61 @@ export const authStore = {
 		if (!result?.onboardingComplete) {
 			throw new Error('Setup could not be saved. Please try again.');
 		}
-
-		personalAccessToken = null;
 		authState = 'ready';
 		debug.log('auth', 'Onboarding recorded as complete');
 	},
 
-	/**
-	 * Login with a Personal Access Token (PAT).
-	 */
+	/** Sign in with the password. */
+	async loginWithPassword(password: string) {
+		await enter(await ws.http('auth:login-password', { password, userAgent: navigator.userAgent }));
+	},
+
+	/** Sign in with an access token (for installs without a password yet). */
 	async login(token: string) {
-		const result = await ws.http('auth:login', { token, userAgent: navigator.userAgent });
-		currentUser = result.user;
-		sessionToken = result.sessionToken;
-		localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
-		ws.setSessionToken(result.sessionToken);
+		await enter(await ws.http('auth:login', { token, userAgent: navigator.userAgent }));
+	},
 
-		// Check if onboarding is pending
-		const status = await ws.http('auth:status', {});
-		authMode = status.authMode;
-		await hydrateSession();
-		if (!status.onboardingComplete) {
-			authState = 'setup';
-			debug.log('auth', `Logged in, onboarding pending: ${result.user.name}`);
-			return;
-		}
-
-		authState = 'ready';
-		debug.log('auth', `Logged in: ${result.user.name}`);
+	/** Sign in with a passkey this browser holds for this address. */
+	async loginWithPasskey() {
+		const options = await ws.http('auth:passkey-login-options', { rpId: currentRpId() });
+		const assertion = await usePasskey(options);
+		await enter(await ws.http('auth:passkey-login', { ...assertion, userAgent: navigator.userAgent }));
 	},
 
 	/**
-	 * Claim a device-pairing code — signs this device in as the owner.
-	 * Used by the DeviceClaimPage after reading the code from the URL hash.
+	 * Claim a pairing or recovery link (from the URL hash). A recovery link
+	 * signs this browser in and then asks for a new password.
 	 */
 	async claimDeviceCode(deviceCode: string) {
 		const result = await ws.http('auth:claim-device-code', { deviceCode, userAgent: navigator.userAgent });
-		currentUser = result.user;
-		sessionToken = result.sessionToken;
-		localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
-		ws.setSessionToken(result.sessionToken);
-		// Clear the device hash from the URL so a refresh doesn't re-claim.
-		window.location.hash = '';
-
-		// Respect a pending onboarding wizard, mirroring login().
-		const status = await ws.http('auth:status', {});
-		authMode = status.authMode;
-		await hydrateSession();
-		if (!status.onboardingComplete) {
-			authState = 'setup';
-			debug.log('auth', `Device signed in, onboarding pending: ${result.user.name}`);
+		// Clear the code from the URL so a refresh doesn't re-claim.
+		history.replaceState(null, '', window.location.pathname + window.location.search);
+		if (result.purpose === 'recovery') {
+			currentUser = result.user;
+			sessionToken = result.sessionToken;
+			localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
+			ws.setSessionToken(result.sessionToken);
+			await refreshStatus();
+			await hydrateSession();
+			authState = 'set-password';
 			return;
 		}
-
-		authState = 'ready';
-		debug.log('auth', `Device signed in: ${result.user.name}`);
+		await enter(result);
 	},
 
-	/**
-	 * Logout — clear session.
-	 */
+	/** Set or change the password. `currentPassword` is not needed right after recovery. */
+	async setPassword(newPassword: string, currentPassword?: string) {
+		await ws.http('auth:set-password', { newPassword, currentPassword });
+		hasPassword = true;
+	},
+
+	/** Leave the set-password screen once a new password is saved. */
+	async finishRecovery() {
+		const status = await refreshStatus();
+		authState = status.onboardingComplete ? 'ready' : 'setup';
+	},
+
+	/** Logout — clear session. */
 	async logout() {
 		try {
 			await ws.http('auth:logout', {});
@@ -335,13 +325,13 @@ export const authStore = {
 			// Ignore errors during logout
 		}
 		clearSessionState();
-		authState = 'login';
+		await refreshStatus().catch(() => {});
+		authState = authMode === 'none' && local ? 'loading' : 'login';
+		if (authState === 'loading') await this.initialize();
 		debug.log('auth', 'Logged out');
 	},
 
-	/**
-	 * Sign out every device (used when switching auth mode).
-	 */
+	/** Sign out every device. */
 	async logoutAll() {
 		try {
 			await ws.http('auth:logout-all', {});
@@ -353,9 +343,7 @@ export const authStore = {
 		debug.log('auth', 'All sessions logged out');
 	},
 
-	/**
-	 * Regenerate Personal Access Token.
-	 */
+	/** Create a new access token (for scripts and other programs). */
 	async regeneratePAT(): Promise<string> {
 		const result = await ws.http('auth:regenerate-pat', {});
 		return result.personalAccessToken;
