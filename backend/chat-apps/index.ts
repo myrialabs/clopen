@@ -301,6 +301,27 @@ export async function sendChannelTest(linkId: string): Promise<void> {
 	channelLinkQueries.touch(linkId);
 }
 
+/**
+ * Something Clopen says on its own, not in reply — to every switched-on chat
+ * of every running bot. Returns how many chats it reached.
+ */
+export async function notifyLinkedChats(text: string): Promise<number> {
+	let reached = 0;
+	for (const account of integrationAccountQueries.getAll()) {
+		if (!channelRuntime.get(account.id)) continue;
+		for (const link of channelLinkQueries.listByAccount(account.id)) {
+			if (!channelLinkQueries.isActive(link)) continue;
+			try {
+				await channelRuntime.send(link.account_id, link.conversation_id, textCard(text));
+				reached++;
+			} catch (error) {
+				debug.warn('chat-apps', `Could not notify chat ${link.id}:`, error);
+			}
+		}
+	}
+	return reached;
+}
+
 export type ChatAppCommandInfo = CommandEntry;
 
 /** The command reference Settings shows — the same list `/help` and the `/` menu are. */

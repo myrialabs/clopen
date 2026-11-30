@@ -43,7 +43,8 @@ import { onRestartRequested } from './update/restart';
 import { clearRestartIntent } from '$shared/utils/restart-intent';
 import { collectDescendants, signalAll } from '$shared/utils/process-tree';
 import { ptyKitManager } from './terminal/ptykit';
-import { tunnelKit } from './tunnel/tunnel-config';
+import { tunnelKit, CLOPEN_INSTANCE, isClopenTunnel } from './tunnel/tunnel-config';
+import { watchClopenTunnel } from './tunnel/link-watch';
 import { corsMiddleware } from './middleware/cors';
 import { errorHandlerMiddleware } from './middleware/error-handler';
 import { loggerMiddleware } from './middleware/logger';
@@ -201,7 +202,10 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	.get('/api/health', () => ({
 		status: 'ok',
 		timestamp: new Date().toISOString(),
-		environment: SERVER_ENV.NODE_ENV
+		environment: SERVER_ENV.NODE_ENV,
+		// Lets the health check of this server's own tunnels tell it apart
+		// from anything else answering on the same address (tunnel-config.ts).
+		instance: CLOPEN_INSTANCE
 	}))
 
 	// MCP remote server endpoint for Open Code custom tools
@@ -401,6 +405,11 @@ async function startServer() {
 		// Scheduled cleanup (Settings → Storage). Idle-gated: a tick with a chat
 		// streaming, or before the interval has passed, returns immediately.
 		startStorageMaintenance();
+		// Tunnels the previous run left running — a restart from the UI or
+		// after an update lets go of them instead of stopping them, and a
+		// crash leaves them too. Adopted, a quick tunnel keeps its URL, so
+		// devices that reach Clopen through it are back as soon as it is.
+		await adoptTunnels();
 	} catch (error) {
 		console.error('❌ Database initialization failed — refusing to start:', error instanceof Error ? error.message : error);
 		console.error(`   Data directory: ${SERVER_ENV.DATA_DIR}`);
@@ -483,6 +492,21 @@ async function startServer() {
 	}
 }
 
+async function adoptTunnels(): Promise<void> {
+	try {
+		const adopted = await tunnelKit.adoptAll();
+		if (adopted.length > 0) debug.log('tunnel', `Adopted ${adopted.length} tunnel(s) from the previous run`);
+		// Sign-in was turned off while Clopen was down: a tunnel to Clopen
+		// itself would be a public address that never lets anyone in.
+		if (getAuthMode() === 'none') {
+			for (const tunnel of adopted.filter(isClopenTunnel)) await tunnelKit.stop(tunnel.id);
+		}
+	} catch (error) {
+		debug.warn('tunnel', 'Could not adopt tunnels from the previous run:', error);
+	}
+	watchClopenTunnel();
+}
+
 /** The version these files are, read once (an update replaces them under a running server). */
 const RUNNING_VERSION = (() => {
 	try {
@@ -558,9 +582,12 @@ async function gracefulShutdown(exitCode = 0) {
 		// Terminal tabs: each session's shell and everything started from it
 		// (a dev server, a background job) ends with the server.
 		ptyKitManager.dispose();
-		// Tunnels: cloudflared drains before it exits; wait for it so nothing is
-		// left serving this server's public URL.
-		await tunnelKit.stopAll();
+		// Tunnels: on a restart they stay up for the next run to adopt — a
+		// quick tunnel keeps its URL that way. On a real stop cloudflared drains
+		// before it exits; wait for it so nothing is left serving this server's
+		// public URL.
+		if (exitCode === RESTART_EXIT_CODE) tunnelKit.detachAll();
+		else await tunnelKit.stopAll();
 		// Dispose rate limiter timer
 		authRateLimiter.dispose();
 		// Dispose expired session cleanup timer

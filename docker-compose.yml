@@ -18,7 +18,8 @@ services:
       # Projects from this machine too (they appear at /projects):
       # - ./projects:/projects
     environment:
-      # A free https address for a server with no domain (it changes on restart).
+      # A free https address for a server with no domain (temporary: it changes
+      # when the container restarts).
       - CLOPEN_TUNNEL=${CLOPEN_TUNNEL:-0}
 
 volumes:

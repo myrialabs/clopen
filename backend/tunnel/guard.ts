@@ -12,26 +12,13 @@
  * Tunnels to other ports (a project's dev server) are not affected.
  */
 
-import type { IngressInfo } from '@myrialabs/tunnelkit';
 import { getAuthMode } from '$backend/settings/system-settings';
-import { SERVER_ENV } from '$backend/utils/env';
-import { tunnelKit, portFromService } from './tunnel-config';
+import { tunnelKit, isClopenTunnel } from './tunnel-config';
+
+export { isClopenPort, ingressReachesClopen } from './tunnel-config';
 
 export const SIGN_IN_REQUIRED_MESSAGE =
 	'Turn on sign-in first (Settings → Sign-in & Devices).';
-
-/** Ports that reach this Clopen: the server's, and in development Vite's in front of it. */
-function clopenPorts(): number[] {
-	return SERVER_ENV.isDevelopment ? [SERVER_ENV.PORT, SERVER_ENV.PORT_FRONTEND] : [SERVER_ENV.PORT];
-}
-
-export function isClopenPort(port: number): boolean {
-	return clopenPorts().includes(port);
-}
-
-export function ingressReachesClopen(ingress: IngressInfo[]): boolean {
-	return ingress.some((rule) => isClopenPort(portFromService(rule.service)));
-}
 
 /** Throws when sign-in is off — call before exposing Clopen to other devices. */
 export function assertExposureAllowed(): void {
@@ -40,5 +27,5 @@ export function assertExposureAllowed(): void {
 
 /** Whether a running tunnel points at Clopen itself. */
 export function clopenTunnelRunning(): boolean {
-	return tunnelKit.list().some((t) => (t.type === 'quick' ? isClopenPort(portFromService(t.service)) : ingressReachesClopen(t.ingress ?? [])));
+	return tunnelKit.list().some(isClopenTunnel);
 }

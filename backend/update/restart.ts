@@ -22,9 +22,9 @@
  * as when `clopen` is run by hand. A start held up by a long migration is not a
  * failure, so the tab never tells the user to stop Clopen; it keeps waiting.
  *
- * Tunnels stop with the server and are not started again, so the browser also
- * withholds Restart now from a device that reaches Clopen through one
- * (`tunnelHosts`) — that device would have no way back.
+ * Tunnels survive it: the server lets go of them instead of stopping them, and
+ * the next run adopts them (backend/index.ts), a quick tunnel with its URL — so
+ * a device that reaches Clopen through one comes back like any other.
  */
 
 import { readFileSync } from 'node:fs';
@@ -35,7 +35,6 @@ import { writeRestartIntent } from '$shared/utils/restart-intent';
 import { SERVER_ENV } from '$backend/utils/env';
 import { streamManager } from '$backend/chat/stream-manager';
 import { countLiveSessions } from '$backend/terminal/ptykit';
-import { tunnelKit } from '$backend/tunnel/tunnel-config';
 import { debug } from '$shared/utils/logger';
 import { fetchLatestManifest, type PackageManifest } from './registry';
 
@@ -50,28 +49,6 @@ export interface RestartReadiness {
 	/** Work a restart would stop — shown so nobody loses a reply mid-stream. */
 	activeChats: number;
 	activeTerminals: number;
-	/**
-	 * Public hostnames of the tunnels that are up. A restart stops them and
-	 * nothing starts them again — a quick tunnel would come back on a new URL
-	 * anyway — so a device reaching Clopen through one is cut off. The browser
-	 * compares its own hostname: this is a decision only the tab can make.
-	 */
-	tunnelHosts: string[];
-}
-
-function tunnelHosts(): string[] {
-	const hosts = new Set<string>();
-	for (const tunnel of tunnelKit.list()) {
-		try {
-			if (tunnel.publicUrl) hosts.add(new URL(tunnel.publicUrl).hostname);
-		} catch {
-			// Not a URL yet (still starting).
-		}
-		for (const rule of tunnel.ingress ?? []) {
-			if (rule.hostname) hosts.add(rule.hostname);
-		}
-	}
-	return [...hosts];
 }
 
 const PACKAGE_ROOT = join(import.meta.dir, '..', '..');
@@ -101,8 +78,7 @@ export async function getRestartReadiness(target: 'installed' | 'latest'): Promi
 	const base = {
 		runningBun: Bun.version,
 		activeChats: streamManager.getActiveStreams().length,
-		activeTerminals: countLiveSessions(),
-		tunnelHosts: tunnelHosts()
+		activeTerminals: countLiveSessions()
 	};
 	const blocked = (blocker: RestartBlocker, extra: Partial<RestartReadiness> = {}): RestartReadiness => ({
 		...base, available: false, blocker, ...extra

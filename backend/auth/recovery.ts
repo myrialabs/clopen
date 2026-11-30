@@ -92,7 +92,7 @@ export async function startRequestedTunnel(port: number, start: () => Promise<{ 
 		const lines = [`🌍 Public https address: ${url}`];
 		if (needsSetup()) lines.push(`   Set up Clopen: ${url}/#setup/${getSetupCode()}`);
 		if (found.source === 'tunnel') {
-			lines.push('   This address changes when Clopen restarts. For a permanent one, use a domain (see the deploy guide).');
+			lines.push('   This address is temporary: it changes when Clopen is stopped. For a permanent one, use a domain (see the deploy guide).');
 		}
 		return lines;
 	} catch (error) {

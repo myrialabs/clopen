@@ -3,6 +3,7 @@
  * Manages cloudflared tunnel runtime state (active tunnels, progress, errors)
  */
 
+import type { TunnelHealthInfo } from '$frontend/utils/tunnel-health';
 import { debug } from '$shared/utils/logger';
 import ws from '$frontend/utils/ws';
 
@@ -32,8 +33,10 @@ interface TunnelInfo {
 	name?: string;
 	id?: string;
 	ingress?: IngressInfo[];
-	/** Live edge connections to Cloudflare; > 0 means the tunnel is publicly reachable. */
+	/** Live edge connections to Cloudflare. */
 	connections?: number;
+	/** Whether the public URL actually reaches it (server-side health check). */
+	health?: TunnelHealthInfo | null;
 }
 
 interface LoadingState {

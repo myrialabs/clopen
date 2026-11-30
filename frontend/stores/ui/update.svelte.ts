@@ -16,7 +16,6 @@ export interface RestartReadiness {
 	runningBun: string;
 	activeChats: number;
 	activeTerminals: number;
-	tunnelHosts: string[];
 }
 
 /**
@@ -67,10 +66,9 @@ interface UpdateState {
 	restartReadinessChecked: boolean;
 	/**
 	 * `restarting` from the request until this tab reloads; `timed-out` if it
-	 * has not come back in time; `cut-off` when this device reaches Clopen
-	 * through a tunnel, which the restart stops — it cannot come back here.
+	 * has not come back in time.
 	 */
-	restartPhase: 'idle' | 'restarting' | 'timed-out' | 'cut-off';
+	restartPhase: 'idle' | 'restarting' | 'timed-out';
 	restartError: string | null;
 	/** Why an update can't be installed from here (source checkout, read-only install, the desktop app). */
 	installBlocker: string | null;
@@ -258,27 +256,20 @@ export async function refreshRestartReadiness(): Promise<void> {
 }
 
 /**
- * Whether this tab reaches Clopen through a tunnel. Tunnels stop on a restart
- * and are not started again, so restarting from here would cut this device off
- * with no way back — the restart has to come from the machine running Clopen.
+ * Whether the server can restart itself. Every device comes back afterwards,
+ * including one that reaches Clopen through a tunnel: tunnels outlive the
+ * restart (backend/update/restart.ts).
  */
-export function connectedThroughTunnel(readiness: RestartReadiness | null): boolean {
-	return !!readiness?.tunnelHosts.includes(window.location.hostname);
-}
-
-/** Whether the server can restart itself and this device would come back afterwards. */
 export function canRestartHere(readiness: RestartReadiness | null): boolean {
-	return !!readiness?.available && !connectedThroughTunnel(readiness);
+	return !!readiness?.available;
 }
 
 /** What a restart would stop, for the confirmation line. Empty when nothing would. */
 export function activeWorkSummary(readiness: RestartReadiness | null): string {
 	if (!readiness) return '';
-	const tunnels = readiness.tunnelHosts.length;
 	const parts = [
 		readiness.activeChats ? `${readiness.activeChats} ${readiness.activeChats === 1 ? 'chat is' : 'chats are'} still replying` : '',
-		readiness.activeTerminals ? `${readiness.activeTerminals} ${readiness.activeTerminals === 1 ? 'terminal is' : 'terminals are'} open` : '',
-		tunnels ? `${tunnels} ${tunnels === 1 ? 'tunnel is' : 'tunnels are'} up` : ''
+		readiness.activeTerminals ? `${readiness.activeTerminals} ${readiness.activeTerminals === 1 ? 'terminal is' : 'terminals are'} open` : ''
 	].filter(Boolean);
 	if (!parts.length) return '';
 	const last = parts.pop()!;
@@ -327,8 +318,7 @@ export async function restartIfStillSafe(accepted: RestartReadiness | null): Pro
 	if (!now || !canRestartHere(now)) return false;
 	const noMoreThanAccepted =
 		now.activeChats <= (accepted?.activeChats ?? 0) &&
-		now.activeTerminals <= (accepted?.activeTerminals ?? 0) &&
-		now.tunnelHosts.length <= (accepted?.tunnelHosts.length ?? 0);
+		now.activeTerminals <= (accepted?.activeTerminals ?? 0);
 	if (!noMoreThanAccepted) return false;
 	await restartServer();
 	return true;
@@ -390,11 +380,7 @@ ws.on('system:update-completed', (payload) => {
 
 // Another tab (or this one) asked the server to restart: wait for it instead
 // of treating the dropped connection as an outage.
-ws.on('system:restarting', ({ tunnelHosts }) => {
-	if (tunnelHosts.includes(window.location.hostname)) {
-		updateState.restartPhase = 'cut-off';
-		return;
-	}
+ws.on('system:restarting', () => {
 	markRestarting();
 });
 

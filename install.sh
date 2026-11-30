@@ -195,7 +195,7 @@ fi
 if [ -n "$DOMAIN" ]; then
 	echo "  (Point $DOMAIN's DNS at this server first, if it doesn't yet — Caddy gets the certificate as soon as it can.)"
 else
-	echo "  This address changes when Clopen restarts. For one that stays, run this again with CLOPEN_DOMAIN=your.domain"
+	echo "  This address is temporary (it changes when the server restarts). For one that stays, run this again with CLOPEN_DOMAIN=your.domain"
 fi
 echo
 echo "  Check the setup:  sudo clopen doctor"
