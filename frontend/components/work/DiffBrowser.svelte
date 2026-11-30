@@ -240,7 +240,7 @@
 				<EditorHeader
 					icon={getFileIcon(active.path)}
 					title={active.path.split('/').pop() || active.path}
-					subtitle={active.path}
+					path={active.path}
 					changes={sides.isEmpty ? undefined : { state: changeState, controls: changeControls }}
 					actions={headerActions}
 				>

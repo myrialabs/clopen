@@ -283,7 +283,7 @@
 		<EditorHeader
 			icon={getFileIcon(getFileName(activePath)) as IconName}
 			title={getFileName(activePath)}
-			subtitle={activePath}
+			path={activePath}
 			changes={!activeDiff.isBinary && !inlinePreview ? { state: headerState, controls: changeControls } : undefined}
 			actions={headerActions}
 		>
