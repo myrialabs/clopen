@@ -253,11 +253,14 @@ process.exit(await s.done);
 
 		process.kill(proc.pid, 'SIGHUP');
 		await sleep(300);
+		// A process killed by a signal has no exit code, only a signal code.
+		expect(proc.signalCode).toBeNull();
 		expect(proc.exitCode).toBeNull();
 		expect(() => process.kill(firstPid, 0)).not.toThrow(); // server still running
 
 		process.kill(-firstPid, 'SIGTERM'); // stray signal to the server's group
 		await waitFor(() => ups().length === 2, 10_000);
+		expect(proc.signalCode).toBeNull();
 		expect(proc.exitCode).toBeNull();
 
 		process.kill(proc.pid, 'SIGINT');

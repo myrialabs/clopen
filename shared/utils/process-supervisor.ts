@@ -277,22 +277,27 @@ export function stopOnSignals(supervisors: Supervisor[]): (signal?: NodeJS.Signa
 	// The terminal closed. Started from one, everything goes with it — leaving
 	// a server running behind a closed tab is what users did not expect. Run in
 	// the background (`nohup`, a service: no terminal on stdout), it keeps going.
-	const startedInTerminal = process.stdout.isTTY === true;
+	// Set at the end, like runnerCopyPending: reading it is not instant either.
+	let startedInTerminal = false;
 	process.on('SIGHUP', () => {
 		if (!startedInTerminal || presses > 0) return;
 		presses++;
 		begin('SIGTERM');
 	});
+	// Only now, with every handler installed, the work that takes time: until
+	// a handler exists a signal takes its default action — SIGHUP or SIGINT
+	// killed this process outright and left the child running unsupervised.
+	// That is `ps`, and also the first touch of process.stdout, which Bun
+	// builds on demand — slow enough on a loaded CI runner for a SIGHUP sent
+	// right after the child came up to land before the handler. A signal
+	// that arrives meanwhile is queued, and its handler runs after this
+	// returns, so it still sees the right values.
+	startedInTerminal = process.stdout.isTTY === true;
 	for (const stream of [process.stdout, process.stderr]) {
 		stream.on('error', () => {
 			// EIO/EPIPE once the terminal is gone — nothing left to write to.
 		});
 	}
-	// Only now, with every handler installed: this runs `ps`, and until a
-	// handler exists a signal takes its default action — SIGHUP or SIGINT
-	// killed this process outright and left the child running unsupervised.
-	// A signal that arrives meanwhile is queued, and its handler runs after
-	// this returns, so it still sees the right value.
 	runnerCopyPending = parentForwardsSignals();
 	return stopAll;
 }
