@@ -6,8 +6,9 @@
  */
 
 import { join } from 'path';
-import { TunnelKit, TunnelStore, type ActiveTunnel, type IngressInfo, type TunnelType } from '@myrialabs/tunnelkit';
+import { TunnelKit, TunnelStore, type ActiveTunnel, type IngressInfo, type TunnelHealthState, type TunnelType } from '@myrialabs/tunnelkit';
 import { getClopenDir } from '../utils/paths';
+import { SERVER_ENV } from '../utils/env';
 import { debug } from '$shared/utils/logger';
 
 /**
@@ -39,16 +40,70 @@ const tunnelLogger = {
 
 export const tunnelStore = new TunnelStore({ dataDir: TUNNEL_DIR, logger: tunnelLogger });
 
+// --- Which tunnels reach Clopen itself ---
+
+/** Ports that reach this Clopen: the server's, and in development Vite's in front of it. */
+function clopenPorts(): number[] {
+	return SERVER_ENV.isDevelopment ? [SERVER_ENV.PORT, SERVER_ENV.PORT_FRONTEND] : [SERVER_ENV.PORT];
+}
+
+export function isClopenPort(port: number): boolean {
+	return clopenPorts().includes(port);
+}
+
+export function ingressReachesClopen(ingress: IngressInfo[]): boolean {
+	return ingress.some((rule) => isClopenPort(portFromService(rule.service)));
+}
+
+export function isClopenTunnel(t: Pick<ActiveTunnel, 'type' | 'service' | 'ingress'>): boolean {
+	return t.type === 'quick' ? isClopenPort(portFromService(t.service)) : ingressReachesClopen(t.ingress ?? []);
+}
+
 /**
- * The shared `TunnelKit` instance the WS layer uses. Persistence is on (via
- * `tunnelStore`), and tunnelkit's default `isTunnelKnown` predicate
- * automatically treats any tunnel in the store as known, so name-conflict
- * recovery won't delete tunnels we already track.
+ * Who this server is, for the health check of its own tunnels: /api/health
+ * answers with it, so a public URL that answers with anything else — another
+ * service now on the port, another Clopen — does not count as reaching us.
+ */
+export const CLOPEN_INSTANCE = crypto.randomUUID();
+
+/**
+ * How long a quick tunnel may be unreachable before it is replaced with a
+ * new URL. Cloudflare withdraws a quick tunnel's hostname now and then, and it
+ * never comes back; waiting longer only keeps every device locked out.
+ */
+const QUICK_RECOVER_AFTER_MS = 2 * 60 * 1000;
+
+/**
+ * The shared `TunnelKit` instance the WS layer uses.
+ *
+ * - Saved tunnels (`tunnelStore`): tunnelkit's default `isTunnelKnown`
+ *   treats any tunnel in the store as known, so name-conflict recovery won't
+ *   delete tunnels we already track.
+ * - `persistent`: cloudflared runs detached, so a restart from the UI or after
+ *   an update keeps every tunnel — and a quick tunnel its URL. The server
+ *   adopts them on start and lets go of them on a restart (backend/index.ts).
+ * - `health`: each tunnel is checked from outside (Cloudflare's edge, then its
+ *   public URL), so a link that died silently shows as such, and a quick
+ *   tunnel whose hostname is gone gets a new one.
  */
 export const tunnelKit = new TunnelKit({
 	dataDir: TUNNEL_DIR,
 	store: tunnelStore,
-	logger: tunnelLogger
+	logger: tunnelLogger,
+	persistent: true,
+	health: {
+		probe: {
+			path: '/api/health',
+			verify: async (response, { id }) => {
+				const tunnel = tunnelKit.list().find((t) => t.id === id);
+				// Someone else's service (a project's dev server): any answer is its own.
+				if (!tunnel || !isClopenTunnel(tunnel)) return true;
+				const body = await response.json().catch(() => null) as { instance?: string } | null;
+				return body?.instance === CLOPEN_INSTANCE;
+			}
+		},
+		quickRecoverAfterMs: QUICK_RECOVER_AFTER_MS
+	}
 });
 
 // --- ActiveTunnel adapter ---
@@ -62,8 +117,10 @@ export interface ActiveTunnelInfo {
 	name?: string;
 	id?: string;
 	ingress?: IngressInfo[];
-	/** Number of live edge connections cloudflared has to Cloudflare; > 0 means the tunnel is publicly reachable. */
+	/** Number of live edge connections cloudflared has to Cloudflare. */
 	connections: number;
+	/** Whether its public URL actually reaches it (tunnelkit's health check). */
+	health: { state: TunnelHealthState; since: string; detail?: string } | null;
 }
 
 /** Recover the local port from a quick tunnel's resolved service URL (Clopen only ever exposes localhost ports). */
@@ -85,7 +142,8 @@ export function mapActiveTunnel(t: ActiveTunnel): ActiveTunnelInfo {
 				startedAt: t.startedAt,
 				autoStopMinutes: t.autoStopMinutes ?? 0,
 				type: t.type,
-				connections: t.connections.length
+				connections: t.connections.length,
+				health: healthOf(t)
 			}
 		: {
 				port: 0,
@@ -96,6 +154,11 @@ export function mapActiveTunnel(t: ActiveTunnel): ActiveTunnelInfo {
 				name: t.name,
 				id: t.id,
 				ingress: t.ingress,
-				connections: t.connections.length
+				connections: t.connections.length,
+				health: healthOf(t)
 			};
+}
+
+function healthOf(t: ActiveTunnel): ActiveTunnelInfo['health'] {
+	return t.health ? { state: t.health.state, since: t.health.since, detail: t.health.detail } : null;
 }

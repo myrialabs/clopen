@@ -21,7 +21,7 @@
 	import SupportPanel from '../support/SupportPanel.svelte';
 	import {
 		updateState, runUpdate, dismissWhatsNew, refetchReleaseNotes, releasesBetween,
-		restartIfStillSafe, updateAndRestart, activeWorkSummary, canRestartHere, connectedThroughTunnel
+		restartIfStillSafe, updateAndRestart, activeWorkSummary, canRestartHere
 	} from '$frontend/stores/ui/update.svelte';
 	import { REPOSITORY_URL } from '$shared/constants/support';
 	import { compareVersions } from '$shared/utils/semver';
@@ -53,20 +53,14 @@
 
 	const readiness = $derived(updateState.restartReadiness);
 	const canRestart = $derived(canRestartHere(readiness));
-	const viaTunnel = $derived(connectedThroughTunnel(readiness));
 	const restarting = $derived(updateState.restartPhase === 'restarting');
 	const restartTimedOut = $derived(updateState.restartPhase === 'timed-out');
-	const restartCutOff = $derived(updateState.restartPhase === 'cut-off');
 	const activeWork = $derived(activeWorkSummary(readiness));
-	const tunnelsUp = $derived(readiness?.tunnelHosts.length ?? 0);
 	const activeWorkCount = $derived(
-		(readiness?.activeChats ?? 0) + (readiness?.activeTerminals ?? 0) + tunnelsUp
+		(readiness?.activeChats ?? 0) + (readiness?.activeTerminals ?? 0)
 	);
 	/** Why the manual steps are shown instead of Restart now, when that is worth saying. */
 	const manualReason = $derived.by(() => {
-		if (viaTunnel && readiness?.available) {
-			return 'You are connected through a tunnel, and tunnels stop when Clopen restarts, so this device would lose its connection. Restart from the computer running Clopen.';
-		}
 		switch (readiness?.blocker) {
 			case 'launcher-changed':
 				return 'This update changes the clopen command itself, so it has to be restarted from its terminal.';
@@ -124,11 +118,6 @@
 						Restarting Clopen…
 					</div>
 					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">This tab reloads by itself in a few seconds, once v{toVersion} is running.</p>
-				{:else if restartCutOff}
-					<div class="text-sm font-semibold text-amber-800 dark:text-amber-300">Clopen is restarting</div>
-					<p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
-						This device reaches Clopen through a tunnel, and tunnels stop when Clopen restarts. Once it is running again, start the tunnel from the computer running Clopen (Settings → Tunnel) and open Clopen here again — through a new link if it was a temporary one.
-					</p>
 				{:else if restartTimedOut}
 					<!-- Not "press Ctrl+C": a slow start is usually a database upgrade, and
 					     stopping Clopen in the middle of one is the worst thing to do. The tab
@@ -155,7 +144,7 @@
 					{#if activeWork}
 						<p class="mt-2 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
 							<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 shrink-0 mt-px" />
-							{activeWork}. Restarting stops {activeWorkCount === 1 ? 'it' : 'them'}{tunnelsUp ? ', and tunnels have to be started again from Settings → Tunnel' : ''}.
+							{activeWork}. Restarting stops {activeWorkCount === 1 ? 'it' : 'them'}.
 						</p>
 					{/if}
 				{:else}
@@ -229,7 +218,7 @@
 		{/if}
 
 		<div class="flex justify-end gap-2 mt-4">
-			{#if installed && canRestart && !restartTimedOut && !restartCutOff}
+			{#if installed && canRestart && !restartTimedOut}
 				<button
 					type="button"
 					onclick={dismissWhatsNew}

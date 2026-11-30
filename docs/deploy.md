@@ -50,7 +50,7 @@ curl -fsSL https://raw.githubusercontent.com/myrialabs/clopen/main/install.sh | 
 
 It installs everything, keeps Clopen running, and ends with a link to set it up. Open that link.
 
-The address it gives is free and works right away, but it **changes when Clopen restarts**. For an address that stays, use a domain:
+The address it gives is free and works right away, but it is **temporary**: it changes when the server restarts (updates keep it). If it ever stops working, Clopen gets a new one and sends it to you — as a notification, and in Telegram if you linked it. For an address that stays, use a domain:
 
 1. At your domain provider, add an **A record** for a name (say `clopen.example.com`) pointing to your server's IP address.
 2. Run the installer with that name:
@@ -99,7 +99,7 @@ Everything lives in the `/data` volume: data, engine sign-ins, projects, and Clo
 **https:**
 
 - **Dokploy, Coolify, Portainer with a proxy:** add a domain to the service, pointing at port **9141**. The platform does https. WebSockets must be allowed (they are by default on Dokploy and Coolify).
-- **No domain:** set `CLOPEN_TUNNEL=1` in the environment. The log then shows a free https address (it changes on restart).
+- **No domain:** set `CLOPEN_TUNNEL=1` in the environment. The log then shows a free https address (temporary: it changes when the container restarts).
 
 **Your projects:** clone them inside Clopen (they stay in the volume), or mount a folder from the machine:
 

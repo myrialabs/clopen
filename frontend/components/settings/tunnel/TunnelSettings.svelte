@@ -9,6 +9,8 @@
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import ws from '$frontend/utils/ws';
+	import TunnelStatusDot from '$frontend/components/tunnel/TunnelStatusDot.svelte';
+	import { tunnelStatus } from '$frontend/utils/tunnel-health';
 
 	// --- Remote state ---
 	let remoteName = $state('');
@@ -73,9 +75,9 @@
 		}
 	}
 
-	/** Live edge-connection count for a configured tunnel; > 0 means it is publicly reachable. */
-	function tunnelConnections(id: string, type: 'remote' | 'local'): number {
-		return tunnelStore.tunnels.find((t) => t.id === id && t.type === type)?.connections ?? 0;
+	/** Whether a configured tunnel is running, and whether its address works. */
+	function configStatus(id: string, type: 'remote' | 'local', active: boolean) {
+		return active ? tunnelStatus(tunnelStore.tunnels.find((t) => t.id === id && t.type === type) ?? { connections: 0, type }) : tunnelStatus(null);
 	}
 
 	onMount(async () => {
@@ -380,29 +382,11 @@
 					<div class="space-y-2">
 						{#each remotes as config (config.id)}
 							{@const loadState = getRemoteLoadingState(config.id)}
-							{@const remoteConns = tunnelConnections(config.id, 'remote')}
+							{@const remoteStatus = configStatus(config.id, 'remote', config.isActive)}
 							<div class="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/50">
 								<div class="flex items-center justify-between gap-3">
 									<div class="flex items-center gap-2.5 min-w-0">
-										<span
-											class="relative flex w-2 h-2 shrink-0"
-											title={!config.isActive
-												? 'Inactive'
-												: remoteConns > 0
-													? `Public · ${remoteConns} edge connection${remoteConns > 1 ? 's' : ''}`
-													: 'Connecting…'}
-										>
-											{#if config.isActive && remoteConns === 0}
-												<span class="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-75 animate-ping"></span>
-											{/if}
-											<span
-												class="relative inline-flex w-2 h-2 rounded-full {!config.isActive
-													? 'bg-slate-300 dark:bg-slate-600'
-													: remoteConns > 0
-														? 'bg-green-500'
-														: 'bg-amber-500'}"
-											></span>
-										</span>
+										<TunnelStatusDot status={remoteStatus} size="md" />
 										<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{config.name}</span>
 									</div>
 									<div class="flex items-center gap-2 shrink-0">
@@ -775,30 +759,12 @@
 					<div class="space-y-3">
 						{#each locals as config (config.id)}
 							{@const loadState = getLocalLoadingState(config.id)}
-							{@const localConns = tunnelConnections(config.id, 'local')}
+							{@const localStatus = configStatus(config.id, 'local', config.isActive)}
 							<div class="rounded-lg border border-slate-200 dark:border-slate-700/50 overflow-hidden">
 								<!-- Config header -->
 								<div class="flex items-center justify-between gap-3 p-3 bg-slate-50 dark:bg-slate-800/80">
 									<div class="flex items-center gap-2.5 min-w-0">
-										<span
-											class="relative flex w-2 h-2 shrink-0"
-											title={!config.isActive
-												? 'Inactive'
-												: localConns > 0
-													? `Public · ${localConns} edge connection${localConns > 1 ? 's' : ''}`
-													: 'Connecting…'}
-										>
-											{#if config.isActive && localConns === 0}
-												<span class="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-75 animate-ping"></span>
-											{/if}
-											<span
-												class="relative inline-flex w-2 h-2 rounded-full {!config.isActive
-													? 'bg-slate-300 dark:bg-slate-600'
-													: localConns > 0
-														? 'bg-green-500'
-														: 'bg-amber-500'}"
-											></span>
-										</span>
+										<TunnelStatusDot status={localStatus} size="md" />
 										<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{config.name}</span>
 									</div>
 									<div class="flex items-center gap-2 shrink-0">

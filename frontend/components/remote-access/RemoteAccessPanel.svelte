@@ -11,6 +11,8 @@
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
+	import TunnelStatusDot from '$frontend/components/tunnel/TunnelStatusDot.svelte';
+	import { tunnelStatus } from '$frontend/utils/tunnel-health';
 
 	interface Props {
 		isOpen: boolean;
@@ -35,6 +37,7 @@
 
 	// The active Remote Access self-tunnel (shared with Public Tunnel), if any.
 	const selfTunnel = $derived(tunnelStore.selfTunnel);
+	const selfStatus = $derived(tunnelStatus(selfTunnel));
 
 	let stopping = $state(false);
 
@@ -193,17 +196,10 @@
 			<div class="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 overflow-hidden">
 				<div class="flex items-center justify-between gap-3 px-3.5 py-2.5">
 					<div class="flex items-center gap-2 min-w-0">
-						<span class="relative flex w-1.5 h-1.5 shrink-0">
-							{#if (selfTunnel.connections ?? 0) > 0}
-								<span class="relative inline-flex w-1.5 h-1.5 rounded-full bg-green-500"></span>
-							{:else}
-								<span class="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-75 animate-ping"></span>
-								<span class="relative inline-flex w-1.5 h-1.5 rounded-full bg-amber-500"></span>
-							{/if}
-						</span>
+						<TunnelStatusDot status={selfStatus} />
 						<div class="min-w-0">
-							<div class="text-xs font-semibold text-slate-900 dark:text-slate-100">
-								{(selfTunnel.connections ?? 0) > 0 ? 'Connection active' : 'Connecting…'}
+							<div class="text-xs font-semibold text-slate-900 dark:text-slate-100" title={selfStatus.title}>
+								{selfStatus.label}
 							</div>
 							<a
 								href={selfTunnel.publicUrl}

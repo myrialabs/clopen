@@ -24,8 +24,5 @@ export const systemRouter = createRouter()
 	}))
 	// Declare system:restarting event (broadcast just before a restart from the UI)
 	.emit('system:restarting', t.Object({
-		toVersion: t.String(),
-		// So a device reaching Clopen through one of these knows it is about to
-		// be cut off, rather than waiting for a server it can no longer reach.
-		tunnelHosts: t.Array(t.String())
+		toVersion: t.String()
 	}));

@@ -80,6 +80,7 @@
 							id={tunnel.id}
 							ingress={tunnel.ingress}
 							connections={tunnel.connections}
+							health={tunnel.health}
 						/>
 					{/each}
 				</div>

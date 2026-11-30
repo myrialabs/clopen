@@ -143,7 +143,7 @@ ${dim('OPTIONS')}
       --host <addr> Address to listen on (default localhost;     ${dim('CLOPEN_HOST')}
                     0.0.0.0 for every address)
       --data-dir <d> Data folder (default ~/.clopen)             ${dim('CLOPEN_DATA_DIR')}
-      --tunnel      Free public https address (changes on restart) ${dim('CLOPEN_TUNNEL=1')}
+      --tunnel      Free public https address (temporary)      ${dim('CLOPEN_TUNNEL=1')}
       --open        Open the browser once Clopen is running
       --debug       Debug logging                               ${dim('CLOPEN_DEBUG=true')}
       --json        status, doctor: machine-readable output

@@ -4,6 +4,8 @@
 	import ShareLinkCard from '$frontend/components/common/share/ShareLinkCard.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
+	import TunnelStatusDot from './TunnelStatusDot.svelte';
+	import { tunnelStatus, TONE_TEXT, type TunnelHealthInfo } from '$frontend/utils/tunnel-health';
 
 	import { onMount } from 'svelte';
 
@@ -22,9 +24,10 @@
 		id?: string;
 		ingress?: IngressInfo[];
 		connections?: number;
+		health?: TunnelHealthInfo | null;
 	}
 
-	const { port, publicUrl, startedAt, autoStopMinutes, type = 'quick', name, id, ingress, connections = 0 }: Props = $props();
+	const { port, publicUrl, startedAt, autoStopMinutes, type = 'quick', name, id, ingress, connections = 0, health = null }: Props = $props();
 
 	const isQuick = $derived(type === 'quick');
 	// A quick tunnel pointing at Clopen's own port was created by Remote Access —
@@ -42,10 +45,8 @@
 	const ingressHostnames = $derived(ingress?.filter((r) => r.hostname) ?? []);
 	const isManagedTunnel = $derived(type === 'remote' || type === 'local');
 
-	// Edge-connection status: cloudflared opens several HA connections to Cloudflare
-	// once a tunnel goes live, so `connections > 0` means it is actually reachable.
-	const isPublic = $derived(connections > 0);
-	const connectionLabel = $derived(isPublic ? 'Public' : 'Connecting…');
+	// Whether the link works, not only whether cloudflared is connected.
+	const status = $derived(tunnelStatus({ health, connections, type }));
 
 	// Build a unified list of URL entries for consistent rendering
 	const urlEntries = $derived(() => {
@@ -125,35 +126,25 @@
 <div class="bg-white dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
 	<!-- Header -->
 	<div class="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-100 dark:border-slate-700/50">
-		<div class="flex items-center gap-2.5">
-			<Icon name={typeIcon} class="w-4 h-4 text-slate-500 dark:text-slate-400" />
-			<span class="text-sm font-semibold text-slate-900 dark:text-slate-100">{displayLabel}</span>
-			<span class="text-2xs px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 font-medium">
+		<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+			<Icon name={typeIcon} class="w-4 h-4 shrink-0 text-slate-500 dark:text-slate-400" />
+			<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">{displayLabel}</span>
+			<span class="text-2xs px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
 				{typeBadge}
 			</span>
-			<span
-				class="flex items-center gap-1 text-2xs font-medium {isPublic
-					? 'text-green-600 dark:text-green-400'
-					: 'text-amber-600 dark:text-amber-400'}"
-				title={isPublic ? `${connections} live edge connection${connections > 1 ? 's' : ''} to Cloudflare` : 'Establishing edge connections…'}
-			>
-				<span class="relative flex w-1.5 h-1.5">
-					{#if !isPublic}
-						<span class="absolute inline-flex w-full h-full rounded-full bg-amber-400 opacity-75 animate-ping"></span>
-					{/if}
-					<span class="relative inline-flex w-1.5 h-1.5 rounded-full {isPublic ? 'bg-green-500' : 'bg-amber-500'}"></span>
-				</span>
-				{connectionLabel}
+			<span class="flex items-center gap-1 text-2xs font-medium whitespace-nowrap {TONE_TEXT[status.tone]}" title={status.title}>
+				<TunnelStatusDot {status} />
+				{status.label}
 			</span>
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-2 shrink-0">
 			{#if isQuick && autoStopMinutes > 0}
-				<span class="text-xs text-slate-500 dark:text-slate-400">{getCountdown(startedAt, autoStopMinutes, now)}</span>
+				<span class="text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap">{getCountdown(startedAt, autoStopMinutes, now)}</span>
 			{/if}
 			{#if isQuick}
 				<button
 					onclick={handleStopTunnel}
-					class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors cursor-pointer"
+					class="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium whitespace-nowrap text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-colors cursor-pointer"
 				>
 					<Icon name="lucide:circle-x" class="w-3.5 h-3.5" />
 					Stop

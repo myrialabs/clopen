@@ -52,9 +52,7 @@
 			<span class="truncate">
 				{updateState.restartPhase === 'restarting'
 					? 'Restarting Clopen — this tab reloads in a few seconds'
-					: updateState.restartPhase === 'cut-off'
-						? 'Clopen is restarting, and the tunnel this device uses stops with it'
-						: 'Clopen is taking longer than usual to start — this tab reloads once it answers'}
+					: 'Clopen is taking longer than usual to start — this tab reloads once it answers'}
 			</span>
 		{:else if updateState.updateSuccess || updateState.pendingRestart}
 			<Icon name="lucide:package-check" class="w-4 h-4 shrink-0" />

@@ -128,7 +128,7 @@ export async function restartOntoInstalled(): Promise<void> {
 	// Scheduled first: it throws if this process cannot restart, and then
 	// no tab may be told to wait for a restart that is not coming.
 	requestRestart();
-	ws.emit.global('system:restarting', { toVersion: readVersionFromDisk(), tunnelHosts: readiness.tunnelHosts });
+	ws.emit.global('system:restarting', { toVersion: readVersionFromDisk() });
 }
 
 const restartReadinessSchema = t.Object({
@@ -142,8 +142,7 @@ const restartReadinessSchema = t.Object({
 	requiredBun: t.Optional(t.String()),
 	runningBun: t.String(),
 	activeChats: t.Number(),
-	activeTerminals: t.Number(),
-	tunnelHosts: t.Array(t.String())
+	activeTerminals: t.Number()
 });
 
 export const operationsHandler = createRouter()
