@@ -2000,7 +2000,8 @@
 		<EditorHeader
 			icon={getDisplayIcon(file.name, file.type === 'directory')}
 			title={file.name}
-			subtitle={`${displayPath} • ${formatFileSize(file.size || 0)}`}
+			path={displayPath}
+			detail={file.type === 'file' ? formatFileSize(file.size || 0) : undefined}
 			{titleId}
 			changes={hasCodeEditor ? { state: changeState, controls: changeControls, onHide: peekOpen ? closeDiffPeek : undefined } : undefined}
 			actions={headerActions}

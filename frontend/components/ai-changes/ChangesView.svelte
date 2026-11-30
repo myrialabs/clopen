@@ -877,11 +877,10 @@
 			</div>
 		{:else}
 			{@const isTextDiff = !!diff && !selected.file.isBinary}
-			{@const fileDir = dirOf(selected.file.path)}
 			<EditorHeader
 				icon={getFileIcon(fileNameOf(selected.file.path)) as IconName}
 				title={`${fileNameOf(selected.file.path)}${dirty ? ' •' : ''}`}
-				subtitle={fileDir || undefined}
+				path={selected.file.path}
 				changes={isTextDiff ? { state: changeState, controls: changeControls } : undefined}
 				actions={headerActions}
 			>

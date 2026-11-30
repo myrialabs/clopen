@@ -16,6 +16,9 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import MonacoCodeEditor from '$frontend/components/common/editor/MonacoCodeEditor.svelte';
+	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
+	import { saveAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
+	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import MediaPreview from '$frontend/components/common/media/MediaPreview.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { isBinaryFile, isPreviewableFile } from '$frontend/utils/file-type';
@@ -136,6 +139,8 @@
 	/** Set when a file with no telling extension turns out to hold raw bytes. */
 	let editorBinary = $state(false);
 	let editorText = $state('');
+	/** What the file held when it was read, so Save only lights up for a real edit. */
+	let editorOriginal = $state('');
 	let editorTruncated = $state(false);
 	let editorLoading = $state(false);
 	let editorSaving = $state(false);
@@ -198,6 +203,31 @@
 		if (!editorEntry) return 'text';
 		if (editorBinary) return 'binary';
 		return viewerKindFor(editorEntry);
+	});
+
+	/** The editor header's actions: Save for text, Download for anything else. */
+	const editorActions = $derived.by<HeaderAction[]>(() => {
+		const entry = editorEntry;
+		if (!entry) return [];
+		if (viewerKind === 'text') {
+			const save = saveAction({
+				dirty: editorText !== editorOriginal,
+				saving: editorSaving,
+				onSave: () => void saveEditor()
+			});
+			// Only part of the file was read, so writing it back would cut it short.
+			if (editorTruncated) return [{ ...save, label: 'Saving would truncate the file', disabled: true }];
+			if (editorLoading) return [{ ...save, disabled: true }];
+			return [save];
+		}
+		return [{
+			id: 'download',
+			label: 'Download',
+			icon: 'lucide:download',
+			disabled: transferProgress !== null,
+			onclick: () => void download(entry),
+			priority: 50
+		}];
 	});
 
 	/** Extract only makes sense for exactly one archive, so that is when it appears. */
@@ -500,6 +530,7 @@
 	async function openFile(entry: SftpEntry): Promise<void> {
 		editorEntry = entry;
 		editorText = '';
+		editorOriginal = '';
 		editorError = null;
 		editorTruncated = false;
 		editorBinary = false;
@@ -515,6 +546,7 @@
 				return;
 			}
 			editorText = content.text;
+			editorOriginal = content.text;
 			editorTruncated = content.truncated;
 		} catch (error) {
 			editorError = error instanceof Error ? error.message : 'Could not read that file';
@@ -1969,50 +2001,28 @@
 	className="flex flex-col w-full max-w-[80vw] h-[80dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between gap-3 px-4 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<h2
-				id="ssh-file-editor-title"
-				class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate m-0"
+		{#if editorEntry}
+			<EditorHeader
+				icon={getFileIcon(editorEntry.name)}
+				title={editorEntry.name}
+				path={editorEntry.path}
+				detail={formatBytes(editorEntry.size)}
+				titleId="ssh-file-editor-title"
+				actions={editorActions}
+				onClose={() => (editorEntry = null)}
 			>
-				{editorEntry?.path ?? ''}
-			</h2>
-			<div class="flex items-center gap-2 shrink-0">
-				{#if editorTruncated && viewerKind === 'text'}
-					<span class="text-xs text-amber-600 dark:text-amber-400">
-						Showing the first 2 MB — saving would truncate the file
-					</span>
-				{/if}
-				{#if viewerKind === 'text'}
-					<button
-						type="button"
-						class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50"
-						onclick={saveEditor}
-						disabled={editorSaving || editorLoading || editorTruncated}
-					>
-						{editorSaving ? 'Saving…' : 'Save'}
-					</button>
-				{:else if editorEntry}
-					<button
-						type="button"
-						class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40"
-						onclick={() => editorEntry && download(editorEntry)}
-						disabled={transferProgress !== null}
-					>
-						Download
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
-					onclick={() => (editorEntry = null)}
-					aria-label="Close"
-				>
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			</div>
-		</header>
+				{#snippet meta()}
+					{#if editorTruncated && viewerKind === 'text'}
+						<span
+							class="text-3xs px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-400 font-medium whitespace-nowrap"
+							title="Showing the first 2 MB — saving would truncate the file"
+						>
+							First 2 MB
+						</span>
+					{/if}
+				{/snippet}
+			</EditorHeader>
+		{/if}
 		{#if editorError}
 			<div class="px-4 py-2 text-xs bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300">
 				{editorError}
