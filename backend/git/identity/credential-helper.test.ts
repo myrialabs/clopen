@@ -46,13 +46,25 @@ function identityEnv(): Record<string, string> {
 	);
 }
 
+/**
+ * process.env without the config git takes from the environment. Run from a
+ * Clopen terminal, the shell already carries an identity's GIT_CONFIG_* —
+ * including the reset that silences other helpers — and that would answer
+ * for the machine in the tests that need the machine's own behaviour.
+ */
+function inheritedEnv(): Record<string, string | undefined> {
+	return Object.fromEntries(
+		Object.entries(process.env).filter(([key]) => !/^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$/.test(key))
+	);
+}
+
 async function run(
 	cmd: string[],
 	options: { cwd?: string; env?: Record<string, string>; stdin?: string } = {}
 ): Promise<{ stdout: string; stderr: string; code: number }> {
 	const proc = Bun.spawn(cmd, {
 		cwd: options.cwd ?? repoDir,
-		env: { ...process.env, ...(options.env ?? {}) } as Record<string, string>,
+		env: { ...inheritedEnv(), ...(options.env ?? {}) } as Record<string, string>,
 		stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
 		stdout: 'pipe',
 		stderr: 'pipe'
