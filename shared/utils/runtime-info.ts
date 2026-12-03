@@ -37,6 +37,8 @@ export interface RuntimeInfo {
 	installMethod: string;
 	/** The launcher it runs under (launcher-fingerprint.ts) — `clopen update` restarts it only when that is unchanged. */
 	launcherFingerprint: string | null;
+	/** Started by `clopen service` (backend/deploy/service.ts runningAsService). */
+	service?: boolean;
 	startedAt: string;
 }
 
@@ -80,7 +82,7 @@ export function clearRuntimeInfo(dataDir: string, pid = process.pid): void {
 	rmSync(runtimeInfoPath(dataDir), { force: true });
 }
 
-function pidExists(pid: number): boolean {
+export function pidExists(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;

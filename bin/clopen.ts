@@ -132,7 +132,7 @@ ${dim('COMMANDS')}
   update            Install the latest version and restart Clopen
   service install   Keep Clopen running: start it with the machine
   service uninstall Stop doing that
-  service status    Is the service installed and running?
+  service status    Is it installed, running, and will it start on its own?
   recover           Can't sign in? Get a one-time sign-in link
   reset             Delete all of Clopen's data (asks first)
   version           Show the installed version
@@ -486,7 +486,7 @@ async function cmdDoctor(options: Options) {
 
 async function cmdService(options: Options) {
 	quietBackend();
-	const { installService, uninstallService, serviceState, serviceLogCommand, ServiceError, SERVICE_ENV_KEYS } = await import('../backend/deploy/service');
+	const { installService, uninstallService, serviceState, serviceProblem, serviceManagerName, openServiceSettings, serviceLogCommand, ServiceError, SERVICE_ENV_KEYS } = await import('../backend/deploy/service');
 	try {
 		if (options.serviceAction === 'status') {
 			const state = serviceState();
@@ -498,9 +498,16 @@ async function cmdService(options: Options) {
 				console.log(`No Clopen service is installed. Add one: ${cyan('clopen service install')}`);
 				return;
 			}
-			console.log(`Service: ${state.running ? green('running') : yellow('not running')} ${dim(`(${state.manager}, ${state.file})`)}`);
+			console.log(`Service: ${state.running ? green('running') : yellow('not running')} ${dim(`(${serviceManagerName(state.manager)}, ${state.file})`)}`);
+			const problem = await serviceProblem(state);
+			if (problem) {
+				console.log(`${yellow('!')} ${problem.detail}`);
+				console.log(`  ${withCommands(problem.fix)}`);
+				if (problem.settings && TTY && openServiceSettings(problem.settings)) console.log(dim('  Opened the settings for you.'));
+				return;
+			}
 			const log = serviceLogCommand(state);
-			if (!state.running && log) console.log(`  Why: ${cyan(log)}`);
+			if (!state.running) console.log(`  Why: ${cyan(log ?? 'clopen logs')}`);
 			return;
 		}
 		if (options.serviceAction === 'uninstall') {
@@ -523,9 +530,12 @@ async function cmdService(options: Options) {
 		if (options.tunnel) env.CLOPEN_TUNNEL = '1';
 		if (options.debug) env.CLOPEN_DEBUG = 'true';
 		startSpinner('Installing the service...');
-		const notes = installService({ user: options.user, env });
+		const { notes, settings } = await installService({ user: options.user, env });
 		stopSpinner();
-		for (const line of notes) console.log(`${green('✓')} ${line}`);
+		const [done, ...more] = notes;
+		console.log(`${green('✓')} ${done}`);
+		for (const line of more) console.log(`  ${settings ? yellow(line) : line}`);
+		if (settings && TTY && openServiceSettings(settings)) console.log(dim('  Opened the settings for you.'));
 		console.log(`  Logs: ${cyan('clopen logs')}   Remove: ${cyan('clopen service uninstall')}`);
 	} catch (error) {
 		if (error instanceof ServiceError) fail(error.message);

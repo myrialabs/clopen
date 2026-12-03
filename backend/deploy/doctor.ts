@@ -9,7 +9,9 @@
  *
  * Every check answers fast and never changes anything. Network checks reach
  * the public address from this machine, so a network that cannot reach
- * itself (no hairpin NAT) reads as a warning, not a verdict.
+ * itself (no hairpin NAT) reads as a warning, not a verdict. The one slow
+ * answer is macOS explaining why it did not load the service (a few
+ * seconds), asked only when it did not.
  */
 
 import { existsSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
@@ -18,7 +20,7 @@ import { join } from 'node:path';
 import { resolveBinary } from '$backend/utils/cli';
 import { chromeLinuxLibrariesCommand, getChromeExecutablePath, missingChromeLibraries } from '$backend/engine/install-recipes';
 import { detectInstallMethod, inContainer, updateInstallBlocker } from '$backend/update/install-method';
-import { runningAsService, serviceManager, serviceState } from './service';
+import { runningAsService, serviceManager, serviceManagerName, serviceProblem, serviceState } from './service';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'info';
 
@@ -288,12 +290,12 @@ function checkUpdates(): DoctorCheck {
 	return { id: 'updates', status: method === 'global' ? 'warn' : 'info', title: 'Updates', detail: blocker };
 }
 
-function checkService(target: DoctorTarget): DoctorCheck | null {
+async function checkService(target: DoctorTarget): Promise<DoctorCheck | null> {
 	if (inContainer() || detectInstallMethod() === 'managed') return null;
 	const manager = serviceManager();
 	if (!manager) return null;
 	const state = serviceState();
-	const name = manager === 'systemd' ? 'systemd' : 'launchd';
+	const name = serviceManagerName(manager);
 	if (state.installed) {
 		if (target.running && !state.running && !(target.inServer && runningAsService())) {
 			return {
@@ -302,6 +304,8 @@ function checkService(target: DoctorTarget): DoctorCheck | null {
 				fix: 'Stop this one, then: `clopen service status`'
 			};
 		}
+		const problem = await serviceProblem(state);
+		if (problem) return { id: 'service', status: 'warn', title: "Won't start on its own", detail: problem.detail, fix: problem.fix };
 		return { id: 'service', status: 'ok', title: 'Starts on its own', detail: `${name} service${state.running ? ', running' : ''}` };
 	}
 	if (target.inServer && runningAsService()) return { id: 'service', status: 'ok', title: 'Starts on its own', detail: `Run by ${name}` };
@@ -329,7 +333,7 @@ export async function runDoctor(target: DoctorTarget): Promise<DoctorCheck[]> {
 		checkGit(),
 		await checkChrome(),
 		checkUpdates(),
-		checkService(target)
+		await checkService(target)
 	);
 	return checks.filter((check): check is DoctorCheck => check !== null);
 }

@@ -36,6 +36,7 @@ import { Elysia } from 'elysia';
 import { FATAL_EXIT_CODE, RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
 import { clearRuntimeInfo, findRunningServer, updateRuntimeInfo, writeRuntimeInfo } from '$shared/utils/runtime-info';
 import { detectInstallMethod } from './update/install-method';
+import { runningAsService } from './deploy/service';
 import { LAUNCHER_FINGERPRINT_ENV } from '$shared/utils/launcher-fingerprint';
 import { restartOntoInstalled } from './ws/system/operations';
 import { supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
@@ -439,6 +440,7 @@ async function startServer() {
 				tunnelRequested: tunnelRequested(),
 				installMethod: detectInstallMethod(),
 				launcherFingerprint: process.env[LAUNCHER_FINGERPRINT_ENV] || null,
+				service: runningAsService(),
 				startedAt: new Date().toISOString()
 			});
 		} catch (error) {

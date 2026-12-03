@@ -34,7 +34,12 @@ To keep it running without a terminal open — and start it with the computer:
 clopen service install
 ```
 
-(macOS and Linux. On Windows, keep it running in a terminal for now.)
+It starts when you sign in (macOS, Windows) or with the machine (Linux). Both macOS and Windows let you switch startup items off, and then it won't start after a restart:
+
+- **macOS** lists it as **“bun” by Jarred Sumner** — the maker of Bun, which Clopen runs on — under *System Settings → General → Login Items & Extensions → Allow in the Background*. Keep it on.
+- **Windows** lists it as **Clopen** under *Settings → Apps → Startup*. Keep it on.
+
+`clopen service status` says when it won't start on its own, and why.
 
 To use it from your phone too, turn on **With Login** in setup, then add the phone from **Remote Access → Add a device**.
 
