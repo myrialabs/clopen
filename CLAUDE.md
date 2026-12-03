@@ -66,6 +66,9 @@ This document provides guidelines for Claude Code when working on the Clopen pro
 ### Testing
 
 - Run `bun run check` for type checking, `bun run lint` for linting, `bun run test` for the suite (`--isolate`, data in `~/.clopen-test`)
+- Always run tests through the script: `bun run test` for the suite, `bun run test path/to/file.test.ts` (or a name filter) for a subset — never bare `bun test`. The suite only passes with `--isolate`, which Bun takes from the command line only, so the preload aborts a multi-file run that lacks it
+- Run tests from the repository root — `bunfig.toml` there preloads `backend/test-preload.ts`, which pins the run to `~/.clopen-test` even when the shell inherited `NODE_ENV=production` or `CLOPEN_DATA_DIR` from a running Clopen
+- Test cleanups delete only rows the test created — never `DELETE FROM <table>` without a `WHERE`, never a sweep over shared data like every global note collection
 - Ensure all checks pass before committing
 
 ### Communication

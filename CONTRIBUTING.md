@@ -90,7 +90,7 @@ Clopen resolves its data directory once at startup, from `NODE_ENV`:
 | `bun run test` | `~/.clopen-test` |
 | Installed release | `~/.clopen` |
 
-`CLOPEN_DATA_DIR` overrides all three. The separation matters because Clopen is often used to develop itself — neither the dev server nor the test suite can reach the database of a running production instance. Don't reintroduce a code path that reads `NODE_ENV` to pick a directory; use `SERVER_ENV.DATA_DIR` (`backend/utils/env.ts`), which is resolved a single time so a dependency mutating `process.env` mid-run can't move state out from under the server.
+`CLOPEN_DATA_DIR` overrides the dev and release directories. A test run ignores both it and `NODE_ENV` and always uses `~/.clopen-test`: `bun test` keeps an inherited `NODE_ENV`, so a suite started from an agent or terminal inside a running Clopen used to inherit `NODE_ENV=production` and clean up the real database. `resolveDataDir()` recognises a test run by its entry point, and `backend/test-preload.ts` (preloaded via `bunfig.toml`) pins the environment so child processes a test spawns land there too. The separation matters because Clopen is often used to develop itself — neither the dev server nor the test suite can reach the database of a running production instance. Don't reintroduce a code path that reads `NODE_ENV` to pick a directory; use `SERVER_ENV.DATA_DIR` (`backend/utils/env.ts`), which is resolved a single time so a dependency mutating `process.env` mid-run can't move state out from under the server.
 
 ---
 
@@ -172,11 +172,13 @@ Skip tests for changes that are inherently observable (UI tweaks, log strings, d
 For security fixes, tests are expected — at minimum a case that fails before the patch and passes after. Cover the boundary explicitly (the exact value that should be rejected) and at least one happy path.
 
 ```bash
-bun test path/to/file.test.ts   # single file, while iterating
-bun run test                    # full suite — what CI runs
+bun run test path/to/file.test.ts   # single file, while iterating
+bun run test                        # full suite — what CI runs
 ```
 
-Use `bun run test` for the full suite, not bare `bun test`. The script adds `--isolate`, which is what keeps one test's global state out of the next one's.
+Always go through `bun run test`, never bare `bun test`, and run it from the repository root. The script adds `--isolate`, which keeps one test's global state out of the next one's — without it module mocks leak between files and over a hundred tests fail. Bun ignores `isolate` in `bunfig.toml`, so the flag can only live in the script; the test preload enforces it by aborting any multi-file run started without it.
+
+Clean up only what the test created. The test database is shared by every suite and, if isolation ever breaks, is someone's real data: no `DELETE FROM <table>` without a `WHERE`, no sweep over every row of a kind (all global note collections, all connections). Snapshot the ids that existed before and remove only the new ones.
 
 CI runs the full suite on every PR, so it must pass whether or not your change touched a test file.
 

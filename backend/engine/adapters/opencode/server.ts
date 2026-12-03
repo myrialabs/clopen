@@ -78,6 +78,7 @@ import { resolveEngineCli } from '$backend/engine/engine-cli';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { getEngineConfigRevision } from '$backend/engine/config-revision';
 import { getEngineUserConfigDir } from '$backend/utils/paths';
+import { getCleanSpawnEnv } from '$backend/utils/env';
 import { debug } from '$shared/utils/logger';
 
 const OPENCODE_HOST = '127.0.0.1';
@@ -986,7 +987,10 @@ async function spawnServerOnce(
 		stdout: 'pipe',
 		stderr: 'pipe',
 		env: {
-			...process.env,
+			// Clean, not process.env: the server's NODE_ENV=production reached
+			// every command the agent ran, so a `bun test` it started opened the
+			// real Clopen database instead of the test one.
+			...getCleanSpawnEnv(),
 			...plan.envVars,
 			// The identity this server was keyed on, so a `git commit` the agent
 			// runs is authored by the person whose turn spawned it.

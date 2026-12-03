@@ -2,3 +2,8 @@
 # Required because Bun does not guarantee ESM side-effect import order ahead of
 # CJS imports — see backend/utils/bun-compat.ts (node:v8 isBuildingSnapshot / bson).
 preload = ["./backend/utils/bun-compat.ts"]
+
+[test]
+# Pin every test run to ~/.clopen-test whatever NODE_ENV / CLOPEN_DATA_DIR the
+# shell inherited — see backend/test-preload.ts.
+preload = ["./backend/test-preload.ts"]

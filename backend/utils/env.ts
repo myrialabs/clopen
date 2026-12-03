@@ -19,6 +19,21 @@ import { homedir } from 'os';
 // ── Server configuration (read once at import time) ─────────────────
 const isDev = process.env.NODE_ENV !== 'production';
 
+/** The one directory every `bun test` run uses for persisted state. */
+export const TEST_DATA_DIR = join(homedir(), '.clopen-test');
+
+/**
+ * Whether this process is a `bun test` run, decided without `NODE_ENV`.
+ *
+ * `bun test` only sets `NODE_ENV=test` when the variable is unset. A suite
+ * started by an agent inside an installed Clopen inherits that server's
+ * `NODE_ENV=production`, so `NODE_ENV` cannot tell a test run apart from the
+ * real server. Under `bun test` the entry point is always the test file.
+ */
+export function isTestRun(main: string = Bun.main): boolean {
+	return /[._](test|spec)\.[cm]?[jt]sx?$/.test(main);
+}
+
 /**
  * Resolve the Clopen data directory — the single decision point for where ALL
  * persisted state lives (app.db, engine homes, stack, snapshots, tunnel…).
@@ -34,13 +49,19 @@ const isDev = process.env.NODE_ENV !== 'production';
  *    onboarding flag and system settings). Tests get their own directory here,
  *    once, so no individual test has to remember to isolate itself.
  *
- * `CLOPEN_DATA_DIR` overrides everything, for deployments that keep state
- * outside the home directory.
+ * That was not enough on its own: a suite run from an engine or terminal
+ * that inherited a server's `NODE_ENV=production` or `CLOPEN_DATA_DIR` still
+ * opened the real database, and its cleanups deleted every DB Client
+ * connection and global note in it. A test run therefore ignores both.
+ *
+ * `CLOPEN_DATA_DIR` overrides everything else, for deployments that keep
+ * state outside the home directory.
  */
 function resolveDataDir(): string {
+	if (isTestRun()) return TEST_DATA_DIR;
 	const override = process.env.CLOPEN_DATA_DIR?.trim();
 	if (override) return override;
-	if (process.env.NODE_ENV === 'test') return join(homedir(), '.clopen-test');
+	if (process.env.NODE_ENV === 'test') return TEST_DATA_DIR;
 	if (process.env.NODE_ENV === 'development') return join(homedir(), '.clopen-dev');
 	return join(homedir(), '.clopen');
 }
