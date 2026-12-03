@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ToolInstallCard from './ToolInstallCard.svelte';
+	import PreviewPackCard from './PreviewPackCard.svelte';
 
 	interface Props {
 		showHeader?: boolean;
@@ -87,6 +88,8 @@
 				title="Chrome"
 				description="Used by clopen to render the browser preview."
 			/>
+
+			<PreviewPackCard />
 		</div>
 	</section>
 </div>

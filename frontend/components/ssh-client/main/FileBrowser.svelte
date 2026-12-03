@@ -21,7 +21,8 @@
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import MediaPreview from '$frontend/components/common/media/MediaPreview.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
-	import { isBinaryFile, isPreviewableFile } from '$frontend/utils/file-type';
+	import { isBinaryFile, isPreviewableFile, opensOnPreview, textPreviewKind } from '$frontend/utils/file-type';
+	import TextVisualPreview from '$frontend/components/common/media/TextVisualPreview.svelte';
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
 	import { debug } from '$shared/utils/logger';
@@ -138,6 +139,8 @@
 	let editorEntry = $state<SftpEntry | null>(null);
 	/** Set when a file with no telling extension turns out to hold raw bytes. */
 	let editorBinary = $state(false);
+	/** Markdown, CSV, HTML and notebooks show rendered or as code; this is which. */
+	let editorPreview = $state(false);
 	let editorText = $state('');
 	/** What the file held when it was read, so Save only lights up for a real edit. */
 	let editorOriginal = $state('');
@@ -191,19 +194,21 @@
 	 * decides it — a video, a PDF or an image has no business being poured into
 	 * a text editor, and an archive is bytes however hard you squint at it.
 	 */
-	function viewerKindFor(entry: SftpEntry): 'media' | 'binary' | 'oversized' | 'text' {
-		if (isPreviewableFile(entry.name)) {
+	function viewerKindFor(entry: SftpEntry): 'media' | 'oversized' | 'text' {
+		if (isPreviewableFile(entry.name) || isBinaryFile(entry.name)) {
 			return entry.size > MEDIA_PREVIEW_LIMIT ? 'oversized' : 'media';
 		}
-		if (isBinaryFile(entry.name)) return 'binary';
 		return 'text';
 	}
 
 	const viewerKind = $derived.by(() => {
 		if (!editorEntry) return 'text';
-		if (editorBinary) return 'binary';
+		// Bytes behind a name that promised text still get the preview.
+		if (editorBinary) return editorEntry.size > MEDIA_PREVIEW_LIMIT ? 'oversized' : 'media';
 		return viewerKindFor(editorEntry);
 	});
+
+	const editorTextKind = $derived(editorEntry ? textPreviewKind(editorEntry.name) : null);
 
 	/** The editor header's actions: Save for text, Download for anything else. */
 	const editorActions = $derived.by<HeaderAction[]>(() => {
@@ -215,10 +220,19 @@
 				saving: editorSaving,
 				onSave: () => void saveEditor()
 			});
+			const view: HeaderAction[] = editorTextKind && !editorTruncated
+				? [{
+						id: 'rich-view',
+						label: editorPreview ? 'Show source' : 'Show preview',
+						icon: editorPreview ? 'lucide:code' : 'lucide:eye',
+						onclick: () => { editorPreview = !editorPreview; },
+						priority: 8
+					}]
+				: [];
 			// Only part of the file was read, so writing it back would cut it short.
-			if (editorTruncated) return [{ ...save, label: 'Saving would truncate the file', disabled: true }];
-			if (editorLoading) return [{ ...save, disabled: true }];
-			return [save];
+			if (editorTruncated) return [...view, { ...save, label: 'Saving would truncate the file', disabled: true }];
+			if (editorLoading) return [...view, { ...save, disabled: true }];
+			return [...view, save];
 		}
 		return [{
 			id: 'download',
@@ -534,14 +548,15 @@
 		editorError = null;
 		editorTruncated = false;
 		editorBinary = false;
+		editorPreview = !!textPreviewKind(entry.name) && opensOnPreview(entry.name);
 		if (viewerKindFor(entry) !== 'text') return;
 
 		editorLoading = true;
 		try {
 			const content = await sshClientStore.readFile(connectionId, entry.path);
-			// A file whose name promises nothing can still be a binary. A NUL byte
-			// is the giveaway, and the surest way to keep one out of the editor.
-			if (content.text.includes('\u0000')) {
+			// A file whose name promises nothing can still be a binary — the
+			// server judges its first bytes the same way the Files panel does.
+			if (content.binary) {
 				editorBinary = true;
 				return;
 			}
@@ -2042,6 +2057,8 @@
 						filePath={editorEntry.path}
 						loadBlob={loadRemoteBlob}
 					/>
+				{:else if viewerKind === 'text' && editorPreview && editorTextKind && !editorTruncated}
+					<TextVisualPreview kind={editorTextKind} content={editorText} fileName={editorEntry.name} />
 				{:else if viewerKind === 'text'}
 					<MonacoCodeEditor
 						bind:value={editorText}
@@ -2054,20 +2071,9 @@
 							name={isArchive(editorEntry) ? 'lucide:file-archive' : 'lucide:file-digit'}
 							class="w-14 h-14 text-slate-300 dark:text-slate-600"
 						/>
-						<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">
-							{viewerKind === 'oversized' ? 'Too large to preview' : 'Not a text file'}
-						</h3>
+						<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">Too large to preview</h3>
 						<p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm m-0">
-							{#if viewerKind === 'oversized'}
-								{editorEntry.name} is {formatBytes(editorEntry.size)}. Downloading it beats
-								pulling it through the browser's memory to look at it.
-							{:else if isArchive(editorEntry)}
-								{editorEntry.name} is an archive. Extract it to see what is inside, or
-								download it as it is.
-							{:else}
-								{editorEntry.name} holds bytes rather than text, so there is nothing to
-								show here.
-							{/if}
+							{editorEntry.name} · {formatBytes(editorEntry.size)}
 						</p>
 						<div class="flex items-center gap-2">
 							{#if isArchive(editorEntry)}

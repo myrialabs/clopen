@@ -1,16 +1,27 @@
 <script lang="ts">
+	import { isExtractableArchive } from '$frontend/utils/archive';
 	import type { FileNode } from '$shared/types/filesystem';
 	import LoadingSpinner from '../common/feedback/LoadingSpinner.svelte';
 	import MonacoCodeEditor from '../common/editor/MonacoCodeEditor.svelte';
 	import { initMonaco } from '../common/editor/monaco-loader';
 	import MediaPreview from '../common/media/MediaPreview.svelte';
 	import MarkdownPreview from '../common/media/MarkdownPreview.svelte';
+	import TextVisualPreview from '../common/media/TextVisualPreview.svelte';
 	import ImageEditor from './ImageEditor.svelte';
 	import { themeStore } from '$frontend/stores/ui/theme.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
+	import { getAttachmentIcon, getFileIcon } from '$frontend/utils/file-icon-mappings';
+	import type { FileViewerControls } from '$frontend/utils/file-viewer';
 	import { getFolderIcon } from '$frontend/utils/folder-icon-mappings';
-	import { isImageFile, isSvgFile, isPdfFile, isAudioFile, isVideoFile, isBinaryFile, isBinaryContent, isPreviewableFile, isEditableImageFile } from '$frontend/utils/file-type';
+	import {
+		isImageFile,
+		isBinaryContent,
+		isEditableImageFile,
+		textPreviewKind,
+		opensOnPreview,
+		mimeTypeFromName,
+		canPreviewSize
+	} from '$frontend/utils/file-type';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { fetchFileBlob, isAbortError, saveBlob } from '$frontend/utils/file-download';
 	import { onMount } from 'svelte';
@@ -73,6 +84,8 @@
 		externallyChanged?: boolean;
 		onForceReload?: () => void;
 		isBinary?: boolean;
+		/** What a binary's bytes say it is — lets an extensionless file still preview. */
+		mimeType?: string;
 		projectPath?: string;
 		projectId?: string;
 		editorScrollTop?: number;
@@ -85,6 +98,8 @@
 		onClose?: () => void;
 		/** id applied to the header's filename, so a host modal can label itself by it. */
 		titleId?: string;
+		/** Extract an archive next to itself; the header offers it when set. */
+		onExtract?: (file: FileNode) => void;
 	}
 
 	const {
@@ -102,12 +117,14 @@
 		externallyChanged = false,
 		onForceReload,
 		isBinary = false,
+		mimeType,
 		projectPath = '',
 		projectId = '',
 		editorScrollTop = 0,
 		onEditorScroll,
 		onClose,
-		titleId
+		titleId,
+		onExtract
 	}: Props = $props();
 
 	// Relative path for display
@@ -258,9 +275,6 @@
 	// Monaco OverviewRulerLane.Right — places the marker in the scrollbar lane.
 	const OVERVIEW_RULER_RIGHT = 4;
 
-	// SVG view mode
-	let svgViewMode = $state<'visual' | 'code'>('visual');
-
 	// Markdown view mode
 	let mdViewMode = $state<'visual' | 'code'>('code');
 	let mdScroll = $state<{ path: string; percent: number }>({ path: '', percent: 0 });
@@ -272,6 +286,36 @@
 	}
 
 	const isMarkdown = $derived(!!file && file.type === 'file' && isMarkdownFile(file.name));
+
+	// Human-readable text with a rendered view — CSV, SVG, HTML, notebooks,
+	// diagrams, maps, models, mail… Markdown keeps its own switch above.
+	const richTextKind = $derived.by(() => {
+		if (!file || file.type !== 'file' || isBinary) return null;
+		const kind = textPreviewKind(file.name);
+		return kind === 'markdown' ? null : kind;
+	});
+	let richViewChoice = $state<{ path: string; mode: 'visual' | 'code' } | null>(null);
+	const richViewMode = $derived.by<'visual' | 'code'>(() => {
+		if (richViewChoice && richViewChoice.path === file?.path) return richViewChoice.mode;
+		return file && richTextKind && opensOnPreview(file.name) ? 'visual' : 'code';
+	});
+
+	// Bytes rather than text: shown read-only in the preview, which has an
+	// answer for anything — at worst File Viewer's binary inspector.
+	const isBinaryView = $derived(!!file && file.type === 'file' && (isBinary || isBinaryContent(content)));
+	const tooLargeToPreview = $derived(
+		isBinaryView && !!file && !canPreviewSize(file.name, file.size ?? 0, mimeType)
+	);
+	const showsBinaryPreview = $derived(isBinaryView && !tooLargeToPreview);
+	// Zoom and print from File Viewer, while it draws the preview.
+	let viewerControls = $state<FileViewerControls | null>(null);
+	const setViewerControls = (controls: FileViewerControls | null) => (viewerControls = controls);
+
+	const binaryTypeLabel = $derived.by(() => {
+		if (!file) return '';
+		const extension = file.name.includes('.') ? file.name.split('.').pop()?.toUpperCase() : '';
+		return extension ? `${extension} file` : (mimeType ?? 'Binary file');
+	});
 	const currentMdScrollPercent = $derived(
 		mdScroll.path === (file?.path || '') ? mdScroll.percent : 0
 	);
@@ -1442,15 +1486,9 @@
 	const hasCodeEditor = $derived(
 		!!file &&
 			file.type === 'file' &&
-			!isBinary &&
-			!isBinaryContent(content) &&
-			!isImageFile(file.name) &&
-			!isBinaryFile(file.name) &&
-			!isPdfFile(file.name) &&
-			!isAudioFile(file.name) &&
-			!isVideoFile(file.name) &&
-			!(isSvgFile(file.name) && svgViewMode === 'visual') &&
-			!(isMarkdown && mdViewMode === 'visual')
+			!isBinaryView &&
+			!(isMarkdown && mdViewMode === 'visual') &&
+			!(richTextKind && richViewMode === 'visual')
 	);
 
 	/** The buffer can be edited and saved here (a review modal only reads). */
@@ -1844,20 +1882,114 @@
 		}
 	}
 
+	/** An icon for a renderer's own tool, from what it is called. */
+	function viewerToolIcon(label: string): IconName {
+		if (/^fit/i.test(label)) return 'lucide:maximize';
+		if (/wireframe/i.test(label)) return 'lucide:box';
+		if (/grid/i.test(label)) return 'lucide:grid-3x3';
+		if (/axes/i.test(label)) return 'lucide:axis-3d';
+		if (/monochrome/i.test(label)) return 'lucide:contrast';
+		if (/jpe?g/i.test(label)) return 'lucide:file-image';
+		if (/download|save/i.test(label)) return 'lucide:image-down';
+		if (/^(?:previous|prev)/i.test(label)) return 'lucide:chevron-left';
+		if (/^next/i.test(label)) return 'lucide:chevron-right';
+		if (/^details$/i.test(label)) return 'lucide:info';
+		if (/layer/i.test(label)) return 'lucide:layers';
+		return 'lucide:sliders-horizontal';
+	}
+
 	/** The header's actions; the ones that do not fit its width wait in "⋯". */
 	const headerActions = $derived.by<HeaderAction[]>(() => {
 		const list: HeaderAction[] = [];
 		const isFile = !!file && file.type === 'file';
 
-		if (isFile && file && isSvgFile(file.name)) {
-			const visual = svgViewMode === 'visual';
+		if (richTextKind) {
+			const visual = richViewMode === 'visual';
 			list.push({
-				id: 'svg-view',
-				label: visual ? 'Show code' : 'Show preview',
-				icon: visual ? 'lucide:eye' : 'lucide:code',
-				onclick: () => { svgViewMode = visual ? 'code' : 'visual'; },
+				id: 'rich-view',
+				label: visual ? 'Show source' : 'Show preview',
+				icon: visual ? 'lucide:code' : 'lucide:eye',
+				onclick: () => {
+					if (file) richViewChoice = { path: file.path, mode: visual ? 'code' : 'visual' };
+				},
 				priority: 8
 			});
+		}
+		const controls = viewerControls;
+		const previewShown = showsBinaryPreview || (!!richTextKind && richViewMode === 'visual');
+		if (controls && previewShown) {
+			if (controls.sidebar !== null) {
+				const noun = controls.sidebarNoun;
+				list.push({
+					id: 'viewer-sidebar',
+					label: controls.sidebar ? `Hide ${noun}` : `Show ${noun}`,
+					icon: controls.sidebar ? 'lucide:panel-left-close' : 'lucide:panel-left',
+					active: controls.sidebar,
+					onclick: controls.toggleSidebar,
+					priority: 6
+				});
+			}
+			const page = controls.page;
+			if (page) {
+				list.push({
+					id: 'viewer-page',
+					label: `Page ${page.current} of ${page.total}`,
+					icon: 'lucide:file-stack',
+					choices: [
+						{ kind: 'heading', label: `Page ${page.current} of ${page.total}` },
+						{ label: 'Previous page', dim: page.current <= 1, onSelect: () => controls.goToPage(page.current - 1) },
+						{ label: 'Next page', dim: page.current >= page.total, onSelect: () => controls.goToPage(page.current + 1) },
+						{ kind: 'separator' },
+						{ label: 'First page', dim: page.current <= 1, onSelect: () => controls.goToPage(1) },
+						{ label: 'Last page', dim: page.current >= page.total, onSelect: () => controls.goToPage(page.total) }
+					],
+					priority: 7
+				});
+			}
+			// What a renderer's own toolbar offered, each as its own button like every
+			// other action here, so a phone and a desktop reach the same things.
+			controls.tools.forEach((tool, index) => {
+				list.push({
+					id: `viewer-tool-${index}`,
+					label: tool.label,
+					icon: viewerToolIcon(tool.label),
+					active: tool.active,
+					disabled: tool.disabled,
+					onclick: tool.run,
+					priority: 4
+				});
+			});
+			if (controls.playback) {
+				const playback = controls.playback;
+				list.push({
+					id: 'viewer-playback',
+					label: playback.playing ? 'Stop' : 'Play',
+					icon: playback.playing ? 'lucide:square' : 'lucide:play',
+					active: playback.playing,
+					onclick: playback.toggle,
+					priority: 9
+				});
+			}
+			if (controls.startSlideshow) {
+				list.push({ id: 'viewer-slideshow', label: 'Start slideshow', icon: 'lucide:presentation', onclick: controls.startSlideshow, priority: 5 });
+			}
+			const zoom = controls.zoom;
+			if (zoom) {
+				list.push({
+					id: 'viewer-zoom',
+					label: `Zoom · ${zoom.label}`,
+					icon: 'lucide:zoom-in',
+					choices: [
+						{ label: 'Zoom in', dim: !zoom.canZoomIn, onSelect: controls.zoomIn },
+						{ label: 'Zoom out', dim: !zoom.canZoomOut, onSelect: controls.zoomOut },
+						{ label: 'Reset zoom', dim: !zoom.canReset, onSelect: controls.resetZoom }
+					],
+					priority: 7
+				});
+			}
+			if (controls.canPrint) {
+				list.push({ id: 'viewer-print', label: 'Print', icon: 'lucide:printer', onclick: controls.print, priority: 1 });
+			}
 		}
 		if (isMarkdown) {
 			const visual = mdViewMode === 'visual';
@@ -1937,6 +2069,9 @@
 			if (editableContent) {
 				list.push({ id: 'copy', label: 'Copy content', icon: 'lucide:copy', onclick: copyToClipboard, priority: 1 });
 			}
+		} else if (isFile && onExtract && file && isExtractableArchive(file.name)) {
+			const archive = file;
+			list.push({ id: 'extract', label: 'Extract here', icon: 'lucide:archive-restore', tone: 'primary', onclick: () => onExtract(archive), priority: 100 });
 		} else if (isFile && canEditImage) {
 			list.push({ id: 'edit-image', label: 'Edit image', icon: 'lucide:pencil', tone: 'primary', onclick: () => { showImageEditor = true; }, priority: 100 });
 		}
@@ -1963,7 +2098,7 @@
 
 		// Text/code/SVG/markdown files are held in the editor — download exactly
 		// what the user sees (including any unsaved edits).
-		const isTextFile = !isPreviewableFile(file.name) && !isBinaryFile(file.name) && !isBinary;
+		const isTextFile = !isBinaryView;
 		if (isTextFile && editableContent != null) {
 			saveBlob(new Blob([editableContent], { type: 'text/plain;charset=utf-8' }), file.name);
 			return;
@@ -2052,43 +2187,6 @@
 						This is a directory. Select a file to view its content.
 					</p>
 				</div>
-			{:else if isSvgFile(file.name)}
-				{#if svgViewMode === 'visual'}
-					<MediaPreview fileName={file.name} filePath={file.path} svgContent={content} />
-				{:else}
-					<!-- SVG code view (editable) -->
-					<div class="h-full flex flex-col bg-slate-50 dark:bg-slate-950">
-						<div class="flex-1 relative overflow-hidden">
-							<div class="absolute inset-0">
-								{#key themeKey}
-								<MonacoCodeEditor
-									bind:this={monacoEditorRef}
-									bind:value={editableContent}
-									language="xml"
-									path={file.path}
-									readonly={false}
-									onChange={handleContentChange}
-									onEditorMount={handleEditorMount}
-									options={{
-										wordWrap: 'off',
-										renderWhitespace: 'none',
-										mouseWheelZoom: false
-									}}
-								/>
-								{/key}
-							</div>
-						</div>
-
-						{#if hasChanges}
-							<div class="flex-shrink-0 p-4 bg-amber-50 dark:bg-amber-900/30 border-t border-amber-200 dark:border-amber-800">
-								<div class="text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1">
-									<Icon name="lucide:circle-alert" class="w-3 h-3" />
-									Unsaved changes
-								</div>
-							</div>
-						{/if}
-					</div>
-				{/if}
 			{:else if isMarkdown && mdViewMode === 'visual'}
 				{#key file.path}
 					<MarkdownPreview
@@ -2098,8 +2196,24 @@
 						onFileLink={handleMdFileLink}
 					/>
 				{/key}
-			{:else if isPreviewableFile(file.name)}
-				<MediaPreview fileName={file.name} filePath={file.path} reloadToken={imageReloadToken} />
+			{:else if richTextKind && richViewMode === 'visual'}
+				{#key file.path}
+					<TextVisualPreview
+						kind={richTextKind}
+						content={editableContent || content}
+						fileName={file.name}
+						filePath={file.path}
+						onControls={setViewerControls}
+					/>
+				{/key}
+			{:else if showsBinaryPreview}
+				<MediaPreview
+					fileName={file.name}
+					filePath={file.path}
+					mediaType={mimeType ?? mimeTypeFromName(file.name)}
+					reloadToken={imageReloadToken}
+					onControls={setViewerControls}
+				/>
 				{#if showImageEditor && canEditImage}
 					<ImageEditor
 						{file}
@@ -2107,15 +2221,15 @@
 						onSaved={() => { imageReloadToken += 1; }}
 					/>
 				{/if}
-			{:else if isBinary || isBinaryFile(file.name) || isBinaryContent(content)}
-				<div class="flex flex-col items-center justify-center h-full p-8">
-					<Icon name="lucide:file-text" class="w-16 h-16 text-slate-400 mb-4" />
-					<h3 class="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-2">
-						Binary File
-					</h3>
-					<p class="text-sm text-slate-500 dark:text-slate-400 text-center mb-4">
-						This file cannot be previewed in the browser.
-					</p>
+			{:else if isBinaryView}
+				<div class="flex flex-col items-center justify-center h-full gap-3 p-8 text-center">
+					<Icon name={getAttachmentIcon(file.name, mimeType ?? '')} class="w-14 h-14" />
+					<div class="flex flex-col gap-1 min-w-0 max-w-full">
+						<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 break-all">{file.name}</span>
+						<span class="text-xs text-slate-500">
+							{binaryTypeLabel} · {formatFileSize(file.size ?? 0)}{tooLargeToPreview ? ' · too large to preview' : ''}
+						</span>
+					</div>
 					{#if downloadProgress}
 						<div class="w-full max-w-xs flex flex-col items-center gap-2">
 							<div class="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
@@ -2142,10 +2256,12 @@
 						</div>
 					{:else}
 						<button
-							class="px-6 py-2.5 bg-violet-600 text-white rounded-xl hover:bg-violet-700 transition-all duration-200"
+							type="button"
+							class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium transition-colors"
 							onclick={downloadFile}
 						>
-							Download File
+							<Icon name="lucide:download" class="w-3.5 h-3.5" />
+							Download
 						</button>
 					{/if}
 				</div>

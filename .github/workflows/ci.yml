@@ -46,6 +46,10 @@ jobs:
             echo "Build failed - dist directory not found"
             exit 1
           fi
+          if [ ! -f "preview-pack/package.json" ] || [ ! -f "dist/preview-pack.json" ]; then
+            echo "Build failed - the preview pack was not split off (scripts/split-preview-pack.ts)"
+            exit 1
+          fi
 
   # The official image (Dockerfile), built and started on each CPU it ships
   # for, on a runner of that CPU. Release tags only, like npm: it gates the
@@ -146,8 +150,29 @@ jobs:
       - name: Install
         run: bun install
 
+      # One build for both packages: the preview pack's chunks are named by the
+      # same build that references them, so they must come from the same run.
+      - name: Build
+        run: bun run build && bun scripts/stamp-launcher-fingerprint.ts
+
+      # The pack goes first, so a Clopen that reaches users can always install
+      # its pack. A re-run skips a version npm already has.
+      - name: Publish the preview pack to npm
+        working-directory: preview-pack
+        run: |
+          name=$(node -p "require('./package.json').name")
+          version=$(node -p "require('./package.json').version")
+          if npm view "$name@$version" version >/dev/null 2>&1; then
+            echo "$name@$version is already published"
+          else
+            npm publish --provenance --access public
+          fi
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      # Built above; --ignore-scripts keeps prepublishOnly from building again.
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        run: npm publish --provenance --access public --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 

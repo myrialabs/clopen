@@ -26,7 +26,7 @@
 	import MediaPreview from '$frontend/components/common/media/MediaPreview.svelte';
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
-	import { previewKind } from '$frontend/utils/file-type';
+	import { isImageFile } from '$frontend/utils/file-type';
 	import { base64ToBlob } from '$frontend/utils/base64';
 	import { portal } from '$frontend/utils/portal';
 	import { debug } from '$shared/utils/logger';
@@ -92,7 +92,7 @@
 	// Documents keep their swipes: they scroll and zoom.
 	let touchStart: { x: number; y: number } | null = null;
 	function handleTouchStart(event: TouchEvent) {
-		if (event.touches.length !== 1 || !item || previewKind(item.name, item.mediaType) !== 'image') {
+		if (event.touches.length !== 1 || !item || !isImageFile(item.name, item.mediaType)) {
 			touchStart = null;
 			return;
 		}
@@ -215,7 +215,6 @@
 						mediaType={shown.mediaType}
 						loadBlob={() => blobOf(shown)}
 						textPreview
-						fileActions={false}
 					/>
 				{/key}
 			</div>

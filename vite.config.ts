@@ -3,13 +3,14 @@ import { defineConfig } from 'vite';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
 import { precompress } from './scripts/vite-precompress';
-import { pdfjsAssets } from './scripts/vite-pdfjs-assets';
+import { fileViewerAssets } from './scripts/vite-file-viewer-assets';
+import { previewPackGraph } from './scripts/vite-preview-pack';
 
 const frontendPort = parseInt(process.env.CLOPEN_PORT_FRONTEND || '9151');
 const backendPort = parseInt(process.env.CLOPEN_PORT_BACKEND || '9161');
 
 export default defineConfig({
-	plugins: [tailwindcss(), svelte(), pdfjsAssets(), precompress()],
+	plugins: [tailwindcss(), svelte(), ...fileViewerAssets(), previewPackGraph(), precompress()],
 	publicDir: 'static',
 	server: {
 		port: frontendPort,
@@ -26,8 +27,13 @@ export default defineConfig({
 			},
 		},
 	},
+	// Renderers such as File Viewer's signature inspector start module workers
+	// that code-split; the default IIFE worker format can't.
+	worker: { format: 'es' },
 	build: {
 		outDir: 'dist',
+		// Read by scripts/split-preview-pack.ts to tell the preview pack's files apart.
+		manifest: true,
 		emptyOutDir: true,
 		chunkSizeWarningLimit: 2500,
 		rollupOptions: {

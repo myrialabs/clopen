@@ -69,6 +69,8 @@ interface SettingsModalState {
 	integrationFocusProvider: string | null;
 	/** Tab Git Accounts should open on, for a deep link. Consumed and cleared there. */
 	gitAccountsTab: 'services' | 'identities' | null;
+	/** Stack entry to open and scroll to, for a deep link. Consumed and cleared there. */
+	stackFocus: 'preview-pack' | null;
 }
 
 // Settings sections metadata
@@ -273,7 +275,8 @@ export const settingsModalState = $state<SettingsModalState>({
 	activeSection: 'assistant',
 	engineFocus: null,
 	integrationFocusProvider: null,
-	gitAccountsTab: null
+	gitAccountsTab: null,
+	stackFocus: null
 });
 
 // Helper functions
@@ -311,6 +314,12 @@ export function openIntegrationConnect(providerId: string) {
 export function focusEngineSection(engine: EngineType) {
 	settingsModalState.activeSection = 'engines';
 	settingsModalState.engineFocus = engine;
+}
+
+/** Open Settings → Stack on one entry, expanded. */
+export function openStackEntry(entry: NonNullable<SettingsModalState['stackFocus']>) {
+	settingsModalState.stackFocus = entry;
+	openSettingsModal('stack');
 }
 
 /** Called by AIEnginesSettings after consuming the focus request. */

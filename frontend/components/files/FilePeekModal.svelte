@@ -10,6 +10,9 @@
 	import { filePeekState, closeFilePeek } from '$frontend/stores/ui/file-peek.svelte';
 	import ws from '$frontend/utils/ws';
 	import type { FileNode } from '$shared/types/filesystem';
+	import { stripArchiveExtension } from '$frontend/utils/archive';
+	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { debug } from '$shared/utils/logger';
 
 	const projectPath = $derived(projectState.currentProject?.path || '');
 	const projectId = $derived(projectState.currentProject?.id || '');
@@ -19,6 +22,7 @@
 	let savedContent = $state('');
 	let isLoading = $state(false);
 	let isBinary = $state(false);
+	let mimeType = $state<string | undefined>(undefined);
 	let loadError = $state('');
 	// Disk mtime the loaded content is based on — passed to write-file as an
 	// optimistic-concurrency token so a save can't clobber a newer on-disk copy.
@@ -34,6 +38,7 @@
 			content = '';
 			savedContent = '';
 			isBinary = false;
+			mimeType = undefined;
 			loadError = '';
 			savedMtime = undefined;
 			return;
@@ -66,6 +71,7 @@
 			content = text;
 			savedContent = text;
 			isBinary = data.isBinary || false;
+			mimeType = data.mimeType;
 			savedMtime = data.modified;
 			file = {
 				name: path.split(/[\\/]/).pop() || path,
@@ -80,6 +86,24 @@
 			file = null;
 		} finally {
 			if (token === loadToken) isLoading = false;
+		}
+	}
+
+	/** Extract an archive into a new folder beside it, named after it. */
+	async function handleExtract(archive: FileNode) {
+		const separator = archive.path.includes('\\') ? '\\' : '/';
+		const parent = archive.path.slice(0, archive.path.lastIndexOf(separator));
+		const baseName = stripArchiveExtension(archive.name) || 'extracted';
+		try {
+			const siblings = await ws.http('files:list-directory', { dir_path: parent });
+			const taken = new Set(siblings.map((entry) => entry.name));
+			let name = baseName;
+			for (let counter = 1; taken.has(name); counter++) name = `${baseName} (${counter})`;
+			await ws.http('files:extract', { archivePath: archive.path, targetDir: `${parent}${separator}${name}` }, 300_000);
+			addNotification({ type: 'success', title: 'Extracted', message: `Extracted "${archive.name}" to "${name}".` });
+		} catch (error) {
+			debug.error('file', 'Failed to extract archive:', error);
+			addNotification({ type: 'error', title: 'Extract Failed', message: error instanceof Error ? error.message : 'Extract failed' });
 		}
 	}
 
@@ -122,9 +146,11 @@
 					error=""
 					onSave={handleSave}
 					{isBinary}
+					{mimeType}
 					{projectPath}
 					{projectId}
 					onClose={closeFilePeek}
+					onExtract={handleExtract}
 					titleId="file-peek-title"
 				/>
 			{/if}

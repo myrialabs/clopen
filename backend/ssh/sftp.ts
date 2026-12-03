@@ -13,6 +13,7 @@ import type { Client as SshClient, FileEntryWithStats, SFTPWrapper, Stats } from
 import { sshClientPool } from './client-pool';
 import { runCommandOrThrow, shellQuote } from './connect';
 import { readDiskUsage } from './disk-usage';
+import { isBinaryBytes } from '$shared/utils/binary-sniff';
 import type {
 	SftpArchiveFormat,
 	SftpArchiveInfo,
@@ -565,11 +566,14 @@ export const sftpService = {
 				stream.on('close', () => resolvePromise());
 			});
 
+			const bytes = Buffer.concat(chunks);
+			const binary = isBinaryBytes(bytes);
 			return {
 				path,
-				text: Buffer.concat(chunks).toString('utf8'),
+				text: binary ? '' : bytes.toString('utf8'),
 				size: read,
-				truncated
+				truncated,
+				binary
 			};
 		});
 	},
