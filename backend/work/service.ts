@@ -261,6 +261,18 @@ export const workService = {
 		await adapter.mergePullRequest(context, id, options);
 	},
 
+	async markReadyForReview(projectId: string, accountId: string, id: string): Promise<void> {
+		const { adapter, context } = await this.require(projectId, accountId);
+		if (!adapter.markReadyForReview) throw new Error('This provider cannot take a pull request out of draft');
+		await adapter.markReadyForReview(context, id);
+	},
+
+	async deleteBranch(projectId: string, accountId: string, branch: string): Promise<'deleted' | 'gone'> {
+		const { adapter, context } = await this.require(projectId, accountId);
+		if (!adapter.deleteBranch) throw new Error('This provider cannot delete branches');
+		return adapter.deleteBranch(context, branch);
+	},
+
 	async listCommits(projectId: string, accountId: string, id: string): Promise<CommitRef[]> {
 		const { adapter, context } = await this.require(projectId, accountId);
 		if (!adapter.listCommits) return [];

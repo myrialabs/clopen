@@ -44,6 +44,7 @@ export const WORK_ITEM_SCHEMA = t.Object({
 	headSha: t.Optional(t.String()),
 	baseBranch: t.Optional(t.String()),
 	isDraft: t.Optional(t.Boolean()),
+	isCrossRepository: t.Optional(t.Boolean()),
 	reviewers: t.Optional(t.Array(t.String()))
 });
 
@@ -76,6 +77,19 @@ export const MERGEABILITY_SCHEMA = t.Object({
 	state: t.String(),
 	allowedMethods: t.Array(MERGE_METHOD_SCHEMA),
 	merged: t.Boolean()
+});
+
+export const PR_LOCAL_STATE_SCHEMA = t.Object({
+	branchExists: t.Boolean(),
+	isCurrent: t.Boolean(),
+	matchesHead: t.Boolean(),
+	hasChanges: t.Boolean()
+});
+
+export const MERGE_CLEANUP_STEP_SCHEMA = t.Object({
+	label: t.String(),
+	status: t.Union([t.Literal('done'), t.Literal('skipped'), t.Literal('failed')]),
+	detail: t.Union([t.String(), t.Null()])
 });
 
 export const COMMIT_SCHEMA = t.Object({
@@ -177,6 +191,8 @@ export const SOURCE_SCHEMA = t.Object({
 		assign: t.Boolean(),
 		labels: t.Boolean(),
 		reviewers: t.Boolean(),
+		readyForReview: t.Boolean(),
+		deleteBranch: t.Boolean(),
 		diff: t.Boolean()
 	}),
 	binding: t.Union([BINDING_SCHEMA, t.Null()]),

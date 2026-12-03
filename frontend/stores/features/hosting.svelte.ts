@@ -367,4 +367,11 @@ export function initHostingEvents(): void {
 	ws.on('integrations:changed', () => {
 		void hostingStore.load({ force: true }).then(() => hostingStore.loadBranchPrs({ force: true }));
 	});
+	// Opening, merging or closing a pull request changes which branch has one.
+	// Without this the Changes view kept offering "Create PR" for a branch that
+	// just got one, and the banner of a merged one, until something else reloaded.
+	ws.on('work:changed', (payload) => {
+		if (payload.projectId !== state.projectId || state.branchPrsLoadedFor === null) return;
+		void hostingStore.loadBranchPrs({ force: true });
+	});
 }

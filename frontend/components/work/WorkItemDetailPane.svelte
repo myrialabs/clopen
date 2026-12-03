@@ -103,6 +103,23 @@
 			detail?.stateCategory === 'open'
 	);
 
+	/** A draft cannot be merged; the step before that is taking it out of draft. */
+	const canMarkReady = $derived(
+		isPullRequest &&
+			source?.capabilities.readyForReview === true &&
+			detail?.stateCategory === 'draft'
+	);
+	let markingReady = $state(false);
+
+	async function markReady() {
+		markingReady = true;
+		try {
+			await workStore.markReadyForReview();
+		} finally {
+			markingReady = false;
+		}
+	}
+
 	let commentDraft = $state('');
 	let menuOpen = $state(false);
 	let mergeOpen = $state(false);
@@ -322,6 +339,22 @@
 						Start work
 					{/if}
 				</button>
+
+				{#if canMarkReady}
+					<button
+						type="button"
+						class="flex items-center gap-1.5 h-7 px-2.5 text-xs font-semibold bg-transparent border border-slate-400/50 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:bg-violet-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+						disabled={markingReady}
+						onclick={markReady}
+					>
+						{#if markingReady}
+							<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />
+						{:else}
+							<Icon name="lucide:eye" class="w-3.5 h-3.5" />
+						{/if}
+						Ready for review
+					</button>
+				{/if}
 
 				{#if canMerge}
 					<button

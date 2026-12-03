@@ -35,6 +35,7 @@ import type { WorkContext, WorkProviderAdapter, ResolvedBinding, UnboundContext 
 import {
 	GITHUB_WEB_BASE,
 	GitHubError,
+	githubGraphql,
 	githubPaged,
 	githubRequest,
 	invalidateGitHubCache,
@@ -58,6 +59,8 @@ const CAPABILITIES: WorkProviderCapabilities = {
 	assign: true,
 	labels: true,
 	reviewers: true,
+	readyForReview: true,
+	deleteBranch: true,
 	diff: true
 };
 
@@ -115,9 +118,11 @@ interface GitHubIssue {
 	merged_at?: string | null;
 	/** Present only when this "issue" is really a pull request. */
 	pull_request?: unknown;
-	head?: { ref: string; sha?: string };
+	/** `repo` is null when the fork the pull request came from was deleted. */
+	head?: { ref: string; sha?: string; repo?: { full_name: string } | null };
 	requested_reviewers?: GitHubUser[];
-	base?: { ref: string };
+	base?: { ref: string; repo?: { full_name: string } };
+	node_id?: string;
 	merged?: boolean;
 	mergeable?: boolean | null;
 	mergeable_state?: string;
@@ -252,6 +257,10 @@ function toWorkItem(raw: GitHubIssue, kind: WorkItemKind): WorkItem {
 			...(raw.head?.sha && { headSha: raw.head.sha }),
 			baseBranch: raw.base?.ref,
 			isDraft: raw.draft === true,
+			// Only the pulls endpoint carries repos; a list row says nothing.
+			...(raw.head && raw.base?.repo && {
+				isCrossRepository: raw.head.repo?.full_name !== raw.base.repo.full_name
+			}),
 			...(raw.requested_reviewers && { reviewers: raw.requested_reviewers.map((user) => user.login) })
 		})
 	};
@@ -1077,11 +1086,49 @@ export const githubWorkAdapter: WorkProviderAdapter = {
 				body: {
 					merge_method: options.method,
 					...(options.title && { commit_title: options.title }),
-					...(options.message && { commit_message: options.message })
+					// Sent even when empty: the description is what the user saw
+					// in the dialog, and leaving it out would let GitHub write
+					// its own default behind their back.
+					...(options.message !== undefined && { commit_message: options.message })
 				}
 			}
 		));
 		invalidateGitHubCache(credentials.token);
+	},
+
+	async markReadyForReview(context: WorkContext, id: string): Promise<void> {
+		const credentials = credentialsOf(context);
+		// REST has no way out of draft; GraphQL does, and wants the node id.
+		const pull = await onRepo(context, () => githubRequest<GitHubIssue>(
+			credentials,
+			`/repos/${context.binding.locator}/pulls/${id}`,
+			{ noCache: true }
+		));
+		const nodeId = pull.data?.node_id;
+		if (!nodeId) throw new Error('GitHub did not return an id for this pull request');
+
+		await githubGraphql(
+			credentials,
+			'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { clientMutationId } }',
+			{ id: nodeId }
+		);
+		invalidateGitHubCache(credentials.token);
+	},
+
+	async deleteBranch(context: WorkContext, branch: string): Promise<'deleted' | 'gone'> {
+		const credentials = credentialsOf(context);
+		// Slashes stay literal: `heads/feat/x` is the ref, not one segment.
+		const ref = branch.split('/').map(encodeURIComponent).join('/');
+		try {
+			await githubRequest(credentials, `/repos/${context.binding.locator}/git/refs/heads/${ref}`, { method: 'DELETE' });
+		} catch (error) {
+			// 422 "Reference does not exist": the repository's own
+			// "automatically delete head branches" got there first.
+			if (error instanceof GitHubError && error.status === 422) return 'gone';
+			throw error;
+		}
+		invalidateGitHubCache(credentials.token);
+		return 'deleted';
 	},
 
 	async listCommits(context: WorkContext, id: string): Promise<CommitRef[]> {

@@ -12,6 +12,7 @@
  *   service.ts       the operations every route goes through
  *   start-work.ts    work item → worktree + branch + session + first prompt
  *   pull-requests.ts branch → pull request, with an AI-drafted description
+ *   merge-cleanup.ts after a merge: the branch, remote and local, tidied up
  *   prompts.ts       the text this surface sends into a chat session
  *
  * Importing this module is what wires a provider up, so it must be imported for
@@ -49,5 +50,6 @@ export {
 	draftPullRequestDescription,
 	pushPullRequestHead
 } from './pull-requests';
+export { cleanUpLocalBranch, dropRemoteTrackingRef, readPullRequestLocalState, upstreamRemoteOf } from './merge-cleanup';
 export { buildCheckLogPrompt, buildStartWorkPrompt } from './prompts';
 export type { WorkContext, WorkProviderAdapter, ResolvedBinding, UnboundContext } from './types';

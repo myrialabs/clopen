@@ -248,6 +248,36 @@ export async function githubRequest<T>(
 	return { data, rateLimit, nextUrl: parseNextLink(response.headers), headers: response.headers };
 }
 
+/** The GraphQL endpoint beside a REST base: `/graphql`, or `/api/graphql` on Enterprise. */
+function graphqlUrlOf(credentials: GitHubCredentials): string {
+	const rest = apiBaseOf(credentials);
+	return rest === GITHUB_API_BASE ? `${GITHUB_API_BASE}/graphql` : rest.replace(/\/v3$/, '/graphql');
+}
+
+/**
+ * One GraphQL call, for the few writes REST does not offer — taking a pull
+ * request out of draft is the one that brought this in.
+ *
+ * GraphQL reports failure inside a 200, so `errors` is checked here rather
+ * than left for every caller to remember.
+ */
+export async function githubGraphql<T>(
+	credentials: GitHubCredentials,
+	query: string,
+	variables: Record<string, unknown>
+): Promise<T> {
+	const response = await githubRequest<{ data?: T; errors?: { message?: string }[] }>(
+		credentials,
+		graphqlUrlOf(credentials),
+		{ method: 'POST', body: { query, variables } }
+	);
+	const errors = response.data?.errors ?? [];
+	if (errors.length > 0) {
+		throw new GitHubError(errors.map((entry) => entry.message ?? 'Unknown error').join('; '), 200, 'error');
+	}
+	return response.data?.data as T;
+}
+
 /**
  * Follow `Link: rel="next"` up to `maxPages`.
  *

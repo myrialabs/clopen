@@ -35,8 +35,11 @@ import type {
 	WorkBindingConfig,
 	WorkRateLimit,
 	WorkSource,
+	MergeCleanupOptions,
+	MergeCleanupStep,
 	MergeMethod,
 	PullRequestContext,
+	PullRequestLocalState,
 	WorkItem,
 	WorkItemComment,
 	WorkItemDetail,
@@ -1197,8 +1200,14 @@ export const workStore = {
 		return result.item;
 	},
 
-	/** Merge the open pull request. The caller confirms first. */
-	async mergePullRequest(method: MergeMethod, title?: string): Promise<boolean> {
+	/**
+	 * Merge the open pull request. The caller confirms first.
+	 *
+	 * `commit` is exactly what the dialog showed — an empty description is
+	 * sent as empty, so the provider never fills one in unseen. A rebase has
+	 * no commit of its own and sends neither.
+	 */
+	async mergePullRequest(method: MergeMethod, commit?: { title: string; message: string }): Promise<boolean> {
 		const accountId = state.activeAccountId;
 		const detail = state.detail;
 		if (!accountId || !detail || state.isMerging) return false;
@@ -1210,7 +1219,7 @@ export const workStore = {
 				accountId,
 				id: detail.id,
 				method,
-				...(title?.trim() && { title: title.trim() })
+				...(commit && { title: commit.title.trim(), message: commit.message })
 			});
 			showSuccess('Merged', `#${detail.identifier} ${detail.title}`);
 			await this.refreshDetail();
@@ -1221,6 +1230,75 @@ export const workStore = {
 			return false;
 		} finally {
 			state.isMerging = false;
+		}
+	},
+
+	/** Take the open draft pull request out of draft. */
+	async markReadyForReview(): Promise<boolean> {
+		const accountId = state.activeAccountId;
+		const detail = state.detail;
+		if (!accountId || !detail) return false;
+		try {
+			await ws.http('work:pr-ready', { ...scope(), accountId, id: detail.id });
+			showSuccess('Ready for review', `#${detail.identifier} ${detail.title}`);
+			await this.refreshDetail();
+			await this.loadItems();
+			return true;
+		} catch (error) {
+			showError('Could not mark it ready for review', messageOf(error));
+			return false;
+		}
+	},
+
+	/**
+	 * What the merge dialog summarises: the open pull request's commits and
+	 * the CI runs on its head. Returned, not stored — the dialog's copy must
+	 * not move the Commits or Checks tab out from under the user.
+	 */
+	async mergeSummary(): Promise<{ commits: CommitRef[]; checks: CheckRun[]; local: PullRequestLocalState | null }> {
+		const accountId = state.activeAccountId;
+		const detail = state.detail;
+		if (!accountId || !detail || detail.kind !== 'pull-request') return { commits: [], checks: [], local: null };
+
+		const [commits, checks, local] = await Promise.all([
+			state.commits.length > 0
+				? Promise.resolve(state.commits)
+				: (ws.http('work:pr-commits', { ...scope(), accountId, id: detail.id }) as Promise<CommitRef[]>)
+					.catch((error) => {
+						debug.warn('work', 'Could not load commits for the merge summary:', error);
+						return [] as CommitRef[];
+					}),
+			detail.headBranch && this.source?.capabilities.checks
+				? (ws.http('work:checks', { ...scope(), accountId, branch: detail.headBranch }) as Promise<{ runs: CheckRun[] }>)
+					.then((result) => result.runs.filter((run) => !detail.headSha || run.headSha === detail.headSha))
+					.catch((error) => {
+						debug.warn('work', 'Could not load checks for the merge summary:', error);
+						return [] as CheckRun[];
+					})
+				: Promise.resolve([] as CheckRun[]),
+			detail.headBranch
+				? ws.http('work:pr-local-state', {
+					...scope(),
+					head: detail.headBranch,
+					...(detail.headSha && { headSha: detail.headSha })
+				}).catch((error) => {
+					debug.warn('work', 'Could not read the local branch for the merge summary:', error);
+					return null;
+				})
+				: Promise.resolve(null)
+		]);
+		return { commits, checks, local };
+	},
+
+	/** Tidy up after a merge. Each step reports back, including the skipped ones. */
+	async cleanUpAfterMerge(id: string, options: MergeCleanupOptions): Promise<MergeCleanupStep[]> {
+		const accountId = state.activeAccountId;
+		if (!accountId) return [];
+		try {
+			const result = await ws.http('work:pr-cleanup', { ...scope(), accountId, id, ...options });
+			return result.steps;
+		} catch (error) {
+			return [{ label: 'Clean up', status: 'failed', detail: messageOf(error) }];
 		}
 	},
 
