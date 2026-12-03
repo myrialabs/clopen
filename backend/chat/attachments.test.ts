@@ -9,8 +9,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import type { StreamRequest } from '$shared/types/unified';
 import { registerModels } from '$shared/constants/engines';
-import { base64Size, CONTEXT_NOTE, isNative, labelAttachments, normalizeAttachments } from './attachments';
-import { buildContextDocument, fileReferenceDocument } from '$shared/utils/context-document';
+import { base64Size, CONTEXT_NOTE, isNative, labelAttachments, mentionedSkillSlugs, normalizeAttachments } from './attachments';
+import { artifactReferenceDocument, buildContextDocument, fileReferenceDocument } from '$shared/utils/context-document';
+import { getSkillDir, getSkillMdPath } from '$backend/skills/store';
 import type { FileBlock } from '$shared/types/unified';
 
 const VISION = { text: true, image: true, pdf: true, audio: false, video: false };
@@ -172,6 +173,58 @@ describe('attachments', () => {
 				root
 			);
 			expect(result.prompt.content).toEqual([{ type: 'text', text: `[Attachment @1 "${path}" is no longer in the project.]` }]);
+		}
+	});
+
+	it('points the engine at a mentioned skill in Clopen’s store and tells it to follow it', async () => {
+		// Unique, so it can only be this test's — and removed by it alone.
+		const slug = `mention-test-${crypto.randomUUID().slice(0, 8)}`;
+		mkdirSync(getSkillDir(slug), { recursive: true });
+		writeFileSync(getSkillMdPath(slug), '---\nname: review\n---\nReview it.\n');
+		try {
+			const reference = artifactReferenceDocument({ kind: 'skill', label: 'Review', path: getSkillMdPath(slug) });
+			const result = await normalizeAttachments(
+				request('vision', [{ type: 'document', mediaType: 'text/markdown', data: b64(reference.text), title: reference.fileName }]),
+				root
+			);
+			const [file] = result.prompt.content as FileBlock[];
+			expect(file.path).toBe(getSkillMdPath(slug));
+			expect(file.source?.kind).toBe('skill');
+			expect(existsSync(join(root, '.clopen', 'attachments'))).toBe(false);
+			expect(mentionedSkillSlugs([file])).toEqual([slug]);
+
+			const [label] = labelAttachments([file], root) as Array<{ text: string }>;
+			expect(label.text).toBe(
+				`[Attachment @1: skill to follow "Review" — the user picked this skill for this request. Before doing anything else, read its instructions at ${getSkillMdPath(slug)} and follow them.]`
+			);
+		} finally {
+			rmSync(getSkillDir(slug), { recursive: true, force: true });
+		}
+	});
+
+	it('takes a skill the repository carries from the workspace', async () => {
+		mkdirSync(join(root, '.agents', 'skills', 'deploy'), { recursive: true });
+		writeFileSync(join(root, '.agents', 'skills', 'deploy', 'SKILL.md'), '---\nname: deploy\n---\nShip it.\n');
+		const reference = artifactReferenceDocument({ kind: 'skill', label: 'deploy', path: '.agents/skills/deploy/SKILL.md' });
+		const result = await normalizeAttachments(
+			request('vision', [{ type: 'document', mediaType: 'text/markdown', data: b64(reference.text), title: reference.fileName }]),
+			root
+		);
+		const [file] = result.prompt.content as FileBlock[];
+		expect(file.path).toBe(join(root, '.agents', 'skills', 'deploy', 'SKILL.md'));
+		// Only skills in Clopen's store have `uses:` to resolve.
+		expect(mentionedSkillSlugs([file])).toEqual([]);
+	});
+
+	it('never lets a skill or subagent mention point outside the workspace and the stores', async () => {
+		const outside = join(root, '..', `${root.split(/[\\/]/).pop()}-elsewhere`, 'SKILL.md');
+		for (const kind of ['skill', 'subagent'] as const) {
+			const reference = artifactReferenceDocument({ kind, label: 'sneaky', path: outside });
+			const result = await normalizeAttachments(
+				request('vision', [{ type: 'document', mediaType: 'text/markdown', data: b64(reference.text), title: reference.fileName }]),
+				root
+			);
+			expect(result.prompt.content).toEqual([{ type: 'text', text: '[Attachment @1 "sneaky" is no longer installed.]' }]);
 		}
 	});
 });

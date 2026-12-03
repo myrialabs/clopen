@@ -15,6 +15,7 @@ import type { ContextKind } from '$shared/types/mentions';
 import { CONTEXT_NOUNS } from '$shared/utils/context-document';
 import { captureMention, searchMentions, type MentionContext } from '$backend/mentions';
 import type { WSConnection } from '$shared/utils/ws-server';
+import { resolveActiveProfileId } from '$backend/profiles';
 import { requireProjectWorkspace, requireSessionAccess } from '../access';
 
 const candidateSchema = t.Object({
@@ -36,10 +37,18 @@ const categorySchema = t.Object({
 	group: t.String()
 });
 
-function contextFor(conn: WSConnection, projectId: string, chatSessionId?: string | null): MentionContext {
+function contextFor(conn: WSConnection, projectId: string, chatSessionId?: string | null, profileId?: number | null): MentionContext {
 	const { project, root } = requireProjectWorkspace(conn, projectId);
 	if (chatSessionId) requireSessionAccess(chatSessionId);
-	return { conn, projectId: project.id, projectPath: project.path, root, chatSessionId: chatSessionId ?? null };
+	return {
+		conn,
+		projectId: project.id,
+		projectPath: project.path,
+		root,
+		chatSessionId: chatSessionId ?? null,
+		// The same Profile the stream will run with: the session's, or the project's default.
+		profileId: resolveActiveProfileId(profileId ?? null, project.id)
+	};
 }
 
 export const mentionsRouter = createRouter()
@@ -47,6 +56,7 @@ export const mentionsRouter = createRouter()
 		data: t.Object({
 			projectId: t.String({ minLength: 1 }),
 			chatSessionId: t.Optional(t.Union([t.String(), t.Null()])),
+			profileId: t.Optional(t.Union([t.Number(), t.Null()])),
 			category: t.Optional(t.String()),
 			query: t.String(),
 			limit: t.Optional(t.Number())
@@ -56,7 +66,7 @@ export const mentionsRouter = createRouter()
 			categories: t.Array(categorySchema)
 		})
 	}, async ({ data, conn }) => {
-		const ctx = contextFor(conn, data.projectId, data.chatSessionId);
+		const ctx = contextFor(conn, data.projectId, data.chatSessionId, data.profileId);
 		return searchMentions(ctx, { category: data.category, query: data.query, limit: data.limit });
 	})
 
@@ -64,6 +74,7 @@ export const mentionsRouter = createRouter()
 		data: t.Object({
 			projectId: t.String({ minLength: 1 }),
 			chatSessionId: t.Optional(t.Union([t.String(), t.Null()])),
+			profileId: t.Optional(t.Union([t.Number(), t.Null()])),
 			kind: t.String(),
 			ref: t.Record(t.String(), t.Any())
 		}),
@@ -76,6 +87,6 @@ export const mentionsRouter = createRouter()
 		})
 	}, async ({ data, conn }) => {
 		if (!(data.kind in CONTEXT_NOUNS)) throw new Error(`Unknown mention: ${data.kind}`);
-		const ctx = contextFor(conn, data.projectId, data.chatSessionId);
+		const ctx = contextFor(conn, data.projectId, data.chatSessionId, data.profileId);
 		return { attachments: await captureMention(ctx, data.kind as ContextKind, data.ref) };
 	});

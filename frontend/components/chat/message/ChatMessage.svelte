@@ -22,7 +22,7 @@
 	import { startEdit, shouldDimMessage, type EditAttachment } from '$frontend/stores/ui/edit-mode.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { rewriteMentions } from '$shared/utils/attachment-mentions';
-	import { CONTEXT_MEDIA_TYPE, fileReferenceDocument, isReferenceKind, textToBase64 } from '$shared/utils/context-document';
+	import { CONTEXT_MEDIA_TYPE, isReferenceKind, referenceDocument, textToBase64 } from '$shared/utils/context-document';
 	import { captureToChat } from '$frontend/services/chat/mentions';
 	import ws from '$frontend/utils/ws';
 	import MessageBubbleClassic from './variants/classic/MessageBubble.svelte';
@@ -365,8 +365,8 @@
 						fileName: item.title || `${item.type === 'image' ? 'image' : 'document'}-${found.length + 1}.${extension}`
 					}));
 				} else if (item.type === 'file' && item.source && isReferenceKind(item.source.kind) && item.source.path) {
-					// A mentioned project file was never copied: mention it again.
-					const document = fileReferenceDocument(item.source.path);
+					// A mentioned project file, skill or subagent was never copied: mention it again.
+					const document = referenceDocument({ ...item.source, path: item.source.path });
 					found.push(Promise.resolve({
 						type: 'document',
 						data: textToBase64(document.text),

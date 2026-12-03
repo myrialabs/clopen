@@ -13,6 +13,7 @@
 	import { detectLanguageFromFilename as detectLang } from './monaco-languages';
 	import { EDITOR_CHROME, editorFontMetrics } from './editor-options';
 	import { addMentionAction } from './mention-selection';
+	import MentionSelectionButton from './MentionSelectionButton.svelte';
 
 	interface Props {
 		value: string;
@@ -45,6 +46,8 @@
 	const isDark = $derived(themeStore.isDark);
 	const currentTheme = $derived(getThemeName(isDark));
 	let lastTheme = $state('');
+	/** Sends the selection to the chat while there is one. */
+	let mentionSelection = $state<(() => void) | null>(null);
 	let isInitialized = $state(false);
 
 	let container: HTMLDivElement;
@@ -197,7 +200,7 @@
 	const setupEditorEventHandlers = () => {
 		if (!monacoEditor) return;
 
-		addMentionAction(monacoEditor, () => ({ path, language }));
+		addMentionAction(monacoEditor, () => ({ path, language }), (mention) => (mentionSelection = mention));
 
 		monacoEditor.onDidChangeModelContent(() => {
 			const newValue = monacoEditor.getValue();
@@ -347,12 +350,16 @@
 	};
 </script>
 
-<div
-	bind:this={container}
-	class="overflow-hidden transition-colors duration-200 ease-linear {isDark ? 'dark' : 'light'}"
-	style="width: {width}; height: {height}; background-color: {THEMES[isDark ? 'dark' : 'light']
-		.colors.background};"
-></div>
+<div class="relative" style="width: {width}; height: {height};">
+	<div
+		bind:this={container}
+		class="w-full h-full overflow-hidden transition-colors duration-200 ease-linear {isDark ? 'dark' : 'light'}"
+		style="background-color: {THEMES[isDark ? 'dark' : 'light'].colors.background};"
+	></div>
+	{#if mentionSelection}
+		<MentionSelectionButton onclick={mentionSelection} class="absolute top-2 right-6" />
+	{/if}
+</div>
 
 <style>
 	:global(.monaco-editor) {

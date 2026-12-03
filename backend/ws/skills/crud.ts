@@ -26,6 +26,7 @@ import { skillService, detectSkills, syncSkillsAllEngines } from '$backend/skill
 import { adoptArtifact, ARTIFACT_ENGINES, type ArtifactEngine } from '$backend/artifacts';
 import { resolveActiveProfileId, artifactFilter } from '$backend/profiles';
 import type { SkillTrigger } from '$backend/database/queries';
+import { requireProjectWorkspace } from '../access';
 
 const SOURCE_SCHEMA = t.Union([t.Literal('custom'), t.Literal('imported'), t.Literal('marketplace')]);
 const TRIGGER_SCHEMA = t.Union([t.Literal('auto'), t.Literal('slash')]);
@@ -217,12 +218,15 @@ export const skillCrudHandler = createRouter()
 				slug: t.String(),
 				name: t.String(),
 				description: t.String(),
-				argumentHint: t.Union([t.String(), t.Null()])
+				argumentHint: t.Union([t.String(), t.Null()]),
+				scope: t.Union([t.Literal('global'), t.Literal('project')])
 			}))
 		})
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', 'skills:available');
 		const activeProfileId = resolveActiveProfileId(data.profileId ?? null, data.projectId);
 		const filter = artifactFilter(activeProfileId, 'skill');
-		return { skills: skillService.available(filter) };
+		// The repository's own skills come from the workspace on screen (a worktree when one is open).
+		const root = data.projectId ? requireProjectWorkspace(conn, data.projectId).root : null;
+		return { skills: await skillService.available(filter, root) };
 	});

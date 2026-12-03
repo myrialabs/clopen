@@ -100,6 +100,7 @@
 		initIgnoredPaths,
 		refreshIgnoredPaths
 	} from '$frontend/stores/features/ignored-paths.svelte';
+	import { mentionPathsInChat } from '$frontend/services/chat/mentions';
 	import { beginPanelLoad } from '$frontend/stores/ui/project-workspace.svelte';
 	import {
 		getExplorerShortcutLabels,
@@ -2977,7 +2978,7 @@
 		| 'rename' | 'duplicate' | 'delete' | 'select-all'
 		| 'new-file' | 'new-folder' | 'upload'
 		| 'refresh' | 'zip' | 'extract' | 'download' | 'share'
-		| 'reveal-in-file-manager';
+		| 'reveal-in-file-manager' | 'mention-in-chat';
 
 	async function runExplorerAction(action: ExplorerAction, file: FileNode | null): Promise<void> {
 		switch (action) {
@@ -3065,6 +3066,10 @@
 					shareTarget = file;
 					shareModalOpen = true;
 				}
+				break;
+			case 'mention-in-chat':
+				// Every selected item when the right-clicked one is among them, like Copy.
+				if (file) await mentionPathsInChat(getActionTargets(file).map((target) => ({ path: target.path, folder: target.type === 'directory' })));
 				break;
 			case 'reveal-in-file-manager':
 				if (!file) return;

@@ -22,6 +22,7 @@ import { notesMemorySource } from './sources/notes-memory';
 import { databaseSource } from './sources/database';
 import { containersSource, deploymentsSource } from './sources/ops';
 import { systemSource } from './sources/system';
+import { artifactsSource } from './sources/artifacts';
 import { within } from './shared';
 import type { MentionCategory, MentionContext, MentionSource } from './types';
 
@@ -30,6 +31,7 @@ export type { MentionContext, MentionCategory } from './types';
 /** In the order their rows are listed. */
 const SOURCES: MentionSource[] = [
 	filesSource,
+	artifactsSource,
 	gitSource,
 	previewSource,
 	terminalSource,

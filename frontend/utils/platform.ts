@@ -70,6 +70,21 @@ export function isClearKeyCombo(event: KeyboardEvent): boolean {
 }
 
 /**
+ * Mention in chat — ⌘⇧M on macOS, Ctrl+Shift+M elsewhere. One key for every
+ * place a selection can be sent to the chat: the editor, a diff, a terminal,
+ * a note. Monaco binds the same chord (see components/common/editor/mention-selection).
+ */
+export function isMentionKeyCombo(event: KeyboardEvent): boolean {
+	if (event.code !== 'KeyM' || !event.shiftKey || event.altKey) return false;
+	return detectPlatform() === 'mac' ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+}
+
+/** The mention chord as the platform writes it. */
+export function mentionShortcutLabel(): string {
+	return detectPlatform() === 'mac' ? '⌘⇧M' : 'Ctrl+Shift+M';
+}
+
+/**
  * Get the display name for keyboard shortcuts based on platform
  */
 export function getShortcutLabels() {

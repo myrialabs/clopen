@@ -9,6 +9,7 @@
 	import { aiMarkerState, aiMarkerTooltip } from '$frontend/utils/ai-change-marker';
 	import { toAbsolutePath } from '$frontend/utils/ai-change-index';
 	import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
+	import { captureToChat } from '$frontend/services/chat/mentions';
 
 	interface Props {
 		file: GitFileChange;
@@ -42,6 +43,12 @@
 		return base ? toAbsolutePath(base, file.path) : '';
 	});
 	const aiMarker = $derived(absolutePath ? aiMarkerState(absolutePath) : null);
+
+	// The file's diff into the open chat's message box, the way `@` → Git changes would.
+	function mentionInChat(e: MouseEvent) {
+		e.stopPropagation();
+		void captureToChat('git-file', { path: file.path, staged: section === 'staged', untracked: section === 'untracked' });
+	}
 
 	function openInFilesPanel(e: MouseEvent) {
 		e.stopPropagation();
@@ -95,6 +102,16 @@
 
 	<!-- Actions - always visible -->
 	<div class="flex items-center gap-0.5 shrink-0">
+		{#if section !== 'conflicted'}
+			<button
+				type="button"
+				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer"
+				onclick={mentionInChat}
+				title="Mention in chat"
+			>
+				<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
+			</button>
+		{/if}
 		{#if statusCode !== 'D'}
 			<button
 				type="button"

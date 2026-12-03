@@ -24,13 +24,15 @@
  */
 
 import { mkdirSync, writeFileSync, existsSync, statSync } from 'fs';
-import { join, extname, basename, relative, isAbsolute, resolve, sep } from 'path';
+import { join, extname, basename, dirname, relative, isAbsolute, resolve, sep } from 'path';
 import type { EngineModel, EngineType, FileBlock, StreamRequest, UserContentBlock } from '$shared/types/unified';
 import type { ContextSource } from '$shared/types/mentions';
 import { CONTEXT_MEDIA_TYPE, CONTEXT_NOUNS, isReferenceKind, readContextHeaderFromBase64 } from '$shared/utils/context-document';
 import { getModelsByEngine, registerModels } from '$shared/constants/engines';
 import { debug } from '$shared/utils/logger';
 import { MAX_ATTACHMENT_BYTES, MAX_INLINE_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { getSkillsRootDir } from '$backend/skills/store';
+import { getSubagentsRootDir } from '$backend/subagents/store';
 
 /** Image types every vision model takes inline. */
 export const NATIVE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
@@ -168,13 +170,32 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 	return { ...request, prompt: { ...request.prompt, content: normalized } as StreamRequest['prompt'] };
 }
 
+/** Whether `path` is `dir` or inside it. */
+function isWithin(path: string, dir: string): boolean {
+	const base = resolve(dir);
+	return path === base || path.startsWith(base + sep);
+}
+
 /**
- * A mentioned project file: the engine reads the file itself. One that has
- * gone since it was mentioned is said to be gone rather than silently dropped.
+ * Where a reference may point: the workspace, and for a skill or a subagent
+ * also Clopen's own store of them — the same files the skills preamble and
+ * `uses:` already send the engine to.
+ */
+function referenceAllowed(absolute: string, root: string, source: ContextSource): boolean {
+	if (isWithin(absolute, root)) return true;
+	if (source.kind === 'skill') return isWithin(absolute, getSkillsRootDir());
+	if (source.kind === 'subagent') return isWithin(absolute, getSubagentsRootDir());
+	return false;
+}
+
+/**
+ * A mentioned project file, skill or subagent: the engine reads the file
+ * itself. One that has gone since it was mentioned is said to be gone rather
+ * than silently dropped.
  */
 function referenceBlock(root: string, source: ContextSource, index: number): UserContentBlock {
 	const absolute = source.path ? resolve(root, source.path) : null;
-	const inside = !!absolute && (absolute === resolve(root) || absolute.startsWith(resolve(root) + sep));
+	const inside = !!absolute && referenceAllowed(absolute, root, source);
 	if (absolute && inside && existsSync(absolute)) {
 		let size = 0;
 		try {
@@ -184,7 +205,8 @@ function referenceBlock(root: string, source: ContextSource, index: number): Use
 		}
 		return { type: 'file', mediaType: 'text/plain', title: basename(absolute), size, path: absolute, index, source };
 	}
-	return { type: 'text', text: `[Attachment @${index} "${source.label}" is no longer in the project.]` };
+	const missing = source.kind === 'file' ? 'is no longer in the project' : 'is no longer installed';
+	return { type: 'text', text: `[Attachment @${index} "${source.label}" ${missing}.]` };
 }
 
 type AttachmentLike = { type: 'image' | 'document' | 'file'; data?: unknown; mediaType?: unknown; title?: unknown };
@@ -192,6 +214,21 @@ type AttachmentLike = { type: 'image' | 'document' | 'file'; data?: unknown; med
 function isAttachment(block: unknown): block is AttachmentLike {
 	const type = (block as { type?: unknown } | null)?.type;
 	return type === 'image' || type === 'document' || type === 'file';
+}
+
+/**
+ * The installed skills a message mentions, by slug. A skill the repository
+ * carries has no `uses:`, so only those in Clopen's store are named.
+ */
+export function mentionedSkillSlugs(content: UserContentBlock[]): string[] {
+	const slugs: string[] = [];
+	for (const block of content) {
+		if (block.type !== 'file' || block.source?.kind !== 'skill') continue;
+		if (!isWithin(block.path, getSkillsRootDir())) continue;
+		const slug = basename(dirname(block.path));
+		if (!slugs.includes(slug)) slugs.push(slug);
+	}
+	return slugs;
 }
 
 /** How the prompt names a file: its number, name, type and size. */
@@ -240,8 +277,15 @@ export function labelAttachments(content: UserContentBlock[], root: string): Use
 				noted = true;
 			}
 			const label = contextLabel({ index: block.index ?? 0, source: block.source });
-			const where = isReferenceKind(block.source.kind) ? 'at' : 'saved at';
-			result.push({ type: 'text', text: `[${label}, ${where} ${displayPath(block.path, root)}]` });
+			const path = displayPath(block.path, root);
+			if (block.source.kind === 'skill') {
+				result.push({ type: 'text', text: `[${label} — the user picked this skill for this request. Before doing anything else, read its instructions at ${path} and follow them.]` });
+			} else if (block.source.kind === 'subagent') {
+				result.push({ type: 'text', text: `[${label} — the user wants the matching part of this request handed to this subagent. Its definition is at ${path}: delegate to it if you can, otherwise read it and work the way it describes.]` });
+			} else {
+				const where = isReferenceKind(block.source.kind) ? 'at' : 'saved at';
+				result.push({ type: 'text', text: `[${label}, ${where} ${path}]` });
+			}
 		} else if (block.type === 'file') {
 			const label = attachmentLabel({ index: block.index ?? 0, title: block.title, mediaType: block.mediaType, size: block.size });
 			result.push({ type: 'text', text: `[${label}, saved at ${displayPath(block.path, root)}]` });

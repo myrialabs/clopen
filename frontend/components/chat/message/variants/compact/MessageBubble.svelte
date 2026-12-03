@@ -210,7 +210,7 @@
 						type="button"
 						onclick={(e) => { e.stopPropagation(); onMention(); }}
 						class="flex p-0.5 rounded transition-colors hover:bg-slate-200 dark:hover:bg-slate-700"
-						title="Mention in the message box"
+						title="Mention in chat"
 					>
 						<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
 					</button>

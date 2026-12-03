@@ -50,12 +50,19 @@ export const CONTEXT_NOUNS: Record<ContextKind, string> = {
 	deployment: 'deployment',
 	container: 'container',
 	port: 'listening port',
-	'env-file': 'environment file'
+	'env-file': 'environment file',
+	skill: 'skill to follow',
+	subagent: 'subagent to delegate to',
+	'mcp-server': 'MCP server to use'
 };
 
-/** Kinds that point at a real file instead of carrying a snapshot of it. */
+/**
+ * Kinds that point at a real file instead of carrying a snapshot of it: a
+ * project file, and the instructions of a skill or a subagent — read where
+ * they live, so a skill's `scripts/` and `references/` stay beside it.
+ */
 export function isReferenceKind(kind: ContextKind): boolean {
-	return kind === 'file';
+	return kind === 'file' || kind === 'skill' || kind === 'subagent';
 }
 
 export interface ContextSection {
@@ -153,6 +160,23 @@ export function buildContextDocument(input: ContextDocumentInput): ContextDocume
  */
 export function fileReferenceDocument(path: string): ContextDocument {
 	return buildContextDocument({ kind: 'file', label: path, path, facts: [['Path', path]] });
+}
+
+/**
+ * A skill or a subagent picked for the request. `path` is its instructions
+ * file: relative to the workspace for one the repository carries, absolute for
+ * one in Clopen's own store.
+ */
+export function artifactReferenceDocument(input: { kind: 'skill' | 'subagent'; label: string; detail?: string; path: string }): ContextDocument {
+	return buildContextDocument({ kind: input.kind, label: input.label, detail: input.detail, path: input.path, facts: [['Instructions', input.path]] });
+}
+
+/** A reference mention made again from what a saved message remembers of it. */
+export function referenceDocument(source: ContextSource & { path: string }): ContextDocument {
+	if (source.kind === 'skill' || source.kind === 'subagent') {
+		return artifactReferenceDocument({ kind: source.kind, label: source.label, detail: source.detail, path: source.path });
+	}
+	return fileReferenceDocument(source.path);
 }
 
 function capitalise(text: string): string {

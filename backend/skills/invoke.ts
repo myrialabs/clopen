@@ -22,8 +22,11 @@
  * heading so they are never silently dropped.
  */
 
+import { readFile } from 'node:fs/promises';
+import { dirname } from 'path';
 import { skillQueries, parseTriggers, parseUses } from '$backend/database/queries';
 import { artifactFilter } from '$backend/profiles';
+import { scanProjectItems } from '$backend/artifacts/project';
 import { debug } from '$shared/utils/logger';
 import { parseSkillMd } from './spec';
 import { getSkillMdPath, getSkillDir, readSkillMd } from './store';
@@ -47,6 +50,8 @@ export interface ExpandedInvocation {
 /** What the caller knows about the stream the invocation belongs to. */
 export interface InvocationContext {
 	profileId?: number | null;
+	/** The repository the chat works in; its own skills can be invoked too. */
+	projectRoot?: string | null;
 }
 
 /**
@@ -98,7 +103,7 @@ export function substituteArgs(body: string, args: string): { text: string; cons
  * presence-per-type rule the sync path uses — a profile-referenced skill counts
  * even if globally disabled).
  */
-function invocableSlugs(profileId?: number | null): Set<string> {
+export function invocableSlugs(profileId?: number | null): Set<string> {
 	const filter = artifactFilter(profileId ?? undefined, 'skill');
 	const rows = filter ? skillQueries.getAll().filter(r => filter.has(r.slug)) : skillQueries.getEnabled();
 	return new Set(rows.map(r => r.slug));
@@ -156,6 +161,58 @@ function buildUsesBlock(used: { slug: string; name: string; description: string 
 }
 
 /**
+ * The `Required skills` block for skills the user mentioned with `@`: what
+ * their `uses:` pull in, the way a slash invocation does. Skills already
+ * mentioned are not repeated. Empty when nothing more is needed.
+ */
+export function requiredSkillsFor(mentioned: string[], profileId?: number | null): string {
+	if (mentioned.length === 0) return '';
+	const allowed = invocableSlugs(profileId);
+	const seen = new Set(mentioned);
+	const used: { slug: string; name: string; description: string }[] = [];
+	for (const slug of mentioned) {
+		for (const dependency of resolveUses(slug, allowed)) {
+			if (seen.has(dependency)) continue;
+			seen.add(dependency);
+			const row = skillQueries.getBySlug(dependency);
+			if (row) used.push({ slug: row.slug, name: row.name, description: row.description });
+		}
+	}
+	return buildUsesBlock(used);
+}
+
+/** The prompt for a body and the arguments typed after its slug. */
+function composeInvocation(body: string, args: string): string[] {
+	const { text: substituted, consumed } = substituteArgs(body, args);
+	const sections = [substituted.trim()];
+	// Arguments the body never referenced would otherwise vanish — the user typed
+	// them for a reason, so hand them to the model explicitly.
+	if (args && !consumed) sections.push(`# Arguments\n\n${args}`);
+	return sections;
+}
+
+/**
+ * `/slug` naming one of the repository's own skills (`.agents/skills`,
+ * `.claude/skills`, …). Those have no `triggers`: a skill a repository
+ * carries can always be invoked by the people working in it.
+ */
+async function expandProjectInvocation(invocation: SlashInvocation, root: string): Promise<ExpandedInvocation | null> {
+	const item = (await scanProjectItems(root, 'skill')).find((entry) => entry.slug === invocation.slug && !entry.shadowedBy);
+	if (!item) return null;
+	let body: string;
+	try {
+		body = parseSkillMd(await readFile(item.entryFile, 'utf8')).body;
+	} catch (error) {
+		debug.warn('skills', `⚠️ Could not read ${item.entryFile} for /${item.slug} — sending the message as typed:`, error);
+		return null;
+	}
+	const sections = composeInvocation(body, invocation.args);
+	sections.push(`(Invoked as /${item.slug}. Skill files: ${dirname(item.entryFile)})`);
+	debug.log('skills', `⌨️ Expanded the project skill /${item.slug}${invocation.args ? ' with arguments' : ''}`);
+	return { slug: item.slug, name: item.name, text: sections.filter(Boolean).join('\n\n'), used: [] };
+}
+
+/**
  * Expand a `/slug args…` message into the prompt the engine should actually
  * receive. Returns null when the text is not a slash invocation, or names a slug
  * that isn't an invocable slash skill for this stream — in both cases the
@@ -173,10 +230,10 @@ export async function expandSlashInvocation(
 	if (!invocation) return null;
 
 	const row = skillQueries.getBySlug(invocation.slug);
-	if (!row || !parseTriggers(row.triggers).includes('slash')) return null;
-
 	const allowed = invocableSlugs(context.profileId);
-	if (!allowed.has(row.slug)) return null;
+	if (!row || !parseTriggers(row.triggers).includes('slash') || !allowed.has(row.slug)) {
+		return context.projectRoot ? expandProjectInvocation(invocation, context.projectRoot) : null;
+	}
 
 	let body: string;
 	try {
@@ -191,19 +248,13 @@ export async function expandSlashInvocation(
 		return null;
 	}
 
-	const { text: substituted, consumed } = substituteArgs(body, invocation.args);
 	const usedSlugs = resolveUses(row.slug, allowed);
 	const used = usedSlugs
 		.map(slug => skillQueries.getBySlug(slug))
 		.filter((r): r is NonNullable<typeof r> => r !== null)
 		.map(r => ({ slug: r.slug, name: r.name, description: r.description }));
 
-	const sections = [buildUsesBlock(used), substituted.trim()];
-	// Arguments the body never referenced would otherwise vanish — the user typed
-	// them for a reason, so hand them to the model explicitly.
-	if (invocation.args && !consumed) {
-		sections.push(`# Arguments\n\n${invocation.args}`);
-	}
+	const sections = [buildUsesBlock(used), ...composeInvocation(body, invocation.args)];
 	// The skill's own folder is where its bundled resources live; say so once so
 	// `scripts/`-style references in the body resolve without guessing.
 	sections.push(`(Invoked as /${row.slug}. Skill files: ${getSkillDir(row.slug)})`);

@@ -42,7 +42,10 @@ export type ContextKind =
 	| 'deployment'
 	| 'container'
 	| 'port'
-	| 'env-file';
+	| 'env-file'
+	| 'skill'
+	| 'subagent'
+	| 'mcp-server';
 
 /**
  * What a context attachment is, read from its own first line. Carried on the

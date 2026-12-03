@@ -35,5 +35,8 @@ export const CONTEXT_ICONS: Record<ContextKind, IconName> = {
 	deployment: 'lucide:rocket',
 	container: 'lucide:container',
 	port: 'lucide:ethernet-port',
-	'env-file': 'lucide:key-round'
+	'env-file': 'lucide:key-round',
+	skill: 'lucide:wand-sparkles',
+	subagent: 'lucide:bot',
+	'mcp-server': 'lucide:plug'
 };

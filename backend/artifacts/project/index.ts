@@ -11,7 +11,7 @@
 
 export { PROJECT_SOURCES, PROJECT_WRITE_PATHS, sourcesOf, sourceById } from './sources';
 export type { ProjectSource, ProjectArtifactKind, ProjectSourceLayout } from './sources';
-export { scanProject, parseProjectMcpJson, hashContent } from './scan';
+export { scanProject, scanProjectItems, parseProjectMcpJson, hashContent } from './scan';
 export type {
 	ProjectScan,
 	ProjectItem,

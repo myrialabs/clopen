@@ -37,7 +37,7 @@
 	import EngineModelPicker from './components/EngineModelPicker.svelte';
 	import SlashCommandMenu from './components/SlashCommandMenu.svelte';
 	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
-	import { searchMentions, captureMention, type MentionResults } from '$frontend/services/chat/mentions';
+	import { searchMentions, captureMention, MENTION_LIST_LIMIT, type MentionResults } from '$frontend/services/chat/mentions';
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
 	import { describeContext } from '$shared/utils/context-document';
 	import type { MentionCandidate } from '$shared/types/mentions';
@@ -259,6 +259,14 @@
 	let mentionResults = $state<MentionResults>({ items: [], categories: [] });
 	let mentionLoading = $state(false);
 	let mentionGeneration = 0;
+	/**
+	 * What is typed into an opened list's own search box. Inside a list the
+	 * query is not typed after the `@`: a space there would end the mention,
+	 * and "fix login bug" is a reasonable thing to look for in Chats.
+	 */
+	let mentionSearch = $state('');
+	/** Rows added while the picker stayed open (Shift+Enter), shown ticked. */
+	let mentionPicked = $state<string[]>([]);
 
 	function syncCaret() {
 		if (textareaElement) caret = textareaElement.selectionStart ?? messageText.length;
@@ -342,6 +350,7 @@
 		const match = mentionMatch;
 		const category = mentionCategory;
 		const dismissed = mentionDismissed;
+		const query = category ? mentionSearch : (match?.query ?? '');
 		if (!match || dismissed) {
 			mentionGeneration++;
 			mentionLoading = false;
@@ -350,11 +359,11 @@
 		const generation = ++mentionGeneration;
 		mentionLoading = true;
 		const handle = setTimeout(async () => {
-			const results = await searchMentions(match.query, category?.id ?? null);
+			const results = await searchMentions(query, category?.id ?? null);
 			if (generation !== mentionGeneration) return;
 			mentionResults = results;
 			mentionLoading = false;
-		}, category ? 0 : 120);
+		}, category && !query ? 0 : 120);
 		return () => clearTimeout(handle);
 	});
 
@@ -363,14 +372,36 @@
 			mentionDismissed = false;
 			mentionActiveIndex = 0;
 			mentionCategory = null;
+			mentionSearch = '';
+			mentionPicked = [];
 			mentionResults = { items: [], categories: [] };
 		} else if (mentionActiveIndex >= mentionRows.length) {
 			mentionActiveIndex = 0;
 		}
 	});
 
-	/** Replace the `@query` being typed with `text`, leaving the caret after it. */
-	function replaceMentionQuery(text: string): number | null {
+	/** Put the caret at `position` in the message box, and the focus there unless told not to. */
+	function placeCaret(position: number, focus = true) {
+		// Known at once: the picker reads it to find the `@` it belongs to.
+		caret = position;
+		requestAnimationFrame(() => {
+			if (!textareaElement) return;
+			adjustTextareaHeight();
+			if (focus) textareaElement.focus();
+			// Moving the selection of a box without focus can take the focus
+			// (Safari) — away from a list's search box. `caret` holds the place
+			// until the box is back in use.
+			else if (document.activeElement !== textareaElement) return;
+			textareaElement.setSelectionRange(position, position);
+			caret = position;
+		});
+	}
+
+	/**
+	 * Replace the `@query` being typed with `text`, leaving the caret after it.
+	 * `focus: false` leaves the focus where it is — in an opened list's search box.
+	 */
+	function replaceMentionQuery(text: string, options: { focus?: boolean } = {}): number | null {
 		const match = mentionMatch;
 		if (!match) return null;
 		const after = messageText.slice(caret);
@@ -379,13 +410,7 @@
 		const position = match.start + text.length + spacer.length;
 		setMessageText(next);
 		inputState.saveText();
-		requestAnimationFrame(() => {
-			if (!textareaElement) return;
-			textareaElement.focus();
-			textareaElement.setSelectionRange(position, position);
-			caret = position;
-			adjustTextareaHeight();
-		});
+		placeCaret(position, options.focus ?? true);
 		return match.start;
 	}
 
@@ -414,19 +439,47 @@
 
 	function openMentionCategory(category: { id: string; label: string }) {
 		mentionCategory = category;
+		mentionSearch = '';
 		mentionResults = { items: [], categories: [] };
 		mentionActiveIndex = 0;
-		// What was typed searched the root; the list opens unfiltered.
-		replaceMentionQuery('@');
+		// What was typed searched the root; the list opens unfiltered, and the
+		// list's own search box takes the typing (MentionMenu focuses it).
+		replaceMentionQuery('@', { focus: false });
 	}
 
+	/** Back to the root, typing after the `@` again. */
 	function closeMentionCategory() {
 		mentionCategory = null;
+		mentionSearch = '';
 		mentionResults = { items: [], categories: [] };
 		mentionActiveIndex = 0;
+		placeCaret(caret);
 	}
 
-	function selectMention(item: MentionItem) {
+	/**
+	 * Close the picker. After rows were added with it kept open, the `@` left
+	 * waiting for the next one goes too.
+	 */
+	function finishMention() {
+		const match = mentionMatch;
+		const leftover = !!match && mentionPicked.length > 0 && match.query === '';
+		mentionDismissed = true;
+		mentionCategory = null;
+		mentionSearch = '';
+		mentionPicked = [];
+		if (match && leftover) {
+			replaceTextKeepingDraft(messageText.slice(0, match.start) + messageText.slice(match.start + 1));
+			placeCaret(match.start);
+		} else {
+			placeCaret(caret);
+		}
+	}
+
+	/**
+	 * Pick a row. `keepOpen` (Shift+Enter, Shift/⌘/Ctrl+click) adds it and
+	 * leaves the picker open for the next one — several skills for one request.
+	 */
+	function selectMention(item: MentionItem, keepOpen = false) {
 		const row = mentionRows.find((entry) => entry.item.key === item.key);
 		if (!row) return;
 		if (row.action === 'browse') {
@@ -434,11 +487,55 @@
 			return;
 		}
 		if (row.action === 'attachment') {
+			if (keepOpen) {
+				mentionPicked = [...mentionPicked, item.key];
+				replaceMentionQuery(`${item.token} @`);
+				return;
+			}
 			mentionDismissed = true;
 			replaceMentionQuery(item.token!);
 			return;
 		}
-		void captureIntoMessage(row.candidate);
+		void captureIntoMessage(row.candidate, keepOpen);
+	}
+
+	/**
+	 * The picker's keys, from the message box or from an opened list's search
+	 * box. True when the key was the picker's.
+	 */
+	function handleMentionKey(event: KeyboardEvent, fromSearch: boolean): boolean {
+		const count = mentionRows.length;
+		if (event.key === 'ArrowDown' && count > 0) {
+			event.preventDefault();
+			mentionActiveIndex = (mentionActiveIndex + 1) % count;
+			return true;
+		}
+		if (event.key === 'ArrowUp' && count > 0) {
+			event.preventDefault();
+			mentionActiveIndex = (mentionActiveIndex - 1 + count) % count;
+			return true;
+		}
+		if ((event.key === 'Enter' || event.key === 'Tab') && count > 0 && !event.isComposing) {
+			event.preventDefault();
+			selectMention(mentionRows[mentionActiveIndex].item, event.key === 'Enter' && event.shiftKey);
+			return true;
+		}
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			if (mentionPicked.length > 0) finishMention();
+			else if (mentionCategory) closeMentionCategory();
+			else mentionDismissed = true;
+			return true;
+		}
+		// Backspace on an empty query inside a list goes back to the root, not
+		// through the `@`.
+		const empty = fromSearch ? mentionSearch === '' : mentionMatch?.query === '';
+		if (event.key === 'Backspace' && mentionCategory && empty) {
+			event.preventDefault();
+			closeMentionCategory();
+			return true;
+		}
+		return false;
 	}
 
 	let captureCount = 0;
@@ -449,11 +546,18 @@
 	 * diff, a page element — so a placeholder holds the spot in the text and
 	 * the attachment row holds a card's place; typing carries on meanwhile.
 	 */
-	async function captureIntoMessage(candidate: MentionCandidate) {
+	async function captureIntoMessage(candidate: MentionCandidate, keepOpen = false) {
 		const placeholder = `@(adding ${candidate.label.slice(0, 40)}…${++captureCount > 1 ? ` ${captureCount}` : ''})`;
-		mentionDismissed = true;
-		mentionCategory = null;
-		replaceMentionQuery(placeholder);
+		if (keepOpen) {
+			// A fresh `@` after it keeps the picker — and an opened list — open.
+			mentionPicked = [...mentionPicked, candidate.key];
+			replaceMentionQuery(`${placeholder} @`, { focus: !mentionCategory });
+		} else {
+			mentionDismissed = true;
+			mentionCategory = null;
+			mentionSearch = '';
+			replaceMentionQuery(placeholder);
+		}
 		const release = fileHandling.holdPlace();
 		try {
 			const captured = await captureMention(candidate.kind, candidate.ref);
@@ -488,7 +592,17 @@
 			let after = messageText.slice(at + placeholder.length);
 			// Nothing to write: take the space that followed it too.
 			if (!token && after.startsWith(' ') && (before === '' || before.endsWith(' '))) after = after.slice(1);
+			const removed = messageText.length - (before.length + token.length + after.length);
 			replaceTextKeepingDraft(before + token + after);
+			// The caret was after it — the `@` the picker is still open on, when
+			// more is being added: it moves with the text.
+			if (caret >= at + placeholder.length) {
+				const position = Math.max(at, caret - removed);
+				caret = position;
+				requestAnimationFrame(() => {
+					if (textareaElement && document.activeElement === textareaElement) textareaElement.setSelectionRange(position, position);
+				});
+			}
 		} else if (token) {
 			replaceTextKeepingDraft(messageText.trim() ? `${messageText.trimEnd()} ${token} ` : `${token} `);
 		}
@@ -658,39 +772,17 @@
 		adjustTextareaHeight();
 		inputState.saveText();
 	};
+	// Back in the message box with a list open: the typing is the root's again.
+	const handleTextareaFocus = () => {
+		if (!mentionCategory) return;
+		mentionCategory = null;
+		mentionSearch = '';
+		mentionResults = { items: [], categories: [] };
+		mentionActiveIndex = 0;
+	};
 	const handleKeyDown = (event: KeyboardEvent) => {
 		// The `@` picker owns navigation keys while it is open.
-		if (mentionOpen) {
-			const count = mentionRows.length;
-			if (event.key === 'ArrowDown' && count > 0) {
-				event.preventDefault();
-				mentionActiveIndex = (mentionActiveIndex + 1) % count;
-				return;
-			}
-			if (event.key === 'ArrowUp' && count > 0) {
-				event.preventDefault();
-				mentionActiveIndex = (mentionActiveIndex - 1 + count) % count;
-				return;
-			}
-			if ((event.key === 'Enter' || event.key === 'Tab') && count > 0) {
-				event.preventDefault();
-				selectMention(mentionRows[mentionActiveIndex].item);
-				return;
-			}
-			if (event.key === 'Escape') {
-				event.preventDefault();
-				if (mentionCategory) closeMentionCategory();
-				else mentionDismissed = true;
-				return;
-			}
-			// Backspace on an empty query inside a list goes back to the root, not
-			// through the `@`.
-			if (event.key === 'Backspace' && mentionCategory && mentionMatch?.query === '') {
-				event.preventDefault();
-				closeMentionCategory();
-				return;
-			}
-		}
+		if (mentionOpen && handleMentionKey(event, false)) return;
 		// Slash menu owns navigation keys while it's open.
 		if (slashOpen) {
 			if (event.key === 'ArrowDown') {
@@ -992,7 +1084,11 @@
 				activeIndex={mentionActiveIndex}
 				loading={mentionLoading}
 				title={mentionCategory?.label ?? null}
-				query={mentionMatch?.query ?? ''}
+				query={mentionCategory ? mentionSearch : (mentionMatch?.query ?? '')}
+				truncated={!!mentionCategory && mentionResults.items.length >= MENTION_LIST_LIMIT}
+				picked={mentionPicked}
+				bind:search={mentionSearch}
+				onsearchkey={(event) => handleMentionKey(event, true)}
 				onselect={selectMention}
 				onhover={(i) => (mentionActiveIndex = i)}
 				onback={closeMentionCategory}
@@ -1051,6 +1147,7 @@
 							aria-label="Message"
 							oninput={handleTextareaInput}
 							onkeydown={handleKeyDown}
+							onfocus={handleTextareaFocus}
 							onkeyup={syncCaret}
 							onclick={syncCaret}
 							onselect={syncCaret}
