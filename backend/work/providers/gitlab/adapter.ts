@@ -57,6 +57,8 @@ const CAPABILITIES: WorkProviderCapabilities = {
 	assign: true,
 	labels: true,
 	reviewers: true,
+	readyForReview: true,
+	deleteBranch: true,
 	diff: true
 };
 
@@ -92,6 +94,8 @@ interface GitLabItemWire {
 	source_branch?: string;
 	target_branch?: string;
 	sha?: string;
+	source_project_id?: number;
+	target_project_id?: number;
 	merge_status?: string;
 	detailed_merge_status?: string;
 	has_conflicts?: boolean;
@@ -183,6 +187,9 @@ function toWorkItem(raw: GitLabItemWire, kind: WorkItemKind): WorkItem {
 			...(raw.sha && { headSha: raw.sha }),
 			baseBranch: raw.target_branch,
 			isDraft: raw.draft === true || raw.work_in_progress === true,
+			...(raw.source_project_id !== undefined && raw.target_project_id !== undefined && {
+				isCrossRepository: raw.source_project_id !== raw.target_project_id
+			}),
 			...(raw.reviewers && { reviewers: raw.reviewers.map((user) => user.username) })
 		})
 	};
@@ -664,14 +671,48 @@ export const gitlabWorkAdapter: WorkProviderAdapter = {
 	},
 
 	async mergePullRequest(context, id, options) {
+		// GitLab takes one whole message where GitHub takes a title and a
+		// description, so the two are joined the way git itself would read them.
+		const message = options.title
+			? options.message?.trim() ? `${options.title}\n\n${options.message}` : options.title
+			: undefined;
 		await onProject(() => gitlabRequest(context.credentials, `${project(context)}/merge_requests/${id}/merge`, {
 			method: 'PUT',
 			body: {
 				squash: options.method === 'squash',
-				...(options.title && options.method === 'squash' && { squash_commit_message: options.title }),
-				...(options.title && options.method !== 'squash' && { merge_commit_message: options.title })
+				...(message && options.method === 'squash' && { squash_commit_message: message }),
+				...(message && options.method !== 'squash' && { merge_commit_message: message })
 			}
 		}));
+	},
+
+	async markReadyForReview(context, id) {
+		const response = await onProject(() => gitlabRequest<GitLabItemWire>(
+			context.credentials,
+			`${project(context)}/merge_requests/${id}`
+		));
+		// A title prefix is how GitLab marks a draft, on every version that has
+		// drafts — so removing it is the portable way out.
+		const title = response.data.title.replace(/^\s*(?:\[draft\]|\(draft\)|draft:|draft\s*-|wip:|\[wip\])\s*/i, '');
+		await onProject(() => gitlabRequest(context.credentials, `${project(context)}/merge_requests/${id}`, {
+			method: 'PUT',
+			body: { title }
+		}));
+	},
+
+	async deleteBranch(context, branch) {
+		try {
+			await gitlabRequest(
+				context.credentials,
+				`${project(context)}/repository/branches/${encodeURIComponent(branch)}`,
+				{ method: 'DELETE' }
+			);
+		} catch (error) {
+			// Already removed — "delete source branch" on the merge request did it.
+			if (error instanceof HostApiError && error.status === 404) return 'gone';
+			throw toHostError(error);
+		}
+		return 'deleted';
 	},
 
 	async listCommits(context, id) {

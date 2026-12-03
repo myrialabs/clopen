@@ -149,8 +149,13 @@ export interface WorkProviderAdapter {
 	mergePullRequest?(
 		context: WorkContext,
 		id: string,
+		/** `message` is sent as given, empty included — it is what the user saw. */
 		options: { method: MergeMethod; title?: string; message?: string }
 	): Promise<void>;
+	/** Take a draft pull request out of draft. */
+	markReadyForReview?(context: WorkContext, id: string): Promise<void>;
+	/** Delete a branch on the provider. `gone` when it was already deleted. */
+	deleteBranch?(context: WorkContext, branch: string): Promise<'deleted' | 'gone'>;
 
 	listCommits?(context: WorkContext, id: string): Promise<CommitRef[]>;
 	/** One commit's message, stats and files — what a list row cannot carry. */

@@ -7742,6 +7742,7 @@
 		bind:isOpen={prComposerOpen}
 		accountId={hostingStore.primaryAccount?.offersWork ? hostingStore.primaryAccount.accountId : null}
 		onClose={() => (prComposerOpen = false)}
+		onOpenItem={openWorkItem}
 	/>
 
 	<!-- Merge Branch Modal -->

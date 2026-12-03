@@ -21,6 +21,10 @@
 	 * the whole context for it — commits, upstream, linked item — because a
 	 * composer that lets you choose a head and keeps describing a different one
 	 * is worse than one that never let you choose.
+	 *
+	 * Once a pull request exists — just created, or found already open — the
+	 * way forward is the panel's own view of it, not the provider's web page.
+	 * The web link stays, as the secondary action.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -35,9 +39,11 @@
 		isOpen: boolean;
 		accountId: string | null;
 		onClose: () => void;
+		/** Show a pull request in the Git panel's hosting view. */
+		onOpenItem: (item: WorkItem) => void;
 	}
 
-	let { isOpen = $bindable(), accountId, onClose }: Props = $props();
+	let { isOpen = $bindable(), accountId, onClose, onOpenItem }: Props = $props();
 
 	let context = $state<PullRequestContext | null>(null);
 	let loadError = $state<string | null>(null);
@@ -146,6 +152,24 @@
 		}
 	}
 
+	const canCreate = $derived(
+		!!context && !created && !context.existing && !isBusy && !!title.trim() && context.isPushed && !sameBranch
+	);
+
+	/** The pull request this modal now points at, if any. */
+	const landed = $derived(created ?? context?.existing ?? null);
+
+	function viewInPanel(item: WorkItem) {
+		onClose();
+		onOpenItem(item);
+	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || !(event.metaKey || event.ctrlKey) || !canCreate) return;
+		event.preventDefault();
+		void create();
+	}
+
 	async function create() {
 		if (!accountId || !context || !title.trim()) return;
 		isCreating = true;
@@ -183,38 +207,38 @@
 				<Icon name="lucide:triangle-alert" class="w-7 h-7 text-amber-500" />
 				<p class="text-sm text-slate-700 dark:text-slate-300 m-0">{loadError}</p>
 			</div>
-		{:else if created}
+		{:else if landed}
 			<div class="flex flex-col items-center gap-3 py-8 text-center">
-				<Icon name="lucide:git-pull-request" class="w-8 h-8 text-green-600 dark:text-green-400" />
-				<p class="text-sm text-slate-800 dark:text-slate-200 m-0">
-					#{created.identifier} — {created.title}
-				</p>
-				<a
-					href={created.url}
-					target="_blank"
-					rel="noreferrer noopener"
-					class="text-sm text-violet-600 dark:text-violet-400"
-				>
-					Open it on the web
-				</a>
-			</div>
-		{:else if context?.existing}
-			<div class="flex flex-col items-center gap-3 py-8 text-center">
-				<Icon name="lucide:git-pull-request" class="w-8 h-8 text-violet-500" />
+				<Icon
+					name="lucide:git-pull-request"
+					class="w-8 h-8 {created ? 'text-green-600 dark:text-green-400' : 'text-violet-500'}"
+				/>
 				<p class="text-sm text-slate-700 dark:text-slate-300 m-0">
-					This branch already has an open pull request.
+					{created ? 'Pull request opened.' : 'This branch already has an open pull request.'}
 				</p>
-				<a
-					href={context.existing.url}
-					target="_blank"
-					rel="noreferrer noopener"
-					class="text-sm text-violet-600 dark:text-violet-400"
-				>
-					#{context.existing.identifier} — {context.existing.title}
-				</a>
+				<p class="text-sm font-medium text-slate-800 dark:text-slate-200 m-0">
+					#{landed.identifier} — {landed.title}
+				</p>
+				<div class="flex items-center gap-2 mt-1">
+					<Button class="gap-1.5" onclick={() => viewInPanel(landed)}>
+						<Icon name="lucide:git-pull-request" class="w-4 h-4" />
+						View pull request
+					</Button>
+					<a
+						href={landed.url}
+						target="_blank"
+						rel="noreferrer noopener"
+						class="flex items-center gap-1.5 h-9 px-3 text-sm text-slate-600 dark:text-slate-400 rounded-lg hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400"
+						title="Open it on the provider's website"
+					>
+						<Icon name="lucide:external-link" class="w-4 h-4" />
+						Open on the web
+					</a>
+				</div>
 			</div>
 		{:else if context}
-			<div class="flex flex-col gap-4">
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div class="flex flex-col gap-4" onkeydown={handleKeydown}>
 				<!--
 					Branches and the drafter share the top row: "Draft with AI"
 					fills BOTH fields below it, so sitting beside the Description
@@ -349,13 +373,14 @@
 
 	{#snippet footer()}
 		<div class="flex items-center justify-end gap-2">
-			<Button variant="ghost" disabled={isCreating} onclick={onClose}>{created ? 'Done' : 'Cancel'}</Button>
-			{#if context && !created && !context.existing}
-				<Button
-					loading={isCreating}
-					disabled={isBusy || !title.trim() || !context.isPushed || sameBranch}
-					onclick={create}
-				>
+			{#if context && !landed}
+				<span class="mr-auto hidden sm:inline text-2xs text-slate-400 dark:text-slate-500">
+					⌘/Ctrl + Enter to create
+				</span>
+			{/if}
+			<Button variant="ghost" disabled={isCreating} onclick={onClose}>{landed ? 'Close' : 'Cancel'}</Button>
+			{#if context && !landed}
+				<Button loading={isCreating} disabled={!canCreate} onclick={create}>
 					Create pull request
 				</Button>
 			{/if}

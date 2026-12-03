@@ -57,6 +57,11 @@ export interface WorkItem {
 	headSha?: string;
 	baseBranch?: string;
 	isDraft?: boolean;
+	/**
+	 * Pull requests only: the head branch lives in another repository (a
+	 * fork). Its branch is not ours to delete after the merge.
+	 */
+	isCrossRepository?: boolean;
 	/** Pull requests only: who has been asked to review. */
 	reviewers?: string[];
 }
@@ -116,6 +121,40 @@ export interface PullRequestMergeability {
 	/** Methods the repository allows. A repo can disable squash or rebase. */
 	allowedMethods: MergeMethod[];
 	merged: boolean;
+}
+
+/**
+ * The local side of a pull request's head branch, read before merging so the
+ * dialog only offers the cleanup that this workspace can actually do.
+ */
+export interface PullRequestLocalState {
+	/** A local branch with the head's name exists in this workspace. */
+	branchExists: boolean;
+	/** It is the branch this workspace has checked out. */
+	isCurrent: boolean;
+	/**
+	 * Its tip is the commit the pull request points at — nothing local would be
+	 * lost by deleting it. A squash or rebase merge leaves the branch unmerged
+	 * by ancestry, so this, not `git branch -d`, is what makes deletion safe.
+	 */
+	matchesHead: boolean;
+	/** Tracked files have uncommitted changes, which a checkout could refuse. */
+	hasChanges: boolean;
+}
+
+/** What to tidy up once a pull request has merged. Each is opt-in. */
+export interface MergeCleanupOptions {
+	/** Delete the head branch on the provider. Never offered for a fork. */
+	deleteRemoteBranch: boolean;
+	/** Move this workspace onto the base, fast-forward it, delete the local head. */
+	cleanUpLocal: boolean;
+}
+
+/** One cleanup step's outcome, reported as-is so nothing happens silently. */
+export interface MergeCleanupStep {
+	label: string;
+	status: 'done' | 'skipped' | 'failed';
+	detail: string | null;
 }
 
 export interface CommitRef {
@@ -275,6 +314,10 @@ export interface WorkProviderCapabilities {
 	labels: boolean;
 	/** Requesting reviewers on a pull request. */
 	reviewers: boolean;
+	/** Taking a pull request out of draft. */
+	readyForReview: boolean;
+	/** Deleting a pull request's head branch once it has merged. */
+	deleteBranch: boolean;
 	/** Commits and per-file diffs for a pull request. */
 	diff: boolean;
 }
