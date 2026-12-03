@@ -20,11 +20,15 @@
 	import {
 		buildNotePayload,
 		copyNotePayload,
+		htmlToMarkdown,
 		loadNoteClipboardImage,
 		readNoteClipboard,
 		writeNoteClipboard
 	} from '$frontend/utils/note-clipboard-dom';
 	import { debug } from '$shared/utils/logger';
+	import { mentionNoteSelection } from '$frontend/services/chat/mentions';
+	import MentionSelectionButton from '$frontend/components/common/editor/MentionSelectionButton.svelte';
+	import { isMentionKeyCombo } from '$frontend/utils/platform';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { untrack } from 'svelte';
 	import { formatRelativeTime } from '$frontend/utils/format';
@@ -345,6 +349,37 @@
 		scheduleSave();
 	}
 
+	// ── Mention in chat ───────────────────────────────────────────
+	// Selected text offers itself to the chat the way a selection does
+	// everywhere: the button over the editor, and ⌘⇧M / Ctrl+Shift+M.
+
+	let hasTextSelection = $state(false);
+
+	/** The selection when it is text inside this note, else null. */
+	function noteSelectionRange(): Range | null {
+		const selection = window.getSelection();
+		if (!selection || selection.isCollapsed || selection.rangeCount === 0 || !editorEl) return null;
+		const range = selection.getRangeAt(0);
+		if (!editorEl.contains(range.commonAncestorContainer) || !selection.toString().trim()) return null;
+		return range;
+	}
+
+	$effect(() => {
+		const update = () => (hasTextSelection = noteSelectionRange() !== null);
+		document.addEventListener('selectionchange', update);
+		return () => document.removeEventListener('selectionchange', update);
+	});
+
+	function mentionSelectedText(): void {
+		const range = noteSelectionRange();
+		if (!range) return;
+		const markdown = htmlToMarkdown(range.cloneContents()).trim() || range.toString();
+		const noteTitle = title.trim() || 'Untitled note';
+		if (mentionNoteSelection({ title: noteTitle, markdown })) {
+			window.getSelection()?.removeAllRanges();
+		}
+	}
+
 	// ── Image menu ────────────────────────────────────────────────
 
 	let imageMenu: { x: number; y: number; target: HTMLImageElement; size: ImageSize } | null = $state(null);
@@ -633,6 +668,11 @@
 	}
 
 	function handleEditorKeydown(e: KeyboardEvent): void {
+		if (isMentionKeyCombo(e) && hasTextSelection) {
+			e.preventDefault();
+			mentionSelectedText();
+			return;
+		}
 		if ((e.key === 'Delete' || e.key === 'Backspace') && selectedImageEl) {
 			e.preventDefault();
 			handleDeleteSelectedImage();
@@ -1090,6 +1130,10 @@
 				ondragleave={handleDragLeave}
 				ondrop={handleDrop}
 			></div>
+
+			{#if hasTextSelection}
+				<MentionSelectionButton onclick={mentionSelectedText} />
+			{/if}
 
 			{#if imageOverlayPos}
 				<!-- The way in to the image's actions without a right-click — on a

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { fitAbove } from '$frontend/utils/fit-above';
+	import { fitAbove, MENU_MAX_HEIGHT } from '$frontend/utils/fit-above';
 	import type { AvailableSkill } from '$frontend/stores/features/skills.svelte';
 
 	interface Props {
@@ -20,7 +20,7 @@
 	role="listbox"
 	aria-label="Commands"
 >
-	<div use:fitAbove={{ max: 256, chrome: 2 + 12, key: commands.length }} class="overflow-y-auto py-1">
+	<div use:fitAbove={{ max: MENU_MAX_HEIGHT, chrome: 2 + 12, key: commands.length }} class="overflow-y-auto py-1">
 		{#each commands as command, i (command.slug)}
 			<button
 				type="button"
@@ -35,6 +35,9 @@
 				<div class="min-w-0 flex-1">
 					<div class="flex items-center gap-2 flex-wrap">
 						<span class="font-semibold text-sm text-slate-900 dark:text-slate-100">/{command.slug}</span>
+						{#if command.scope === 'project'}
+							<span class="px-1.5 py-px rounded text-3xs font-medium uppercase tracking-wide bg-slate-100 dark:bg-slate-800 text-slate-500" title="Carried by this repository">Repo</span>
+						{/if}
 						{#if command.argumentHint}
 							<span class="text-[11px] font-mono text-slate-400">{command.argumentHint}</span>
 						{/if}

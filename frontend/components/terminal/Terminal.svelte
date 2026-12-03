@@ -17,8 +17,9 @@
 	import TerminalTabs from './TerminalTabs.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { PtyTerminal } from '@myrialabs/ptykit/svelte';
-	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { mentionTerminalSelection } from '$frontend/services/chat/mentions';
+	import MentionSelectionButton from '$frontend/components/common/editor/MentionSelectionButton.svelte';
+	import { isMentionKeyCombo } from '$frontend/utils/platform';
 	import type { ComponentProps } from 'svelte';
 
 	// The shared client is a dist PtyKitClient; <PtyTerminal> (shipped as source)
@@ -132,6 +133,15 @@
 			terminals.get(sessionId)?.clearSelection?.();
 			selectedIn = null;
 		}
+	}
+
+	// Right-click in a terminal is PtyKit's copy and paste, so the selection is
+	// offered by the button and the key only — not a context menu.
+	function handleMentionKey(event: KeyboardEvent) {
+		if (!isMentionKeyCombo(event) || !selectedIn || selectedIn !== activeSessionId) return;
+		event.preventDefault();
+		event.stopPropagation();
+		mentionSelection();
 	}
 
 	function handleClear() {
@@ -249,7 +259,8 @@
 	/>
 
 	{#if sessions.length > 0}
-		<div class="flex-1 relative min-h-0 overflow-hidden font-mono">
+		<!-- Captured before xterm reads the key: ⌘⇧M / Ctrl+Shift+M mentions the selection. -->
+		<div class="flex-1 relative min-h-0 overflow-hidden font-mono" role="presentation" onkeydowncapture={handleMentionKey}>
 			<!-- All tabs stay mounted and full-size; inactive ones are hidden via
 			     opacity/z-index (never display:none) so xterm keeps a valid layout
 			     and never repaints garbled or resizes toward zero on switch. -->
@@ -284,16 +295,7 @@
 
 			<!-- Selected output can be sent to the chat, the way picking it from `@` would. -->
 			{#if selectedIn && selectedIn === activeSessionId}
-				<button
-					type="button"
-					onmousedown={(event) => event.preventDefault()}
-					onclick={mentionSelection}
-					class="absolute top-2 right-4 z-10 inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-xs font-sans font-medium text-slate-700 dark:text-slate-200 shadow-sm hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-					title="Attach the selected output to the message box"
-				>
-					<Icon name="lucide:at-sign" class="w-3.5 h-3.5 text-violet-600 dark:text-violet-400" />
-					Mention in chat
-				</button>
+				<MentionSelectionButton onclick={mentionSelection} />
 			{/if}
 		</div>
 	{:else}

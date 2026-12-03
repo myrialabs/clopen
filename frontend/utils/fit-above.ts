@@ -23,6 +23,12 @@ export interface FitAboveOptions {
 	key?: unknown;
 }
 
+/**
+ * How tall a composer menu's list may grow: most of the window, never more
+ * than reads comfortably. The room above the composer still caps it.
+ */
+export const MENU_MAX_HEIGHT = 520;
+
 /** Air between the menu and the composer (the menu's own `mb-2`). */
 const GAP_ABOVE_COMPOSER = 8;
 

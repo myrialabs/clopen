@@ -346,20 +346,22 @@ async function scanClaudePermissions(root: string): Promise<ProjectPermissionsFi
 	return out;
 }
 
+/** Only the skills or only the subagents of a repository — what the chat picks from. */
+export async function scanProjectItems(root: string, kind: 'skill' | 'subagent'): Promise<ProjectItem[]> {
+	const raw: Omit<ProjectItem, 'shadowedBy' | 'coverage'>[] = [];
+	for (const source of PROJECT_SOURCES.filter(s => s.kind === kind)) raw.push(...(await scanSource(root, source)));
+	return resolveItems(kind, raw);
+}
+
 /**
  * Scan one repository root. `isMcpTrusted` answers whether a given
  * `.agents/mcp.json` hash has been approved for the project (the scan itself has
  * no database access, so it stays usable from tests and the bridge alike).
  */
 export async function scanProject(root: string, isMcpTrusted: (hash: string) => boolean = () => false): Promise<ProjectScan> {
-	const collect = async (kind: 'skill' | 'subagent') => {
-		const raw: Omit<ProjectItem, 'shadowedBy' | 'coverage'>[] = [];
-		for (const source of PROJECT_SOURCES.filter(s => s.kind === kind)) raw.push(...(await scanSource(root, source)));
-		return resolveItems(kind, raw);
-	};
 	const [skills, subagents, instructions, mcp, claudePermissions] = await Promise.all([
-		collect('skill'),
-		collect('subagent'),
+		scanProjectItems(root, 'skill'),
+		scanProjectItems(root, 'subagent'),
 		scanInstructions(root),
 		scanMcp(root, isMcpTrusted),
 		scanClaudePermissions(root)

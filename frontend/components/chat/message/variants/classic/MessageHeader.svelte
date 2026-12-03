@@ -124,8 +124,8 @@
 				<button
 					onclick={onMention}
 					class="inline-flex p-1.5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-600 transition-colors"
-					aria-label="Mention in the message box"
-					title="Mention in the message box"
+					aria-label="Mention in chat"
+					title="Mention in chat"
 				>
 					<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
 				</button>

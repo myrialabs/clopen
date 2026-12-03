@@ -246,8 +246,8 @@
 				class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
 				onclick={mentionInChat}
 				disabled={!activeResult}
-				title="Mention this result in the open chat"
-			><Icon name="lucide:at-sign" class="w-3.5 h-3.5" />Chat</button>
+				title="Mention in chat"
+			><Icon name="lucide:at-sign" class="w-3.5 h-3.5" />Mention</button>
 		</div>
 	</div>
 

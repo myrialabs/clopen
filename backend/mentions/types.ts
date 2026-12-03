@@ -21,6 +21,8 @@ export interface MentionContext {
 	root: string;
 	/** The chat the composer belongs to, when there is one. */
 	chatSessionId: string | null;
+	/** The Profile the chat runs with — it decides which skills, subagents and servers it may use. */
+	profileId: number | null;
 }
 
 /** A list the picker can open: "Terminals", "Commits", one database. */

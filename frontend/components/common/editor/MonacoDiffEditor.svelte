@@ -8,6 +8,7 @@
 	import { getThemeName, registerThemes } from './monaco-themes';
 	import { EDITOR_CHROME, editorFontMetrics, DEFAULT_FONT_SCALE } from './editor-options';
 	import { addMentionAction } from './mention-selection';
+	import MentionSelectionButton from './MentionSelectionButton.svelte';
 	import {
 		ChangeNavigator,
 		changeMarkerDecorations,
@@ -117,6 +118,9 @@
 	/** Language the current models were built for. */
 	let builtLanguage = '';
 	let editorDisposables: Array<{ dispose(): void }> = [];
+	/** How to send each pane's selection to the chat, while it has one. */
+	let mentionSides = $state<{ modified: (() => void) | null; original: (() => void) | null }>({ modified: null, original: null });
+	const mentionSelection = $derived(mentionSides.modified ?? mentionSides.original);
 
 	/** The diff's changes, top to bottom in the modified pane. */
 	let lineChanges: editor.ILineChange[] = [];
@@ -324,8 +328,8 @@
 				})
 			);
 			editorDisposables.push(
-				addMentionAction(modEditor, () => ({ path: modifiedPath, language, lineNumbers: modifiedLineNumbers })),
-				addMentionAction(origEditor, () => ({ path: originalPath ?? modifiedPath, language, lineNumbers: originalLineNumbers }))
+				addMentionAction(modEditor, () => ({ path: modifiedPath, language, lineNumbers: modifiedLineNumbers }), (mention) => (mentionSides.modified = mention)),
+				addMentionAction(origEditor, () => ({ path: originalPath ?? modifiedPath, language, lineNumbers: originalLineNumbers }), (mention) => (mentionSides.original = mention))
 			);
 			// VS Code's own chord for walking a diff, on both panes.
 			for (const target of [modEditor, origEditor]) {
@@ -489,4 +493,9 @@
 	export const redo = () => redoIn(diffEditor?.getModifiedEditor());
 </script>
 
-<div bind:this={container} style="width: {width}; height: {height};"></div>
+<div class="relative" style="width: {width}; height: {height};">
+	<div bind:this={container} class="w-full h-full"></div>
+	{#if mentionSelection}
+		<MentionSelectionButton onclick={mentionSelection} class="absolute top-2 right-6" />
+	{/if}
+</div>

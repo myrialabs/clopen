@@ -21,6 +21,7 @@ import {
 	type SkillTrigger
 } from '$backend/database/queries';
 import { uniqueSlug } from '$backend/artifacts';
+import { scanProjectItems } from '$backend/artifacts/project';
 import { debug } from '$shared/utils/logger';
 import {
 	parseSkillMd,
@@ -98,6 +99,8 @@ export interface AvailableSkill {
 	name: string;
 	description: string;
 	argumentHint: string | null;
+	/** Installed in Clopen, or carried by the repository. */
+	scope: 'global' | 'project';
 }
 
 function toDTO(row: SkillRow, present: boolean): SkillDTO {
@@ -189,20 +192,29 @@ export const skillService = {
 	 *
 	 * `profileFilter` mirrors the stream-time semantics: when an active profile
 	 * references ≥1 skill, the picker shows exactly that set (even if a referenced
-	 * skill is globally disabled) instead of the enabled set.
+	 * skill is globally disabled) instead of the enabled set. `projectRoot` adds
+	 * the repository's own skills, which have no triggers and are always
+	 * invocable (see `expandSlashInvocation`).
 	 */
-	available(profileFilter?: Set<string> | null): AvailableSkill[] {
+	async available(profileFilter?: Set<string> | null, projectRoot?: string | null): Promise<AvailableSkill[]> {
 		const rows = profileFilter
 			? skillQueries.getAll().filter(r => profileFilter.has(r.slug))
 			: skillQueries.getEnabled();
-		return rows
+		const global = rows
 			.filter(r => parseTriggers(r.triggers).includes('slash'))
-			.map(r => ({
+			.map((r): AvailableSkill => ({
 				slug: r.slug,
 				name: r.name,
 				description: r.description,
-				argumentHint: r.argument_hint
+				argumentHint: r.argument_hint,
+				scope: 'global'
 			}));
+		if (!projectRoot) return global;
+		const taken = new Set(global.map(skill => skill.slug));
+		const project = (await scanProjectItems(projectRoot, 'skill').catch(() => []))
+			.filter(item => !item.shadowedBy && !taken.has(item.slug))
+			.map((item): AvailableSkill => ({ slug: item.slug, name: item.name, description: item.description, argumentHint: null, scope: 'project' }));
+		return [...global, ...project];
 	},
 
 	async get(id: number): Promise<{ skill: SkillDTO; body: string } | null> {

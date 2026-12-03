@@ -16,6 +16,7 @@
 import ws from '$frontend/utils/ws';
 import { projectState } from '$frontend/stores/core/projects.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
+import { chatModelState } from '$frontend/stores/ui/chat-model.svelte';
 import { terminalStore } from '$frontend/stores/features/terminal.svelte';
 import { activeWorktree, currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
 import { hostingStore } from '$frontend/stores/features/hosting.svelte';
@@ -41,6 +42,9 @@ export interface MentionResults {
 	items: MentionCandidate[];
 	categories: MentionCategoryRow[];
 }
+
+/** How many rows an opened list shows; past this, the search narrows it. */
+export const MENTION_LIST_LIMIT = 100;
 
 const TERMINALS = 'terminals';
 const ISSUES = 'issues';
@@ -111,16 +115,17 @@ export async function searchMentions(query: string, category: string | null): Pr
 	const projectId = projectState.currentProject?.id;
 	if (!projectId) return { items: [], categories: [] };
 
-	if (category === TERMINALS) return { items: terminalRows(query, 100), categories: [] };
+	if (category === TERMINALS) return { items: terminalRows(query, MENTION_LIST_LIMIT), categories: [] };
 	if (category === ISSUES) return { items: await issueRows(query, null), categories: [] };
 
 	const server = ws
 		.http('mentions:search', {
 			projectId,
 			chatSessionId: sessionState.currentSession?.id ?? null,
+			profileId: chatModelState.profileId ?? null,
 			query,
 			...(category && { category }),
-			limit: category ? 100 : 30
+			limit: category ? MENTION_LIST_LIMIT : 30
 		}, category ? 30_000 : 10_000)
 		.catch((error) => {
 			debug.warn('chat', 'Mention search failed:', error);
@@ -166,6 +171,7 @@ export async function captureMention(kind: ContextKind, ref: MentionRef): Promis
 	const result = await ws.http('mentions:capture', {
 		projectId,
 		chatSessionId: sessionState.currentSession?.id ?? null,
+		profileId: chatModelState.profileId ?? null,
 		kind,
 		ref
 	}, 120_000);
@@ -193,6 +199,25 @@ export function addContextToChat(attachments: CapturedAttachment[], options: { t
 export async function captureToChat(kind: ContextKind, ref: MentionRef): Promise<void> {
 	try {
 		addContextToChat(await captureMention(kind, ref));
+	} catch (error) {
+		addNotification({
+			type: 'error',
+			title: 'Could not add to chat',
+			message: error instanceof Error ? error.message : String(error),
+			duration: 5000
+		});
+	}
+}
+
+/**
+ * Files and folders from a tree or a list — all of them into the message box
+ * in one go, each its own `@N`.
+ */
+export async function mentionPathsInChat(entries: Array<{ path: string; folder: boolean }>): Promise<void> {
+	if (entries.length === 0) return;
+	try {
+		const captured = await Promise.all(entries.map((entry) => captureMention(entry.folder ? 'folder' : 'file', { path: workspacePath(entry.path) })));
+		addContextToChat(captured.flat());
 	} catch (error) {
 		addNotification({
 			type: 'error',
@@ -238,6 +263,19 @@ export function mentionTerminalSelection(input: { name: string; directory?: stri
 			detail: countLines(input.text),
 			facts: [['Terminal', input.name], ['Working directory', input.directory]],
 			sections: [{ title: 'Selected output', body: input.text, fence: 'text' }]
+		})
+	]);
+}
+
+/** Text selected in a note, as markdown. */
+export function mentionNoteSelection(input: { title: string; markdown: string }): boolean {
+	return addContextToChat([
+		clientContext({
+			kind: 'note',
+			label: `${input.title} (selection)`,
+			detail: countLines(input.markdown),
+			facts: [['Note', input.title]],
+			sections: [{ title: 'Selected text', body: input.markdown }]
 		})
 	]);
 }

@@ -408,7 +408,7 @@
 		<div>
 			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Skills</h3>
 			<p class="text-sm text-slate-600 dark:text-slate-500">
-				Reusable instructions the agent loads when they fit, or you run as <code class="text-[11px]">/commands</code>.
+				Reusable instructions the agent loads when they fit, or you pick for a request — <code class="text-[11px]">@</code> in chat, several at once — or run as <code class="text-[11px]">/commands</code>.
 			</p>
 		</div>
 	{/if}
@@ -739,6 +739,7 @@
 			<!-- Triggers: who invokes this skill. Independent switches, at least one on. -->
 			<div class="space-y-1.5">
 				<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">How it runs</p>
+				<p class="text-[11px] text-slate-400">Either way, you can always pick it for a request with <code>@</code> in chat.</p>
 				<div class="grid gap-2 sm:grid-cols-2">
 					<button
 						type="button"

@@ -46,6 +46,8 @@ export interface AvailableSkill {
 	name: string;
 	description: string;
 	argumentHint: string | null;
+	/** Installed in Clopen, or carried by the repository. */
+	scope: 'global' | 'project';
 }
 
 /** A skill discovered on disk (managed copy, or an adoptable real one). */
@@ -101,6 +103,7 @@ let installed = $state<InstalledSkill[]>([]);
 let installedLoaded = $state(false);
 let detected = $state<DetectedGroup[]>([]);
 let available = $state<AvailableSkill[]>([]);
+let availableScope: [profileId?: number | null, projectId?: string] = [];
 
 let catalog = $state<MarketplaceSkill[]>([]);
 let catalogCursor = $state<string | null>(null);
@@ -145,7 +148,11 @@ export const skillsStore = {
 	 * (mirrors the engine's stream-time filtering), so the "/" picker shows
 	 * exactly what an invocation would actually resolve to.
 	 */
-	async fetchAvailable(profileId?: number | null, projectId?: string): Promise<AvailableSkill[]> {
+	async fetchAvailable(...scope: [profileId?: number | null, projectId?: string]): Promise<AvailableSkill[]> {
+		// A refresh after an edit in Settings keeps the composer's profile and
+		// project, so the repository's own skills stay listed.
+		if (scope.length) availableScope = scope;
+		const [profileId, projectId] = availableScope;
 		try {
 			const result = await ws.http('skills:available', { profileId, projectId });
 			available = result.skills;

@@ -41,13 +41,13 @@ import { snapshotService } from '../snapshot/snapshot-service';
 import { snapshotQueries } from '../database/queries/snapshot-queries';
 import { projectContextService, refreshExpiringExternalOAuth } from '../mcp';
 import { resolveActiveProfileId } from '../profiles';
-import { expandSlashInvocation } from '../skills';
+import { expandSlashInvocation, requiredSkillsFor } from '../skills';
 import { browserMcpControl } from '../preview';
 import { extractMessageText } from '../snapshot/helpers';
 import { deferEpisodicIngest, ingestTurn } from '../memory/extract';
 import { buildMemoryContext, withMemoryContext } from '../memory/context';
 import { buildEngineHandoff, resolveBranchEngine, withHandoff } from './engine-handoff';
-import { labelAttachments } from './attachments';
+import { labelAttachments, mentionedSkillSlugs } from './attachments';
 import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts';
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
@@ -806,7 +806,7 @@ class StreamManager extends EventEmitter {
 			try {
 				const firstText = enginePrompt.content.find(block => block.type === 'text');
 				if (firstText?.type === 'text') {
-					const expanded = await expandSlashInvocation(firstText.text, { profileId: activeProfileId });
+					const expanded = await expandSlashInvocation(firstText.text, { profileId: activeProfileId, projectRoot: projectPath });
 					if (expanded) {
 						enginePrompt = {
 							...enginePrompt,
@@ -831,6 +831,15 @@ class StreamManager extends EventEmitter {
 			// they are), so the numbers the user writes mean the same files to the
 			// engine. After the slash expansion, which reads the first text block.
 			enginePrompt = { ...enginePrompt, content: labelAttachments(enginePrompt.content, projectPath) };
+
+			// Skills picked with `@` bring what their `uses:` require, the way
+			// a slash invocation does.
+			try {
+				const required = requiredSkillsFor(mentionedSkillSlugs(enginePrompt.content), activeProfileId);
+				if (required) enginePrompt = { ...enginePrompt, content: [...enginePrompt.content, { type: 'text', text: required }] };
+			} catch (error) {
+				debug.warn('chat', 'Resolving what the mentioned skills require failed:', error);
+			}
 
 			if ((engineSwitched || resumeLost) && chatSessionId) {
 				try {
