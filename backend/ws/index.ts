@@ -52,6 +52,7 @@ import { hostingRouter } from './hosting';
 import { deploymentsRouter } from './deployments';
 import { chatAppsRouter } from './chat-apps';
 import { mentionsRouter } from './mentions';
+import { previewPackRouter } from './preview-pack';
 
 // ============================================
 // Main App Router - Merge All Module Routers
@@ -144,7 +145,8 @@ export const wsRouter = createRouter()
 	.merge(chatAppsRouter)
 
 	// The chat composer's `@` picker — search and snapshot everything mentionable
-	.merge(mentionsRouter);
+	.merge(mentionsRouter)
+	.merge(previewPackRouter);
 
 // Export API type for frontend type-safe access
 export type WSAPI = typeof wsRouter['$api'];

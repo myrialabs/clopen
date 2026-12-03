@@ -1,81 +1,25 @@
-import { fileTypeFromBuffer } from 'file-type';
-import isTextPath from 'is-text-path';
-
 import { ALL_BINARY_EXTENSIONS } from '$shared/constants/binary-extensions';
+import { isBinaryBytes, SNIFF_SAMPLE_BYTES } from '$shared/utils/binary-sniff';
 import { debug } from '$shared/utils/logger';
 
 /**
- * Simple and reliable text file detection using external libraries
+ * Whether a file holds text a person can read and edit. A known binary
+ * extension settles it; anything else is judged by its first bytes, so a
+ * file named for text but holding bytes — or an APK, whose extension we
+ * don't list — still ends up the right side.
  */
 export async function isTextFile(filePath: string): Promise<boolean> {
 	try {
-		// Fast path: check by extension first (covers 90% of cases)
-		if (isTextPath(filePath)) {
-			return true;
-		}
-
-		// Fast reject: known binary extensions
 		const ext = filePath.substring(filePath.lastIndexOf('.')).toLowerCase();
 		if (ALL_BINARY_EXTENSIONS.has(ext)) {
 			return false;
 		}
-
-		const file = Bun.file(filePath);
-		const buffer = Buffer.from(await file.arrayBuffer());
-		
-		// Empty files are text
-		if (buffer.length === 0) {
-			return true;
-		}
-		
-		// Let file-type check for binary formats
-		const detectedType = await fileTypeFromBuffer(buffer);
-		if (detectedType) {
-			// If it detected something, check if content is actually text
-			return isContentText(buffer);
-		}
-		
-		// Unknown format - analyze content
-		return isContentText(buffer);
-		
+		const sample = new Uint8Array(await Bun.file(filePath).slice(0, SNIFF_SAMPLE_BYTES).arrayBuffer());
+		return !isBinaryBytes(sample);
 	} catch (error) {
 		debug.error('file', 'Error checking if file is text:', error);
 		return false;
 	}
-}
-
-/**
- * Simple content analysis for text detection
- */
-function isContentText(buffer: Buffer): boolean {
-	const sample = buffer.slice(0, Math.min(8192, buffer.length));
-	let textBytes = 0;
-	let nullBytes = 0;
-	
-	for (let i = 0; i < sample.length; i++) {
-		const byte = sample[i];
-		
-		if (byte === 0) {
-			nullBytes++;
-		} else if (
-			(byte >= 0x20 && byte <= 0x7E) || // Printable ASCII
-			byte === 0x09 || byte === 0x0A || byte === 0x0D || // Whitespace
-			byte >= 0x80 // UTF-8 or other text encodings
-		) {
-			textBytes++;
-		}
-	}
-	
-	const textRatio = textBytes / sample.length;
-	const nullRatio = nullBytes / sample.length;
-	
-	// Handle UTF-16 (has many nulls but in pattern)
-	if (nullRatio > 0.3) {
-		return isLikelyUTF16(sample);
-	}
-	
-	// If mostly text characters, it's text
-	return textRatio > 0.7;
 }
 
 /**

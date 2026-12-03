@@ -18,6 +18,7 @@ import {
 	readFileContents
 } from '../../files/file-reading';
 import { handlePathBrowsing } from '../../files/path-browsing';
+import { readSqlitePreview } from '../../files/sqlite-preview';
 import { gitService } from '../../git/git-service';
 import { findRepoForFile } from '../../git/nested-repos';
 import { projectQueries } from '../../database/queries/project-queries';
@@ -171,6 +172,7 @@ export const readHandler = createRouter()
 			extension: t.String(),
 			encoding: t.Optional(t.String()),
 			isBinary: t.Optional(t.Boolean()),
+			mimeType: t.Optional(t.String()),
 			error: t.Optional(t.String())
 		})
 	}, async ({ data }) => {
@@ -207,6 +209,24 @@ export const readHandler = createRouter()
 				return { path: requested, exists: false };
 			}
 		}));
+	})
+
+	// A SQLite file's tables and first rows, for its preview (read-only)
+	.http('files:sqlite-preview', {
+		data: t.Object({
+			path: t.String(),
+			object: t.Optional(t.String())
+		}),
+		response: t.Object({
+			objects: t.Array(t.Object({ name: t.String(), type: t.Union([t.Literal('table'), t.Literal('view')]) })),
+			object: t.Union([t.String(), t.Null()]),
+			columns: t.Array(t.String()),
+			rows: t.Array(t.Array(t.Union([t.String(), t.Number(), t.Null()]))),
+			rowCount: t.Union([t.Number(), t.Null()])
+		})
+	}, async ({ data }) => {
+		const filePath = await resolveFilePath(data.path);
+		return readSqlitePreview(filePath, data.object);
 	})
 
 	// Read file content at a git ref (e.g. HEAD) for diff comparison

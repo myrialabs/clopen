@@ -154,6 +154,8 @@
 		isLoading: boolean;
 		externallyChanged?: boolean;
 		isBinary?: boolean;
+		/** What a binary's bytes say it is, so an extensionless one can still preview. */
+		mimeType?: string;
 		scrollTop: number;
 		// Disk mtime of the content we last read/wrote — used as an optimistic
 		// concurrency token so a save can't silently clobber a newer on-disk
@@ -589,7 +591,7 @@
 			const liveContent = unsaved !== undefined && unsaved !== content ? unsaved : content;
 			openTabs = openTabs.map(t =>
 				t.file.path === filePath
-					? { ...t, currentContent: liveContent, savedContent: content, isLoading: false, isBinary, savedMtime, externallyChanged: false, file: { ...t.file, size: data.size } }
+					? { ...t, currentContent: liveContent, savedContent: content, isLoading: false, isBinary, mimeType: data.mimeType, savedMtime, externallyChanged: false, file: { ...t.file, size: data.size } }
 					: t
 			);
 			// Update display if this is the active tab
@@ -4707,10 +4709,12 @@
 							externallyChanged={displayExternallyChanged}
 							onForceReload={forceReloadTab}
 							isBinary={displayIsBinary}
+							mimeType={activeTab?.mimeType}
 							projectPath={projectPath}
 							projectId={projectId}
 							editorScrollTop={activeTab?.scrollTop ?? 0}
 							onEditorScroll={handleEditorScroll}
+							onExtract={extractZip}
 						/>
 					</div>
 				</div>

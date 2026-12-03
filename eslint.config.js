@@ -126,6 +126,6 @@ export default [
 
 	// Ignores
 	{
-		ignores: ['build/', 'dist/', '**/*.svelte.ts']
+		ignores: ['build/', 'dist/', 'preview-pack/', '**/*.svelte.ts']
 	}
 ];

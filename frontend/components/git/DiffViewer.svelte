@@ -9,7 +9,6 @@
 	import MonacoCodeEditor from '$frontend/components/common/editor/MonacoCodeEditor.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
-	import { isPreviewableFile } from '$frontend/utils/file-type';
 	import { getGitStatusBadgeLabel, getGitStatusBadgeColor } from '$frontend/utils/git-status';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import type { GitFileDiff } from '$shared/types/git';
@@ -70,8 +69,6 @@
 		if (!activeDiff?.isBinary || activeDiff.status === 'D') return null;
 		const filePath = activeDiff.newPath || activeDiff.oldPath;
 		if (!filePath) return null;
-		const fileName = getFileName(filePath);
-		if (!isPreviewableFile(fileName)) return null;
 		const projectPath = projectState.currentProject?.path;
 		if (!projectPath) return null;
 		return `${projectPath}/${filePath}`;

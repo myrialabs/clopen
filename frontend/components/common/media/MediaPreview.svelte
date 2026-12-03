@@ -1,21 +1,32 @@
 <!--
   One viewer for every file preview: the Files panel, Git diffs, the SSH file
-  browser and chat attachments.
+  browser, archive entries and chat attachments.
 
-  - PDFs are drawn with PDF.js (PdfViewer), so they read the same on every
-    device — browsers' own viewers don't exist on Android.
-  - Whether an image, audio or video plays is up to the browser (HEIC shows in
-    Safari only, AVI almost nowhere). When it can't, the viewer says so and
-    offers the file instead of showing a broken player.
-  - With `textPreview`, a file of no known kind is shown as text when it reads
-    as text — what an attached log, CSV or source file needs.
+  - Clopen draws images, audio and video with the browser's own elements,
+    lists archives, shows fonts as a specimen and reads SQLite on the server.
+    Whether a medium plays is up to the browser; when it can't, the viewer
+    says so and offers the file instead.
+  - File Viewer draws the rest — PDF, Office, HEIC/TIFF, diagrams, and with
+    the preview pack the less common formats — and opens bytes nothing
+    recognises in its binary inspector.
+  - With `textPreview`, a file that reads as text is shown as text — what an
+    attached log or source file needs — and rendered when its format has a
+    rendered form (Markdown, CSV, HTML, a notebook, a diagram…).
 -->
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
-	import PdfViewer from './PdfViewer.svelte';
-	import { previewKind } from '$frontend/utils/file-type';
+	import FileViewerPreview from './FileViewerPreview.svelte';
+	import ArchivePreview from './ArchivePreview.svelte';
+	import FontPreview from './FontPreview.svelte';
+	import SqlitePreview from './SqlitePreview.svelte';
+	import TextVisualPreview from './TextVisualPreview.svelte';
+	import ZoomableImage from './ZoomableImage.svelte';
+	import { previewKind, textPreviewKind } from '$frontend/utils/file-type';
+	import { pinchZoom } from '$frontend/utils/preview-zoom';
+	import type { FileViewerControls } from '$frontend/utils/file-viewer';
+	import { isBinaryBytes } from '$shared/utils/binary-sniff';
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { debug } from '$shared/utils/logger';
@@ -28,8 +39,6 @@
 		filePath: string;
 		/** The file's MIME type, when the name alone doesn't tell (a pasted "image"). */
 		mediaType?: string;
-		/** Optional text content for SVG inline rendering */
-		svgContent?: string;
 		/** Bump to force a reload of the same path (e.g. after an in-place edit). */
 		reloadToken?: number;
 		/**
@@ -39,18 +48,19 @@
 		 * every panel previews through this one component.
 		 */
 		loadBlob?: (path: string) => Promise<Blob | null>;
-		/** Show files of no known kind as text when they read as text. */
+		/** Show a file that reads as text as text (rendered when its format has a rendered form). */
 		textPreview?: boolean;
-		/** Offer download / open-in-new-tab inside the viewer (off where the window around it has them). */
-		fileActions?: boolean;
+		/** Zoom and print for the header above, when File Viewer draws the file. */
+		onControls?: (controls: FileViewerControls | null) => void;
 	}
 
-	const { fileName, filePath, mediaType, svgContent, reloadToken = 0, loadBlob, textPreview = false, fileActions = true }: Props = $props();
+	const { fileName, filePath, mediaType, reloadToken = 0, loadBlob, textPreview = false, onControls }: Props = $props();
 
 	/** Larger text is cut here — a preview, not an editor. */
 	const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 
 	const kind = $derived(previewKind(fileName, mediaType));
+	const textKind = $derived(textPreviewKind(fileName));
 
 	let blob = $state<Blob | null>(null);
 	let blobUrl = $state<string | null>(null);
@@ -58,9 +68,20 @@
 	let textTruncated = $state(false);
 	let isLoading = $state(false);
 	let loadFailed = $state(false);
-	// The browser had the bytes but couldn't show them.
+	// The browser had the bytes but couldn't show them, and why.
 	let unsupported = $state(false);
+	let viewerFailure = $state<{ reason: string; detail: string | null } | null>(null);
 	let generation = 0;
+
+	const bytesType = $derived(mediaType ?? (blob?.type && blob.type !== 'application/octet-stream' ? blob.type : undefined));
+	// A database on the server's disk is read there, not downloaded. One that
+	// turns out not to be SQLite falls back to the bytes.
+	let notSqlite = $state(false);
+	const serverDatabase = $derived(kind === 'database' && !loadBlob && !notSqlite);
+	$effect.pre(() => {
+		void filePath;
+		notSqlite = false;
+	});
 
 	function cleanup() {
 		if (blobUrl) URL.revokeObjectURL(blobUrl);
@@ -69,12 +90,14 @@
 		text = null;
 		textTruncated = false;
 		unsupported = false;
+		viewerFailure = null;
 		loadFailed = false;
 	}
 
 	/** The default source: a file in the open project, read over the socket. */
 	async function readProjectFile(path: string): Promise<Blob | null> {
 		const response = await ws.http('files:read-content', { path });
+		if (response.content === '') return new Blob([], { type: response.contentType || 'application/octet-stream' });
 		if (!response.content) return null;
 		const binaryString = atob(response.content);
 		const bytes = new Uint8Array(binaryString.length);
@@ -88,7 +111,7 @@
 	async function readAsText(source: Blob): Promise<{ text: string; truncated: boolean } | null> {
 		const truncated = source.size > MAX_TEXT_PREVIEW_BYTES;
 		const bytes = new Uint8Array(await source.slice(0, MAX_TEXT_PREVIEW_BYTES).arrayBuffer());
-		if (bytes.includes(0)) return null;
+		if (isBinaryBytes(bytes)) return null;
 		try {
 			// A cut can split a multi-byte character; only the end may be broken.
 			const decoded = new TextDecoder('utf-8', { fatal: !truncated }).decode(bytes);
@@ -109,16 +132,17 @@
 				return;
 			}
 			blob = loaded;
-			if (currentKind === 'other') {
-				const readable = textPreview ? await readAsText(loaded) : null;
-				if (current !== generation) return;
-				if (readable) {
-					text = readable.text;
-					textTruncated = readable.truncated;
-				} else {
-					unsupported = true;
-				}
-			} else if (currentKind !== 'pdf') {
+			if (loaded.size === 0) {
+				viewerFailure = { reason: 'This file is empty.', detail: null };
+				unsupported = true;
+				return;
+			}
+			const readable = textPreview ? await readAsText(loaded) : null;
+			if (current !== generation) return;
+			if (readable) {
+				text = readable.text;
+				textTruncated = readable.truncated;
+			} else if (currentKind === 'image' || currentKind === 'audio' || currentKind === 'video') {
 				blobUrl = URL.createObjectURL(loaded);
 			}
 		} catch (err) {
@@ -134,11 +158,12 @@
 		const name = fileName;
 		const path = filePath;
 		const currentKind = kind;
+		const readOnServer = serverDatabase;
 		// Track reloadToken so an in-place edit re-fetches the same path.
 		void reloadToken;
 		untrack(() => {
 			cleanup();
-			if (name && path) void load(path, currentKind);
+			if (name && path && !readOnServer) void load(path, currentKind);
 		});
 	});
 
@@ -167,6 +192,7 @@
 	}
 
 	const unsupportedReason = $derived.by(() => {
+		if (viewerFailure) return viewerFailure.reason;
 		switch (kind) {
 			case 'image':
 				return "This browser can't display this image format.";
@@ -175,7 +201,7 @@
 			case 'video':
 				return "This browser can't play this video format.";
 			default:
-				return 'There is no preview for this kind of file.';
+				return "This file couldn't be read.";
 		}
 	});
 </script>
@@ -190,6 +216,9 @@
 			{/if}
 		</div>
 		<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">{reason}</p>
+		{#if viewerFailure?.detail}
+			<p class="-mt-2 text-2xs text-slate-400 dark:text-slate-500 max-w-xs break-words">{viewerFailure.detail}</p>
+		{/if}
 		{#if blob}
 			<div class="flex flex-wrap justify-center gap-2">
 				<button
@@ -213,88 +242,71 @@
 	</div>
 {/snippet}
 
-{#if isLoading}
-	<div class="flex items-center justify-center h-full">
-		<LoadingSpinner size="lg" />
-	</div>
-{:else if loadFailed && !(kind === 'svg' && svgContent)}
-	<div class="flex flex-col items-center justify-center h-full gap-2 text-slate-500 text-xs">
-		<Icon name="lucide:file-x" class="w-8 h-8 opacity-40" />
-		<span>Failed to load preview</span>
-	</div>
-{:else if unsupported}
-	{@render fallback(unsupportedReason)}
-{:else if kind === 'image'}
-	<div class="flex items-center justify-center h-full p-4 overflow-hidden checkerboard-bg">
+<!-- A pinch over a preview that has no zoom of its own leaves Clopen alone. -->
+<div class="h-full w-full" use:pinchZoom={null}>
+	{#if serverDatabase}
+		<SqlitePreview {fileName} {filePath} onFailed={() => (notSqlite = true)} />
+	{:else if isLoading}
+		<div class="flex items-center justify-center h-full">
+			<LoadingSpinner size="lg" />
+		</div>
+	{:else if loadFailed}
+		<div class="flex flex-col items-center justify-center h-full gap-2 text-slate-500 text-xs">
+			<Icon name="lucide:file-x" class="w-8 h-8 opacity-40" />
+			<span>Failed to load preview</span>
+		</div>
+	{:else if unsupported}
+		{@render fallback(unsupportedReason)}
+	{:else if text !== null && textKind && !textTruncated}
+		<TextVisualPreview kind={textKind} content={text} {fileName} {filePath} {onControls} />
+	{:else if text !== null}
+		<div class="h-full overflow-auto bg-white dark:bg-slate-950">
+			<pre class="p-4 text-xs leading-relaxed font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">{text}</pre>
+			{#if textTruncated}
+				<div class="px-4 pb-4 text-xs text-slate-500">Showing the first {formatFileSize(MAX_TEXT_PREVIEW_BYTES)}. Download the file to see all of it.</div>
+			{/if}
+		</div>
+	{:else if kind === 'archive' && blob}
+		<ArchivePreview data={blob} {fileName} />
+	{:else if kind === 'font' && blob}
+		<FontPreview data={blob} {fileName} />
+	{:else if (kind === 'viewer' || kind === 'database') && blob}
+		<FileViewerPreview data={blob} {fileName} {filePath} mediaType={bytesType} onFailed={(reason, detail) => {
+				viewerFailure = { reason, detail };
+				unsupported = true;
+			}} {onControls} />
+	{:else if kind === 'image'}
 		{#if blobUrl}
-			<img
-				src={blobUrl}
-				alt={fileName}
-				class="max-w-full max-h-full object-contain"
-				onerror={() => (unsupported = true)}
-			/>
+			<ZoomableImage src={blobUrl} alt={fileName} onError={() => (unsupported = true)} {onControls} />
+		{:else}
+			<div class="h-full checkerboard-bg"></div>
 		{/if}
-	</div>
-{:else if kind === 'svg'}
-	<div class="flex items-center justify-center h-full p-4 overflow-auto checkerboard-bg">
-		{#if blobUrl}
-			<img
-				src={blobUrl}
-				alt={fileName}
-				class="max-w-full max-h-full object-contain"
-			/>
-		{:else if svgContent}
-			<div class="max-w-full max-h-full flex items-center justify-center">
-				{@html svgContent}
-			</div>
-		{/if}
-	</div>
-{:else if kind === 'pdf'}
-	{#if blob}
-		<PdfViewer data={blob} {fileName} {fileActions} />
+	{:else if kind === 'audio'}
+		<div class="flex flex-col items-center justify-center h-full p-8 bg-slate-100 dark:bg-slate-950">
+			<Icon name="lucide:music" class="w-16 h-16 text-violet-400 mb-6" />
+			<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4 break-all text-center">
+				{fileName}
+			</h3>
+			{#if blobUrl}
+				<audio controls class="w-full max-w-md" src={blobUrl} onerror={() => (unsupported = true)}>
+					Your browser does not support the audio element.
+				</audio>
+			{/if}
+		</div>
+	{:else if kind === 'video'}
+		<div class="h-full overflow-hidden bg-black">
+			{#if blobUrl}
+				<!-- svelte-ignore a11y_media_has_caption -->
+				<video
+					controls
+					playsinline
+					class="w-full h-full object-contain"
+					src={blobUrl}
+					onerror={() => (unsupported = true)}
+				>
+					Your browser does not support the video element.
+				</video>
+			{/if}
+		</div>
 	{/if}
-{:else if kind === 'audio'}
-	<div class="flex flex-col items-center justify-center h-full p-8 checkerboard-bg">
-		<Icon name="lucide:music" class="w-16 h-16 text-violet-400 mb-6" />
-		<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-4 break-all text-center">
-			{fileName}
-		</h3>
-		{#if blobUrl}
-			<audio controls class="w-full max-w-md" src={blobUrl} onerror={() => (unsupported = true)}>
-				Your browser does not support the audio element.
-			</audio>
-		{/if}
-	</div>
-{:else if kind === 'video'}
-	<div class="flex items-center justify-center h-full p-4 overflow-hidden checkerboard-bg">
-		{#if blobUrl}
-			<!-- svelte-ignore a11y_media_has_caption -->
-			<video
-				controls
-				playsinline
-				class="max-w-full max-h-full object-contain"
-				src={blobUrl}
-				onerror={() => (unsupported = true)}
-			>
-				Your browser does not support the video element.
-			</video>
-		{/if}
-	</div>
-{:else if text !== null}
-	<div class="h-full overflow-auto bg-white dark:bg-slate-950">
-		<pre class="p-4 text-xs leading-relaxed font-mono text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words">{text}</pre>
-		{#if textTruncated}
-			<div class="px-4 pb-4 text-xs text-slate-500">Showing the first {formatFileSize(MAX_TEXT_PREVIEW_BYTES)}. Download the file to see all of it.</div>
-		{/if}
-	</div>
-{/if}
-
-<style>
-	.checkerboard-bg {
-		background-image: url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%3E%3Crect%20width%3D%2220%22%20height%3D%2220%22%20fill%3D%22%23f0f0f0%22%2F%3E%3Crect%20width%3D%2210%22%20height%3D%2210%22%20fill%3D%22%23e0e0e0%22%2F%3E%3Crect%20x%3D%2210%22%20y%3D%2210%22%20width%3D%2210%22%20height%3D%2210%22%20fill%3D%22%23e0e0e0%22%2F%3E%3C%2Fsvg%3E');
-	}
-
-	:global(.dark) .checkerboard-bg {
-		background-image: url('data:image/svg+xml;charset=utf-8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2220%22%20height%3D%2220%22%3E%3Crect%20width%3D%2220%22%20height%3D%2220%22%20fill%3D%22%23181818%22%2F%3E%3Crect%20width%3D%2210%22%20height%3D%2210%22%20fill%3D%22%23222222%22%2F%3E%3Crect%20x%3D%2210%22%20y%3D%2210%22%20width%3D%2210%22%20height%3D%2210%22%20fill%3D%22%23222222%22%2F%3E%3C%2Fsvg%3E');
-	}
-</style>
+</div>

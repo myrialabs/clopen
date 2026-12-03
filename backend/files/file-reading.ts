@@ -1,5 +1,6 @@
 import { join, extname } from 'path';
 import { readdir } from 'node:fs/promises';
+import { fileTypeFromBuffer } from 'file-type';
 import { readFileWithEncoding, isTextFile } from '$shared/utils/file-type-detection';
 
 import { naturalCompare } from '$shared/utils/compare';
@@ -195,7 +196,21 @@ export interface FileContentData {
 	extension: string;
 	encoding?: string;
 	isBinary?: boolean;
+	/** What a binary's bytes say it is, when they say — lets an extensionless file still preview. */
+	mimeType?: string;
 	error?: string;
+}
+
+/** Enough of a file for `file-type` to recognise ZIP-based formats by their first entries. */
+const MIME_SNIFF_BYTES = 64 * 1024;
+
+async function sniffMimeType(filePath: string): Promise<string | undefined> {
+	try {
+		const sample = new Uint8Array(await Bun.file(filePath).slice(0, MIME_SNIFF_BYTES).arrayBuffer());
+		return (await fileTypeFromBuffer(sample))?.mime;
+	} catch {
+		return undefined;
+	}
 }
 
 // Helper function to read file contents
@@ -211,14 +226,14 @@ export async function readFileContents(filePath: string): Promise<FileContentDat
 	const isText = await isTextFile(filePath);
 
 	if (!isText) {
-		// Binary file
-		const buffer = Buffer.from(await file.arrayBuffer());
+		// Binary: the viewer fetches the bytes itself when it can show them.
 		return {
-			content: `[Binary file - ${buffer.length} bytes]`,
+			content: `[Binary file - ${stats.size} bytes]`,
 			size: stats.size,
 			modified: stats.mtime.toISOString(),
 			extension: extname(filePath),
-			isBinary: true
+			isBinary: true,
+			mimeType: await sniffMimeType(filePath)
 		};
 	}
 

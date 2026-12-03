@@ -117,6 +117,7 @@ import { stopMemoryMaintenance } from './memory/maintenance';
 import { startStorageMaintenance, stopStorageMaintenance } from './storage/policy';
 import { WS_SERVER_OPTIONS } from './utils/ws-wire';
 import { serveIndexHtml, serveStaticFile } from './http/static-assets';
+import { resolvePreviewPackFile } from './preview-pack';
 import { noteDirectRequest } from './http/bearer-auth';
 import { isDirectLoopbackRequest } from './utils/client-ip';
 
@@ -332,6 +333,9 @@ if (!isDevelopment) {
 					}
 				} catch {}
 			}
+			// The preview pack's chunks and assets, once installed, at the URLs the build gave them.
+			const packFile = resolvePreviewPackFile(path);
+			if (packFile) return serveStaticFile(request, path, packFile);
 		}
 
 		// SPA fallback: serve cached index.html

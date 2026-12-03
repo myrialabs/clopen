@@ -35,6 +35,8 @@ export interface SftpFileContent {
 	size: number;
 	/** True when the file was truncated to the read limit. */
 	truncated: boolean;
+	/** True when the bytes are binary rather than text; `text` is then empty. */
+	binary: boolean;
 }
 
 /**

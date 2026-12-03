@@ -56,3 +56,6 @@ temp-videos/
 .cache/
 packages/clopen-embedding/model/
 packages/clopen-embedding/checksums.json
+
+# Preview pack, split from dist/ by scripts/split-preview-pack.ts
+/preview-pack
