@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 
-import { getCleanSpawnEnv } from './env';
+import { getCleanSpawnEnv, isTestRun, SERVER_ENV, TEST_DATA_DIR } from './env';
 
 const touched = new Map<string, string | undefined>();
 
@@ -60,5 +60,30 @@ describe('getCleanSpawnEnv', () => {
 		setEnv(pathKey, ['/usr/bin', '/app/node_modules/.bin', '/bin'].join(sep));
 
 		expect(getCleanSpawnEnv()[pathKey]).toBe(['/usr/bin', '/bin'].join(sep));
+	});
+});
+
+describe('test-run data directory', () => {
+	test('a test run always lands in the test directory', () => {
+		// The preload pins it, but resolveDataDir() must not depend on that: a
+		// suite started outside the repo root runs without bunfig.toml.
+		expect(SERVER_ENV.DATA_DIR).toBe(TEST_DATA_DIR);
+		expect(process.env.NODE_ENV).toBe('test');
+		expect(process.env.CLOPEN_DATA_DIR).toBe(TEST_DATA_DIR);
+	});
+
+	test('recognises a test run by its entry point, whatever NODE_ENV says', () => {
+		expect(isTestRun('/repo/backend/utils/env.test.ts')).toBe(true);
+		expect(isTestRun('/repo/frontend/lib/foo.spec.js')).toBe(true);
+		expect(isTestRun('/repo/backend/foo_test.mts')).toBe(true);
+		expect(isTestRun('C:\\repo\\backend\\foo.test.tsx')).toBe(true);
+	});
+
+	test('never mistakes a server entry point for a test run', () => {
+		expect(isTestRun('/repo/scripts/start.ts')).toBe(false);
+		expect(isTestRun('/repo/backend/index.ts')).toBe(false);
+		expect(isTestRun('/home/me/.bun/bin/clopen')).toBe(false);
+		expect(isTestRun('/repo/backend/testing/latest.ts')).toBe(false);
+		expect(isTestRun('/repo/dist/clopen.js')).toBe(false);
 	});
 });

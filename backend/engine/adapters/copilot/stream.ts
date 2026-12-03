@@ -21,6 +21,7 @@ import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import { resolveOsPath, getEngineUserConfigDir } from '$backend/utils/paths';
+import { getCleanSpawnEnv } from '$backend/utils/env';
 import { debug } from '$shared/utils/logger';
 import { getCopilotMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
@@ -161,6 +162,9 @@ export class CopilotEngine implements AIEngine {
 			// forwards this as COPILOT_HOME to the spawned runtime.
 			baseDirectory: getEngineUserConfigDir('copilot'),
 			clientInfo: { applicationName: 'clopen' },
+			// Without this the runtime inherits the server's process.env, whose
+			// NODE_ENV=production then reaches every command the agent runs.
+			env: getCleanSpawnEnv(),
 		});
 
 		await this.client.start();

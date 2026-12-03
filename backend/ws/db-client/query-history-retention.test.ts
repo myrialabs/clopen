@@ -6,21 +6,39 @@
  * probabilistic approach that could allow unbounded growth.
  */
 
-import { describe, test, expect, beforeEach } from 'bun:test';
-import { initializeDatabase, closeDatabase } from '../../database';
+import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
+import { initializeDatabase, getDatabase } from '../../database';
 import { dbClientQueryHistoryQueries } from '../../database/queries';
 import { dbClientConnectionQueries } from '../../database/queries';
 
 const HISTORY_KEEP_PER_CONNECTION = 200;
 const PRUNE_EVERY_N_QUERIES = 10;
 
+function connectionIds(): string[] {
+	return getDatabase()
+		.prepare('SELECT id FROM db_client_connections')
+		.all()
+		.map((row) => (row as { id: string }).id);
+}
+
 describe('Query History Retention', () => {
+	// Every assertion is scoped to a connection id, so the table never has to be
+	// empty — and must not be emptied: a cleanup that wiped it once deleted
+	// every connection in a real Clopen database. Only this test's rows go.
+	let existing = new Set<string>();
+
 	beforeEach(async () => {
 		await initializeDatabase();
-		// Clean up any existing test data
-		const db = await import('../../database').then(m => m.getDatabase());
-		db.prepare('DELETE FROM db_client_query_history').run();
-		db.prepare('DELETE FROM db_client_connections').run();
+		existing = new Set(connectionIds());
+	});
+
+	afterEach(() => {
+		const db = getDatabase();
+		for (const id of connectionIds()) {
+			if (existing.has(id)) continue;
+			db.prepare('DELETE FROM db_client_query_history WHERE connection_id = ?').run(id);
+			dbClientConnectionQueries.delete(id);
+		}
 	});
 
 	test('prunes history after PRUNE_EVERY_N_QUERIES inserts', () => {

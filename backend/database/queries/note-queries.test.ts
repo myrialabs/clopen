@@ -21,6 +21,8 @@ import {
 
 let projectId: string;
 let collectionId: string;
+// Global collections that existed before this suite ran — never touched.
+let preexistingGlobal = new Set<string>();
 
 function makeProject(name: string): string {
 	return projectQueries.create({
@@ -35,6 +37,7 @@ function makeProject(name: string): string {
 
 beforeAll(async () => {
 	await initializeDatabase();
+	preexistingGlobal = new Set(noteCollectionQueries.listByScope('global').map((c) => c.id));
 	projectId = makeProject('note-query-test');
 	collectionId = noteCollectionQueries.create({
 		name: 'General',
@@ -44,8 +47,12 @@ beforeAll(async () => {
 });
 
 afterAll(() => {
-	// Global collections outlive every project, so this suite cleans up its own.
-	for (const c of noteCollectionQueries.listByScope('global')) noteCollectionQueries.delete(c.id);
+	// Global collections outlive every project, so this suite cleans up its own
+	// — only its own: sweeping every global collection once deleted all of a
+	// real Clopen's global notes when the suite reached the wrong database.
+	for (const c of noteCollectionQueries.listByScope('global')) {
+		if (!preexistingGlobal.has(c.id)) noteCollectionQueries.delete(c.id);
+	}
 	projectQueries.deleteProject(projectId);
 	closeDatabase();
 });
