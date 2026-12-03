@@ -132,38 +132,8 @@ export async function elementAt(tabId: string, x: number, y: number, depth: numb
 }
 
 // ── Delivery ──────────────────────────────────────────────────────────
-
-/**
- * Why the clipboard cannot take an image here, or null when it can.
- *
- * Browsers only hand out image clipboard access to secure pages — HTTPS or
- * localhost. Clopen reached over plain HTTP on a network address is neither.
- */
-export function clipboardBlocker(): string | null {
-	if (typeof window === 'undefined') return 'No clipboard is available here';
-	if (!window.isSecureContext) {
-		return 'Your browser only lets secure pages (HTTPS or localhost) copy images. Download the screenshot instead, or open Clopen over HTTPS.';
-	}
-	if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
-		return 'This browser cannot copy images to the clipboard. Download the screenshot instead.';
-	}
-	return null;
-}
-
-/** A PNG of any image the browser can decode — the only type clipboards accept. */
-export async function toPng(blob: Blob): Promise<Blob> {
-	if (blob.type === 'image/png') return blob;
-	const bitmap = await createImageBitmap(blob);
-	try {
-		const canvas = document.createElement('canvas');
-		canvas.width = bitmap.width;
-		canvas.height = bitmap.height;
-		canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-		return await canvasToBlob(canvas, 'png', 1);
-	} finally {
-		bitmap.close();
-	}
-}
+// The clipboard and the Downloads folder are shared with every other image
+// in the app: see $frontend/utils/image-clipboard.
 
 export function canvasToBlob(canvas: HTMLCanvasElement, format: ScreenshotFormat, quality: number): Promise<Blob> {
 	return new Promise((resolve, reject) => {
@@ -173,34 +143,6 @@ export function canvasToBlob(canvas: HTMLCanvasElement, format: ScreenshotFormat
 			format === 'jpeg' ? quality / 100 : undefined
 		);
 	});
-}
-
-/**
- * Put an image on the clipboard.
- *
- * Takes a promise on purpose and must be called straight from the click: the
- * clipboard only accepts a write made during a user gesture, and the capture
- * is a round-trip to the server. Handing `ClipboardItem` the pending image
- * keeps the write inside the gesture while the image is still on its way —
- * Safari refuses anything else.
- */
-export async function copyImage(image: Promise<Blob>): Promise<void> {
-	const blocker = clipboardBlocker();
-	if (blocker) throw new Error(blocker);
-	await navigator.clipboard.write([new ClipboardItem({ 'image/png': image.then(toPng) })]);
-}
-
-/** Save to the device. Browsers put it in the user's Downloads folder. */
-export function downloadImage(blob: Blob, fileName: string): void {
-	const url = URL.createObjectURL(blob);
-	const link = document.createElement('a');
-	link.href = url;
-	link.download = fileName;
-	document.body.appendChild(link);
-	link.click();
-	link.remove();
-	// Revoked a beat later: some browsers start reading the blob after the click returns.
-	setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 /** Whether there is a chat open to attach to. */

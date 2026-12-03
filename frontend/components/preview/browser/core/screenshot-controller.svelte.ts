@@ -12,13 +12,11 @@ import { settings, updateSettings } from '$frontend/stores/features/settings.sve
 import type { PageColors } from '$frontend/utils/preview-constants';
 import type { PreviewScreenshotSettings } from '$shared/types/stores/settings';
 import { debug } from '$shared/utils/logger';
+import { clipboardBlocker, copyImage, downloadImage } from '$frontend/utils/image-clipboard';
 import {
 	canvasToBlob,
 	captureResponsive,
-	clipboardBlocker,
 	captureScreenshot,
-	copyImage,
-	downloadImage,
 	ignoreFolder,
 	saveToProject,
 	type CaptureContext,

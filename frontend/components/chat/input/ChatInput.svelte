@@ -58,6 +58,15 @@
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { mentionToken, removeAllMentions, removeMention, shiftMentions } from '$shared/utils/attachment-mentions';
+	import {
+		inlineNoteText,
+		isLongNoteText,
+		markdownFileContent,
+		markdownFileName,
+		uniqueImageNames,
+		type NoteClipboardPayload
+	} from '$frontend/utils/note-clipboard';
+	import { loadNoteClipboardImage, readNoteClipboard } from '$frontend/utils/note-clipboard-dom';
 
 	let messageText = $state('');
 	// Where the caret is in the box, for the `@` picker.
@@ -516,10 +525,18 @@
 			.filter((index) => index !== -1)
 			.map((index) => mentionToken(index + 1));
 		if (tokens.length === 0) return;
-		const text = tokens.join(' ');
+		insertTextAt(tokens.join(' '), at, at);
+	}
+
+	/**
+	 * Put `text` in the box in place of `at`…`end` (or at the end when `at` is
+	 * null), spaced from the words either side, with the caret after it.
+	 */
+	function insertTextAt(text: string, at: number | null, end: number | null) {
 		const position = at === null ? messageText.length : Math.min(at, messageText.length);
+		const stop = end === null ? position : Math.min(Math.max(end, position), messageText.length);
 		const before = messageText.slice(0, position);
-		const after = messageText.slice(position);
+		const after = messageText.slice(stop);
 		const lead = before && !/\s$/.test(before) ? ' ' : '';
 		const trail = after.startsWith(' ') ? '' : ' ';
 		replaceTextKeepingDraft(`${before}${lead}${text}${trail}${after}`);
@@ -532,8 +549,77 @@
 		}
 	}
 
+	/**
+	 * Paste from Notes, images included.
+	 *
+	 * Each image becomes an attachment and its `@N` goes where the image was in
+	 * the note. A note too long to read in the box is attached as a markdown
+	 * file instead, its images still separate attachments the file names.
+	 */
+	async function pasteFromNotes(note: NoteClipboardPayload) {
+		const focused = document.activeElement === textareaElement;
+		const at = focused ? (textareaElement?.selectionStart ?? messageText.length) : null;
+		const end = focused ? (textareaElement?.selectionEnd ?? at) : null;
+		const release = fileHandling.holdPlace();
+		try {
+			const names = uniqueImageNames(note.images);
+			const files = new Map<string, File | null>(
+				await Promise.all(
+					note.images.map(
+						async (image) => [image.ref, await loadNoteClipboardImage(image, names.get(image.ref) ?? image.name)] as const
+					)
+				)
+			);
+			// One attachment per distinct image, however often the note shows it.
+			const images = [...new Map([...files.values()].filter((file): file is File => !!file).map((file) => [file.name, file])).values()];
+			const loadedNames = new Map([...files].flatMap(([ref, file]) => (file ? [[ref, file.name] as const] : [])));
+			const markdownFile = isLongNoteText(note.markdown)
+				? new File([markdownFileContent(note, loadedNames)], markdownFileName(note.title), { type: 'text/markdown' })
+				: null;
+
+			await fileHandling.processFiles(markdownFile ? [markdownFile, ...images] : images);
+			inputState.saveAttachments(fileHandling.attachedFiles);
+
+			const tokenOf = (file: File | null | undefined) => {
+				if (!file) return null;
+				const index = fileHandling.attachedFiles.findIndex(
+					(attachment) => attachment.file.name === file.name && attachment.file.size === file.size
+				);
+				return index === -1 ? null : mentionToken(index + 1);
+			};
+			const text = markdownFile
+				? [markdownFile, ...images].map(tokenOf).filter(Boolean).join(' ')
+				: [note.title?.trim() ? `# ${note.title.trim()}` : '', inlineNoteText(note.markdown, (ref) => tokenOf(files.get(ref)))]
+						.filter(Boolean)
+						.join('\n\n');
+			if (text) insertTextAt(text, at, end);
+
+			const missing = [...files.values()].filter((file) => !file).length;
+			if (missing > 0) {
+				addNotification({
+					type: 'error',
+					title: 'Some images were not attached',
+					message: `${missing} image${missing === 1 ? '' : 's'} from the note could not be read`,
+					duration: 4000
+				});
+			}
+		} finally {
+			release();
+		}
+	}
+
 	const handleFileInputChange = (event: Event) => addFilesWithMentions(fileHandling.handleFileInputChange(event));
-	const handlePaste = (event: ClipboardEvent) => addFilesWithMentions(fileHandling.handlePaste(event));
+	const handlePaste = (event: ClipboardEvent) => {
+		const note = readNoteClipboard(event.clipboardData);
+		// Short text with no images is left to the browser: its `text/plain` is
+		// already the note's markdown, and a native paste stays undoable.
+		if (note && (note.images.length > 0 || isLongNoteText(note.markdown))) {
+			event.preventDefault();
+			void pasteFromNotes(note);
+			return;
+		}
+		void addFilesWithMentions(fileHandling.handlePaste(event));
+	};
 
 	// Files dropped anywhere on the chat panel land here.
 	useChatDropTarget((files) => {
