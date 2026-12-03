@@ -36,9 +36,7 @@
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
-	import ProjectContextMenu, {
-		type ProjectContextMenuItem
-	} from '$frontend/components/workspace/ProjectContextMenu.svelte';
+	import ContextMenu, { type ContextMenuItem } from '$frontend/components/common/overlay/ContextMenu.svelte';
 	import {
 		projectSelectionState,
 		enterSelectionMode,
@@ -155,21 +153,21 @@
 
 	const contextMenuPinned = $derived(isProjectPinned(contextMenuProject?.id));
 	const contextMenuMovable = $derived(Boolean(contextMenuProject) && !isHomeProject(contextMenuProject));
-	const contextMenuItems = $derived<ProjectContextMenuItem[]>([
+	const contextMenuItems = $derived<ContextMenuItem[]>([
 		...(contextMenuMovable
 			? [
 					contextMenuProject?.missing
-						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ProjectContextMenuItem)
-						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ProjectContextMenuItem)
+						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ContextMenuItem)
+						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ContextMenuItem)
 				]
 			: []),
 		...(contextMenuArchived
-			? [{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ProjectContextMenuItem]
+			? [{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem]
 			: [
 					contextMenuPinned
-						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ProjectContextMenuItem)
-						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ProjectContextMenuItem),
-					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ProjectContextMenuItem
+						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ContextMenuItem)
+						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ContextMenuItem),
+					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ContextMenuItem
 				]),
 		{ id: 'info', label: 'Details', icon: 'lucide:info' },
 		{ id: 'delete', label: 'Delete', icon: 'lucide:trash-2', danger: true }
@@ -1013,7 +1011,7 @@
 
 <!-- Project Context Menu -->
 {#if contextMenuProject}
-	<ProjectContextMenu
+	<ContextMenu
 		items={contextMenuItems}
 		x={contextMenuX}
 		y={contextMenuY}

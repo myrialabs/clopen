@@ -60,3 +60,29 @@ function legacyCopy(text: string): boolean {
 		document.body.removeChild(holder);
 	}
 }
+
+/**
+ * Copy several formats at once — plain text, HTML and a type of Clopen's own.
+ *
+ * The async Clipboard API only writes text, HTML and PNG, and only on secure
+ * pages, so a custom type cannot go through it. A `copy` event can carry any
+ * type on any origin: one is raised with `execCommand('copy')` over a hidden
+ * selection and filled in by a listener. Must be called from a user gesture.
+ */
+export function copyFormats(formats: Record<string, string>): boolean {
+	const previousFocus = document.activeElement as HTMLElement | null;
+	const fill = (event: ClipboardEvent) => {
+		if (!event.clipboardData) return;
+		event.preventDefault();
+		for (const [type, value] of Object.entries(formats)) event.clipboardData.setData(type, value);
+	};
+
+	document.addEventListener('copy', fill, true);
+	try {
+		// Safari raises no copy event without a selection to copy.
+		return legacyCopy(formats['text/plain'] || ' ');
+	} finally {
+		document.removeEventListener('copy', fill, true);
+		if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+	}
+}

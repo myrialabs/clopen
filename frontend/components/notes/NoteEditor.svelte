@@ -13,6 +13,17 @@
 	import NoteToolbar from './NoteToolbar.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
+	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
+	import Lightbox, { type ViewerItem } from '$frontend/components/common/overlay/Lightbox.svelte';
+	import { clipboardBlocker, copyImage, saveImageToDevice } from '$frontend/utils/image-clipboard';
+	import { uniqueImageNames, type NoteClipboardImage, type NoteClipboardPayload } from '$frontend/utils/note-clipboard';
+	import {
+		buildNotePayload,
+		copyNotePayload,
+		loadNoteClipboardImage,
+		readNoteClipboard,
+		writeNoteClipboard
+	} from '$frontend/utils/note-clipboard-dom';
 	import { debug } from '$shared/utils/logger';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { untrack } from 'svelte';
@@ -86,6 +97,12 @@
 			}
 			el.setAttribute('data-image-id', id);
 			el.setAttribute('src', `/api/notes/images/${id}`);
+			// Screen-only state must not travel with the note: the selection ring
+			// would come back on every device, and the hint was editor chrome.
+			el.classList.remove('ring-2', 'ring-violet-500');
+			if (!el.getAttribute('class')) el.removeAttribute('class');
+			el.removeAttribute('title');
+			el.removeAttribute('data-clip-ref');
 		}
 		return host.innerHTML;
 	}
@@ -173,18 +190,15 @@
 		});
 	});
 
-	// Clear image selection when clicking outside editor
+	// Clear the image selection on a click anywhere else — except the image's
+	// own ⋯ button and its menu, which act on that selection.
 	$effect(() => {
-		const el = editorEl;
-		if (!el) return;
+		const wrapper = editorWrapperEl;
+		if (!wrapper) return;
 		const handler = (e: MouseEvent) => {
-			if (!el.contains(e.target as Node)) {
-				clearImageSelection();
-				closeImageContextMenu();
-			} else if ((e.target as HTMLElement).tagName !== 'IMG') {
-				// Clicked inside editor but not on image - keep selection? clear context menu
-				closeImageContextMenu();
-			}
+			const target = e.target as Element | null;
+			if (wrapper.contains(target) || target?.closest?.('[role="menu"]')) return;
+			clearImageSelection();
 		};
 		document.addEventListener('click', handler);
 		return () => document.removeEventListener('click', handler);
@@ -212,12 +226,14 @@
 	const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 	const ALLOWED_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp']);
 
+	const isTouch =
+		typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+
 	let selectedImageEl: HTMLImageElement | null = $state(null);
 	let selectedImagePendingId: string | null = $state(null);
 	let selectedImageId: string | null = $state(null);
-	let imageContextMenu: { x: number; y: number; target: HTMLImageElement } | null = $state(null);
 	/**
-	 * Where to float the remove button, relative to the editor's wrapper.
+	 * Where to float the image's ⋯ button, relative to the editor's wrapper.
 	 *
 	 * It has to be an overlay rather than a node next to the image: anything
 	 * inserted inside the contenteditable becomes part of the note's HTML and
@@ -239,7 +255,9 @@
 			imageOverlayPos = null;
 			return;
 		}
-		imageOverlayPos = { x: imgRect.right - wrapperRect.left - 30, y: top + 6 };
+		// Bigger on a touchscreen: it is the way in to the menu there.
+		const size = isTouch ? 36 : 26;
+		imageOverlayPos = { x: imgRect.right - wrapperRect.left - size - 6, y: top + 6 };
 	}
 
 	function clearImageSelection(): void {
@@ -266,63 +284,351 @@
 		updateImageOverlayPos();
 	}
 
+	// ── Image size ────────────────────────────────────────────────
+
+	type ImageSize = 'small' | 'medium' | 'large' | 'full' | 'original';
+
+	const IMAGE_SIZES: { id: ImageSize; label: string }[] = [
+		{ id: 'small', label: 'Small — 200px' },
+		{ id: 'medium', label: 'Medium — 400px' },
+		{ id: 'large', label: 'Large — 600px' },
+		{ id: 'full', label: 'Full width' },
+		{ id: 'original', label: 'Original size' }
+	];
+
+	function isImageSize(value: string | null): value is ImageSize {
+		return IMAGE_SIZES.some((size) => size.id === value);
+	}
+
+	/** An image inserted before sizes were recorded is at the default, medium. */
+	function sizeOf(img: HTMLImageElement): ImageSize {
+		const size = img.getAttribute('data-size');
+		return isImageSize(size) ? size : 'medium';
+	}
+
+	/**
+	 * Resize an image.
+	 *
+	 * Every property the insert style sets is set again here. Leaving the
+	 * insert's `max-height: 380px` in place made Large, Full and Original widen
+	 * the box while the picture inside stayed 380px tall. Widths are capped at
+	 * the editor's width so a phone does not scroll sideways.
+	 */
+	function applyImageSize(img: HTMLImageElement, size: ImageSize): void {
+		img.style.height = 'auto';
+		img.style.maxHeight = size === 'medium' ? '380px' : 'none';
+		switch (size) {
+			case 'small':
+				img.style.width = '200px';
+				img.style.maxWidth = '100%';
+				break;
+			case 'medium':
+				img.style.width = 'auto';
+				img.style.maxWidth = 'min(400px, 100%)';
+				break;
+			case 'large':
+				img.style.width = 'auto';
+				img.style.maxWidth = 'min(600px, 100%)';
+				break;
+			case 'full':
+				img.style.width = '100%';
+				img.style.maxWidth = '100%';
+				break;
+			case 'original':
+				img.style.width = 'auto';
+				img.style.maxWidth = '100%';
+				break;
+		}
+		img.setAttribute('data-size', size);
+		if (editorEl) content = editorEl.innerHTML;
+		updateImageOverlayPos();
+		scheduleSave();
+	}
+
+	// ── Image menu ────────────────────────────────────────────────
+
+	let imageMenu: { x: number; y: number; target: HTMLImageElement; size: ImageSize } | null = $state(null);
+
+	const imageMenuItems = $derived<ContextMenuEntry[]>(
+		imageMenu
+			? [
+					{ id: 'copy', label: 'Copy image', icon: 'lucide:copy' },
+					{ id: 'save', label: isTouch ? 'Save image' : 'Download image', icon: 'lucide:download' },
+					{ id: 'open', label: 'Open', icon: 'lucide:maximize-2' },
+					{ type: 'separator' },
+					{ type: 'label', label: 'Size' },
+					...IMAGE_SIZES.map((size) => ({
+						id: `size:${size.id}`,
+						label: size.label,
+						checked: imageMenu?.size === size.id
+					})),
+					{ type: 'separator' },
+					{ id: 'delete', label: 'Delete image', icon: 'lucide:trash-2', danger: true }
+				]
+			: []
+	);
+
+	function openImageMenu(img: HTMLImageElement, x: number, y: number): void {
+		selectImage(img);
+		imageMenu = { x, y, target: img, size: sizeOf(img) };
+	}
+
+	function closeImageMenu(): void {
+		imageMenu = null;
+	}
+
 	function handleImageContextMenu(e: MouseEvent): void {
 		const target = e.target as HTMLElement;
 		if (target.tagName === 'IMG' && editorEl?.contains(target)) {
 			e.preventDefault();
-			imageContextMenu = { x: e.clientX, y: e.clientY, target: target as HTMLImageElement };
-			selectImage(target as HTMLImageElement);
-		} else {
-			imageContextMenu = null;
+			// Android raises this for a long-press too; the press timer must not
+			// open the same menu a second time, nor the tap that ends it close it.
+			if (longPress) {
+				cancelLongPress();
+				suppressNextClick = true;
+			}
+			openImageMenu(target as HTMLImageElement, e.clientX, e.clientY);
 		}
 	}
 
-	function closeImageContextMenu(): void {
-		imageContextMenu = null;
+	/** Open from the ⋯ button, hanging off its corner. */
+	function openImageMenuFromButton(e: MouseEvent): void {
+		if (!selectedImageEl) return;
+		const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		openImageMenu(selectedImageEl, rect.right, rect.bottom + 4);
 	}
 
-	function setImageSize(size: 'small' | 'medium' | 'large' | 'full' | 'original'): void {
-		if (!imageContextMenu?.target) return;
-		const img = imageContextMenu.target;
-		// Reset
-		img.style.width = '';
-		img.style.maxWidth = '';
-		img.style.height = 'auto';
-		switch (size) {
-			case 'small':
-				img.style.maxWidth = '200px';
-				img.style.width = '200px';
+	function handleImageMenuSelect(id: string): void {
+		// Taken now: the menu closes as soon as this returns.
+		const img = imageMenu?.target;
+		if (!img || !editorEl?.contains(img)) return;
+
+		if (id.startsWith('size:')) {
+			const size = id.slice('size:'.length);
+			if (isImageSize(size)) applyImageSize(img, size);
+			return;
+		}
+		switch (id) {
+			case 'copy':
+				void copyImageElement(img);
 				break;
-			case 'medium':
-				img.style.maxWidth = '400px';
-				img.style.width = 'auto';
+			case 'save':
+				void saveImageElement(img);
 				break;
-			case 'large':
-				img.style.maxWidth = '600px';
-				img.style.width = 'auto';
+			case 'open':
+				void openImageViewer(img);
 				break;
-			case 'full':
-				img.style.maxWidth = '100%';
-				img.style.width = '100%';
-				break;
-			case 'original':
-				img.style.maxWidth = 'none';
-				img.style.width = 'auto';
+			case 'delete':
+				deleteImageElement(img);
 				break;
 		}
-		if (editorEl) content = editorEl.innerHTML;
-		imageContextMenu = null;
-		scheduleSave();
+	}
+
+	// ── Touch: long-press opens the menu ──────────────────────────
+	// iOS never raises `contextmenu` for a long-press, and its own callout
+	// (disabled in the styles below) only offers to save the blob URL.
+
+	const LONG_PRESS_MS = 500;
+	const LONG_PRESS_SLOP = 8;
+
+	let longPress: { timer: ReturnType<typeof setTimeout>; x: number; y: number } | null = null;
+	let suppressNextClick = false;
+	let lastPointerType = 'mouse';
+
+	function cancelLongPress(): void {
+		if (longPress) clearTimeout(longPress.timer);
+		longPress = null;
+	}
+
+	function handleEditorPointerDown(e: PointerEvent): void {
+		lastPointerType = e.pointerType;
+		suppressNextClick = false;
+		cancelLongPress();
+		const target = e.target as HTMLElement;
+		if (e.pointerType !== 'touch' || target.tagName !== 'IMG' || !editorEl?.contains(target)) return;
+		const { clientX: x, clientY: y } = e;
+		longPress = {
+			x,
+			y,
+			timer: setTimeout(() => {
+				longPress = null;
+				suppressNextClick = true;
+				navigator.vibrate?.(10);
+				openImageMenu(target as HTMLImageElement, x, y);
+			}, LONG_PRESS_MS)
+		};
+	}
+
+	function handleEditorPointerMove(e: PointerEvent): void {
+		if (!longPress) return;
+		if (Math.hypot(e.clientX - longPress.x, e.clientY - longPress.y) > LONG_PRESS_SLOP) cancelLongPress();
+	}
+
+	/**
+	 * A tap on an image selects it without putting the caret in the editor —
+	 * on a phone the caret raises the keyboard over the image just tapped.
+	 * Touch only: with a mouse the press is also how an image is dragged.
+	 */
+	function handleEditorMouseDown(e: MouseEvent): void {
+		if (lastPointerType === 'touch' && (e.target as HTMLElement).tagName === 'IMG') e.preventDefault();
 	}
 
 	function handleEditorClick(e: MouseEvent): void {
 		const target = e.target as HTMLElement;
-		closeImageContextMenu();
+		if (suppressNextClick) {
+			suppressNextClick = false;
+			e.preventDefault();
+			return;
+		}
 		if (target.tagName === 'IMG') {
 			e.preventDefault();
 			selectImage(target as HTMLImageElement);
 		} else {
 			clearImageSelection();
+		}
+	}
+
+	// ── Image actions ─────────────────────────────────────────────
+
+	/** A one-image payload, for loading its bytes the way a paste would. */
+	function payloadOfImage(img: HTMLImageElement): NoteClipboardPayload {
+		const fragment = document.createDocumentFragment();
+		fragment.appendChild(img.cloneNode(true));
+		return buildNotePayload(fragment);
+	}
+
+	async function imageFile(img: HTMLImageElement): Promise<File> {
+		const [image] = payloadOfImage(img).images;
+		const file = image ? await loadNoteClipboardImage(image, image.name) : null;
+		if (!file) throw new Error('The image could not be read');
+		return file;
+	}
+
+	/**
+	 * Copy an image as a picture any app can paste.
+	 *
+	 * Where the page is not allowed to write images (plain HTTP on a network
+	 * address) it still goes on the clipboard in Clopen's own format, so a
+	 * chat or another note can take it — only other apps cannot.
+	 */
+	async function copyImageElement(img: HTMLImageElement): Promise<void> {
+		if (clipboardBlocker()) {
+			const copied = copyNotePayload(payloadOfImage(img));
+			addNotification(
+				copied
+					? {
+							type: 'info',
+							title: 'Image copied for Clopen',
+							message: 'Paste it into a chat or a note. Other apps need Clopen over HTTPS.',
+							duration: 4000
+						}
+					: { type: 'error', title: 'Could not copy the image', message: clipboardBlocker() ?? '', duration: 4000 }
+			);
+			return;
+		}
+		try {
+			// Called before anything is awaited: the write has to start inside the click.
+			await copyImage(imageFile(img));
+			addNotification({ type: 'success', title: 'Image copied', message: 'Ready to paste', duration: 2000 });
+		} catch (error) {
+			debug.error('notes', 'Copy image failed:', error);
+			addNotification({
+				type: 'error',
+				title: 'Could not copy the image',
+				message: error instanceof Error ? error.message : String(error),
+				duration: 4000
+			});
+		}
+	}
+
+	async function saveImageElement(img: HTMLImageElement): Promise<void> {
+		try {
+			const file = await imageFile(img);
+			await saveImageToDevice(file, file.name);
+		} catch (error) {
+			debug.error('notes', 'Save image failed:', error);
+			addNotification({
+				type: 'error',
+				title: 'Could not save the image',
+				message: error instanceof Error ? error.message : String(error),
+				duration: 4000
+			});
+		}
+	}
+
+	let viewerOpen = $state(false);
+	let viewerItems = $state<ViewerItem[]>([]);
+
+	function blobToBase64(blob: Blob): Promise<string> {
+		return new Promise((resolve, reject) => {
+			const reader = new FileReader();
+			reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+			reader.onerror = () => reject(reader.error);
+			reader.readAsDataURL(blob);
+		});
+	}
+
+	async function openImageViewer(img: HTMLImageElement): Promise<void> {
+		try {
+			const file = await imageFile(img);
+			viewerItems = [{ name: file.name, mediaType: file.type, size: file.size, base64: await blobToBase64(file) }];
+			viewerOpen = true;
+		} catch (error) {
+			debug.error('notes', 'Open image failed:', error);
+			addNotification({ type: 'error', title: 'Could not open the image', message: String(error), duration: 3000 });
+		}
+	}
+
+	function closeImageViewer(): void {
+		viewerOpen = false;
+		viewerItems = [];
+	}
+
+	// Escape belongs to the viewer while it is open. The Notes modal listens on
+	// the window too, and would otherwise close along with it.
+	$effect(() => {
+		if (!viewerOpen) return;
+		const onKeydown = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return;
+			event.preventDefault();
+			event.stopPropagation();
+			closeImageViewer();
+		};
+		window.addEventListener('keydown', onKeydown, true);
+		return () => window.removeEventListener('keydown', onKeydown, true);
+	});
+
+	/** Copy the whole note — title, text and every image. */
+	function copyWholeNote(): void {
+		if (!editorEl) return;
+		const copied = copyNotePayload(buildNotePayload(editorEl, title.trim() || null));
+		addNotification(
+			copied
+				? { type: 'success', title: 'Note copied', message: 'Paste it into a chat to attach it with its images', duration: 2500 }
+				: { type: 'error', title: 'Could not copy the note', message: 'The browser refused the clipboard', duration: 3000 }
+		);
+	}
+
+	// ── Clipboard ─────────────────────────────────────────────────
+
+	/**
+	 * Copy or cut a selection with its images.
+	 *
+	 * The browser's own copy carries the images as `blob:` URLs only this page
+	 * can read, so pasted anywhere else they were simply gone. The payload says
+	 * which attachment each one is.
+	 */
+	function handleCopyOrCut(e: ClipboardEvent): void {
+		if (!editorEl || !e.clipboardData) return;
+		const selection = window.getSelection();
+		const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+		if (!range || range.collapsed || !editorEl.contains(range.commonAncestorContainer)) return;
+		e.preventDefault();
+		writeNoteClipboard(e.clipboardData, buildNotePayload(range.cloneContents()));
+		if (e.type === 'cut') {
+			// Through execCommand so the cut stays undoable.
+			document.execCommand('delete');
+			handleEditorInput();
 		}
 	}
 
@@ -332,43 +638,65 @@
 			handleDeleteSelectedImage();
 		} else if (e.key === 'Escape') {
 			clearImageSelection();
+		} else if (
+			selectedImageEl &&
+			(e.metaKey || e.ctrlKey) &&
+			!e.altKey &&
+			!e.shiftKey &&
+			e.key.toLowerCase() === 'c' &&
+			(window.getSelection()?.isCollapsed ?? true)
+		) {
+			// The selected image is a ring, not a DOM selection, so the browser
+			// would copy nothing.
+			e.preventDefault();
+			void copyImageElement(selectedImageEl);
 		}
+	}
+
+	function deleteImageElement(img: HTMLImageElement): void {
+		const pendingId = img.getAttribute('data-pending-id');
+		const imageId = img.getAttribute('data-image-id');
+		if (pendingId) {
+			removePending(pendingId);
+		} else if (imageId) {
+			void handleDeleteImage(imageId);
+		} else {
+			img.remove();
+			if (editorEl) content = editorEl.innerHTML;
+			scheduleSave();
+		}
+		if (selectedImageEl === img) clearImageSelection();
+		if (imageMenu?.target === img) closeImageMenu();
 	}
 
 	function handleDeleteSelectedImage(): void {
-		if (!selectedImageEl) return;
-		if (selectedImagePendingId) {
-			const id = selectedImagePendingId;
-			removePending(id);
-		} else if (selectedImageId) {
-			void handleDeleteImage(selectedImageId);
-		} else {
-			// Fallback: just remove the element
-			selectedImageEl.remove();
-			if (editorEl) content = editorEl.innerHTML;
-		}
-		clearImageSelection();
+		if (selectedImageEl) deleteImageElement(selectedImageEl);
 	}
 
 	const IMAGE_STYLE =
-		'max-width:400px;width:auto;height:auto;max-height:380px;object-fit:contain;display:block;border-radius:6px;margin:8px 0;cursor:pointer;';
+		'max-width:min(400px,100%);width:auto;height:auto;max-height:380px;object-fit:contain;display:block;border-radius:6px;margin:8px 0;cursor:pointer;';
 
-	function insertImageAtCursor(previewUrl: string, pendingId: string, fileName: string): void {
-		// A file name is user data and reaches every device through the saved
-		// note, so it is escaped before it becomes an attribute value.
-		const imgHtml = `<img src="${previewUrl}" data-pending-id="${pendingId}" alt="${escapeAttr(fileName)}" style="${IMAGE_STYLE}" title="Right-click for size options, click to select" />`;
+	function insertHtmlAtCursor(html: string): void {
 		if (!editorEl) {
-			content = content + `<p>${imgHtml}</p>`;
+			content = content + `<p>${html}</p>`;
 			return;
 		}
 		editorEl.focus();
 		try {
-			document.execCommand('insertHTML', false, imgHtml);
+			document.execCommand('insertHTML', false, html);
 			content = editorEl.innerHTML;
 		} catch {
-			editorEl.innerHTML += imgHtml;
+			editorEl.innerHTML += html;
 			content = editorEl.innerHTML;
 		}
+	}
+
+	function insertImageAtCursor(previewUrl: string, pendingId: string, fileName: string): void {
+		// A file name is user data and reaches every device through the saved
+		// note, so it is escaped before it becomes an attribute value.
+		insertHtmlAtCursor(
+			`<img src="${previewUrl}" data-pending-id="${pendingId}" data-size="medium" alt="${escapeAttr(fileName)}" style="${IMAGE_STYLE}" />`
+		);
 		const sel = window.getSelection();
 		if (sel && editorEl) {
 			sel.removeAllRanges();
@@ -394,6 +722,10 @@
 				// shows the right pixels until it arrives.
 				img.removeAttribute('data-pending-id');
 				img.setAttribute('data-image-id', image.id);
+				if (selectedImageEl === img) {
+					selectedImagePendingId = null;
+					selectedImageId = image.id;
+				}
 				content = toStoredHtml(editorEl?.innerHTML ?? '');
 				scheduleSave();
 				const url = await resolveNoteImageUrl(image.id);
@@ -415,6 +747,32 @@
 		}
 	}
 
+	/** Hold a file as a pending image; the caller puts it in the editor. */
+	function addPending(file: File): PendingImage {
+		const pending: PendingImage = {
+			id: crypto.randomUUID(),
+			file,
+			name: file.name,
+			previewUrl: URL.createObjectURL(file),
+			size: file.size
+		};
+		pendingImages = [...pendingImages, pending];
+		return pending;
+	}
+
+	/**
+	 * Upload immediately in the background so the editor swaps the temporary
+	 * blob preview for a permanent URL without waiting for anything.
+	 */
+	function startUpload(pending: PendingImage, noteId: string | null): void {
+		if (!noteId) return;
+		void uploadPending(pending.id, noteId).catch((error) => {
+			debug.error('notes', 'Image upload failed:', error);
+			const reason = error instanceof Error && error.message ? `: ${error.message}` : '';
+			addNotification({ type: 'error', title: 'Upload Failed', message: `Failed to upload ${pending.name}${reason}`, duration: 4000 });
+		});
+	}
+
 	async function processFiles(files: FileList | File[]): Promise<void> {
 		const arr = Array.from(files);
 		const targetNoteId = selectedNote?.id ?? null;
@@ -427,19 +785,63 @@
 				addNotification({ type: 'error', title: 'Unsupported Type', message: `${file.name} is not supported (jpg/png/gif/webp only)`, duration: 3000 });
 				continue;
 			}
-			const id = crypto.randomUUID();
-			const previewUrl = URL.createObjectURL(file);
-			pendingImages = [...pendingImages, { id, file, name: file.name, previewUrl, size: file.size }];
-			insertImageAtCursor(previewUrl, id, file.name);
-			// Upload immediately in the background so the editor swaps the
-			// temporary blob preview for a permanent URL without waiting for Save.
-			if (targetNoteId) {
-				void uploadPending(id, targetNoteId).catch((error) => {
-					debug.error('notes', 'Image upload failed:', error);
-					const reason = error instanceof Error && error.message ? `: ${error.message}` : '';
-					addNotification({ type: 'error', title: 'Upload Failed', message: `Failed to upload ${file.name}${reason}`, duration: 4000 });
-				});
+			const pending = addPending(file);
+			insertImageAtCursor(pending.previewUrl, pending.id, file.name);
+			startUpload(pending, targetNoteId);
+		}
+	}
+
+	/**
+	 * Paste content copied from a note, with its images.
+	 *
+	 * The images are this note's own copies, not references to the source's:
+	 * each is fetched and uploaded again, so deleting either note never takes
+	 * a picture out of the other one.
+	 */
+	async function pasteNotePayload(payload: NoteClipboardPayload): Promise<void> {
+		const targetNoteId = selectedNote?.id ?? null;
+		const names = uniqueImageNames(payload.images);
+		const files = new Map<string, File | null>(
+			await Promise.all(
+				payload.images.map(
+					async (image: NoteClipboardImage) =>
+						[image.ref, await loadNoteClipboardImage(image, names.get(image.ref) ?? image.name)] as const
+				)
+			)
+		);
+		if (selectedNote?.id !== targetNoteId) return;
+
+		const host = document.createElement('div');
+		host.innerHTML = sanitizeHtml(payload.html);
+		const added: PendingImage[] = [];
+		let missing = 0;
+		for (const node of Array.from(host.querySelectorAll('img'))) {
+			const img = node as HTMLImageElement;
+			const file = files.get(img.getAttribute('data-clip-ref') ?? '');
+			if (!file || file.size > MAX_IMAGE_SIZE || !ALLOWED_TYPES.has(file.type)) {
+				if (img.getAttribute('data-clip-ref')) missing++;
+				img.remove();
+				continue;
 			}
+			const pending = addPending(file);
+			added.push(pending);
+			img.removeAttribute('data-clip-ref');
+			img.removeAttribute('data-image-id');
+			img.setAttribute('data-pending-id', pending.id);
+			img.setAttribute('src', pending.previewUrl);
+			if (!img.getAttribute('style')) img.setAttribute('style', IMAGE_STYLE);
+		}
+
+		insertHtmlAtCursor(host.innerHTML);
+		for (const pending of added) startUpload(pending, targetNoteId);
+		scheduleSave();
+		if (missing > 0) {
+			addNotification({
+				type: 'error',
+				title: 'Some images were not pasted',
+				message: `${missing} image${missing === 1 ? '' : 's'} could not be read`,
+				duration: 4000
+			});
 		}
 	}
 
@@ -469,6 +871,12 @@
 		if (e.dataTransfer?.files?.length) await processFiles(e.dataTransfer.files);
 	}
 	async function handlePaste(e: ClipboardEvent): Promise<void> {
+		const note = readNoteClipboard(e.clipboardData);
+		if (note) {
+			e.preventDefault();
+			await pasteNotePayload(note);
+			return;
+		}
 		const items = e.clipboardData?.items;
 		if (!items) return;
 		const files: File[] = [];
@@ -626,6 +1034,15 @@
 			</span>
 			<button
 				type="button"
+				onclick={copyWholeNote}
+				title="Copy note with its images"
+				aria-label="Copy note"
+				class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg text-slate-500 hover:text-violet-600 hover:bg-violet-500/10 transition-colors"
+			>
+				<Icon name="lucide:copy" class="w-4 h-4" />
+			</button>
+			<button
+				type="button"
 				onclick={() => (deleteDialogOpen = true)}
 				title="Delete note"
 				aria-label="Delete note"
@@ -661,6 +1078,13 @@
 				onclick={handleEditorClick}
 				onkeydown={handleEditorKeydown}
 				oncontextmenu={handleImageContextMenu}
+				onpointerdown={handleEditorPointerDown}
+				onpointermove={handleEditorPointerMove}
+				onpointerup={cancelLongPress}
+				onpointercancel={cancelLongPress}
+				onmousedown={handleEditorMouseDown}
+				oncopy={handleCopyOrCut}
+				oncut={handleCopyOrCut}
 				onpaste={handlePaste}
 				ondragover={handleDragOver}
 				ondragleave={handleDragLeave}
@@ -668,40 +1092,39 @@
 			></div>
 
 			{#if imageOverlayPos}
+				<!-- The way in to the image's actions without a right-click — on a
+				     touchscreen, the only obvious one. -->
 				<button
 					type="button"
-					onclick={handleDeleteSelectedImage}
-					title="Remove image"
-					aria-label="Remove image"
-					class="absolute z-20 flex items-center justify-center w-6 h-6 rounded-full bg-slate-900/80 text-white hover:bg-red-600 transition-colors"
+					onclick={openImageMenuFromButton}
+					title="Image actions"
+					aria-label="Image actions"
+					aria-haspopup="menu"
+					class="absolute z-20 flex items-center justify-center rounded-full bg-slate-900/80 text-white hover:bg-violet-600 transition-colors shadow-md
+						{isTouch ? 'w-9 h-9' : 'w-[26px] h-[26px]'}"
 					style="left: {imageOverlayPos.x}px; top: {imageOverlayPos.y}px"
 				>
-					<Icon name="lucide:x" class="w-3.5 h-3.5" />
+					<Icon name="lucide:ellipsis" class={isTouch ? 'w-5 h-5' : 'w-4 h-4'} />
 				</button>
-			{/if}
-
-			{#if imageContextMenu}
-				<div
-					class="fixed z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl py-1 w-48 overflow-hidden"
-					style="left: {imageContextMenu.x}px; top: {imageContextMenu.y}px"
-					role="menu"
-					onclick={(e) => e.stopPropagation()}
-					onkeydown={(e) => e.stopPropagation()}
-				>
-					<div class="px-3 py-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Image Size</div>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200" onclick={() => setImageSize('small')}>Small — 200px</button>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200" onclick={() => setImageSize('medium')}>Medium — 400px</button>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200" onclick={() => setImageSize('large')}>Large — 600px</button>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200" onclick={() => setImageSize('full')}>Full width</button>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200" onclick={() => setImageSize('original')}>Original size</button>
-					<div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
-					<button type="button" class="w-full text-left px-3 py-1.5 text-sm hover:bg-red-50 dark:hover:bg-red-950/30 text-red-600 dark:text-red-400" onclick={handleDeleteSelectedImage}>Delete image</button>
-				</div>
 			{/if}
 			</div>
 		</div>
 	{/if}
 </div>
+
+{#if imageMenu}
+	<ContextMenu
+		items={imageMenuItems}
+		x={imageMenu.x}
+		y={imageMenu.y}
+		presentation="auto"
+		title={imageMenu.target.getAttribute('alt') || 'Image'}
+		onSelect={handleImageMenuSelect}
+		onClose={closeImageMenu}
+	/>
+{/if}
+
+<Lightbox isOpen={viewerOpen} items={viewerItems} onClose={closeImageViewer} />
 
 <Dialog
 	bind:isOpen={deleteDialogOpen}
@@ -730,7 +1153,9 @@
 	:global(.dark) [contenteditable] :global(code) { background: rgb(30 41 59); }
 	[contenteditable] :global(pre) { background: rgb(241 245 249); padding: 0.75rem; border-radius: 8px; overflow: auto; margin: 0.75rem 0; }
 	:global(.dark) [contenteditable] :global(pre) { background: rgb(30 41 59); }
-	[contenteditable] :global(img) { max-width: 100%; border-radius: 6px; margin: 8px 0; }
+	/* No iOS long-press callout: it only offers the blob URL, and the press
+	   opens the note's own image menu instead. */
+	[contenteditable] :global(img) { max-width: 100%; border-radius: 6px; margin: 8px 0; -webkit-touch-callout: none; }
 	[contenteditable] :global(u) { text-decoration: underline; }
 	[contenteditable] :global(s), [contenteditable] :global(del) { text-decoration: line-through; }
 </style>

@@ -5,6 +5,9 @@
 
 import { debug } from '$shared/utils/logger';
 import ws from '$frontend/utils/ws';
+import { base64ToBlob } from '$frontend/utils/base64';
+import { copyImage, downloadImage } from '$frontend/utils/image-clipboard';
+import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import type {
 	BrowserConsoleMessage,
 	BrowserDialogEvent,
@@ -415,39 +418,16 @@ export function createNativeUIHandler(config: NativeUIHandlerConfig) {
 	}
 
 	/**
-	 * Handle download image
+	 * Save an image the page's context menu asked for.
+	 *
+	 * Straight to the device: a `window.prompt` for the name blocked Clopen's
+	 * main thread, which froze the preview's decoder behind it.
 	 */
-	async function handleDownloadImage(data: { base64: string; type: string; filename: string }) {
+	function handleDownloadImage(data: { base64: string; type: string; filename: string }) {
 		debug.log('preview', `💾 Download image: ${data.filename}`);
 
 		try {
-			// Convert base64 to blob using Data URL
-			const res = await fetch(`data:${data.type};base64,${data.base64}`);
-			const blob = await res.blob();
-
-			// Ask user for filename (works in all browsers)
-			const userFilename = window.prompt('Save image as:', data.filename);
-
-			// User cancelled
-			if (userFilename === null) {
-				debug.log('preview', '⚠️ Save cancelled by user');
-				return;
-			}
-
-			// Use provided filename or original if empty
-			const finalFilename = userFilename.trim() || data.filename;
-
-			// Trigger download
-			const objectUrl = URL.createObjectURL(blob);
-			const link = document.createElement('a');
-			link.href = objectUrl;
-			link.download = finalFilename;
-			document.body.appendChild(link);
-			link.click();
-			document.body.removeChild(link);
-			URL.revokeObjectURL(objectUrl);
-
-			debug.log('preview', `✅ Image downloaded: ${finalFilename}`);
+			downloadImage(base64ToBlob(data.base64, data.type), data.filename);
 		} catch (error) {
 			debug.error('preview', '❌ Failed to download image:', error);
 		}
@@ -458,29 +438,25 @@ export function createNativeUIHandler(config: NativeUIHandlerConfig) {
 	}
 
 	/**
-	 * Handle copy image to clipboard
+	 * Copy an image the page's context menu asked for.
+	 *
+	 * Through the shared helper, which re-encodes to PNG: the page's own
+	 * JPEG or WebP written as-is is refused by the clipboard.
 	 */
 	async function handleCopyImageToClipboard(data: { base64: string; type: string }) {
 		debug.log('preview', `📋 Copy image to clipboard`);
 
 		try {
-			// Convert base64 to blob using Data URL
-			const res = await fetch(`data:${data.type};base64,${data.base64}`);
-			const blob = await res.blob();
-
-			// Copy to clipboard using Clipboard API
-			if (navigator.clipboard && navigator.clipboard.write) {
-				await navigator.clipboard.write([
-					new ClipboardItem({
-						[data.type]: blob
-					})
-				]);
-				debug.log('preview', '✅ Image copied to clipboard');
-			} else {
-				debug.error('preview', '❌ Clipboard API not supported');
-			}
+			await copyImage(base64ToBlob(data.base64, data.type));
+			debug.log('preview', '✅ Image copied to clipboard');
 		} catch (error) {
 			debug.error('preview', '❌ Failed to copy image to clipboard:', error);
+			addNotification({
+				type: 'error',
+				title: 'Could not copy the image',
+				message: error instanceof Error ? error.message : String(error),
+				duration: 4000
+			});
 		}
 
 		if (onCopyImageToClipboard) {

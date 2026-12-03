@@ -25,9 +25,7 @@
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
-	import ProjectContextMenu, {
-		type ProjectContextMenuItem
-	} from '$frontend/components/workspace/ProjectContextMenu.svelte';
+	import ContextMenu, { type ContextMenuItem } from '$frontend/components/common/overlay/ContextMenu.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 	import {
@@ -96,21 +94,21 @@
 	// Same menu content as Desktop, reached through the row's ⋮ button (and
 	// long-press where the browser fires `contextmenu`).
 	const contextMenuMovable = $derived(Boolean(contextMenuProject) && !isHomeProject(contextMenuProject));
-	const contextMenuItems = $derived<ProjectContextMenuItem[]>([
+	const contextMenuItems = $derived<ContextMenuItem[]>([
 		...(contextMenuMovable
 			? [
 					contextMenuProject?.missing
-						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ProjectContextMenuItem)
-						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ProjectContextMenuItem)
+						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ContextMenuItem)
+						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ContextMenuItem)
 				]
 			: []),
 		...(contextMenuArchived
-			? [{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ProjectContextMenuItem]
+			? [{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem]
 			: [
 					contextMenuPinned
-						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ProjectContextMenuItem)
-						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ProjectContextMenuItem),
-					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ProjectContextMenuItem
+						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ContextMenuItem)
+						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ContextMenuItem),
+					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ContextMenuItem
 				]),
 		{ id: 'info', label: 'Details', icon: 'lucide:info' },
 		{ id: 'delete', label: 'Delete', icon: 'lucide:trash-2', danger: true }
@@ -894,10 +892,12 @@
 
 <!-- Archived project context menu (shared ⋮ menu: Restore / Delete) -->
 {#if contextMenuProject}
-	<ProjectContextMenu
+	<ContextMenu
 		items={contextMenuItems}
 		x={contextMenuX}
 		y={contextMenuY}
+		presentation="auto"
+		title={contextMenuProject.name}
 		onSelect={handleContextMenuSelect}
 		onClose={closeProjectContextMenu}
 	/>
