@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import PathLabel from './PathLabel.svelte';
+	import RowActions from './RowActions.svelte';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getGitStatusLabel, getGitStatusColor } from '$frontend/utils/git-status';
 	import type { GitFileChange } from '$shared/types/git';
@@ -10,6 +12,9 @@
 	import { toAbsolutePath } from '$frontend/utils/ai-change-index';
 	import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 	import { captureToChat } from '$frontend/services/chat/mentions';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
+	import { showInfo } from '$frontend/stores/ui/notification.svelte';
 
 	interface Props {
 		file: GitFileChange;
@@ -20,19 +25,16 @@
 		onDiscard?: (path: string) => void;
 		onViewDiff?: (file: GitFileChange, section: string) => void;
 		onResolve?: (path: string) => void;
+		/** Add an untracked path to `.gitignore`. */
+		onIgnore?: (path: string) => void;
 	}
 
-	const { file, section, isActive = false, onStage, onUnstage, onDiscard, onViewDiff, onResolve }: Props = $props();
+	const { file, section, isActive = false, onStage, onUnstage, onDiscard, onViewDiff, onResolve, onIgnore }: Props = $props();
 
 	const statusCode = $derived(section === 'staged' ? file.indexStatus : file.workingStatus);
 	const statusLabel = $derived(getGitStatusLabel(statusCode));
 	const statusColor = $derived(getGitStatusColor(statusCode));
-	const fileName = $derived(file.path.split(/[\\/]/).pop() || file.path);
-	const dirPath = $derived(() => {
-		const parts = file.path.split(/[\\/]/);
-		parts.pop();
-		return parts.join('/');
-	});
+	const fileName = $derived(file.path.replace(/[\\/]$/, '').split(/[\\/]/).pop() || file.path);
 	const fileIcon = $derived(getFileIcon(fileName) as IconName);
 
 	// AI changes indicator — file.path is relative with forward slashes, and every
@@ -45,18 +47,47 @@
 	const aiMarker = $derived(absolutePath ? aiMarkerState(absolutePath) : null);
 
 	// The file's diff into the open chat's message box, the way `@` → Git changes would.
-	function mentionInChat(e: MouseEvent) {
-		e.stopPropagation();
+	function mentionInChat() {
 		void captureToChat('git-file', { path: file.path, staged: section === 'staged', untracked: section === 'untracked' });
 	}
 
-	function openInFilesPanel(e: MouseEvent) {
-		e.stopPropagation();
+	function openInFilesPanel() {
 		const basePath = projectState.currentProject?.path;
 		if (!basePath) return;
 		const separator = basePath.includes('\\') ? '\\' : '/';
 		revealFile(`${basePath}${separator}${file.path}`);
 	}
+
+	async function copyPath(path: string) {
+		if (await copyText(path)) showInfo('Copied', `"${path}" copied to clipboard`);
+	}
+
+	// One list: the row shows what fits, ⋯ and right-click show all of it.
+	const actions = $derived.by<RowAction[]>(() => {
+		const list: RowAction[] = [];
+		if (section !== 'conflicted') {
+			list.push({ id: 'mention', label: 'Mention in chat', icon: 'lucide:at-sign', run: mentionInChat });
+		}
+		if (statusCode !== 'D') {
+			list.push({ id: 'reveal', label: 'Open in Files', icon: 'lucide:file-symlink', run: openInFilesPanel });
+		}
+		if (absolutePath) {
+			list.push({ id: 'copy-path', label: 'Copy path', icon: 'lucide:copy', run: () => void copyPath(absolutePath), menuOnly: true });
+		}
+		list.push({ id: 'copy-relative-path', label: 'Copy relative path', icon: 'lucide:copy', run: () => void copyPath(file.path), menuOnly: true });
+		if (statusCode === '?' && onIgnore) {
+			list.push({ id: 'ignore', label: 'Add to .gitignore', icon: 'lucide:eye-off', run: () => onIgnore(file.path), menuOnly: true });
+		}
+		if (section === 'staged') {
+			list.push({ id: 'unstage', label: 'Unstage', icon: 'lucide:minus', tone: 'red', primary: true, run: () => onUnstage?.(file.path) });
+		} else if (section === 'unstaged' || section === 'untracked') {
+			list.push({ id: 'discard', label: 'Discard Changes', icon: 'lucide:undo-2', tone: 'red', danger: true, run: () => onDiscard?.(file.path) });
+			list.push({ id: 'stage', label: 'Stage Changes', icon: 'lucide:plus', tone: 'emerald', primary: true, run: () => onStage?.(file.path) });
+		} else {
+			list.push({ id: 'resolve', label: 'Resolve Conflict', icon: 'lucide:wrench', primary: true, run: () => onResolve?.(file.path) });
+		}
+		return list;
+	});
 </script>
 
 <div
@@ -68,21 +99,13 @@
 	tabindex="0"
 	onclick={() => onViewDiff?.(file, section)}
 	onkeydown={(e) => e.key === 'Enter' && onViewDiff?.(file, section)}
+	oncontextmenu={(e) => rowContextMenu(e, actions, fileName)}
 	title={file.path}
 >
 	<!-- File icon -->
 	<Icon name={fileIcon} class="w-4 h-4 shrink-0" />
 
-	<!-- File name + dir path grouped like native Git UIs -->
-	<div class="flex items-baseline gap-1.5 min-w-0 flex-1">
-		<span class="text-sm font-medium truncate">{fileName}</span>
-		{#if dirPath()}
-			<span
-				class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0"
-				dir="rtl"
-			>{dirPath()}</span>
-		{/if}
-	</div>
+	<PathLabel path={file.path} />
 
 	<!-- Status badge + AI dot -->
 	<span class="flex items-center gap-1 shrink-0">
@@ -100,63 +123,5 @@
 		<span class="w-4 text-center text-sm font-bold {statusColor} shrink-0">{statusLabel}</span>
 	</span>
 
-	<!-- Actions - always visible -->
-	<div class="flex items-center gap-0.5 shrink-0">
-		{#if section !== 'conflicted'}
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={mentionInChat}
-				title="Mention in chat"
-			>
-				<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
-			</button>
-		{/if}
-		{#if statusCode !== 'D'}
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={openInFilesPanel}
-				title="Open in Files"
-			>
-				<Icon name="lucide:file-symlink" class="w-3.5 h-3.5" />
-			</button>
-		{/if}
-		{#if section === 'staged'}
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={(e) => { e.stopPropagation(); onUnstage?.(file.path); }}
-				title="Unstage"
-			>
-				<Icon name="lucide:minus" class="w-3.5 h-3.5" />
-			</button>
-		{:else if section === 'unstaged' || section === 'untracked'}
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={(e) => { e.stopPropagation(); onDiscard?.(file.path); }}
-				title="Discard Changes"
-			>
-				<Icon name="lucide:undo-2" class="w-3.5 h-3.5" />
-			</button>
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={(e) => { e.stopPropagation(); onStage?.(file.path); }}
-				title="Stage Changes"
-			>
-				<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-			</button>
-		{:else if section === 'conflicted'}
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer"
-				onclick={(e) => { e.stopPropagation(); onResolve?.(file.path); }}
-				title="Resolve Conflict"
-			>
-				<Icon name="lucide:wrench" class="w-3.5 h-3.5" />
-			</button>
-		{/if}
-	</div>
+	<RowActions {actions} title={fileName} />
 </div>

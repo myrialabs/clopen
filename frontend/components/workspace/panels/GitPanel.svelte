@@ -4,6 +4,11 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import RowActions from '$frontend/components/git/RowActions.svelte';
+	import GitRowMenu from '$frontend/components/git/GitRowMenu.svelte';
+	import PathLabel from '$frontend/components/git/PathLabel.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
 	import { showError as notifyError, showInfo } from '$frontend/stores/ui/notification.svelte';
@@ -252,21 +257,18 @@
 	let editRemoteUrl = $state('');
 	let savingRemote = $state(false);
 
-	function copyToClipboard(text: string) {
-		if (typeof navigator !== 'undefined' && navigator.clipboard) {
-			navigator.clipboard.writeText(text)
-				.then(() => showInfo('Copied', `Branch name "${text}" copied to clipboard`))
-				.catch(() => {});
-		}
+	// Through `copyText`: Clopen is often opened over plain HTTP (a LAN or VPS
+	// address), where `navigator.clipboard` does not exist and a copy would
+	// silently do nothing.
+	async function copyBranchName(name: string) {
+		if (await copyText(name)) showInfo('Copied', `Branch name "${name}" copied to clipboard`);
+		else showError('Copy Failed', 'Could not copy to clipboard');
 	}
 
-	function copyCommitHash(hash: string, e: MouseEvent) {
-		e.stopPropagation();
-		if (typeof navigator !== 'undefined' && navigator.clipboard) {
-			navigator.clipboard.writeText(hash)
-				.then(() => showInfo('Copied', `Commit ${hash.slice(0, 7)} copied to clipboard`))
-				.catch(() => {});
-		}
+	async function copyCommitHash(hash: string, e?: MouseEvent) {
+		e?.stopPropagation();
+		if (await copyText(hash)) showInfo('Copied', `Commit ${hash.slice(0, 7)} copied to clipboard`);
+		else showError('Copy Failed', 'Could not copy to clipboard');
 	}
 
 	/** Split a path into its file name and directory, like the History detail list. */
@@ -2146,6 +2148,20 @@
 		}
 	}
 
+	/** Add an untracked file to the `.gitignore` of the repository that owns it. */
+	async function ignorePath(path: string) {
+		if (!projectId) return;
+		try {
+			const { added } = await ws.http('git:ignore-path', { projectId, filePath: path });
+			await loadStatus();
+			await migrateActiveTabAfterStatusChange(path);
+			if (!added) showInfo('Already Ignored', `"${path}" is already listed in .gitignore.`);
+		} catch (err) {
+			debug.error('git', 'Failed to ignore path:', err);
+			showError('Ignore Failed', err instanceof Error ? err.message : 'Unknown error');
+		}
+	}
+
 	async function handleRemoveRemote(name: string) {
 		requestConfirm({
 			title: 'Remove Remote',
@@ -3409,6 +3425,18 @@
 				showError('Rebase Failed', err instanceof Error ? err.message : 'Unknown error');
 			}
 		}, activeRepoPath);
+	}
+
+	/** Rebase the current branch onto a branch picked from its row. */
+	function rebaseOntoBranch(name: string, current: string | undefined, repoPath?: string) {
+		if (blockedFor('rebase', repoPath)) return;
+		requestConfirm({
+			title: 'Rebase Branch',
+			message: `Rebase "${current ?? 'the current branch'}" onto "${name}"? Its commits are replayed on top of "${name}".`,
+			type: 'warning',
+			confirmText: 'Rebase',
+			onConfirm: () => void runRebaseOnto(name, repoPath)
+		});
 	}
 
 	/** Leave a detached HEAD (or just go back one checkout). */
@@ -4799,12 +4827,162 @@
 
 	async function copyTagHash(hash: string, e: MouseEvent) {
 		e.stopPropagation();
-		try {
-			await navigator.clipboard.writeText(hash);
-			showInfo('Copied', `Hash ${hash.substring(0, 7)} copied to clipboard`);
-		} catch {
-			showError('Copy Failed', 'Could not copy to clipboard');
+		if (await copyText(hash)) showInfo('Copied', `Hash ${hash.substring(0, 7)} copied to clipboard`);
+		else showError('Copy Failed', 'Could not copy to clipboard');
+	}
+
+	// ============================
+	// Row actions
+	// ============================
+	// One list per row, shared by the main repository and nested ones. The row
+	// shows what fits the panel's width as buttons; ⋯, a right-click or a
+	// long-press opens all of it (see RowActions).
+
+	function localBranchActions(branch: GitBranch, nested?: GitNestedRepoInfo): RowAction[] {
+		const repoPath = nested?.path;
+		const pushed = nested ? nestedPushedBranchNames(nested) : pushedBranchNames;
+		const current = nested ? nested.info.current : branchInfo?.current;
+		const branching = busyReason('isBranching', repoPath);
+		const pushing = busyReason('isPushing', repoPath);
+		const more = busyReason('isMoreBusy', repoPath);
+		const copy: RowAction = { id: 'copy', label: 'Copy branch name', icon: 'lucide:copy', menuOnly: true, run: () => void copyBranchName(branch.name) };
+
+		if (!branch.isCurrent) {
+			const list: RowAction[] = [
+				{ id: 'switch', label: 'Switch to this branch', icon: 'lucide:arrow-right', primary: true, disabled: !!branching, title: branching ?? undefined,
+					run: () => nested ? void handleSwitchNestedBranch(nested, branch.name) : void switchBranch(branch.name) }
+			];
+			if (!pushed.has(branch.name)) {
+				list.push({ id: 'push', label: 'Push branch to remote', icon: 'lucide:upload', tone: 'emerald', busy: isOpOn('isPushing', branch.name, repoPath),
+					disabled: !!pushing, title: pushing ?? undefined, run: () => void handlePushBranch(branch.name, repoPath) });
+			}
+			list.push(
+				{ id: 'merge', label: `Merge into ${current ?? 'current branch'}`, icon: 'lucide:git-merge', tone: 'blue', disabled: !!more, title: more ?? undefined,
+					run: () => nested ? mergeNestedBranch(branch.name, nested.path) : mergeBranch(branch.name) },
+				{ id: 'rebase', label: `Rebase ${current ?? 'current branch'} onto this`, icon: 'lucide:git-pull-request-arrow', menuOnly: true, disabled: !!more,
+					run: () => rebaseOntoBranch(branch.name, current, repoPath) },
+				copy,
+				{ id: 'delete', label: 'Delete branch', icon: 'lucide:trash-2', tone: 'red', danger: true, disabled: !!branching, title: branching ?? undefined,
+					run: () => nested ? handleDeleteNestedBranch(nested, branch.name) : void deleteBranch(branch.name) }
+			);
+			return list;
 		}
+
+		// The current branch: what it needs is to sync, so that is what stays on
+		// the row; Rename only when there is nothing to sync.
+		const pullAction = nested ? () => void handlePull(nested.path, getNestedSelectedRemote(nested)) : () => void handlePull();
+		const needsPush = !pushed.has(branch.name) || branch.ahead > 0;
+		const needsPull = branch.behind > 0;
+		const list: RowAction[] = [];
+		if (needsPush) {
+			list.push({ id: 'push', label: branch.ahead > 0 ? `Push (${branch.ahead} ahead)` : `Push ${branch.name} to remote`, icon: 'lucide:upload', tone: 'emerald',
+				primary: true, busy: isOpOn('isPushing', branch.name, repoPath), disabled: !!pushing, title: pushing ?? undefined,
+				run: () => void handlePushBranch(branch.name, repoPath) });
+		}
+		if (needsPull) {
+			const pulling = busyReason('isPulling', repoPath);
+			list.push({ id: 'pull', label: `Pull (${branch.behind} behind)`, icon: 'lucide:download', tone: 'blue', primary: true,
+				busy: isOpOn('isPulling', branch.name, repoPath), disabled: !!pulling, title: pulling ?? undefined, run: pullAction });
+		}
+		list.push(
+			{ id: 'rename', label: 'Rename branch', icon: 'lucide:pen-line', tone: 'orange', primary: !needsPush && !needsPull, disabled: !!branching,
+				title: branching ?? undefined, run: () => void renameBranch(branch.name, repoPath) },
+			copy
+		);
+		return list;
+	}
+
+	function branchCommitActions(commit: GitCommit, index: number, branch: GitBranch, nested?: GitNestedRepoInfo): RowAction[] {
+		const repoPath = nested?.path;
+		const pushed = nested ? nestedPushedBranchNames(nested) : pushedBranchNames;
+		const info = nested ? nested.info : branchInfo;
+		const more = busyReason('isMoreBusy', repoPath);
+		const list: RowAction[] = [
+			{ id: 'diffs', label: 'View all file diffs', icon: 'lucide:file-diff', primary: true, run: () => void handleViewCommitDiffs(commit, repoPath) },
+			{ id: 'copy', label: 'Copy commit hash', icon: 'lucide:copy', menuOnly: true, run: () => void copyCommitHash(commit.hash) }
+		];
+		if (!branch.isCurrent) {
+			list.push({ id: 'cherry-pick', label: `Cherry-pick onto ${info?.current ?? 'current branch'}`, icon: 'lucide:git-fork', tone: 'emerald',
+				disabled: !!more, title: more ?? undefined, run: () => void handleCherryPick(commit.hash, repoPath) });
+		} else if (index === 0) {
+			const pushingNow = isOpOn('isPushing', branch.name, repoPath);
+			if (pushingNow || !pushed.has(branch.name) || (info?.ahead ?? 0) > 0) {
+				const pushing = busyReason('isPushing', repoPath);
+				const diverged = pushed.has(branch.name) && (info?.ahead ?? 0) > 0 && (info?.behind ?? 0) > 0;
+				const label = diverged
+					? `Force push ${branch.name} (diverged: ${info?.ahead} ahead, ${info?.behind} behind)`
+					: `Push ${branch.name} to remote`;
+				list.push({ id: 'push', label, icon: 'lucide:upload', tone: 'emerald', busy: pushingNow, disabled: !!pushing, title: pushing ?? undefined,
+					iconClass: diverged ? 'text-amber-500' : undefined, run: () => void handlePushFromBranchList(branch, repoPath) });
+			}
+			const forceNeeded = pushed.has(branch.name) && branch.ahead === 0;
+			list.push({ id: 'undo', label: `Undo this commit (keep changes staged)${forceNeeded ? ' · force push needed after' : ''}`, icon: 'lucide:undo-2',
+				tone: 'amber', disabled: !!more, title: more ?? undefined, run: () => void handleUndoHeadCommit(commit, branch, repoPath) });
+		}
+		return list;
+	}
+
+	interface RemoteRowHandlers {
+		onSetActive: () => void;
+		onEdit: () => void;
+		onFetch: () => void;
+		onRemove: () => void;
+	}
+
+	function remoteActions(remote: GitRemote, isActive: boolean, repoPath: string | undefined, handlers: RemoteRowHandlers): RowAction[] {
+		const fetching = busyReason('isFetching', repoPath);
+		const configuring = busyReason('isConfiguring', repoPath);
+		const url = remote.fetchUrl || remote.pushUrl;
+		const list: RowAction[] = [];
+		if (!isActive) list.push({ id: 'activate', label: 'Set as active remote', icon: 'lucide:star', run: handlers.onSetActive });
+		list.push({ id: 'edit', label: 'Edit remote', icon: 'lucide:pencil', run: handlers.onEdit });
+		list.push({ id: 'fetch', label: 'Fetch', icon: 'lucide:refresh-cw', tone: 'blue', primary: true, busy: isOpOn('isFetching', remote.name, repoPath),
+			disabled: !!fetching, title: fetching ?? undefined, run: handlers.onFetch });
+		if (url) {
+			list.push({ id: 'copy-url', label: 'Copy URL', icon: 'lucide:copy', menuOnly: true,
+				run: () => void copyText(url).then((ok) => ok && showInfo('Copied', `"${url}" copied to clipboard`)) });
+		}
+		list.push({ id: 'remove', label: 'Disconnect', icon: 'lucide:unlink', tone: 'red', danger: true, disabled: !!configuring,
+			title: configuring ?? undefined, run: handlers.onRemove });
+		return list;
+	}
+
+	function remoteBranchActions(branch: GitBranch, remoteName: string, repoPath?: string): RowAction[] {
+		const shortName = branch.name.substring(remoteName.length + 1);
+		const branching = busyReason('isBranching', repoPath);
+		const deleting = getGitOpTarget(watchScope, 'isBranching', repoPath)?.target === `${remoteName}/${shortName}`;
+		return [
+			{ id: 'checkout', label: 'Checkout locally', icon: 'lucide:arrow-right', primary: true, disabled: !!branching, title: branching ?? undefined,
+				run: () => void checkoutRemoteBranch(branch.name, repoPath) },
+			{ id: 'copy', label: 'Copy branch name', icon: 'lucide:copy', tone: 'blue', run: () => void copyBranchName(branch.name) },
+			{ id: 'delete', label: 'Delete branch', icon: 'lucide:trash-2', tone: 'red', danger: true, busy: deleting, disabled: !!branching,
+				title: branching ?? undefined, run: () => void handleDeleteRemoteBranch(remoteName, shortName, repoPath) }
+		];
+	}
+
+	function tagActions(tag: GitTag, repoPath?: string): RowAction[] {
+		const tagging = busyReason('isTagging', repoPath);
+		return [
+			{ id: 'push', label: 'Push tag to remote', icon: 'lucide:arrow-up-from-line', tone: 'blue', primary: true, disabled: !!tagging,
+				title: tagging ?? undefined, run: () => void handlePushTag(tag.name, repoPath) },
+			{ id: 'copy-name', label: 'Copy tag name', icon: 'lucide:copy', menuOnly: true,
+				run: () => void copyText(tag.name).then((ok) => ok && showInfo('Copied', `Tag "${tag.name}" copied to clipboard`)) },
+			{ id: 'copy-hash', label: 'Copy commit hash', icon: 'lucide:hash', menuOnly: true, run: () => void copyCommitHash(tag.hash) },
+			{ id: 'delete', label: 'Delete tag', icon: 'lucide:trash-2', tone: 'red', danger: true, disabled: !!tagging,
+				title: tagging ?? undefined, run: () => void handleDeleteTag(tag.name, repoPath) }
+		];
+	}
+
+	function stashActions(entry: StashEntryExtended): RowAction[] {
+		const stashing = busyReason('isStashing', entry.repoPath);
+		return [
+			{ id: 'pop', label: 'Pop — apply and remove', icon: 'lucide:archive-restore', tone: 'emerald', primary: true, disabled: !!stashing,
+				title: stashing ?? undefined, run: () => handleStashPop(entry) },
+			{ id: 'apply', label: 'Apply — keep in the list', icon: 'lucide:copy-plus', disabled: !!stashing, title: stashing ?? undefined,
+				run: () => void handleStashRestore(entry, 'apply') },
+			{ id: 'drop', label: 'Drop', icon: 'lucide:trash-2', tone: 'red', danger: true, disabled: !!stashing, title: stashing ?? undefined,
+				run: () => void handleStashDrop(entry) }
+		];
 	}
 
 	// ============================
@@ -5438,49 +5616,21 @@
 			role="button"
 			tabindex="0"
 			onclick={() => toggleBranchExpanded(branch.name, nested.path)}
+			oncontextmenu={(e) => rowContextMenu(e, localBranchActions(branch, nested), branch.name)}
 			onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBranchExpanded(branch.name, nested.path); } }}
 		>
 			<Icon name={isExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5 shrink-0 {branch.isCurrent ? 'text-violet-500' : 'text-slate-400'}" />
 			<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
-				<div class="flex min-w-0 items-center gap-2">
-					<span class="flex-1 min-w-0 text-sm text-slate-900 dark:text-slate-100 leading-tight truncate" title={branch.name}>{branch.name}</span>
-					{#if upstreamName}<span class="min-w-0 max-w-[45%] truncate text-3xs text-slate-400" title="Tracks {branch.upstream}">{upstreamName}</span>{/if}
-				</div>
+				<span class="text-sm text-slate-900 dark:text-slate-100 leading-tight truncate" title={branch.name}>{branch.name}</span>
 				<div class="flex min-w-0 items-center gap-1.5 mt-0.5 text-xs text-slate-500 leading-tight">
-					{#if branch.ahead > 0}<span class="shrink-0">{branch.ahead} ahead</span>{/if}
-					{#if branch.behind > 0}<span class="shrink-0">{branch.behind} behind</span>{/if}
-					{#if branch.lastCommit}<span class="min-w-0 truncate">{branch.lastCommit}</span>{/if}
+					{#if branch.ahead > 0}<span class="shrink-0" title="{branch.ahead} ahead">↑{branch.ahead}</span>{/if}
+					{#if branch.behind > 0}<span class="shrink-0" title="{branch.behind} behind">↓{branch.behind}</span>{/if}
+					{#if branch.lastCommit}<span class="shrink-0">{branch.lastCommit}</span>{/if}
 					{#if branchRelativeDate}<span class="shrink-0 whitespace-nowrap">·&nbsp;{branchRelativeDate}</span>{/if}
+					{#if upstreamName}<span class="min-w-0 truncate text-slate-400" title="Tracks {branch.upstream}">·&nbsp;{upstreamName}</span>{/if}
 				</div>
 			</div>
-			{#if !branch.isCurrent}
-			<div class="flex items-center gap-1 shrink-0">
-				<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleSwitchNestedBranch(nested, branch.name); }} title={busyReason('isBranching', nested.path) ?? 'Switch to this branch'} disabled={!!busyReason('isBranching', nested.path)}><Icon name="lucide:arrow-right" class="w-3.5 h-3.5" /></button>
-				{#if !nestedPushed.has(branch.name)}
-					{#if isOpOn('isPushing', branch.name, nested.path)}
-						<div class="flex items-center justify-center w-6 h-6 rounded-md text-emerald-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-					{:else}
-						<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushBranch(branch.name, nested.path); }} title={busyReason('isPushing', nested.path) ?? 'Push branch to remote'} disabled={!!busyReason('isPushing', nested.path)}><Icon name="lucide:upload" class="w-3.5 h-3.5" /></button>
-					{/if}
-				{/if}
-				<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); mergeNestedBranch(branch.name, nested.path); }} title={busyReason('isMoreBusy', nested.path) ?? 'Merge into current branch'} disabled={!!busyReason('isMoreBusy', nested.path)}><Icon name="lucide:git-merge" class="w-3.5 h-3.5" /></button>
-				<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleDeleteNestedBranch(nested, branch.name); }} title={busyReason('isBranching', nested.path) ?? 'Delete branch'} disabled={!!busyReason('isBranching', nested.path)}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-			</div>
-			{:else}
-			<div class="flex items-center gap-1 shrink-0">
-				{#if !nestedPushed.has(branch.name) || branch.ahead > 0}
-					{#if isOpOn('isPushing', branch.name, nested.path)}
-						<div class="flex items-center justify-center w-6 h-6 rounded-md text-emerald-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-					{:else}
-						<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushBranch(branch.name, nested.path); }} title={busyReason('isPushing', nested.path) ?? `Push${branch.ahead > 0 ? ` (${branch.ahead} ahead)` : ` ${branch.name} to remote`}`} disabled={!!busyReason('isPushing', nested.path)}><Icon name="lucide:upload" class="w-3.5 h-3.5" /></button>
-					{/if}
-				{/if}
-				{#if branch.behind > 0}
-					{#if isOpOn('isPulling', branch.name, nested.path)}<div class="flex items-center justify-center w-6 h-6 rounded-md text-blue-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>{:else}<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePull(nested.path, getNestedSelectedRemote(nested)); }} title={busyReason('isPulling', nested.path) ?? `Pull (${branch.behind} behind)`} disabled={!!busyReason('isPulling', nested.path)}><Icon name="lucide:download" class="w-3.5 h-3.5" /></button>{/if}
-				{/if}
-				<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-orange-500/10 hover:text-orange-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); renameBranch(branch.name, nested.path); }} title={busyReason('isBranching', nested.path) ?? 'Rename branch'} disabled={!!busyReason('isBranching', nested.path)}><Icon name="lucide:pen-line" class="w-3.5 h-3.5" /></button>
-			</div>
-			{/if}
+			<RowActions actions={localBranchActions(branch, nested)} title={branch.name} />
 		</div>
 		{#if isExpanded}
 			<div class="ml-5 mt-0.5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -5493,13 +5643,13 @@
 						{@const commitExpanded = expandedBranchCommits.has(commit.hash)}
 						{@const filesState = branchCommitFileState[commit.hash]}
 						{@const commitRelativeDate = formatRelativeTime(commit.date)}
-						{@const showHeadPush = branch.isCurrent && i === 0 && (!nestedPushed.has(branch.name) || (nested.info.ahead ?? 0) > 0)}
 						<div>
 							<div
 								class="group/commit flex items-center gap-1.5 w-full px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
 								role="button"
 								tabindex="0"
 								onclick={() => toggleBranchCommitExpanded(commit.hash, nested.path)}
+								oncontextmenu={(e) => rowContextMenu(e, branchCommitActions(commit, i, branch, nested), commit.message)}
 								onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBranchCommitExpanded(commit.hash, nested.path); } }}
 							>
 								<Icon name={commitExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 shrink-0 text-slate-400" />
@@ -5513,20 +5663,7 @@
 										{#if commit.author}<span class="flex-1 min-w-0 text-xs text-slate-500 truncate">{commit.author}</span>{/if}
 									</div>
 								</div>
-								<div class="flex items-center gap-1 shrink-0">
-									<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-violet-500 hover:bg-violet-500/10 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); handleViewCommitDiffs(commit, nested.path); }} title="View all file diffs in this commit"><Icon name="lucide:file-diff" class="w-3.5 h-3.5" /></button>
-									{#if !branch.isCurrent}
-										<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleCherryPick(commit.hash, nested.path); }} title={busyReason('isMoreBusy', nested.path) ?? `Cherry-pick this commit onto ${nested.info.current}`} disabled={!!busyReason('isMoreBusy', nested.path)}><Icon name="lucide:git-fork" class="w-3.5 h-3.5" /></button>
-									{:else if i === 0}
-										{#if isOpOn('isPushing', branch.name, nested.path)}
-											<div class="flex items-center justify-center w-6 h-6 text-slate-400"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-										{:else if showHeadPush}
-											{@const isDiverged = nestedPushed.has(branch.name) && (nested.info.ahead ?? 0) > 0 && (nested.info.behind ?? 0) > 0}
-											<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushFromBranchList(branch, nested.path); }} title={busyReason('isPushing', nested.path) ?? (isDiverged ? `Force push ${branch.name} (diverged: ${nested.info.ahead} ahead, ${nested.info.behind} behind)` : `Push ${branch.name} to remote`)} disabled={!!busyReason('isPushing', nested.path)}><Icon name="lucide:upload" class="w-3.5 h-3.5 {isDiverged ? 'text-amber-500' : ''}" /></button>
-										{/if}
-										<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-amber-500 hover:bg-amber-500/10 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleUndoHeadCommit(commit, branch, nested.path); }} title={busyReason('isMoreBusy', nested.path) ?? `Undo this commit (keep changes staged)${nestedPushed.has(branch.name) && branch.ahead === 0 ? ' · force push needed after' : ''}`} disabled={!!busyReason('isMoreBusy', nested.path)}><Icon name="lucide:undo-2" class="w-3.5 h-3.5" /></button>
-									{/if}
-								</div>
+								<RowActions actions={branchCommitActions(commit, i, branch, nested)} title={commit.message} />
 							</div>
 							{#if commitExpanded}
 								<div class="ml-5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -5538,7 +5675,7 @@
 										{#each filesState.files as file (`${commit.hash}:${file.oldPath}:${file.newPath}`)}
 											{@const filePath = file.newPath || file.oldPath}
 											{@const fileParts = splitPath(filePath)}
-											<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+											<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 											{/each}
 										{/if}
 									</div>
@@ -5698,6 +5835,7 @@
 						onStage={(path) => stageFile(path)}
 						onStageAll={() => stageAll(nested.path)}
 						onDiscard={(path) => discardFile(path)}
+						onIgnore={(path) => void ignorePath(path)}
 						onDiscardAll={() => discardAll(nested.path)}
 						onViewDiff={(file, sec) => viewDiff(file, sec)}
 						busy={getGitOps(watchScope, nested.path).isStaging}
@@ -5846,7 +5984,7 @@
 								{@const remoteName = remote.name}
 								{@const rbList = remoteBranches.filter(b => b.name.startsWith(remoteName + '/'))}
 								{@const isActiveRemote = remoteName === getNestedActiveRemote(nested.relPath)}
-								{@const isFetching = isOpOn('isFetching', remoteName, nested.path)}
+								{@const remoteRowActions = remoteActions(remote, isActiveRemote, nested.path, { onSetActive: () => setNestedActiveRemote(remoteName, nested.relPath), onEdit: () => { nestedEditingRemote = { ...nestedEditingRemote, [nested.relPath]: remoteName }; nestedEditRemoteNames = { ...nestedEditRemoteNames, [nested.relPath]: remoteName }; nestedEditRemoteUrls = { ...nestedEditRemoteUrls, [nested.relPath]: remote.fetchUrl || remote.pushUrl || '' }; }, onFetch: () => void handleNestedFetchRemote(remoteName, nested.relPath), onRemove: () => void handleNestedRemoveRemote(remoteName, nested.relPath) })}
 								{@const isEditing = nestedEditingRemote[nested.relPath] === remoteName}
 								<div>
 									{#if isEditing}
@@ -5859,7 +5997,8 @@
 											</div>
 										</div>
 									{:else}
-										<div class="group flex items-center gap-1.5 pl-1.5 pr-2.5 py-1.5 rounded-md border transition-colors select-none {isActiveRemote ? 'bg-violet-500/10 border-violet-500/20' : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}">
+										<!-- svelte-ignore a11y_no_static_element_interactions -->
+										<div class="group flex items-center gap-1.5 pl-1.5 pr-2.5 py-1.5 rounded-md border transition-colors select-none {isActiveRemote ? 'bg-violet-500/10 border-violet-500/20' : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}" oncontextmenu={(e) => rowContextMenu(e, remoteRowActions, remoteName)}>
 											<Icon name="lucide:server" class="w-4 h-4 shrink-0 text-slate-400" />
 											<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
 												<div class="flex min-w-0 items-center gap-2">
@@ -5867,18 +6006,7 @@
 													{#if isActiveRemote}<span class="shrink-0 text-3xs font-medium px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-400">Active</span>{/if}
 												</div>
 											</div>
-											{#if isFetching}
-												<div class="flex items-center justify-center w-6 h-6 text-slate-500 shrink-0"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-											{:else}
-												<div class="flex items-center gap-1 shrink-0">
-													{#if !isActiveRemote}
-														<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); setNestedActiveRemote(remoteName, nested.relPath); }} title="Set as active remote"><Icon name="lucide:star" class="w-3.5 h-3.5" /></button>
-													{/if}
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); nestedEditingRemote = { ...nestedEditingRemote, [nested.relPath]: remoteName }; nestedEditRemoteNames = { ...nestedEditRemoteNames, [nested.relPath]: remoteName }; }} title="Edit remote"><Icon name="lucide:pencil" class="w-3.5 h-3.5" /></button>
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); void handleNestedFetchRemote(remoteName, nested.relPath); }} title={busyReason('isFetching', nested.path) ?? 'Fetch'} disabled={!!busyReason('isFetching', nested.path)}><Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" /></button>
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleNestedRemoveRemote(remoteName, nested.relPath); }} title={busyReason('isConfiguring', nested.path) ?? 'Disconnect'} disabled={!!busyReason('isConfiguring', nested.path)}><Icon name="lucide:unlink" class="w-3.5 h-3.5" /></button>
-												</div>
-											{/if}
+											<RowActions actions={remoteRowActions} title={remoteName} />
 										</div>
 									{/if}
 									{#if rbList.length > 0}
@@ -5886,21 +6014,13 @@
 											{#each rbList as branch (branch.name)}
 												{@const branchRelativeDate = formatRelativeTime(branch.lastCommitDate)}
 												{@const shortName = branch.name.substring(remoteName.length + 1)}
-												{@const isDeleting = getGitOpTarget(watchScope, 'isBranching', nested.path)?.target === `${remoteName}/${shortName}`}
-												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+												<!-- svelte-ignore a11y_no_static_element_interactions -->
+												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors" oncontextmenu={(e) => rowContextMenu(e, remoteBranchActions(branch, remoteName, nested.path), shortName)}>
 													<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
 														<span class="text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap leading-tight truncate" title={branch.name}>{shortName}</span>
 														{#if branchRelativeDate}<span class="text-xs text-slate-500 leading-tight">{branchRelativeDate}</span>{/if}
 													</div>
-													{#if isDeleting}
-														<div class="flex items-center justify-center w-6 h-6 text-slate-400 shrink-0"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-													{:else}
-														<div class="flex items-center gap-1 shrink-0">
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); checkoutRemoteBranch(branch.name, nested.path); }} title={busyReason('isBranching', nested.path) ?? 'Checkout locally'} disabled={!!busyReason('isBranching', nested.path)}><Icon name="lucide:arrow-right" class="w-3.5 h-3.5" /></button>
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); copyToClipboard(branch.name); }} title="Copy branch name"><Icon name="lucide:copy" class="w-3.5 h-3.5" /></button>
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleDeleteRemoteBranch(remoteName, shortName, nested.path); }} title={busyReason('isBranching', nested.path) ?? 'Delete branch'} disabled={!!busyReason('isBranching', nested.path)}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-														</div>
-													{/if}
+													<RowActions actions={remoteBranchActions(branch, remoteName, nested.path)} title={shortName} />
 												</div>
 											{/each}
 										</div>
@@ -6084,6 +6204,7 @@
 										role="button"
 										tabindex="0"
 										onclick={() => toggleStashExpanded(entry)}
+										oncontextmenu={(e) => rowContextMenu(e, stashActions(entry), entry.message)}
 										onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStashExpanded(entry); } }}
 									>
 										<Icon name={stashExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5 shrink-0 text-slate-400" />
@@ -6096,10 +6217,7 @@
 												{/if}
 											</p>
 										</div>
-										<div class="flex items-center gap-1 shrink-0">
-											<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashPop(entry); }} title={busyReason('isStashing', nested.path) ?? 'Pop — apply and remove this entry'} disabled={!!busyReason('isStashing', nested.path)}><Icon name="lucide:archive-restore" class="w-3.5 h-3.5" /></button><button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashRestore(entry, 'apply'); }} title={busyReason('isStashing', nested.path) ?? 'Apply — keep this entry in the stash list'} disabled={!!busyReason('isStashing', nested.path)}><Icon name="lucide:copy-plus" class="w-3.5 h-3.5" /></button>
-											<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashDrop(entry); }} title={busyReason('isStashing', nested.path) ?? 'Drop'} disabled={!!busyReason('isStashing', nested.path)}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-										</div>
+										<RowActions actions={stashActions(entry)} title={entry.message} />
 									</div>
 									{#if stashExpanded}
 										<div class="ml-5 mt-0.5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -6111,7 +6229,7 @@
 												{#each sFiles.files as file (`${key}:${file.oldPath}:${file.newPath}`)}
 													{@const filePath = file.newPath || file.oldPath}
 													{@const fileParts = splitPath(filePath)}
-													<button type="button" class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewStashFileDiff(file, entry)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+													<button type="button" class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewStashFileDiff(file, entry)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 												{/each}
 											{/if}
 										</div>
@@ -6241,7 +6359,8 @@
 						<div class="space-y-1 pb-2">
 							{#each nestedTags as tag (tag.name)}
 								{@const tagRelativeDate = formatRelativeTime(tag.date)}
-								<div class="group flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+								<!-- svelte-ignore a11y_no_static_element_interactions -->
+								<div class="group flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors" oncontextmenu={(e) => rowContextMenu(e, tagActions(tag, nested.path), tag.name)}>
 									<div class="flex-1 min-w-0">
 										<p class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{tag.name}</p>
 										<div class="flex min-w-0 items-center gap-1.5">
@@ -6257,26 +6376,7 @@
 											{/if}
 										</div>
 									</div>
-									<div class="flex items-center gap-1 shrink-0">
-										<button
-											type="button"
-											class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer"
-											onclick={() => handlePushTag(tag.name, nested.path)}
-											disabled={!!busyReason('isTagging', nested.path)}
-											title={busyReason('isTagging', nested.path) ?? 'Push tag to remote'}
-										>
-											<Icon name="lucide:arrow-up-from-line" class="w-3.5 h-3.5" />
-										</button>
-										<button
-											type="button"
-											class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer"
-											onclick={() => handleDeleteTag(tag.name, nested.path)}
-											disabled={!!busyReason('isTagging', nested.path)}
-											title={busyReason('isTagging', nested.path) ?? 'Delete tag'}
-										>
-											<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
-										</button>
-									</div>
+									<RowActions actions={tagActions(tag, nested.path)} title={tag.name} />
 								</div>
 							{/each}
 						</div>
@@ -6425,7 +6525,7 @@
 																{#each filesState.files as file (`${commit.hash}:${file.oldPath}:${file.newPath}`)}
 																	{@const filePath = file.newPath || file.oldPath}
 																	{@const fileParts = splitPath(filePath)}
-																	<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+																	<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 																{/each}
 															{/if}
 														</div>
@@ -6786,6 +6886,7 @@
 				onStageAll={stageAll}
 				onDiscard={discardFile}
 				onDiscardAll={discardAll}
+				onIgnore={(path) => void ignorePath(path)}
 				onViewDiff={viewDiff}
 				busy={ops.isStaging}
 				blockedReason={busyReason('isStaging')}
@@ -7025,55 +7126,29 @@
 											role="button"
 											tabindex="0"
 											onclick={() => toggleBranchExpanded(branch.name)}
+											oncontextmenu={(e) => rowContextMenu(e, localBranchActions(branch), branch.name)}
 											onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBranchExpanded(branch.name); } }}
 										>
 											<Icon name={isExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5 shrink-0 {branch.isCurrent ? 'text-violet-500' : 'text-slate-400'}" />
 											<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
-												<div class="flex min-w-0 items-center gap-2">
-													<span class="flex-1 min-w-0 text-sm text-slate-900 dark:text-slate-100 leading-tight truncate" title={branch.name}>{branch.name}</span>
+												<span class="text-sm text-slate-900 dark:text-slate-100 leading-tight truncate" title={branch.name}>{branch.name}</span>
+												<!-- Everything but the name lives on this line: on a narrow panel a
+												     badge beside the name squeezed the name out entirely. -->
+												<div class="flex min-w-0 items-center gap-1.5 mt-0.5 text-xs text-slate-500 leading-tight">
 													{#if hostingStore.branchPrs[branch.name]}
 														{@const pr = hostingStore.branchPrs[branch.name]}
 														<button type="button" class="shrink-0 inline-flex items-center gap-0.5 px-1 rounded text-3xs font-semibold font-mono border-none cursor-pointer bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/20" onclick={(e) => { e.stopPropagation(); openWorkItem(pr); }} title={pr.title}><Icon name="lucide:git-pull-request" class="w-3 h-3" />#{pr.identifier}</button>
 													{:else if pushedBranchNames.has(branch.name) && hostingStore.primaryRemote?.defaultBranch && branch.name !== hostingStore.primaryRemote.defaultBranch && hostingStore.link('compare')}
 														<a href={hostingStore.link('compare', { base: hostingStore.primaryRemote.defaultBranch, head: branch.name })} target="_blank" rel="noopener noreferrer" class="shrink-0 flex items-center text-slate-400 hover:text-violet-500" onclick={(e) => e.stopPropagation()} title="Compare with {hostingStore.primaryRemote.defaultBranch} on {hostingStore.providerName}"><Icon name="lucide:git-compare-arrows" class="w-3 h-3" /></a>
 													{/if}
-													{#if upstreamName}<span class="min-w-0 max-w-[45%] truncate text-3xs text-slate-400" title="Tracks {branch.upstream}">{upstreamName}</span>{/if}
-												</div>
-												<div class="flex min-w-0 items-center gap-1.5 mt-0.5 text-xs text-slate-500 leading-tight">
-													{#if branch.ahead > 0}<span class="shrink-0">{branch.ahead} ahead</span>{/if}
-													{#if branch.behind > 0}<span class="shrink-0">{branch.behind} behind</span>{/if}
-													{#if branch.lastCommit}<span class="min-w-0 truncate">{branch.lastCommit}</span>{/if}
+													{#if branch.ahead > 0}<span class="shrink-0" title="{branch.ahead} ahead">↑{branch.ahead}</span>{/if}
+													{#if branch.behind > 0}<span class="shrink-0" title="{branch.behind} behind">↓{branch.behind}</span>{/if}
+													{#if branch.lastCommit}<span class="shrink-0">{branch.lastCommit}</span>{/if}
 													{#if branchRelativeDate}<span class="shrink-0 whitespace-nowrap">·&nbsp;{branchRelativeDate}</span>{/if}
+													{#if upstreamName}<span class="min-w-0 truncate text-slate-400" title="Tracks {branch.upstream}">·&nbsp;{upstreamName}</span>{/if}
 												</div>
 											</div>
-											{#if !branch.isCurrent}
-											<div class="flex items-center gap-1 shrink-0">
-												<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); switchBranch(branch.name); }} title={busyReason('isBranching') ?? 'Switch to this branch'} disabled={!!busyReason('isBranching')}><Icon name="lucide:arrow-right" class="w-3.5 h-3.5" /></button>
-												{#if !pushedBranchNames.has(branch.name)}
-													{#if isOpOn('isPushing', branch.name)}
-														<div class="flex items-center justify-center w-6 h-6 rounded-md text-emerald-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-													{:else}
-														<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushBranch(branch.name); }} title={busyReason('isPushing') ?? 'Push branch to remote'} disabled={!!busyReason('isPushing')}><Icon name="lucide:upload" class="w-3.5 h-3.5" /></button>
-													{/if}
-												{/if}
-												<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); mergeBranch(branch.name); }} title={busyReason('isMoreBusy') ?? 'Merge into current branch'} disabled={!!busyReason('isMoreBusy')}><Icon name="lucide:git-merge" class="w-3.5 h-3.5" /></button>
-												<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); deleteBranch(branch.name); }} title={busyReason('isBranching') ?? 'Delete branch'} disabled={!!busyReason('isBranching')}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-										</div>
-										{:else}
-										<div class="flex items-center gap-1 shrink-0">
-											{#if !pushedBranchNames.has(branch.name) || branch.ahead > 0}
-												{#if isOpOn('isPushing', branch.name)}
-													<div class="flex items-center justify-center w-6 h-6 rounded-md text-emerald-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-												{:else}
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushBranch(branch.name); }} title={busyReason('isPushing') ?? `Push${branch.ahead > 0 ? ` (${branch.ahead} ahead)` : ` ${branch.name} to remote`}`} disabled={!!busyReason('isPushing')}><Icon name="lucide:upload" class="w-3.5 h-3.5" /></button>
-												{/if}
-											{/if}
-											{#if branch.behind > 0}
-												{#if isOpOn('isPulling', branch.name)}<div class="flex items-center justify-center w-6 h-6 rounded-md text-blue-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>{:else}<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePull(); }} title={busyReason('isPulling') ?? `Pull (${branch.behind} behind)`} disabled={!!busyReason('isPulling')}><Icon name="lucide:download" class="w-3.5 h-3.5" /></button>{/if}
-											{/if}
-											<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-orange-500/10 hover:text-orange-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); renameBranch(branch.name); }} title={busyReason('isBranching') ?? 'Rename branch'} disabled={!!busyReason('isBranching')}><Icon name="lucide:pen-line" class="w-3.5 h-3.5" /></button>
-										</div>
-										{/if}
+											<RowActions actions={localBranchActions(branch)} title={branch.name} />
 										</div>
 										{#if isExpanded}
 											<div class="ml-5 mt-0.5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -7086,13 +7161,13 @@
 												{@const commitExpanded = expandedBranchCommits.has(commit.hash)}
 												{@const filesState = branchCommitFileState[commit.hash]}
 												{@const commitRelativeDate = formatRelativeTime(commit.date)}
-												{@const showHeadPush = branch.isCurrent && i === 0 && (!pushedBranchNames.has(branch.name) || (branchInfo?.ahead ?? 0) > 0)}
 												<div>
 														<div
 															class="group/commit flex items-center gap-1.5 w-full px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
 															role="button"
 															tabindex="0"
 															onclick={() => toggleBranchCommitExpanded(commit.hash)}
+															oncontextmenu={(e) => rowContextMenu(e, branchCommitActions(commit, i, branch), commit.message)}
 															onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleBranchCommitExpanded(commit.hash); } }}
 														>
 															<Icon name={commitExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 shrink-0 text-slate-400" />
@@ -7106,20 +7181,7 @@
 																	{#if commit.author}<span class="flex-1 min-w-0 text-xs text-slate-500 truncate">{commit.author}</span>{/if}
 																</div>
 															</div>
-														<div class="flex items-center gap-1 shrink-0">
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-violet-500 hover:bg-violet-500/10 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); handleViewCommitDiffs(commit); }} title="View all file diffs in this commit"><Icon name="lucide:file-diff" class="w-3.5 h-3.5" /></button>
-															{#if !branch.isCurrent}
-																<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-emerald-500 hover:bg-emerald-500/10 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleCherryPick(commit.hash); }} title={busyReason('isMoreBusy') ?? `Cherry-pick this commit onto ${branchInfo?.current}`} disabled={!!busyReason('isMoreBusy')}><Icon name="lucide:git-fork" class="w-3.5 h-3.5" /></button>
-															{:else if i === 0}
-																{#if isOpOn('isPushing', branch.name)}
-																	<div class="flex items-center justify-center w-6 h-6 text-slate-400"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-																{:else if showHeadPush}
-																	{@const isDiverged = pushedBranchNames.has(branch.name) && (branchInfo?.ahead ?? 0) > 0 && (branchInfo?.behind ?? 0) > 0}
-																	<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handlePushFromBranchList(branch); }} title={busyReason('isPushing') ?? (isDiverged ? `Force push ${branch.name} to ${selectedRemote} (diverged: ${branchInfo?.ahead} ahead, ${branchInfo?.behind} behind)` : `Push ${branch.name} to remote`)} disabled={!!busyReason('isPushing')}><Icon name="lucide:upload" class="w-3.5 h-3.5 {isDiverged ? 'text-amber-500' : ''}" /></button>
-																{/if}
-																<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:text-amber-500 hover:bg-amber-500/10 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleUndoHeadCommit(commit, branch); }} title={busyReason('isMoreBusy') ?? `Undo this commit (keep changes staged)${pushedBranchNames.has(branch.name) && branch.ahead === 0 ? ' · force push needed after' : ''}`} disabled={!!busyReason('isMoreBusy')}><Icon name="lucide:undo-2" class="w-3.5 h-3.5" /></button>
-															{/if}
-														</div>
+														<RowActions actions={branchCommitActions(commit, i, branch)} title={commit.message} />
 															</div>
 															{#if commitExpanded}
 																<div class="ml-5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -7131,7 +7193,7 @@
 																		{#each filesState.files as file (`${commit.hash}:${file.oldPath}:${file.newPath}`)}
 																			{@const filePath = file.newPath || file.oldPath}
 																			{@const fileParts = splitPath(filePath)}
-																			<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+																			<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 																		{/each}
 																	{/if}
 																</div>
@@ -7188,6 +7250,7 @@
 							{#each remotes as remote (remote.name)}
 								{@const remoteBranches = filteredRemoteBranches.filter(b => b.name.startsWith(remote.name + '/'))}
 								{@const isActiveRemote = remote.name === selectedRemote}
+								{@const remoteRowActions = remoteActions(remote, isActiveRemote, undefined, { onSetActive: () => setActiveRemote(remote.name), onEdit: () => { editingRemote = remote.name; editRemoteName = remote.name; editRemoteUrl = remote.fetchUrl || remote.pushUrl || ''; }, onFetch: () => void handleFetchRemote(remote.name), onRemove: () => void handleRemoveRemote(remote.name) })}
 								<div>
 									{#if editingRemote === remote.name}
 										<div class="p-2.5 bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 rounded-lg space-y-2">
@@ -7199,7 +7262,8 @@
 											</div>
 										</div>
 									{:else}
-										<div class="group flex items-center gap-1.5 pl-1.5 pr-2.5 py-1.5 rounded-md border transition-colors select-none {isActiveRemote ? 'bg-violet-500/10 border-violet-500/20' : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}">
+										<!-- svelte-ignore a11y_no_static_element_interactions -->
+										<div class="group flex items-center gap-1.5 pl-1.5 pr-2.5 py-1.5 rounded-md border transition-colors select-none {isActiveRemote ? 'bg-violet-500/10 border-violet-500/20' : 'border-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}" oncontextmenu={(e) => rowContextMenu(e, remoteRowActions, remote.name)}>
 											<Icon name="lucide:server" class="w-4 h-4 shrink-0 text-slate-400" />
 											<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
 												<div class="flex min-w-0 items-center gap-2">
@@ -7208,18 +7272,7 @@
 												</div>
 												{#if remote.fetchUrl || remote.pushUrl}<span class="text-xs text-slate-500 leading-tight truncate" title={remote.fetchUrl || remote.pushUrl}>{remote.fetchUrl || remote.pushUrl}</span>{/if}
 											</div>
-											{#if isOpOn('isFetching', remote.name)}
-												<div class="flex items-center justify-center w-6 h-6 text-slate-500 shrink-0"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-											{:else}
-												<div class="flex items-center gap-1 shrink-0">
-													{#if !isActiveRemote}
-														<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); setActiveRemote(remote.name); }} title="Set as active remote"><Icon name="lucide:star" class="w-3.5 h-3.5" /></button>
-													{/if}
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); editingRemote = remote.name; editRemoteName = remote.name; editRemoteUrl = remote.fetchUrl || remote.pushUrl || ''; }} title="Edit remote"><Icon name="lucide:pencil" class="w-3.5 h-3.5" /></button>
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleFetchRemote(remote.name); }} title={busyReason('isFetching') ?? 'Fetch'} disabled={!!busyReason('isFetching')}><Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" /></button>
-													<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleRemoveRemote(remote.name); }} title={busyReason('isConfiguring') ?? 'Disconnect'} disabled={!!busyReason('isConfiguring')}><Icon name="lucide:unlink" class="w-3.5 h-3.5" /></button>
-												</div>
-											{/if}
+											<RowActions actions={remoteRowActions} title={remote.name} />
 										</div>
 									{/if}
 									{#if remoteBranches.length > 0}
@@ -7227,21 +7280,13 @@
 											{#each remoteBranches as branch (branch.name)}
 												{@const branchRelativeDate = formatRelativeTime(branch.lastCommitDate)}
 												{@const shortName = branch.name.substring(remote.name.length + 1)}
-												{@const isDeleting = getGitOpTarget(watchScope, 'isBranching')?.target === `${remote.name}/${shortName}`}
-												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors select-none">
+												<!-- svelte-ignore a11y_no_static_element_interactions -->
+												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors select-none" oncontextmenu={(e) => rowContextMenu(e, remoteBranchActions(branch, remote.name), shortName)}>
 													<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
 														<span class="text-sm text-slate-700 dark:text-slate-300 leading-tight truncate" title={branch.name}>{shortName}</span>
 														{#if branchRelativeDate}<span class="text-xs text-slate-500 leading-tight">{branchRelativeDate}</span>{/if}
 													</div>
-													{#if isDeleting}
-														<div class="flex items-center justify-center w-6 h-6 text-slate-400 shrink-0"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" /></div>
-													{:else}
-														<div class="flex items-center gap-1 shrink-0">
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); checkoutRemoteBranch(branch.name); }} title={busyReason('isBranching') ?? 'Checkout locally'} disabled={!!busyReason('isBranching')}><Icon name="lucide:arrow-right" class="w-3.5 h-3.5" /></button>
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer" onclick={(e) => { e.stopPropagation(); copyToClipboard(branch.name); }} title="Copy branch name"><Icon name="lucide:copy" class="w-3.5 h-3.5" /></button>
-															<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleDeleteRemoteBranch(remote.name, shortName); }} title={busyReason('isBranching') ?? 'Delete branch'} disabled={!!busyReason('isBranching')}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-														</div>
-													{/if}
+													<RowActions actions={remoteBranchActions(branch, remote.name)} title={shortName} />
 												</div>
 											{/each}
 										</div>
@@ -7357,7 +7402,8 @@
 							<div class="space-y-1 pb-2">
 								{#each mainTags as tag (tag.name)}
 									{@const tagRelativeDate = formatRelativeTime(tag.date)}
-									<div class="group flex items-center gap-2 px-2.5 py-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors">
+									<!-- svelte-ignore a11y_no_static_element_interactions -->
+									<div class="group flex items-center gap-2 px-2.5 py-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors" oncontextmenu={(e) => rowContextMenu(e, tagActions(tag), tag.name)}>
 										<div class="flex-1 min-w-0">
 											<p class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{tag.name}</p>
 											<div class="flex min-w-0 items-center gap-1.5">
@@ -7373,26 +7419,7 @@
 												{/if}
 											</div>
 										</div>
-										<div class="flex items-center gap-1 shrink-0">
-											<button
-												type="button"
-												class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-blue-500/10 hover:text-blue-500 transition-colors bg-transparent border-none cursor-pointer"
-												onclick={() => handlePushTag(tag.name)}
-												disabled={!!busyReason('isTagging')}
-												title={busyReason('isTagging') ?? 'Push tag to remote'}
-											>
-												<Icon name="lucide:arrow-up-from-line" class="w-3.5 h-3.5" />
-											</button>
-											<button
-												type="button"
-												class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer"
-												onclick={() => handleDeleteTag(tag.name)}
-												disabled={!!busyReason('isTagging')}
-												title={busyReason('isTagging') ?? 'Delete tag'}
-											>
-												<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
-											</button>
-										</div>
+										<RowActions actions={tagActions(tag)} title={tag.name} />
 									</div>
 								{/each}
 							</div>
@@ -7450,6 +7477,7 @@
 											role="button"
 											tabindex="0"
 											onclick={() => toggleStashExpanded(entry)}
+											oncontextmenu={(e) => rowContextMenu(e, stashActions(entry), entry.message)}
 											onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStashExpanded(entry); } }}
 										>
 											<Icon name={stashExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5 shrink-0 text-slate-400" />
@@ -7462,10 +7490,7 @@
 													{/if}
 												</p>
 											</div>
-											<div class="flex items-center gap-1 shrink-0">
-												<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-emerald-500/10 hover:text-emerald-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashPop(entry); }} title={busyReason('isStashing') ?? 'Pop — apply and remove this entry'} disabled={!!busyReason('isStashing')}><Icon name="lucide:archive-restore" class="w-3.5 h-3.5" /></button><button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-violet-500/10 hover:text-violet-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashRestore(entry, 'apply'); }} title={busyReason('isStashing') ?? 'Apply — keep this entry in the stash list'} disabled={!!busyReason('isStashing')}><Icon name="lucide:copy-plus" class="w-3.5 h-3.5" /></button>
-												<button type="button" class="flex items-center justify-center w-6 h-6 rounded-md text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed" onclick={(e) => { e.stopPropagation(); handleStashDrop(entry); }} title={busyReason('isStashing') ?? 'Drop'} disabled={!!busyReason('isStashing')}><Icon name="lucide:trash-2" class="w-3.5 h-3.5" /></button>
-											</div>
+											<RowActions actions={stashActions(entry)} title={entry.message} />
 										</div>
 										{#if stashExpanded}
 											<div class="ml-5 mt-0.5 mb-1 border-l border-slate-200 dark:border-slate-700 pl-2 space-y-0.5">
@@ -7477,7 +7502,7 @@
 													{#each sFiles.files as file (`${key}:${file.oldPath}:${file.newPath}`)}
 														{@const filePath = file.newPath || file.oldPath}
 														{@const fileParts = splitPath(filePath)}
-														<button type="button" class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewStashFileDiff(file, entry)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+														<button type="button" class="flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewStashFileDiff(file, entry)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 													{/each}
 												{/if}
 											</div>
@@ -7580,7 +7605,7 @@
 																	{#each filesState.files as file (`${commit.hash}:${file.oldPath}:${file.newPath}`)}
 																		{@const filePath = file.newPath || file.oldPath}
 																		{@const fileParts = splitPath(filePath)}
-																		<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><div class="flex items-baseline gap-1.5 min-w-0 flex-1"><span class="text-sm text-slate-600 dark:text-slate-300 truncate">{fileParts.fileName}</span>{#if fileParts.dirPath}<span class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0" dir="rtl">{fileParts.dirPath}</span>{/if}</div><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
+																		<button type="button" class="group/file flex items-center gap-2 w-full px-2 py-1.5 rounded-md text-left hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors bg-transparent border-none cursor-pointer" onclick={() => viewCommitFileDiff(file, 0, commit.hash)} title={filePath}><Icon name={getFileIcon(fileParts.fileName) as IconName} class="w-4 h-4 shrink-0" /><PathLabel path={filePath} nameClass="text-slate-600 dark:text-slate-300" /><span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span></button>
 																	{/each}
 																{/if}
 															</div>
@@ -7683,7 +7708,8 @@
 					style={isTwoColumnMode ? `width: ${leftPanelWidth}px` : undefined}
 				>
 					{@render viewTabBar()}
-					<div class="flex-1 flex flex-col min-h-0 overflow-hidden">
+					<!-- @container: row actions collapse behind ⋯ by this width, not by hover. -->
+					<div class="@container flex-1 flex flex-col min-h-0 overflow-hidden">
 						{@render changesList()}
 					</div>
 				</div>
@@ -7716,6 +7742,8 @@
 		</div>
 	{/if}
 
+
+	<GitRowMenu />
 
 	<PublishRepoModal
 		isOpen={showPublishModal}

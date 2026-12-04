@@ -785,7 +785,8 @@
 										</span>
 										{#if dirOf(file.path)}
 											<span class="min-w-0 truncate text-[11px] text-slate-400 dark:text-slate-500" dir="rtl">
-												{dirOf(file.path)}
+												<!-- LTR isolate: a bare RTL run turns `.github/x` into `github/x.` -->
+												<bdi dir="ltr">{dirOf(file.path)}</bdi>
 											</span>
 										{/if}
 									</span>
@@ -819,7 +820,7 @@
 									{fileNameOf(group.path)}
 								</span>
 								<span class="block text-[11px] text-slate-400 dark:text-slate-500 truncate" dir="rtl">
-									{dirOf(group.path)}
+									<bdi dir="ltr">{dirOf(group.path)}</bdi>
 								</span>
 							</span>
 							<span class="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">{group.entries.length}×</span>
