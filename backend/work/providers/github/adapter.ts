@@ -305,6 +305,7 @@ function toCommit(raw: GitHubCommit): CommitRef {
 	return {
 		hash: raw.sha.slice(0, 7),
 		subject: message.split('\n')[0] ?? '',
+		body: message.split('\n').slice(1).join('\n').trim(),
 		author: raw.author?.login ?? raw.commit?.author?.name ?? null,
 		date: raw.commit?.author?.date ?? '',
 		url: raw.html_url

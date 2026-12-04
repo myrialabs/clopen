@@ -163,6 +163,8 @@ export interface CommitRef {
 	author: string | null;
 	date: string;
 	url: string;
+	/** The message below the subject line, when the listing carries it. */
+	body?: string;
 }
 
 /** One commit, opened: the rest of its message and everything it touched. */

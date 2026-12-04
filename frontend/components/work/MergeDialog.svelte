@@ -94,9 +94,21 @@
 		return `${item.title} (#${item.identifier})`;
 	}
 
+	/**
+	 * What an untouched description starts as, the way GitHub seeds it: a squash
+	 * of one commit carries that commit's body, a squash of several lists them.
+	 * Before the commits have loaded it falls back to the list-free default.
+	 */
 	function seedMessage(next: MergeMethod): string {
 		if (next === 'merge') return item.title;
-		return item.body.trim();
+		if (commits.length === 1) return commitBody();
+		if (commits.length > 1) return commitList();
+		return '';
+	}
+
+	/** The single commit's message below its subject. */
+	function commitBody(): string {
+		return commits[0]?.body?.trim() ?? '';
 	}
 
 	/** Oldest first, the order the commits were made in. */
@@ -134,6 +146,8 @@
 			commits = summary.commits;
 			checks = summary.checks;
 			local = summary.local;
+			// Seeded again now the commits are known, unless already edited.
+			if (!messageEdited) message = seedMessage(method);
 		} finally {
 			isLoadingSummary = false;
 		}
@@ -325,6 +339,15 @@
 									onclick={() => useMessage(item.body.trim())}
 								>
 									PR description
+								</button>
+								<button
+									type="button"
+									class="px-2 py-0.5 text-2xs bg-transparent border border-slate-200 dark:border-slate-700 rounded text-slate-600 dark:text-slate-400 cursor-pointer hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-50 disabled:cursor-not-allowed"
+									disabled={commits.length !== 1 || !commitBody()}
+									title={commits.length === 1 ? 'Replace with the commit message body' : 'Only available when the pull request has a single commit'}
+									onclick={() => useMessage(commitBody())}
+								>
+									Commit body
 								</button>
 								<button
 									type="button"
