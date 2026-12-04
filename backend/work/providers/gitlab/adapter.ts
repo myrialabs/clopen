@@ -328,6 +328,7 @@ function toCommit(raw: GitLabCommitWire): CommitRef {
 	return {
 		hash: raw.short_id || raw.id.slice(0, 8),
 		subject: raw.title,
+		...(raw.message !== undefined && { body: raw.message.split('\n').slice(1).join('\n').trim() }),
 		author: raw.author_name,
 		date: raw.committed_date ?? raw.created_at,
 		url: raw.web_url
