@@ -16,17 +16,7 @@ import { createPtyKitServer } from '@myrialabs/ptykit/server';
 import { projectQueries } from '$backend/database/queries';
 import { isScopeOfProject, makeScopeKey, scopeProjectId } from '$shared/utils/workspace-scope';
 import { writeScopeConfig } from '$backend/git/identity';
-
-/** Terminal-friendly env, matching the previous `createCleanPtyEnv` overrides. */
-const TERMINAL_ENV = {
-	FORCE_COLOR: '1',
-	COLORTERM: 'truecolor',
-	TERM: 'xterm-256color',
-	TERM_PROGRAM: 'xterm.js',
-	CLICOLOR: '1',
-	LC_ALL: 'en_US.UTF-8',
-	LANG: 'en_US.UTF-8'
-};
+import { FILTERED_NAMES } from '$backend/utils/env';
 
 /** Singleton session engine — replaces pty-session-manager + stream-manager. */
 export const ptyKitManager = new PtyKitManager({
@@ -38,7 +28,11 @@ export const ptyKitManager = new PtyKitManager({
 	// A flood (a build, a dev server's log) is held to one frame per window;
 	// the first chunk after a pause still goes out at once, so typing is not.
 	outputCoalesceMs: 16,
-	env: { sanitize: true, inject: TERMINAL_ENV }
+	// PtyKit's sanitize knows only runtime pollution; `exclude` adds Clopen's
+	// own server variables, so a `bun run dev` typed here does not start from
+	// this server's CLOPEN_PORT. The terminal variables (TERM, COLORTERM,
+	// LANG…) are PtyKit's defaults.
+	env: { sanitize: true, exclude: [...FILTERED_NAMES] }
 });
 
 /**

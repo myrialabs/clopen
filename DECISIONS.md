@@ -82,9 +82,10 @@
 
 ### 10. bun-pty for Terminal (Interactive PTY)
 
-**Decision:** bun-pty instead of node-pty for interactive PTY sessions (terminal emulator, Claude auth flow)
+**Decision:** bun-pty instead of node-pty for interactive PTY sessions (terminal emulator, Claude/Codex sign-in), reached only through PtyKit (`@myrialabs/ptykit`) — terminals via `PtyKitManager`, one-off PTYs via its `loadBackend()`. Nothing imports bun-pty directly.
 **Rationale:** Native Bun implementation, full PTY emulation, cross-platform (Windows/macOS/Linux), maintained for Bun ecosystem.
 **Note:** Bun now has built-in PTY via `Bun.spawn({ terminal })`, but it is POSIX-only (no Windows). Since Clopen must support Windows, bun-pty remains the correct choice for interactive PTY. Bun.spawn (pipe-based) is used for non-interactive subprocesses.
+**Version:** bun-pty ≥ 0.5.0, where the env map is the child's whole environment; before, it was merged over the server's startup environment, so filtered variables (CLOPEN_PORT, NODE_ENV) still reached the shell. Pinned exact in `package.json` even though PtyKit declares it: PtyKit's range would let a global install resolve 0.6, which needs Bun 1.4.
 **Trade-offs:** Smaller community than node-pty, extra dependency.
 
 ---
@@ -254,7 +255,7 @@
 ### 30. Subprocess Spawn Strategy
 
 **Decision:** Use `Bun.spawn` for all non-interactive subprocesses, `bun-pty` for interactive PTY sessions
-**Rationale:** Third-party SDKs that use `node:child_process.spawn` resolve binaries differently than `Bun.spawn`, causing ENOENT on some devices. All Clopen-owned subprocess spawning uses `Bun.spawn` for consistent binary resolution. Interactive sessions (terminal emulator, Claude auth) use `bun-pty` for full PTY emulation including Windows support.
+**Rationale:** Third-party SDKs that use `node:child_process.spawn` resolve binaries differently than `Bun.spawn`, causing ENOENT on some devices. All Clopen-owned subprocess spawning uses `Bun.spawn` for consistent binary resolution. Interactive sessions (terminal emulator, Claude/Codex sign-in) use bun-pty through PtyKit for full PTY emulation including Windows support.
 **Trade-offs:** Must avoid relying on third-party SDK spawn functions for CLI binaries.
 
 ---

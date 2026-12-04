@@ -31,7 +31,7 @@
  * `codex login` writes to the shared `~/.codex/auth.json` — two concurrent
  * logins would clobber each other.
  *
- * Why a PTY (bun-pty) instead of Bun.spawn pipes?
+ * Why a PTY (PtyKit's backend) instead of Bun.spawn pipes?
  *   The Codex CLI suppresses its sign-in banner (URL / device-code prompt)
  *   when stdout is not a TTY — running it under a pipe yields zero output,
  *   leaving the UI stuck on "Waiting for browser sign-in…". A real PTY
@@ -40,7 +40,7 @@
  */
 
 import { t } from 'elysia';
-import { spawn } from 'bun-pty';
+import { loadBackend, type PtyProcessHandle } from '@myrialabs/ptykit/core';
 import { createRouter } from '$shared/utils/ws-server';
 import { ws } from '$backend/utils/ws';
 import { engineQueries } from '../../../database/queries';
@@ -79,7 +79,7 @@ async function disposeCodexEngines(): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface CodexLoginProcess {
-	pty: ReturnType<typeof spawn>;
+	pty: PtyProcessHandle;
 	buffer: string;
 	urlEmitted: boolean;
 	completed: boolean;
@@ -357,9 +357,10 @@ export const codexAccountsHandler = createRouter()
 			// Write auth.json into Clopen's isolated Codex home, not ~/.codex.
 			ptyEnv['CODEX_HOME'] = getCodexHomeDir();
 
-			let pty: ReturnType<typeof spawn>;
+			let pty: PtyProcessHandle;
 			try {
-				pty = spawn(codexCli.path, args, {
+				// The same PTY backend as the terminal (PtyKit picks bun-pty or node-pty).
+				pty = (await loadBackend()).spawn(codexCli.path, args, {
 					name: 'xterm-256color',
 					cols: 1000,
 					rows: 30,

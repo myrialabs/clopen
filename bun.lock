@@ -13,12 +13,12 @@
         "@modelcontextprotocol/sdk": "1.31.0",
         "@monaco-editor/loader": "1.7.0",
         "@myrialabs/chatkit": "0.0.3",
-        "@myrialabs/ptykit": "0.1.1",
+        "@myrialabs/ptykit": "0.1.3",
         "@myrialabs/tunnelkit": "0.1.2",
         "@myrialabs/zipkit": "0.0.11",
         "@sinclair/typebox": "0.34.48",
         "@xyflow/svelte": "1.6.2",
-        "bun-pty": "0.4.8",
+        "bun-pty": "0.5.2",
         "dompurify": "3.4.9",
         "elysia": "1.4.27",
         "file-type": "21.3.1",
@@ -673,7 +673,7 @@
 
     "@myrialabs/chatkit": ["@myrialabs/chatkit@0.0.3", "", { "dependencies": { "@slack/socket-mode": "^2.0.0", "@slack/web-api": "^7.0.0", "@whiskeysockets/baileys": "^6.7.0", "discord.js": "^14.0.0", "zod": "^3.23.0" }, "optionalDependencies": { "qrcode-terminal": "^0.12.0" }, "bin": { "chatkit": "dist/cli.js" } }, "sha512-QzRhVKyDtyAzeQQ8Y6qbyX9Up0zEvUSEYmDnPl3oKcz2WFISXKiff7Lw8lWKx/DqXlqWVGlsJPTHkm6LAfdoPw=="],
 
-    "@myrialabs/ptykit": ["@myrialabs/ptykit@0.1.1", "", { "dependencies": { "@xterm/addon-clipboard": "^0.2.0", "@xterm/addon-fit": "^0.11.0", "@xterm/addon-ligatures": "^0.10.0", "@xterm/addon-serialize": "^0.14.0", "@xterm/addon-unicode11": "^0.9.0", "@xterm/addon-web-links": "^0.12.0", "@xterm/headless": "^6.0.0", "@xterm/xterm": "^6.0.0" }, "optionalDependencies": { "bun-pty": "^0.4.10", "node-pty": "^1.1.0", "ws": "^8.21.0" }, "peerDependencies": { "svelte": "^5.0.0" }, "optionalPeers": ["svelte"] }, "sha512-49qOjycA63QOgBkTLm+tknBWTJ+neRm/tMpoEl1jy5iX6mqlfVwArt4SN0oinvUSES3KaR0VuWpOrA06YURG4g=="],
+    "@myrialabs/ptykit": ["@myrialabs/ptykit@0.1.3", "", { "dependencies": { "@xterm/addon-clipboard": "^0.2.0", "@xterm/addon-fit": "^0.11.0", "@xterm/addon-ligatures": "^0.10.0", "@xterm/addon-serialize": "^0.14.0", "@xterm/addon-unicode11": "^0.9.0", "@xterm/addon-web-links": "^0.12.0", "@xterm/headless": "^6.0.0", "@xterm/xterm": "^6.0.0" }, "optionalDependencies": { "bun-pty": ">=0.5.0 <0.7.0", "node-pty": "^1.1.0", "ws": "^8.21.0" }, "peerDependencies": { "svelte": "^5.0.0" }, "optionalPeers": ["svelte"] }, "sha512-+L4FmMs/fZOTsuooFveKnMOwIhF7FBihrburUXK+AmvIgEEkYznX3P6CxycBtpYTYKUTB9AnXE9uLcovABsMfg=="],
 
     "@myrialabs/tunnelkit": ["@myrialabs/tunnelkit@0.1.2", "", { "bin": { "tunnelkit": "dist/cli.js" } }, "sha512-GijlgEX5uX7ZGEjZvt0HQ9alGyWP58wz1RgWNtqz/e5mpAW6zX3ltp8+jynNlykJ23KajiHNYfPZLY2aaxlwHA=="],
 
@@ -1181,7 +1181,7 @@
 
     "buildcheck": ["buildcheck@0.0.7", "", {}, "sha512-lHblz4ahamxpTmnsk+MNTRWsjYKv965MwOrSJyeD588rR3Jcu7swE+0wN5F+PbL5cjgu/9ObkhfzEPuofEMwLA=="],
 
-    "bun-pty": ["bun-pty@0.4.8", "", {}, "sha512-rO70Mrbr13+jxHHHu2YBkk2pNqrJE5cJn29WE++PUr+GFA0hq/VgtQPZANJ8dJo6d7XImvBk37Innt8GM7O28w=="],
+    "bun-pty": ["bun-pty@0.5.2", "", {}, "sha512-3CbZE6qgNevRf5HkbTsxudwxWyJqGgqfwXsKy3fmOD8/wirEfmOmVADdMhHihU3k7hFaG+tktpKSUdQBfU4ZWA=="],
 
     "bun-types": ["bun-types@1.3.10", "", { "dependencies": { "@types/node": "*" } }, "sha512-tcpfCCl6XWo6nCVnpcVrxQ+9AYN1iqMIzgrSKYMB/fjLtV2eyAVEg7AxQJuCq/26R6HpKWykQXuSOq/21RYcbg=="],
 
@@ -2542,8 +2542,6 @@
     "@modelcontextprotocol/sdk/ajv": ["ajv@8.18.0", "", { "dependencies": { "fast-deep-equal": "^3.1.3", "fast-uri": "^3.0.1", "json-schema-traverse": "^1.0.0", "require-from-string": "^2.0.2" } }, "sha512-PlXPeEWMXMZ7sPYOHqmDyCJzcfNrUr3fGNKtezX14ykXOEIvyK81d+qydx89KY5O71FKMPaQ2vBfBFI5NHR63A=="],
 
     "@myrialabs/chatkit/zod": ["zod@3.25.76", "", {}, "sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ=="],
-
-    "@myrialabs/ptykit/bun-pty": ["bun-pty@0.4.10", "", {}, "sha512-7WFtCw9MwG9gMMvkX+pwUOavNbgmfL+masMWmO9d/HdFCz8VdR+5G4Q3UCLhy2OJ/ImbWuJ1FHFmm0KdgW102w=="],
 
     "@opentelemetry/api-logs/@opentelemetry/api": ["@opentelemetry/api@1.9.0", "", {}, "sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg=="],
 

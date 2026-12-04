@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { buildPtyEnv } from '@myrialabs/ptykit/core';
 
-import { getCleanSpawnEnv, isTestRun, SERVER_ENV, TEST_DATA_DIR } from './env';
+import { FILTERED_NAMES, getCleanSpawnEnv, isTestRun, SERVER_ENV, TEST_DATA_DIR } from './env';
 
 const touched = new Map<string, string | undefined>();
 
@@ -33,6 +34,15 @@ describe('getCleanSpawnEnv', () => {
 		expect(env.CLOPEN_LAUNCHER_FINGERPRINT).toBeUndefined();
 		expect(env.CLOPEN_LAUNCHER_PID).toBeUndefined();
 		expect(env.CLOPEN_LAUNCHER_GENERATION).toBeUndefined();
+	});
+
+	test('a terminal drops the same variables through PtyKit', () => {
+		setEnv('CLOPEN_PORT', '9141');
+		setEnv('NODE_ENV', 'production');
+
+		const env = buildPtyEnv({ sanitize: true, exclude: [...FILTERED_NAMES] }, { cols: 80, rows: 24 });
+		expect(env.CLOPEN_PORT).toBeUndefined();
+		expect(env.NODE_ENV).toBeUndefined();
 	});
 
 	test('drops runtime pollution', () => {

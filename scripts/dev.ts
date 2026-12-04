@@ -29,7 +29,7 @@ if (port !== desired) {
 	console.log(`⚠️ Port ${desired} in use, using ${port}`);
 }
 
-console.log(`Clopen (dev): http://localhost:${port}`);
+console.log(`Clopen (dev): http://localhost:${port} (backend ${port + DEV_BACKEND_OFFSET})`);
 console.log();
 
 const portEnv = {

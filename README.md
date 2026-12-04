@@ -187,7 +187,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [DECISIONS.md](DECISIO
 | Backend | Elysia + WebSocket |
 | Styling | Tailwind CSS v4 |
 | Database | SQLite with migrations |
-| Terminal | bun-pty |
+| Terminal | PtyKit (bun-pty) |
 | AI Engines | Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, Cursor |
 | DB Client | Postgres, MySQL, SQLite, MongoDB, Redis (+ SSH tunnel) |
 
