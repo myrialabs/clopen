@@ -21,8 +21,10 @@ import { join } from 'node:path';
 
 export interface RuntimeInfo {
 	pid: number;
-	/** The launcher supervising it, when there is one. */
+	/** The process supervising it, when there is one (the core under `clopen`). */
 	supervisorPid: number | null;
+	/** The `clopen` launcher above that (launcher-protocol.ts): what to stop to stop all of it. */
+	launcherPid?: number | null;
 	port: number;
 	/** The address it was asked to listen on (`localhost`, `0.0.0.0`, `::`…). */
 	host: string;

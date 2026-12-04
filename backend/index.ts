@@ -34,12 +34,13 @@ import { runGitHelper } from './git/identity/cli';
 
 import { Elysia } from 'elysia';
 import { FATAL_EXIT_CODE, RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
+import { RELAUNCH_EXIT_CODE, RELOAD_EXIT_CODE } from '$shared/utils/launcher-protocol';
 import { clearRuntimeInfo, findRunningServer, updateRuntimeInfo, writeRuntimeInfo } from '$shared/utils/runtime-info';
 import { detectInstallMethod } from './update/install-method';
 import { runningAsService } from './deploy/service';
 import { LAUNCHER_FINGERPRINT_ENV } from '$shared/utils/launcher-fingerprint';
 import { restartOntoInstalled } from './ws/system/operations';
-import { supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
+import { launcherPid, restartOwner, supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
 import { onRestartRequested } from './update/restart';
 import { clearRestartIntent } from '$shared/utils/restart-intent';
 import { collectDescendants, signalAll } from '$shared/utils/process-tree';
@@ -425,13 +426,14 @@ async function startServer() {
 	// Start listening after database is ready
 	const onListening = () => {
 		// Back on the port a restart from the UI asked for; that restart is done.
-		clearRestartIntent(SERVER_ENV.DATA_DIR, supervisorPid());
+		clearRestartIntent(SERVER_ENV.DATA_DIR, restartOwner());
 		// What `clopen status`/`open`/`update`, the launcher and a second
 		// instance read to find this one (shared/utils/runtime-info.ts).
 		try {
 			writeRuntimeInfo(SERVER_ENV.DATA_DIR, {
 				pid: process.pid,
 				supervisorPid: supervisorPid() || null,
+				launcherPid: launcherPid() || null,
 				port: PORT,
 				host: HOST,
 				version: RUNNING_VERSION,
@@ -535,7 +537,7 @@ function startHeartbeat(): void {
 	heartbeat.unref?.();
 }
 
-// Supervised (bin/clopen.ts, scripts/dev.ts): if the supervisor disappears
+// Supervised (bin/serve.ts, scripts/dev.ts): if the supervisor disappears
 // without stopping us, stop anyway rather than keep the port unowned. Read
 // before startServer spawns anything that would inherit the variable.
 watchSupervisor(() => {
@@ -592,7 +594,7 @@ async function gracefulShutdown(exitCode = 0) {
 		// quick tunnel keeps its URL that way. On a real stop cloudflared drains
 		// before it exits; wait for it so nothing is left serving this server's
 		// public URL.
-		if (exitCode === RESTART_EXIT_CODE) tunnelKit.detachAll();
+		if (exitCode === RESTART_EXIT_CODE || exitCode === RELOAD_EXIT_CODE || exitCode === RELAUNCH_EXIT_CODE) tunnelKit.detachAll();
 		else await tunnelKit.stopAll();
 		// Dispose rate limiter timer
 		authRateLimiter.dispose();
@@ -639,8 +641,8 @@ process.on('SIGINT', () => void gracefulShutdown());
 process.on('SIGTERM', () => void gracefulShutdown());
 
 // Restart from the UI (backend/update/restart.ts): the same clean shutdown,
-// ending in the exit code that tells the supervisor to start us again.
-onRestartRequested(() => void gracefulShutdown(RESTART_EXIT_CODE));
+// ending in the exit code that says what to start again.
+onRestartRequested((exitCode) => void gracefulShutdown(exitCode));
 
 // SIGUSR2: `clopen update` installed a new version and asks this server to
 // move onto it — the same restart as Restart now in the UI, tabs included.

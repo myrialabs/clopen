@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { btmDisallowed, launchdPlist, startupApprovedDisabled, systemdUnit, windowsScriptArguments, windowsServiceScript } from './service';
+import { LAUNCHD_RESTARTS_ON_FAILURE, btmDisallowed, launchdPlist, startupApprovedDisabled, systemdRestartsMain, systemdUnit, windowsScriptArguments, windowsServiceScript } from './service';
 import { FATAL_EXIT_CODE } from '$shared/utils/supervisor-protocol';
 
 const account = { name: 'clopen', home: '/home/clopen', uid: 1001 };
@@ -31,11 +31,40 @@ describe('the systemd unit', () => {
 	});
 });
 
+describe('whether systemd starts the launcher again after it exits', () => {
+	const show = (lines: string[]) => `${lines.join('\n')}\n`;
+
+	test('yes, for the main process of a unit that restarts on failure', () => {
+		expect(systemdRestartsMain(show(['MainPID=4242', 'Restart=on-failure', `RestartPreventExitStatus=${FATAL_EXIT_CODE}`]), 4242, 77)).toBe(true);
+		expect(systemdRestartsMain(show(['MainPID=4242', 'Restart=always', 'RestartPreventExitStatus=']), 4242, 77)).toBe(true);
+	});
+
+	test('no, when the launcher is not the main process — a terminal under a desktop unit', () => {
+		expect(systemdRestartsMain(show(['MainPID=0', 'Restart=on-failure', 'RestartPreventExitStatus=']), 4242, 77)).toBe(false);
+		expect(systemdRestartsMain(show(['MainPID=1717', 'Restart=on-failure', 'RestartPreventExitStatus=']), 4242, 77)).toBe(false);
+	});
+
+	test('no, when the unit does not restart, or not on that code', () => {
+		expect(systemdRestartsMain(show(['MainPID=4242', 'Restart=no', 'RestartPreventExitStatus=']), 4242, 77)).toBe(false);
+		expect(systemdRestartsMain(show(['MainPID=4242', 'Restart=on-abnormal', 'RestartPreventExitStatus=']), 4242, 77)).toBe(false);
+		expect(systemdRestartsMain(show(['MainPID=4242', 'Restart=on-failure', 'RestartPreventExitStatus=77 78']), 4242, 77)).toBe(false);
+	});
+
+	test('the unit Clopen writes is one it restarts', () => {
+		// The unit's own words, as systemctl show reports them for it.
+		const unit = systemdUnit(account, {}, true);
+		const value = (key: string) => unit.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1] ?? '';
+		expect(systemdRestartsMain(show(['MainPID=4242', `Restart=${value('Restart')}`, `RestartPreventExitStatus=${value('RestartPreventExitStatus')}`]), 4242, 77)).toBe(true);
+	});
+});
+
 describe('the launchd agent', () => {
 	test('escapes what XML would misread', () => {
 		const plist = launchdPlist({ ...account, home: '/Users/a&b' }, {});
 		expect(plist).toContain('<string>/Users/a&amp;b</string>');
 		expect(plist).toContain('<key>SuccessfulExit</key>');
+		// What tells a restart onto an update that launchd will start Clopen again.
+		expect(plist).toMatch(LAUNCHD_RESTARTS_ON_FAILURE);
 	});
 });
 

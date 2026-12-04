@@ -1,19 +1,20 @@
 /**
  * A fingerprint of the code the `clopen` launcher keeps running.
  *
- * The launcher (bin/clopen.ts) is the process in the user's terminal: it
- * holds the supervisor, forwards Ctrl+C and owns the terminal. Restarting the
- * server from the UI swaps everything below it, but the launcher itself keeps
- * running the code it started with. So an update that changes the launcher
- * still needs the user to restart `clopen` by hand — and this is how Clopen
- * tells: the launcher's fingerprint when it started, against the fingerprint
- * of what is on disk now (or of the version about to be installed).
+ * The launcher (bin/clopen.ts) is the process in the user's terminal: it owns
+ * the terminal, forwards Ctrl+C, and starts a fresh core whenever the server
+ * restarts onto an update (launcher-protocol.ts). Everything below it is read
+ * from disk again then, but the launcher itself keeps running the code it
+ * started with. So an update that changes the launcher still needs the user to
+ * restart `clopen` by hand — and this is how Clopen tells: the launcher's
+ * fingerprint when it started, against the fingerprint of what is on disk now
+ * (or of the version about to be installed).
  *
  * The files are found, not listed: the static imports of bin/clopen.ts are
  * followed through every project file they reach, so a new import is covered
  * without anyone remembering to add it. Dynamic imports are left out on
- * purpose — they load per command (`clopen update`, the git helper) in a
- * process that starts fresh each time, not in the long-running launcher.
+ * purpose — the commands (bin/cli.ts) run once, before the launcher settles
+ * into its loop, or per command in a process that starts fresh each time.
  *
  * The launcher may only import builtins and project files: a dependency from
  * node_modules would change on update without changing the fingerprint, so
