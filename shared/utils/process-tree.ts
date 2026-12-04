@@ -97,3 +97,22 @@ export function parentForwardsSignals(): boolean {
 		return false;
 	}
 }
+
+/**
+ * In a child: run `onGone` once `parentPid`, the process that started it, is
+ * gone. Checked every `pollMs` two ways, because neither works everywhere: on
+ * POSIX the child is re-parented the moment its parent dies, even while the
+ * dead parent lingers unreaped and still answers to its pid; Windows never
+ * re-parents, but the pid stops existing.
+ */
+export function watchParent(parentPid: number, onGone: () => void, pollMs = 1000): void {
+	// Only where this process reports that parent to begin with: a platform
+	// that reports something else would otherwise read as the parent gone.
+	const parentVisible = process.ppid === parentPid;
+	const timer = setInterval(() => {
+		if ((!parentVisible || process.ppid === parentPid) && isAlive(parentPid)) return;
+		clearInterval(timer);
+		onGone();
+	}, pollMs);
+	timer.unref?.();
+}

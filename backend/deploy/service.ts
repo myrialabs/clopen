@@ -121,6 +121,52 @@ export function runningAsService(): boolean {
 	return Boolean(process.env.INVOCATION_ID) || process.env.XPC_SERVICE_NAME === LAUNCHD_LABEL || process.env[SERVICE_ENV] === '1';
 }
 
+/**
+ * Whether `systemctl show -p MainPID -p Restart -p RestartPreventExitStatus`
+ * says `pid` is the unit's main process and an exit with `code` is followed
+ * by a restart.
+ */
+export function systemdRestartsMain(show: string, pid: number, code: number): boolean {
+	const value = (key: string) => show.match(new RegExp(`^${key}=(.*)$`, 'm'))?.[1].trim() ?? '';
+	if (Number(value('MainPID')) !== pid) return false;
+	if (!['on-failure', 'always'].includes(value('Restart'))) return false;
+	return !value('RestartPreventExitStatus').split(/\s+/).includes(String(code));
+}
+
+/** A plist that has launchd start the job again after any exit but 0 (launchdPlist writes it). */
+export const LAUNCHD_RESTARTS_ON_FAILURE = /<key>SuccessfulExit<\/key>\s*<false\/>/;
+
+/**
+ * Whether `launcherPid` is the main process of Clopen's own service, set up to
+ * be started again when it exits with `code` — so exiting is a restart.
+ * Asked of the manager itself rather than read from the environment:
+ * INVOCATION_ID is also set in a terminal that a desktop session started as a
+ * systemd unit, and an exit nothing follows would leave Clopen stopped. The
+ * Windows startup entry starts Clopen once, at sign-in, and never again.
+ */
+export function serviceRestartsLauncher(launcherPid: number, code: number): boolean {
+	if (!(launcherPid > 0)) return false;
+	const manager = serviceManager();
+	if (manager === 'systemd') {
+		return [[], ['--user']].some((scope) => {
+			const show = run(['systemctl', ...scope, 'show', NAME, '-p', 'MainPID', '-p', 'Restart', '-p', 'RestartPreventExitStatus']);
+			return show.ok && systemdRestartsMain(show.out, launcherPid, code);
+		});
+	}
+	if (manager === 'launchd') {
+		let plist = '';
+		try {
+			plist = readFileSync(plistPath(), 'utf-8');
+		} catch {
+			return false;
+		}
+		if (!LAUNCHD_RESTARTS_ON_FAILURE.test(plist)) return false;
+		const printed = run(['launchctl', 'print', `gui/${process.getuid?.() ?? 0}/${LAUNCHD_LABEL}`]);
+		return printed.ok && new RegExp(`^\\s*pid = ${launcherPid}$`, 'm').test(printed.out);
+	}
+	return false;
+}
+
 export function serviceState(): ServiceState {
 	const manager = serviceManager();
 	const none: ServiceState = { manager, installed: false, running: false, file: null, system: false, enabled: false, lingering: null };
@@ -397,17 +443,18 @@ function windowsServiceDataDir(): string {
 }
 
 /** The Clopen the startup entry started, when it is running. */
-function windowsServiceRunning(): { pid: number; supervisorPid: number | null } | null {
+function windowsServiceRunning(): { root: number } | null {
 	const info = readRuntimeInfo(windowsServiceDataDir());
 	if (!info?.service) return null;
-	if (!pidExists(info.supervisorPid ?? info.pid)) return null;
-	return info;
+	// The process at the top: the launcher, or the supervisor under an older one.
+	const root = info.launcherPid ?? info.supervisorPid ?? info.pid;
+	return pidExists(root) ? { root } : null;
 }
 
 /** Stop the Clopen the startup entry started: its launcher and everything under it. */
 function stopWindowsService(): void {
 	const running = windowsServiceRunning();
-	if (running) run(['taskkill', '/F', '/T', '/PID', String(running.supervisorPid ?? running.pid)]);
+	if (running) run(['taskkill', '/F', '/T', '/PID', String(running.root)]);
 }
 
 function mustRun(cmd: string[], what: string): void {

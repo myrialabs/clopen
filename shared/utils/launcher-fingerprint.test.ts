@@ -46,16 +46,16 @@ describe('launcherClosure', () => {
 		expect(launcherPackageImports(join(import.meta.dir, '../..'))).toEqual([]);
 	});
 
-	test("in this repository it is the launcher and its supervisor, not the git helper", () => {
-		const closure = launcherClosure(join(import.meta.dir, '../..'));
-		expect(closure).toContain('bin/clopen.ts');
-		expect(closure).toContain('shared/utils/process-supervisor.ts');
-		expect(closure).not.toContain('backend/git/identity/cli.ts');
-		// The server's half of supervision lives apart, so server-only changes
-		// do not read as launcher changes.
-		expect(closure).not.toContain('shared/utils/supervised-child.ts');
-		expect(closure).toContain('shared/utils/supervisor-protocol.ts');
-		expect(closure.every(file => !file.startsWith('backend/'))).toBe(true);
+	test('in this repository it is the launcher shim and its protocol, nothing more', () => {
+		// Every file here costs every user a manual restart when a release
+		// changes it. The commands (bin/cli.ts), the core (bin/serve.ts) and the
+		// supervisor are loaded fresh on each restart and must stay out — adding
+		// a static import to the launcher should be a decision, made here.
+		expect(launcherClosure(join(import.meta.dir, '../..'))).toEqual([
+			'bin/clopen.ts',
+			'shared/utils/launcher-protocol.ts',
+			'shared/utils/launcher-shim.ts'
+		]);
 	});
 });
 

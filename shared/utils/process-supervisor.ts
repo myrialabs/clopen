@@ -1,7 +1,7 @@
 /**
  * Keep a long-running child process (the Clopen server, the dev frontend) up.
  *
- * Shared by the production launcher (bin/clopen.ts) and the dev runner
+ * Shared by the production core (bin/serve.ts) and the dev runner
  * (scripts/dev.ts) so both stop and recover the same way:
  *
  * - **Its own process group** (POSIX). A signal aimed at one process group —
@@ -29,9 +29,12 @@
  *   FATAL_EXIT_CODE (its port is taken, the data is from a newer Clopen…) has
  *   printed why; the supervisor exits with that code instead of retrying.
  * - **Restarted on request, too.** A child that exits with RESTART_EXIT_CODE
- *   asked to be replaced — the server does this after an update so the new
- *   code takes over without anyone touching the terminal. It comes back at
- *   once, is not diagnosed, and does not count towards the crash budget.
+ *   asked to be replaced. It comes back at once, is not diagnosed, and does
+ *   not count towards the crash budget.
+ * - **Handed off.** A child that exits with one of `handOff` asked for more
+ *   than a new copy of itself — the server's RELOAD_EXIT_CODE asks for a new
+ *   supervisor too (launcher-protocol.ts). Supervision ends with that code,
+ *   for the caller to act on.
  * - **Diagnosed.** Each unrequested exit is logged with its code or signal and
  *   the processes started shortly before it (pid, ppid, pgid, command), to the
  *   console and to `reportFile`, so the next occurrence leaves a trail. The OS
@@ -59,6 +62,8 @@ export interface SupervisedProcessOptions {
 	log?: (line: string) => void;
 	/** Append-only file for unrequested-exit diagnostics. */
 	reportFile?: string;
+	/** Exit codes that end supervision with that code instead of a restart (see the module comment). */
+	handOff?: number[];
 	/** Defaults: 5 restarts per 60 s, 15 s to stop, 1 s first restart delay. */
 	maxRestarts?: number;
 	restartWindowMs?: number;
@@ -126,6 +131,11 @@ export function supervise(options: SupervisedProcessOptions): Supervisor {
 			if (code === RESTART_EXIT_CODE && !signal) {
 				log(`[${options.name}] restarting on request…`);
 				spawnChild();
+				return;
+			}
+
+			if (code !== null && !signal && options.handOff?.includes(code)) {
+				resolveDone(code);
 				return;
 			}
 

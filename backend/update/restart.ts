@@ -2,18 +2,23 @@
  * Restarting the server from the UI, so an update finishes without the user
  * going back to the terminal where they ran `clopen`.
  *
- * It works because the server runs under the launcher's supervisor: the server
- * exits with RESTART_EXIT_CODE, the supervisor starts it again from the files
- * on disk — the new version — and every open tab reloads once it sees the new
- * version (frontend/stores/ui/update.svelte.ts). It is offered only when that
- * is actually what will happen:
+ * It works because the server runs under `clopen`: the server exits with
+ * RELOAD_EXIT_CODE, the launcher starts a fresh core from the files on disk —
+ * the new version — and the core a fresh server (launcher-protocol.ts). Every
+ * open tab reloads once it sees the new version
+ * (frontend/stores/ui/update.svelte.ts). Under a launcher from before there
+ * was a core, the server exits with RESTART_EXIT_CODE and only it is replaced.
+ * It is offered only when that is actually what will happen:
  *
  * - `unsupervised`: nothing would start the server again (`bun run dev`, a
  *   custom setup).
  * - `launcher-unknown`: the launcher did not say what it runs, so whether the
  *   update changed it cannot be told.
- * - `launcher-changed`: the update changes the launcher itself, which only a
- *   manual restart of `clopen` replaces (shared/utils/launcher-fingerprint.ts).
+ * - `launcher-changed`: the update changes the launcher itself — the one
+ *   process that is never read again (shared/utils/launcher-fingerprint.ts).
+ *   Rare, since nearly everything lives below it. Run by Clopen's own systemd
+ *   or launchd service, the launcher exits too (RELAUNCH_EXIT_CODE) and the
+ *   service starts it again; anywhere else `clopen` has to be restarted by hand.
  * - `bun-outdated`: the new version needs a newer Bun than the one running;
  *   restarting would only crash-loop until the supervisor gives up.
  *
@@ -29,7 +34,10 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isSupervised, supervisorPid } from '$shared/utils/supervised-child';
+import { isSupervised, launcherPid, restartOwner } from '$shared/utils/supervised-child';
+import { RESTART_EXIT_CODE } from '$shared/utils/supervisor-protocol';
+import { RELAUNCH_EXIT_CODE, RELOAD_EXIT_CODE } from '$shared/utils/launcher-protocol';
+import { serviceRestartsLauncher } from '$backend/deploy/service';
 import { LAUNCHER_FINGERPRINT_ENV, computeLauncherFingerprint } from '$shared/utils/launcher-fingerprint';
 import { writeRestartIntent } from '$shared/utils/restart-intent';
 import { SERVER_ENV } from '$backend/utils/env';
@@ -75,14 +83,21 @@ function installedLauncherFingerprint(): string | null {
  * dialog can offer "Update & restart" in one go).
  */
 export async function getRestartReadiness(target: 'installed' | 'latest'): Promise<RestartReadiness> {
+	return (await planRestart(target)).readiness;
+}
+
+/** The readiness, and when it is available, the exit code that brings up `target`. */
+async function planRestart(target: 'installed' | 'latest'): Promise<{ readiness: RestartReadiness; exitCode: number }> {
 	const base = {
 		runningBun: Bun.version,
 		activeChats: streamManager.getActiveStreams().length,
 		activeTerminals: countLiveSessions()
 	};
-	const blocked = (blocker: RestartBlocker, extra: Partial<RestartReadiness> = {}): RestartReadiness => ({
-		...base, available: false, blocker, ...extra
+	const blocked = (blocker: RestartBlocker, extra: Partial<RestartReadiness> = {}) => ({
+		readiness: { ...base, available: false, blocker, ...extra },
+		exitCode: 0
 	});
+	const available = (exitCode: number) => ({ readiness: { ...base, available: true }, exitCode });
 
 	const manifest = target === 'installed' ? readInstalledManifest() : await fetchLatestManifest();
 
@@ -101,9 +116,14 @@ export async function getRestartReadiness(target: 'installed' | 'latest'): Promi
 		? installedLauncherFingerprint()
 		: manifest.clopenLauncherFingerprint ?? null;
 	if (!targetLauncher) return blocked('launcher-unknown');
-	if (targetLauncher !== runningLauncher) return blocked('launcher-changed');
+	if (targetLauncher !== runningLauncher) {
+		return serviceRestartsLauncher(launcherPid(), RELAUNCH_EXIT_CODE)
+			? available(RELAUNCH_EXIT_CODE)
+			: blocked('launcher-changed');
+	}
 
-	return { ...base, available: true };
+	// Under a launcher from before the core, there is only a supervisor to restart the server.
+	return available(launcherPid() ? RELOAD_EXIT_CODE : RESTART_EXIT_CODE);
 }
 
 let installing = false;
@@ -117,19 +137,25 @@ export function isInstalling(): boolean {
 	return installing;
 }
 
-let restartHandler: (() => void) | null = null;
+let restartHandler: ((exitCode: number) => void) | null = null;
 
-/** Registered by backend/index.ts: shut down cleanly, exiting with RESTART_EXIT_CODE. */
-export function onRestartRequested(handler: () => void): void {
+/** Registered by backend/index.ts: shut down cleanly, exiting with the code given. */
+export function onRestartRequested(handler: (exitCode: number) => void): void {
 	restartHandler = handler;
 }
 
 /**
- * Leave the port for the successor and go. Deferred a moment so the reply to
- * the request that asked for this still reaches the browser.
+ * Restart onto what is installed on disk: leave the port for the successor and
+ * go. Deferred a moment so the reply to the request that asked for this still
+ * reaches the browser. Throws, before anything happens, when it can't.
  */
-export function requestRestart(): void {
+export async function requestRestart(): Promise<void> {
 	if (!restartHandler) throw new Error('Restart is not available in this process');
-	writeRestartIntent(SERVER_ENV.DATA_DIR, SERVER_ENV.PORT, supervisorPid());
-	setTimeout(restartHandler, 250);
+	const handler = restartHandler;
+	const { readiness, exitCode } = await planRestart('installed');
+	if (!readiness.available) throw new Error(`Restart is not available here (${readiness.blocker})`);
+	// A relaunch comes back under a new launcher, which no intent can name;
+	// it comes back on the port the service is configured with.
+	if (exitCode !== RELAUNCH_EXIT_CODE) writeRestartIntent(SERVER_ENV.DATA_DIR, SERVER_ENV.PORT, restartOwner());
+	setTimeout(() => handler(exitCode), 250);
 }

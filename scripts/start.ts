@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { findAvailablePort, isPortInUse, waitForPortFree } from '../backend/utils/port-utils';
 import { readRestartIntent } from '../shared/utils/restart-intent';
 import { findRunningServer } from '../shared/utils/runtime-info';
-import { FATAL_EXIT_CODE, SUPERVISOR_PID_ENV } from '../shared/utils/supervisor-protocol';
+import { restartOwnerFromEnv } from '../shared/utils/supervised-child';
+import { FATAL_EXIT_CODE } from '../shared/utils/supervisor-protocol';
 
 // The server this script starts is `Bun.main` for every git it runs, so git's
 // credential/askpass helpers come back through here (see backend/index.ts).
@@ -40,7 +41,7 @@ const desiredPort = explicitPort ? parseInt(process.env.CLOPEN_PORT!) : 9141;
 // is resolved here, not through backend/utils/env.ts, which reads NODE_ENV at
 // import time — before it is set below.
 const dataDir = process.env.CLOPEN_DATA_DIR?.trim() || join(homedir(), '.clopen');
-const intent = readRestartIntent(dataDir, Number(process.env[SUPERVISOR_PID_ENV]));
+const intent = readRestartIntent(dataDir, restartOwnerFromEnv());
 
 // One Clopen per data directory: a second would run every scheduler and chat
 // bot twice and write the same database. Say where the first one is.

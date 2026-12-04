@@ -21,10 +21,10 @@ const root = join(import.meta.dir, '..');
 const path = join(root, 'package.json');
 const pkg = JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>;
 
-// A closure without the supervisor means the import walk broke (a moved file,
-// a resolver change) and the fingerprint would describe the wrong code.
+// A closure without the shim means the import walk broke (a moved file, a
+// resolver change) and the fingerprint would describe the wrong code.
 const closure = launcherClosure(root);
-for (const required of [LAUNCHER_ENTRY, 'shared/utils/process-supervisor.ts']) {
+for (const required of [LAUNCHER_ENTRY, 'shared/utils/launcher-shim.ts']) {
 	if (!closure.includes(required)) {
 		console.error(`Launcher fingerprint: ${required} is missing from the closure (${closure.join(', ')})`);
 		process.exit(1);

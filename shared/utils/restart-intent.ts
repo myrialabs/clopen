@@ -8,8 +8,10 @@
  * the successor would come up somewhere the tab is not looking. The intent
  * says which port to come back on; start.ts waits for it instead of moving.
  *
- * It names the supervisor that will start the successor, and only that
- * supervisor's child honours it. Anything else starting in the same data
+ * It names who will start the successor — the `clopen` launcher, which stays
+ * while the core below it is replaced, or the supervisor where there is no
+ * launcher (supervised-child.ts restartOwner) — and only a server started
+ * under that one honours it. Anything else starting in the same data
  * directory — a `clopen --port 9300` typed right after, a second instance —
  * must not be pulled onto another server's port.
  */
@@ -19,7 +21,7 @@ import { join } from 'node:path';
 
 export interface RestartIntent {
 	port: number;
-	/** The supervisor whose next child this is for. */
+	/** The launcher (or supervisor) whose next server this is for. */
 	supervisorPid: number;
 	/** When it was written (ms epoch) — a stale note from a crash is ignored. */
 	at: number;

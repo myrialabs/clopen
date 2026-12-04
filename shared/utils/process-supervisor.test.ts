@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { elapsedSeconds, supervise } from './process-supervisor';
 import { FATAL_EXIT_CODE, RESTART_EXIT_CODE } from './supervisor-protocol';
+import { RELOAD_EXIT_CODE } from './launcher-protocol';
 
 const posix = process.platform !== 'win32';
 const dir = mkdtempSync(join(tmpdir(), 'clopen-supervisor-'));
@@ -189,6 +190,24 @@ describe.if(posix)('supervise', () => {
 		const reportFile = join(dir, 'fatal-report.log');
 		const s = supervise({ name: 'server', cmd: ['sh', '-c', `echo x >> ${counter}; exit ${FATAL_EXIT_CODE}`], log: () => {}, reportFile, restartDelayMs: 10 });
 		expect(await s.done).toBe(FATAL_EXIT_CODE);
+		expect(readFileSync(counter, 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
+		expect(existsSync(reportFile)).toBe(false);
+	});
+
+	test('hands a reload up instead of restarting the child itself', async () => {
+		const counter = join(dir, 'handoff-count');
+		writeFileSync(counter, '');
+		const reportFile = join(dir, 'handoff-report.log');
+		const s = supervise({
+			name: 'server',
+			cmd: ['sh', '-c', `echo x >> ${counter}; exit ${RELOAD_EXIT_CODE}`],
+			handOff: [RELOAD_EXIT_CODE],
+			log: () => {},
+			reportFile,
+			restartDelayMs: 10
+		});
+		expect(await s.done).toBe(RELOAD_EXIT_CODE);
+		await sleep(100);
 		expect(readFileSync(counter, 'utf8').split('\n').filter(Boolean)).toHaveLength(1);
 		expect(existsSync(reportFile)).toBe(false);
 	});

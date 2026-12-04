@@ -120,14 +120,10 @@ async function installLatest(): Promise<{ success: boolean; output: string; newV
 export async function restartOntoInstalled(): Promise<void> {
 	// Exiting mid-install would leave a half-written package to start from.
 	if (isInstalling()) throw new Error('An update is being installed; restart once it has finished');
-	const readiness = await getRestartReadiness('installed');
-	if (!readiness.available) {
-		throw new Error(`Restart is not available here (${readiness.blocker})`);
-	}
 	debug.log('server', 'Restarting onto the installed version...');
 	// Scheduled first: it throws if this process cannot restart, and then
 	// no tab may be told to wait for a restart that is not coming.
-	requestRestart();
+	await requestRestart();
 	ws.emit.global('system:restarting', { toVersion: readVersionFromDisk() });
 }
 
