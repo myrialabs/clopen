@@ -15,6 +15,7 @@
 
 import { join } from 'path';
 import { homedir } from 'os';
+import { DEFAULT_DEV_PORT, DEV_BACKEND_OFFSET } from '$shared/constants/ports';
 
 // ── Server configuration (read once at import time) ─────────────────
 const isDev = process.env.NODE_ENV !== 'production';
@@ -66,16 +67,18 @@ function resolveDataDir(): string {
 	return join(homedir(), '.clopen');
 }
 
+const publicPort = process.env.CLOPEN_PORT
+	? parseInt(process.env.CLOPEN_PORT)
+	: (isDev ? DEFAULT_DEV_PORT : 9141);
+
 export const SERVER_ENV = {
 	NODE_ENV: (process.env.NODE_ENV || 'development') as string,
 	/** Absolute path to the Clopen data directory — see `resolveDataDir()`. */
 	DATA_DIR: resolveDataDir(),
-	/** Backend port — dev: CLOPEN_PORT_BACKEND (default 9161), prod: CLOPEN_PORT (default 9141) */
-	PORT: isDev
-		? (process.env.CLOPEN_PORT_BACKEND ? parseInt(process.env.CLOPEN_PORT_BACKEND) : 9161)
-		: (process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : 9141),
-	/** Frontend port — only used in dev for Vite proxy coordination */
-	PORT_FRONTEND: process.env.CLOPEN_PORT_FRONTEND ? parseInt(process.env.CLOPEN_PORT_FRONTEND) : 9151,
+	/** The port the browser opens — CLOPEN_PORT: the server in production, Vite in dev. */
+	PUBLIC_PORT: publicPort,
+	/** The port the server listens on: the same in production, behind Vite in dev. */
+	PORT: isDev ? publicPort + DEV_BACKEND_OFFSET : publicPort,
 	HOST: (process.env.CLOPEN_HOST || 'localhost') as string,
 	isDevelopment: isDev,
 } as const;
@@ -97,8 +100,6 @@ const FILTERED_NAMES = new Set([
 	'NODE',
 	'CLOPEN_HOST',
 	'CLOPEN_PORT',
-	'CLOPEN_PORT_FRONTEND',
-	'CLOPEN_PORT_BACKEND',
 	'CLOPEN_DEBUG',
 	'CLOPEN_LAUNCHER_FINGERPRINT',
 	'CLOPEN_LAUNCHER_PID',

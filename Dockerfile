@@ -72,6 +72,7 @@ WORKDIR /data/home
 EXPOSE 9141
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-	CMD curl -fsS "http://127.0.0.1:${CLOPEN_PORT:-${PORT:-9141}}/api/health" >/dev/null || exit 1
+	CMD port="${CLOPEN_PORT:-9141}"; case "$port" in *://*) port=9141 ;; esac; \
+		curl -fsS "http://127.0.0.1:$port/api/health" >/dev/null || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/clopen"]

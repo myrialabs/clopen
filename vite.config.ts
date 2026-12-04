@@ -5,16 +5,19 @@ import { resolve } from 'path';
 import { precompress } from './scripts/vite-precompress';
 import { fileViewerAssets } from './scripts/vite-file-viewer-assets';
 import { previewPackGraph } from './scripts/vite-preview-pack';
+import { DEFAULT_DEV_PORT, DEV_BACKEND_OFFSET } from './shared/constants/ports';
 
-const frontendPort = parseInt(process.env.CLOPEN_PORT_FRONTEND || '9151');
-const backendPort = parseInt(process.env.CLOPEN_PORT_BACKEND || '9161');
+// scripts/dev.ts settles CLOPEN_PORT on a port free with the one behind it.
+const frontendPort = process.env.CLOPEN_PORT ? parseInt(process.env.CLOPEN_PORT) : DEFAULT_DEV_PORT;
+const backendPort = frontendPort + DEV_BACKEND_OFFSET;
 
 export default defineConfig({
 	plugins: [tailwindcss(), svelte(), ...fileViewerAssets(), previewPackGraph(), precompress()],
 	publicDir: 'static',
 	server: {
 		port: frontendPort,
-		strictPort: false,
+		// Moving would leave the backend's idea of the page's port behind.
+		strictPort: true,
 		allowedHosts: true,
 		proxy: {
 			'/api': {

@@ -2,42 +2,39 @@
 
 /**
  * Development script — runs backend and frontend side by side, each supervised.
- * Resolves available ports before spawning, then passes them via env
- * so Vite proxy and Elysia backend use the same coordinated ports.
+ * Resolves a free port before spawning and passes it as CLOPEN_PORT, so the
+ * Vite proxy and the Elysia backend agree on where each one listens.
  */
 
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { stopOnSignals, stopRequestedBySignal, supervise } from '../shared/utils/process-supervisor';
-import { findAvailablePort } from '../backend/utils/port-utils';
+import { isPortInUse } from '../backend/utils/port-utils';
+import { DEFAULT_DEV_PORT, DEV_BACKEND_OFFSET } from '../shared/constants/ports';
 
-const desiredBackend = process.env.CLOPEN_PORT_BACKEND ? parseInt(process.env.CLOPEN_PORT_BACKEND) : 9161;
-const desiredFrontend = process.env.CLOPEN_PORT_FRONTEND ? parseInt(process.env.CLOPEN_PORT_FRONTEND) : 9151;
-
-// Resolve available ports
-const backendPort = await findAvailablePort(desiredBackend);
-let frontendPort = await findAvailablePort(desiredFrontend);
-
-// Ensure they don't collide
-if (frontendPort === backendPort) {
-	frontendPort = await findAvailablePort(frontendPort + 1);
+// One setting, CLOPEN_PORT: the page's port (Vite). The backend sits behind
+// it DEV_BACKEND_OFFSET ports up, so both must be free — or both move.
+// A .env copied from the old .env.example (Bun still loads it) sets
+// CLOPEN_PORT=9141 for production beside CLOPEN_PORT_FRONTEND for dev: its
+// dev port wins, so that checkout keeps opening where it did.
+const legacy = process.env.CLOPEN_PORT_FRONTEND;
+if (legacy) console.log('⚠️ CLOPEN_PORT_FRONTEND is no longer used — set CLOPEN_PORT, or delete the old .env');
+const desired = parseInt(legacy || process.env.CLOPEN_PORT || '') || DEFAULT_DEV_PORT;
+let port = desired;
+while (await isPortInUse(port) || await isPortInUse(port + DEV_BACKEND_OFFSET)) {
+	if (port - desired >= 8) throw new Error(`No free ports found from ${desired} (tried ${desired}–${port})`);
+	port++;
+}
+if (port !== desired) {
+	console.log(`⚠️ Port ${desired} in use, using ${port}`);
 }
 
-if (backendPort !== desiredBackend) {
-	console.log(`⚠️ Backend port ${desiredBackend} in use, using ${backendPort}`);
-}
-if (frontendPort !== desiredFrontend) {
-	console.log(`⚠️ Frontend port ${desiredFrontend} in use, using ${frontendPort}`);
-}
-
-console.log(`Backend: http://localhost:${backendPort}`);
-console.log(`Frontend: http://localhost:${frontendPort}`);
+console.log(`Clopen (dev): http://localhost:${port}`);
 console.log();
 
 const portEnv = {
 	NODE_ENV: 'development',
-	CLOPEN_PORT_BACKEND: String(backendPort),
-	CLOPEN_PORT_FRONTEND: String(frontendPort),
+	CLOPEN_PORT: String(port),
 };
 
 // Each child is supervised on its own (shared/utils/process-supervisor.ts):
@@ -45,7 +42,9 @@ const portEnv = {
 // stopped together on Ctrl+C. This used to be `concurrently` with
 // `killOthersOn: ['failure']`, which turned one process killed from outside —
 // the frontend, by a stray SIGTERM — into the whole dev server going down.
-const env = { ...process.env, ...portEnv, FORCE_COLOR: '1' };
+const env: Record<string, string | undefined> = { ...process.env, ...portEnv, FORCE_COLOR: '1' };
+delete env.CLOPEN_PORT_FRONTEND;
+delete env.CLOPEN_PORT_BACKEND;
 const dataDir = process.env.CLOPEN_DATA_DIR?.trim() || join(homedir(), '.clopen-dev');
 const reportFile = join(dataDir, 'logs', 'supervisor.log');
 
