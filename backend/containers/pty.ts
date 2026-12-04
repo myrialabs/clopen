@@ -17,6 +17,7 @@
 import { PtyKitManager } from '@myrialabs/ptykit/core';
 import { createPtyKitServer } from '@myrialabs/ptykit/server';
 import { LOCAL_HOST_ID } from '$shared/types/host';
+import { FILTERED_NAMES } from '$backend/utils/env';
 import { sshConnectionQueries } from '../database/queries';
 import { containerPtyBackend } from './pty-backend';
 import { isContainerId } from './actions';
@@ -46,10 +47,12 @@ export function targetFromNamespace(
  * Container shells outlive a browser refresh the same way local and remote
  * ones do, so the settings mirror the other two managers. Env injection is
  * omitted: the environment that matters belongs to the container, not to this
- * process.
+ * process. A local container's `docker exec` is still a child of this server,
+ * so it drops the server's own variables like the local terminal does.
  */
 export const containerPtyKitManager = new PtyKitManager({
 	backend: containerPtyBackend,
+	env: { exclude: [...FILTERED_NAMES] },
 	scrollback: 5000,
 	idleTtl: null,
 	retainExitedMs: 5 * 60_000

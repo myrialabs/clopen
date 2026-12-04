@@ -90,11 +90,11 @@ const FILTERED_PREFIXES = ['npm_', 'VITE_'];
 
 /**
  * Specific var names never passed on: injected by the runtime, or Clopen's own
- * server variables. The latter describe *this* server — a `clopen` or
+ * server variables. Terminals get the same list through PtyKit's `exclude`. The latter describe *this* server — a `clopen` or
  * `bun run dev` started in a Clopen terminal must pick its own port and host,
  * not inherit the ones the parent server is bound to.
  */
-const FILTERED_NAMES = new Set([
+export const FILTERED_NAMES: ReadonlySet<string> = new Set([
 	'_BUN_WATCHER_CHILD',
 	'NODE_ENV',
 	'NODE',

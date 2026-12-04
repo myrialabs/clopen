@@ -14,7 +14,7 @@
  */
 
 import { t } from 'elysia';
-import { spawn } from 'bun-pty';
+import { loadBackend, type PtyProcessHandle } from '@myrialabs/ptykit/core';
 import { createRouter } from '$shared/utils/ws-server';
 import { ws } from '$backend/utils/ws';
 import { engineQueries } from '../../../database/queries';
@@ -75,7 +75,7 @@ function extractPtyError(clean: string): string | null {
 type SetupPhase = 'waiting-url' | 'waiting-token' | 'done';
 
 interface SetupProcess {
-	pty: ReturnType<typeof spawn>;
+	pty: PtyProcessHandle;
 	buffer: string;
 	timer: ReturnType<typeof setTimeout>;
 	userId: string;
@@ -216,9 +216,10 @@ export const accountsHandler = createRouter()
 		if (!claudeCli) {
 			throw new Error('Claude Code CLI not found. Open Settings → Stack to install the engine.');
 		}
-		let pty: ReturnType<typeof spawn>;
+		let pty: PtyProcessHandle;
 		try {
-			pty = spawn(claudeCli.path, ['setup-token'], {
+			// The same PTY backend as the terminal (PtyKit picks bun-pty or node-pty).
+			pty = (await loadBackend()).spawn(claudeCli.path, ['setup-token'], {
 				name: 'xterm-256color',
 				cols: 1000,
 				rows: 30,
