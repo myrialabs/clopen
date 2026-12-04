@@ -176,6 +176,55 @@ export interface BackgroundWorkEvent {
 	tasks: Array<{ id: string; description?: string }>;
 }
 
+/**
+ * The engine is retrying a failed model request (rate limit, overload, no
+ * response, dropped connection) and the turn is NOT over.
+ *
+ * Every SDK retries on its own, and every one of them says so in its own
+ * dialect — Claude `system/api_retry`, Codex "Reconnecting… n/m", Qwen
+ * `system/retry`, Copilot `model.turn_retry`, Pi `auto_retry_start`, Cline
+ * `status-notice`, Open Code `session.status: retry`. Dropping those left the
+ * user looking at a spinner for minutes, so adapters translate them into this
+ * one shape (build it with `engineRetryStatus` from `$shared/utils/engine-status`)
+ * and the chat shows "Rate limited, retrying (attempt 3 of 10) in 17s".
+ *
+ * Transient: never persisted. The stream manager keeps the latest one on the
+ * stream until the engine produces anything else.
+ */
+export interface EngineRetryStatus {
+	kind: 'retrying';
+	/** 1-based attempt about to run; null when the SDK doesn't count. */
+	attempt: number | null;
+	/** Retry budget; null when unknown. */
+	maxAttempts: number | null;
+	/** Epoch ms of the next attempt; null when the SDK doesn't say. */
+	retryAt: number | null;
+	/** Short human summary of what failed — see `describeProviderError`. */
+	reason: string;
+}
+
+/**
+ * Nothing at all has come from the engine for `ENGINE_SILENCE_MS` while the
+ * turn is not waiting on a tool, the user, or background work. Never emitted
+ * by an adapter: the stream manager derives it, so it also covers the SDKs
+ * that retry or hang without saying anything (Cursor, a provider that never
+ * answers).
+ */
+export interface EngineSilentStatus {
+	kind: 'silent';
+	/** Epoch ms of the engine's last output. */
+	since: number;
+}
+
+/** What the chat shows instead of the plain spinner while a turn is stuck. */
+export type EngineActivityStatus = EngineRetryStatus | EngineSilentStatus;
+
+export interface EngineStatusEvent {
+	type: 'engine_status';
+	sessionId: string;
+	status: EngineRetryStatus;
+}
+
 // ============================================================
 // Engine Output
 // ============================================================
@@ -194,7 +243,8 @@ export type EngineOutput =
 	| SystemInitEvent
 	| RateLimitEvent
 	| NotificationEvent
-	| BackgroundWorkEvent;
+	| BackgroundWorkEvent
+	| EngineStatusEvent;
 
 // ============================================================
 // Stream Transport (WebSocket layer)

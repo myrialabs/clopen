@@ -29,6 +29,7 @@ import { graphQueries } from '$backend/database/queries/graph-queries';
 import { initializeEngine } from '$backend/engine';
 import { resolveGenerationTarget, GENERATION_SETTINGS } from '$backend/engine/resolve-model';
 import { debug } from '$shared/utils/logger';
+import { noteMemoryModelFailure, noteMemoryModelSuccess } from './model-pause';
 import type { EpisodicSubkind, GraphNode, MemoryDraft } from '$shared/types/memory';
 import { getMemoryConfig, type MemoryModelConfig } from './config';
 import { scheduleVectorIndexing } from './indexer';
@@ -318,6 +319,7 @@ ${text}`;
 			...(accountId != null && { accountId })
 		});
 
+		noteMemoryModelSuccess();
 		if (!result?.label?.trim()) return null;
 
 		return {
@@ -334,6 +336,9 @@ ${text}`;
 			note: null
 		};
 	} catch (error) {
+		// Not gated by the pause — the user asked for this one — but a limit it
+		// runs into still stands the background memory work down.
+		noteMemoryModelFailure(error instanceof Error ? error.message : String(error));
 		debug.warn('memory', 'Could not structure a hand-written memory', error);
 		return null;
 	}

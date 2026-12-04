@@ -85,6 +85,7 @@ mock.module('../notify', () => ({ notifyGraphChanged: () => {}, notifyMemoryStat
 const { memoryQueueQueries } = await import('$backend/database/queries/memory-queue-queries');
 const { scheduleEpisodicIngest, deferEpisodicIngest, cancel, flushEpisodicIngest, hasPendingExtraction } =
 	await import('./scheduler');
+const { memoryModelPauseRemaining, noteMemoryModelSuccess } = await import('../model-pause');
 
 function turn(userMessageId: string, changedPaths: string[] = [], injected: string[] = []) {
 	return {
@@ -114,6 +115,7 @@ beforeEach(() => {
 	gate = null;
 	calls.length = 0;
 	reply = { ok: true, written: 1 };
+	noteMemoryModelSuccess();
 });
 
 describe('banking a turn', () => {
@@ -247,9 +249,46 @@ describe('banking a turn', () => {
 	});
 });
 
+describe('when the provider refuses the memory model', () => {
+	// A limit belongs to the provider account, not to the entry that ran into
+	// it: every queued session taking its own turn at it is how background
+	// memory work kept a free tier exhausted (engine lessons-learned §10.29).
+	it('stands all memory work down and keeps the attempts of the entry', async () => {
+		reply = { ok: false, error: 'Free usage limit reached', countsAsAttempt: true };
+		scheduleEpisodicIngest(turn('msg-1'));
+		await flushEpisodicIngest();
+
+		expect(calls).toHaveLength(1);
+		const entry = memoryQueueQueries.get('s')!;
+		expect(entry.attempts).toBe(0);
+		expect(entry.status).toBe('pending');
+		expect(entry.lastError).toBe('Free usage limit reached');
+		expect(memoryModelPauseRemaining()).toBeGreaterThan(0);
+
+		// Due again — still nothing reaches the provider while the pause holds.
+		makeDue();
+		await flushEpisodicIngest();
+		expect(calls).toHaveLength(1);
+	});
+
+	it('resumes once the pause is lifted', async () => {
+		reply = { ok: false, error: 'Rate limit exceeded', countsAsAttempt: true };
+		scheduleEpisodicIngest(turn('msg-1'));
+		await flushEpisodicIngest();
+		expect(calls).toHaveLength(1);
+
+		noteMemoryModelSuccess();
+		reply = { ok: true, written: 1 };
+		makeDue();
+		await flushEpisodicIngest();
+		expect(calls).toHaveLength(2);
+		expect(memoryQueueQueries.get('s')).toBeNull();
+	});
+});
+
 describe('when extraction fails', () => {
 	it('keeps the turn and schedules a retry', async () => {
-		reply = { ok: false, error: 'rate limited', countsAsAttempt: true };
+		reply = { ok: false, error: 'engine restarting', countsAsAttempt: true };
 		scheduleEpisodicIngest(turn('msg-1'));
 
 		await flushEpisodicIngest();
@@ -257,7 +296,7 @@ describe('when extraction fails', () => {
 		const entry = memoryQueueQueries.get('s');
 		expect(entry).not.toBeNull();
 		expect(entry!.attempts).toBe(1);
-		expect(entry!.lastError).toBe('rate limited');
+		expect(entry!.lastError).toBe('engine restarting');
 		expect(entry!.status).toBe('pending');
 	});
 

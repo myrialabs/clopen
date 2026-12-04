@@ -68,6 +68,8 @@ import {
 	resolveParentToolUseId,
 	convertSubagentStarted,
 	convertSubagentEnded,
+	recordCallFailure,
+	convertTurnRetry,
 } from './message-converter';
 
 const ABORT_TIMEOUT_MS = 5000;
@@ -453,6 +455,25 @@ export class CopilotEngine implements AIEngine {
 				// frontend grouper nests sub-agent activity under the parent
 				// Agent tool — same shape Claude/OpenCode produce.
 				const parentToolUseId = resolveParentToolUseId(event, state);
+
+				// Retry reporting (root agent only — a sub-agent's retry stalls
+				// inside its Agent block, which the protocol cannot carry).
+				// `model.turn_retry` is outside the typed union, so it is matched
+				// on the raw type before the typed switch.
+				if (!parentToolUseId) {
+					const rawType = (event as { type: string }).type;
+					if (rawType === 'model.turn_retry') {
+						yield convertTurnRetry(state);
+						continue;
+					}
+					if (event.type === 'model.call_failure') {
+						recordCallFailure(event.data, state);
+						continue;
+					}
+					if (event.type === 'assistant.message_delta' || event.type === 'assistant.reasoning_delta' || event.type === 'assistant.message') {
+						state.retryAttempt = 0;
+					}
+				}
 
 				switch (event.type) {
 					case 'session.start':

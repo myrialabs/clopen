@@ -321,6 +321,18 @@ export interface CursorMessageConverter {
 	emitSubagentActivity(agentToolId: string, taskUpdate: unknown): EngineOutput[];
 }
 
+/**
+ * A Cursor run that ended with `status: 'error'`. Carries the outputs that
+ * were still buffered so the caller can deliver the partial answer before the
+ * error ends the turn.
+ */
+export class CursorRunFailedError extends Error {
+	constructor(message: string, readonly pending: EngineOutput[]) {
+		super(message);
+		this.name = 'CursorRunFailedError';
+	}
+}
+
 export function createCursorMessageConverter(options: CursorConverterOptions): CursorMessageConverter {
 	const { engine, sessionId } = options;
 	/** Tool-call ids already surfaced as a tool_use block (avoid duplicates). */
@@ -570,6 +582,12 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 	function finalize(result: RunResult): EngineOutput[] {
 		// Flush any buffered reasoning/text as their consolidated messages.
 		const out: EngineOutput[] = flushAll();
+		// A run can END in error without `wait()` throwing — it resolves with
+		// `status: 'error'`. Reporting that as success finished the turn with no
+		// answer and no explanation; throw so the turn fails with the cause.
+		if (result.status === 'error') {
+			throw new CursorRunFailedError(result.error?.message || 'Cursor run failed', out);
+		}
 		if (result.usage) lastUsage = mapUsage(result.usage);
 		const event: SuccessResultEvent = {
 			type: 'result',

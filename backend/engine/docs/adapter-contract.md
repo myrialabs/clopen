@@ -120,7 +120,10 @@ type EngineOutput =
   | StreamEvent          // transient: 'start' | 'stop' | 'delta'
   | ResultEvent          // transient: success / error_max_turns / etc.
   | SystemInitEvent      // transient: model + tools + mcpServers
-  | RateLimitEvent;      // transient
+  | RateLimitEvent       // transient
+  | NotificationEvent    // transient: toast for what the transcript can't explain
+  | BackgroundWorkEvent  // transient: background work still running
+  | EngineStatusEvent;   // transient: the engine is retrying a failed request (§2.3a)
 ```
 
 `stream-manager.ts` discriminates on `output.type`:
@@ -131,12 +134,76 @@ type EngineOutput =
 | `stream_event` | forward to frontend for live typing (`chat:partial`)   |
 | `result`       | extract metadata + emit `chat:stream-finished`          |
 | `system_init`  | emit MCP-failure notification if any                    |
-| `rate_limit`   | emit `chat:notification`                                |
+| `rate_limit`   | rate-limit snapshot per account + `rate_limit` stream event |
+| `notification` | toast (`notification` stream event)                     |
+| `background_work` | "waiting for background work" between turns, via presence |
+| `engine_status` | the turn's retry status, via presence (§2.3a)          |
 
 > **Strict rule:** do not invent new types. If an SDK has an event that
 > needs to be propagated, **extend** the union in
 > `shared/types/unified/stream.ts` first, teach `stream-manager` how to
 > route it, and only then emit it from the adapter.
+
+### 2.3a Engine activity status — retries and silence (mandatory)
+
+A turn that is not progressing must say why. Every SDK retries a failed model
+request (rate limit, overload, no response, dropped connection) by itself, and
+every one announces it in its own dialect. Dropping those announcements is how
+a free-tier OpenCode model sat on a bare spinner for an hour, and how a Codex
+turn died on the first transient blip (§10.29). So:
+
+1. **Map the SDK's retry signal to `engine_status` — nothing else.** Build it
+   with `engineRetryStatus(sessionId, { attempt, maxAttempts, delayMs | retryAt,
+   error, httpStatus })` from `$shared/utils/engine-status`. Pass whatever the
+   SDK gives you; leave out what it doesn't (`null` renders as "unknown"). Never
+   write the user-facing wording yourself — `describeProviderError` labels the
+   cause and `describeEngineActivity` renders the line, so every engine reads
+   the same: "Rate limited, retrying (attempt 3 of 10) in 17s". That copy is
+   plain punctuation (no em dash) and wraps instead of truncating in a narrow
+   chat; change it only in `describeEngineActivity`, never per engine.
+
+   | Engine | Native signal | Cause comes from |
+   |---|---|---|
+   | `claude-code` | `system/api_retry` | `error` + `error_status` (null = no HTTP response) |
+   | `codex` | top-level `error` "Reconnecting... n/m (…)" | the parenthesised cause |
+   | `qwen` | `system/retry` with `attempt` | last `qwen-code.api_error` in the chat file |
+   | `copilot` | `model.turn_retry` (untyped) | the preceding `model.call_failure` |
+   | `pi` | `auto_retry_start` | `errorMessage` |
+   | `cline` | `status-notice`, `metadata.kind === 'provider_error_retry'` | `metadata.providerError` |
+   | `opencode` | `session.status` `{ type: 'retry' }` | `message` |
+   | `cursor` | none — retries are hidden | — (covered by the silence watchdog) |
+
+2. **A retry notice is never fatal.** If the SDK reports retries through an
+   error-shaped event (Codex), recognise the notice and keep streaming; only the
+   SDK's real terminal failure ends the turn.
+3. **Don't wait out a retry that cannot help.** When the SDK will honour any
+   delay (OpenCode, Qwen), check `retryGiveUpMessage({ delayMs, error })`: an
+   exhausted quota, or a delay past `RETRY_WAIT_LIMIT_MS` (60s), ends the turn
+   with that message — and stops the SDK's session, which would otherwise keep
+   hitting the provider in the background. SDKs that already fail fast on a long
+   `retry-after` (Claude, Copilot, Pi) need nothing extra.
+4. **Silence is the stream manager's job, not yours.** With nothing from the
+   engine for `ENGINE_SILENCE_MS` (45s) while no tool is running, the user isn't
+   being asked anything and no background work is pending, the stream manager
+   reports "No response from the model for …" by itself. That covers SDKs with
+   no retry signal and providers that never answer. Do not add per-adapter
+   timers for it.
+5. **A stream that ends without its terminal event is an error.** If the SDK's
+   event channel closes before the turn's completion signal (a server that died
+   or restarted), throw — do not let the turn finish as an empty success. Turn
+   off SDK auto-reconnects that cannot replay what was missed (OpenCode passes
+   `sseMaxRetryAttempts: 1`). Likewise a run that *returns* an error status
+   instead of throwing (Cursor `RunResult.status === 'error'`) must throw.
+6. **Sub-agent retries stay inside the sub-agent.** `scopeToParentTool()` drops
+   `engine_status` like every other turn-level output.
+
+The status is transient: the stream manager keeps the latest one on the stream
+(`StreamState.engineStatus`), clears it on the engine's next output, and
+publishes it through presence (`projects:presence-updated` → `engineStatus`), so
+every device and a refreshed tab show it. The chat renders it in
+`LoadingIndicator.svelte`. Pin the mapping with a case in
+[`adapters/engine-status.test.ts`](../adapters/engine-status.test.ts), using a
+payload captured from the real SDK against a provider that answers 429 / 503.
 
 #### Parent-tool activity contract (`Agent` / `Workflow`)
 

@@ -17,9 +17,12 @@
  *   assistant.turn_end            → StreamLifecycleEvent { event:'stop' }
  *   session.idle                  → SuccessResultEvent (or aborted no-op)
  *   session.error                 → throw buildSessionError(data)
+ *   model.call_failure            → remembered as the cause of the next retry
+ *   model.turn_retry              → EngineStatusEvent (retrying)
  */
 
 import type { MessageEngine } from '$shared/types/unified';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 import type {
 	EngineOutput,
 	UserMessage,
@@ -504,6 +507,10 @@ export interface StreamConverterState {
 	 * state.
 	 */
 	askUserQuestions: Map<string, string>;
+	/** Cause of the last failed model call — named in the next retry status. */
+	lastCallFailure: { statusCode: number | null; errorMessage: string | null } | null;
+	/** Retries of the current model call so far; reset once output flows again. */
+	retryAttempt: number;
 }
 
 export function createStreamConverterState(sessionId: string, modelId: string): StreamConverterState {
@@ -520,7 +527,30 @@ export function createStreamConverterState(sessionId: string, modelId: string): 
 		ignoredToolCallIds: new Set(),
 		agentParentMap: new Map(),
 		askUserQuestions: new Map(),
+		lastCallFailure: null,
+		retryAttempt: 0,
 	};
+}
+
+/**
+ * Copilot retries a failed model call on its own and reports it through two
+ * telemetry-flavoured events: `model.call_failure` (status + provider message)
+ * then `model.turn_retry` (no attempt count, no delay). The failure is kept
+ * so the retry status can say what went wrong; the attempt is counted here.
+ * `model.turn_retry` is not part of the SDK's typed event union, hence the
+ * loose `type` check at the call site.
+ */
+export function recordCallFailure(data: { statusCode?: number; errorMessage?: string }, state: StreamConverterState): void {
+	state.lastCallFailure = { statusCode: data.statusCode ?? null, errorMessage: data.errorMessage ?? null };
+}
+
+export function convertTurnRetry(state: StreamConverterState): EngineOutput {
+	state.retryAttempt += 1;
+	return engineRetryStatus(state.sessionId, {
+		attempt: state.retryAttempt,
+		error: state.lastCallFailure?.errorMessage,
+		httpStatus: state.lastCallFailure?.statusCode,
+	});
 }
 
 /**

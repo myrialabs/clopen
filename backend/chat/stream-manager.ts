@@ -28,6 +28,8 @@ import type {
 	RateLimitType,
 	NotificationEvent,
 	BackgroundWorkEvent,
+	EngineStatusEvent,
+	EngineActivityStatus,
 	TokenUsage,
 	StopReason,
 	UserContentBlock,
@@ -52,6 +54,7 @@ import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
+import { ENGINE_SILENCE_MS } from '$shared/utils/engine-status';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
 
 // ============================================================================
@@ -92,6 +95,20 @@ export interface StreamState {
 	backgroundTasks?: Array<{ id: string; description?: string }>;
 	/** Between an engine turn's `result` and the stream's next output. */
 	betweenTurns?: boolean;
+	/**
+	 * Why the turn is not progressing, when it isn't: the engine is retrying a
+	 * failed model request, or nothing has come from it for ENGINE_SILENCE_MS.
+	 * Null while output flows. Shown on every device through presence.
+	 */
+	engineStatus?: EngineActivityStatus | null;
+	/** Epoch ms of the engine's last output (stream start until the first). */
+	lastOutputAt: number;
+	/**
+	 * Tool calls of this turn still waiting for their result. While any is
+	 * open, a quiet engine is running a tool (or waiting on the user's answer),
+	 * not failing to answer — so silence is not reported.
+	 */
+	openToolUses: Set<string>;
 	error?: string;
 	abortController?: AbortController;
 	streamPromise?: Promise<void>;
@@ -306,6 +323,26 @@ export function waitingOnBackground(stream: Pick<StreamState, 'status' | 'betwee
 	return stream.backgroundTasks?.length ?? 0;
 }
 
+/**
+ * Whether a running turn should now be reported as silent: nothing from the
+ * engine for ENGINE_SILENCE_MS. Not while it waits on a tool, the user's
+ * answer, or background work — that quiet is expected — not while an announced
+ * retry is still counting down (the silence clock starts at its due time), and
+ * not again once it already is.
+ */
+export function isEngineSilent(
+	stream: Pick<StreamState, 'status' | 'betweenTurns' | 'openToolUses' | 'engineStatus' | 'lastOutputAt'>,
+	now: number
+): boolean {
+	if (stream.status !== 'active' || stream.betweenTurns || stream.openToolUses.size > 0) return false;
+	const status = stream.engineStatus;
+	if (status?.kind === 'silent') return false;
+	const quietFrom = status?.kind === 'retrying'
+		? Math.max(status.retryAt ?? stream.lastOutputAt, stream.lastOutputAt)
+		: stream.lastOutputAt;
+	return now - quietFrom >= ENGINE_SILENCE_MS;
+}
+
 class StreamManager extends EventEmitter {
 	private activeStreams = new Map<string, StreamState>();
 	private sessionStreams = new Map<string, string>(); // composite key -> streamId
@@ -439,11 +476,14 @@ class StreamManager extends EventEmitter {
 			messages: [],
 			abortController: new AbortController(),
 			eventSeq: 0, // Initialize sequence for deduplication
-			submittedAnswers: new Map()
+			submittedAnswers: new Map(),
+			lastOutputAt: Date.now(),
+			openToolUses: new Set()
 		};
 
 		this.activeStreams.set(streamId, streamState);
 		this.sessionStreams.set(sessionKey, streamId);
+		this.ensureSilenceWatchdog();
 
 		// Save engine+model+account to session for persistence across refresh/switch
 		if (request.chatSessionId) {
@@ -546,6 +586,75 @@ class StreamManager extends EventEmitter {
 				projectId: streamState.projectId,
 				waiting: after
 			});
+		}
+	}
+
+	/**
+	 * Follow why the turn is or isn't progressing. A retry event from the
+	 * adapter sets the status; any other output means the engine is moving
+	 * again and clears it. Tool calls are tracked so the silence watchdog can
+	 * tell a quiet engine running a tool from one that is not answering.
+	 */
+	private trackEngineActivity(streamState: StreamState, output: EngineOutput): void {
+		if (output.type === 'engine_status') {
+			streamState.lastOutputAt = Date.now();
+			this.setEngineStatus(streamState, (output as EngineStatusEvent).status);
+			return;
+		}
+		streamState.lastOutputAt = Date.now();
+		if (output.type === 'assistant') {
+			for (const block of output.content) {
+				if (block.type === 'tool_use') streamState.openToolUses.add(block.id);
+			}
+		} else if (output.type === 'user') {
+			for (const block of output.content) {
+				if (block.type === 'tool_result') streamState.openToolUses.delete(block.toolUseId);
+			}
+		} else if (output.type === 'result') {
+			// The turn is over; a call that never got a result (a server-side tool
+			// the engine resolved itself) must not mute the next turn's watchdog.
+			streamState.openToolUses.clear();
+		}
+		if (streamState.engineStatus) this.setEngineStatus(streamState, null);
+	}
+
+	private setEngineStatus(streamState: StreamState, status: EngineActivityStatus | null): void {
+		streamState.engineStatus = status;
+		this.emit('stream:engine-status', {
+			streamId: streamState.streamId,
+			chatSessionId: streamState.chatSessionId,
+			projectId: streamState.projectId,
+			status
+		});
+	}
+
+	/** One timer for every stream; runs only while some stream is active. */
+	private silenceTimer: ReturnType<typeof setInterval> | null = null;
+
+	private ensureSilenceWatchdog(): void {
+		if (this.silenceTimer) return;
+		this.silenceTimer = setInterval(() => this.checkEngineSilence(), 5_000);
+		this.silenceTimer.unref?.();
+	}
+
+	/**
+	 * Report a turn that has produced nothing for ENGINE_SILENCE_MS (see
+	 * isEngineSilent). Derived here rather than by adapters so it covers every
+	 * engine, including the ones whose SDK retries or hangs without a word.
+	 */
+	private checkEngineSilence(): void {
+		const now = Date.now();
+		let active = 0;
+		for (const stream of this.activeStreams.values()) {
+			if (stream.status !== 'active') continue;
+			active++;
+			if (isEngineSilent(stream, now)) {
+				this.setEngineStatus(stream, { kind: 'silent', since: stream.lastOutputAt });
+			}
+		}
+		if (active === 0 && this.silenceTimer) {
+			clearInterval(this.silenceTimer);
+			this.silenceTimer = null;
 		}
 	}
 
@@ -1022,6 +1131,7 @@ class StreamManager extends EventEmitter {
 				if (chatSessionId) snapshotService.observeEngineOutput(chatSessionId, output);
 
 				this.trackTurnGap(streamState, output);
+				this.trackEngineActivity(streamState, output);
 
 				// ── Route by type discriminant ──────────────────────────────
 
@@ -1074,6 +1184,10 @@ class StreamManager extends EventEmitter {
 
 					// ── Background work (tracked in trackTurnGap) ─────────────
 					case 'background_work':
+						continue;
+
+					// ── Engine retry status (tracked in trackEngineActivity) ──
+					case 'engine_status':
 						continue;
 
 					// ── Compact Boundary ───────────────────────────────────

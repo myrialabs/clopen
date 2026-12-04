@@ -67,6 +67,7 @@
 | Settings → Models (catalog + per-model reasoning defaults) | `frontend/components/settings/model/EngineModelPicker.svelte` (mounted by `AssistantSettings` / `GitSettings` / `ArtifactsSettings`); `setReasoningDefault` in `frontend/stores/features/settings.svelte.ts` |
 | Chat send → backend                         | `frontend/services/chat/chat.service.ts` (`ws.emit('chat:stream', …)`), `backend/ws/chat/stream.ts` |
 | Stream-manager (`EngineOutput` routing)     | `backend/chat/stream-manager.ts`                          |
+| Retry / silence status (all engines)        | build: `shared/utils/engine-status.ts::engineRetryStatus` (+ `retryGiveUpMessage`); route + silence watchdog: `stream-manager.ts::trackEngineActivity` / `isEngineSilent`; publish: `backend/project/status-manager.ts` (presence `engineStatus`); render: `frontend/components/chat/input/components/LoadingIndicator.svelte`; per-engine mapping pinned in `adapters/engine-status.test.ts` (§2.3a) |
 
 When in doubt: **mirror** the existing adapters and let `EngineOutput`
 remain the only contract that crosses the adapter boundary.

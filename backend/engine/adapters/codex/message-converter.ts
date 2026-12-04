@@ -23,7 +23,8 @@
  *   item.completed (error)                      → UserMessage live (non-fatal notification)
  *   turn.completed (with usage)                 → StreamLifecycleEvent { event:'stop' } (usage captured)
  *   turn.failed                                 → throw via handleStreamError
- *   error                                       → throw via handleStreamError
+ *   error ("Reconnecting... n/m (…)")           → EngineStatusEvent (retrying, NOT fatal)
+ *   error (anything else)                       → throw via handleStreamError
  *
  * Usage attribution — Codex emits `usage` ONLY ONCE per turn, AFTER all items
  * have streamed. Live emission means tool_use messages get persisted before
@@ -60,6 +61,7 @@ import type {
 	TodoWriteInput,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 import type {
 	ThreadEvent,
 	ThreadItem,
@@ -234,6 +236,28 @@ export function convertItemCompleted(event: { item: ThreadItem }, state: CodexSt
 			return [buildErrorUserMessage(item, state)];
 	}
 	return [];
+}
+
+/**
+ * Codex reports its own retries through the top-level `error` event: while it
+ * reconnects it emits "Reconnecting... 2/5 (unexpected status 503 …)", and
+ * only after the last attempt fails does a real error and `turn.failed`
+ * follow. Returns the retry status for a reconnect notice, null for a real
+ * error. Treating the notice as fatal ended the turn on the first transient
+ * blip — while Codex was still retrying and might well have succeeded.
+ */
+export function convertReconnectNotice(message: string, state: CodexStreamState): EngineOutput | null {
+	const match = /^Reconnecting\.*\s*(\d+)\s*\/\s*(\d+)\s*(?:\(([\s\S]*)\))?\s*$/i.exec(message.trim());
+	if (!match) return null;
+	const cause = match[3] ?? '';
+	const status = /status (\d{3})/.exec(cause);
+	return engineRetryStatus(state.sessionId, {
+		attempt: Number(match[1]),
+		maxAttempts: Number(match[2]),
+		// A bare notice is Codex reconnecting a dropped stream.
+		error: cause.replace(/,\s*url:.*$/s, '') || 'stream disconnected',
+		httpStatus: status ? Number(status[1]) : null,
+	});
 }
 
 export function convertTurnCompleted(event: TurnCompletedEvent, state: CodexStreamState): EngineOutput[] {

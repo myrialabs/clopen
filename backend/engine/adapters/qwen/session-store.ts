@@ -73,3 +73,50 @@ function getSessionStatePath(projectPath: string, sessionId: string): string {
 export function sessionStateExists(projectPath: string, sessionId: string): boolean {
 	return fs.existsSync(getSessionStatePath(projectPath, sessionId));
 }
+
+/** How much of a chat's tail is searched for its latest API error. */
+const API_ERROR_TAIL_BYTES = 256 * 1024;
+
+/**
+ * The latest failed model request recorded in a chat — what the CLI is
+ * retrying. Its `system/retry` message carries the attempt and the delay but
+ * not the cause, and the "Retrying in …: <cause>" line it prints goes to a
+ * stderr the SDK only forwards at debug log level. The cause IS in the chat
+ * file, written before the retry is announced: a `ui_telemetry` entry for
+ * `qwen-code.api_error` with the provider's message and status.
+ *
+ * Reads only the file's tail. Null when the chat or the entry is not there.
+ */
+export function readLastApiError(projectPath: string, sessionId: string): { message: string; statusCode: number | null } | null {
+	const file = getSessionStatePath(projectPath, sessionId);
+	let text: string;
+	try {
+		const fd = fs.openSync(file, 'r');
+		try {
+			const size = fs.fstatSync(fd).size;
+			const length = Math.min(size, API_ERROR_TAIL_BYTES);
+			const buffer = Buffer.alloc(length);
+			fs.readSync(fd, buffer, 0, length, size - length);
+			text = buffer.toString('utf8');
+		} finally {
+			fs.closeSync(fd);
+		}
+	} catch {
+		return null;
+	}
+	const lines = text.split('\n');
+	for (let i = lines.length - 1; i >= 0; i--) {
+		if (!lines[i].includes('qwen-code.api_error')) continue;
+		try {
+			const entry = JSON.parse(lines[i]) as { systemPayload?: { uiEvent?: Record<string, unknown> } };
+			const event = entry.systemPayload?.uiEvent;
+			if (!event || event['event.name'] !== 'qwen-code.api_error') continue;
+			const message = typeof event.error_message === 'string' ? event.error_message : '';
+			if (!message) continue;
+			return { message, statusCode: typeof event.status_code === 'number' ? event.status_code : null };
+		} catch {
+			continue; // the first line of the tail may be cut mid-entry
+		}
+	}
+	return null;
+}

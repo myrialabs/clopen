@@ -45,7 +45,8 @@ import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
 import { getEngineEnv } from './environment';
 import { handleStreamError } from './error-handler';
-import { createSdkMessageConverter, toSdkUserMessage, toQwenAnswers, type SdkMessageConverter } from './message-converter';
+import { createSdkMessageConverter, toSdkUserMessage, toQwenAnswers, readRetryInfo, type SdkMessageConverter } from './message-converter';
+import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-status';
 import { fetchQwenModels } from './models';
 import { getQwenMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
@@ -54,7 +55,7 @@ import { syncSkills } from '$backend/skills';
 import { syncEngineArtifacts } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge, buildProjectPromptContext } from '$backend/artifacts/project';
 import { resolvePermissionsFromDb, isToolAllowed, excludedBuiltinTools } from '$backend/permissions';
-import { sessionStateExists } from './session-store';
+import { sessionStateExists, readLastApiError } from './session-store';
 
 /**
  * Every tier the SDK's `effort` option accepts. Typed against the SDK union so
@@ -234,6 +235,16 @@ export class QwenEngine implements AIEngine {
 		// with code N" error. Otherwise the underlying cause (bad model,
 		// bad endpoint, MCP timeout, …) is invisible to the user.
 		const stderrLines: string[] = [];
+		// Set when a provider retry is not worth waiting for (an exhausted
+		// quota, a delay past RETRY_WAIT_LIMIT_MS); the run is then closed and
+		// the turn ends with this explanation.
+		let giveUpReason: string | null = null;
+		const giveUp = (reason: string): void => {
+			if (giveUpReason) return;
+			giveUpReason = reason;
+			debug.warn('engine', `Qwen: giving up on retries: ${reason}`);
+			void run.query?.close().catch(() => { /* subprocess may already be gone */ });
+		};
 		// Closes the prompt stream; set once the query is built (see openPromptStream).
 		let endPrompt = (): void => {};
 		const STDERR_KEEP = 20;
@@ -369,10 +380,33 @@ export class QwenEngine implements AIEngine {
 						}
 					}
 				}
+				if (giveUpReason) break;
 				if (sdkMessage.type === 'result') endPrompt();
+				const retry = readRetryInfo(sdkMessage);
+				if (retry) {
+					// The announcement has no cause; the chat file does.
+					const cause = readLastApiError(resolvedProjectPath, retry.sessionId);
+					const reason = retryGiveUpMessage({ delayMs: retry.delayMs, error: cause?.message, httpStatus: cause?.statusCode });
+					if (reason) {
+						giveUp(reason);
+						break;
+					}
+					yield engineRetryStatus(retry.sessionId, {
+						attempt: retry.attempt,
+						maxAttempts: retry.maxRetries,
+						delayMs: retry.delayMs,
+						error: cause?.message,
+						httpStatus: cause?.statusCode,
+					});
+					continue;
+				}
 				yield* converter.convert(sdkMessage);
 			}
+			if (giveUpReason) throw new Error(giveUpReason);
 		} catch (error) {
+			// A deliberate stop is reported as is — the generic mapping below
+			// would turn a "usage limit" explanation into a bare quota line.
+			if (giveUpReason) throw new Error(giveUpReason);
 			handleStreamError(error, stderrLines.join('\n'));
 		} finally {
 			endPrompt();

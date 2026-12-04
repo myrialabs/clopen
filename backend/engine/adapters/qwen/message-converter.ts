@@ -967,6 +967,24 @@ export interface SdkMessageConverter {
 	recordUserAnswer(toolUseId: string, answers: Record<string, string>): void;
 }
 
+/**
+ * The CLI's announcement of a provider retry: `system/retry` with
+ * `{ reason: 'retry', attempt, maxRetries, delayMs }`. The same subtype also
+ * marks a model fallback and the restart of the retried attempt (no `attempt`
+ * then) — those return null and are dropped like before.
+ */
+export function readRetryInfo(msg: SDKMessage): { sessionId: string; attempt: number; maxRetries: number | null; delayMs: number | null } | null {
+	if (msg.type !== 'system' || (msg as { subtype?: string }).subtype !== 'retry') return null;
+	const data = (msg as { data?: Record<string, unknown> }).data;
+	if (!data || data.reason !== 'retry' || typeof data.attempt !== 'number') return null;
+	return {
+		sessionId: msg.session_id,
+		attempt: data.attempt,
+		maxRetries: typeof data.maxRetries === 'number' ? data.maxRetries : null,
+		delayMs: typeof data.delayMs === 'number' ? data.delayMs : null,
+	};
+}
+
 export function createSdkMessageConverter(
 	modelId: string,
 	options: SdkMessageConverterOptions = {},

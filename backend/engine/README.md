@@ -93,6 +93,16 @@ stays **agnostic** to the underlying SDK.
 > [frontend-and-chat](./docs/frontend-and-chat.md) before adding another
 > background or nested tool.
 
+> **A stuck turn must say why.** Every SDK retries failed model requests on
+> its own and announces it in its own dialect; every adapter maps that
+> announcement to the one `engine_status` event (`engineRetryStatus` in
+> [`shared/utils/engine-status.ts`](../../shared/utils/engine-status.ts)), and
+> the stream manager reports silence for the engines that announce nothing.
+> Dropping these left a free-tier OpenCode chat on a bare spinner for an hour
+> and made Codex fail on its first reconnect. Read **§2.3a** in
+> [adapter-contract](./docs/adapter-contract.md) and **§10.29** in
+> [lessons-learned](./docs/lessons-learned.md) before writing a converter.
+
 This guide is split into focused documents — start here for the architecture
 map, then jump to the area you need.
 
@@ -106,7 +116,7 @@ map, then jump to the area you need.
 6. [Stack](./docs/stack.md) — registering a host tool or on-demand engine SDK in `install-recipes.ts` + the install runner.
 7. [Artifacts & Access](./docs/artifacts.md) — the extension layer (Skills, Commands, Subagents, Instructions, Permissions, Profiles, MCP), the capability matrix, and the `artifact-sync.ts` seam adapters call at stream start.
 8. [Adding a new engine](./docs/adding-an-engine.md) — the end-to-end, stage-by-stage checklist.
-9. [Lessons learned](./docs/lessons-learned.md) — §10 pitfalls (tool name/input canonicalisation, fork session, MCP reuse, auth-blob swap, sub-agent routing, OpenCode v1/v2, structured output, cross-engine handoff, SDK upgrades, …).
+9. [Lessons learned](./docs/lessons-learned.md) — §10 pitfalls (tool name/input canonicalisation, fork session, MCP reuse, auth-blob swap, sub-agent routing, OpenCode v1/v2, structured output, cross-engine handoff, SDK upgrades, retry/silence status, …).
 10. [Quick reference](./docs/quick-reference.md) — "I need X → look in file Y" table.
 
 ---

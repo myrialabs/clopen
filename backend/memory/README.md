@@ -161,6 +161,18 @@ boundary" rule expressed in the schema: a new turn in an already-queued session
 merges into the existing row and keeps its `user_message_id`, because the
 transcript runs from that message to the end of the chain.
 
+### A provider limit pauses everything
+
+Memory calls the model chosen under Settings → Models → Memory — often the same
+free-tier model the user chats with. A rate limit or an exhausted quota is a
+property of that account, not of the entry that ran into it, so `model-pause.ts`
+stands **all** memory model calls down (extraction, judging, consolidation) for
+10 minutes, doubling on a repeat up to an hour; any success clears it. The entry
+that hit the limit keeps its attempts. Per-entry backoff alone let every queued
+session take its own turn at the limit, three at a time — on one install about
+six thousand background sessions against a free model, with the user's own chat
+on that model failing all day (engine lessons-learned §10.29).
+
 ### Secrets
 
 `redact.ts` runs **before** the model sees the transcript. A summariser asked to
@@ -386,6 +398,7 @@ retention.ts     the bound on growth
 judge.ts         reach reclassification
 maintenance.ts   the timer that runs the above
 compose.ts       hand-written memories
+model-pause.ts   global stand-down while the provider refuses the memory model
 redact.ts        secret removal before the model sees a transcript
 indexer.ts       vector backfill
 notify.ts        WebSocket broadcasts to open views
