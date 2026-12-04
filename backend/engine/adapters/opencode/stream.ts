@@ -22,6 +22,7 @@ import type {
 	ToolPart,
 	ReasoningPart,
 	Message as OCMessage,
+	OpencodeClient,
 } from '@opencode-ai/sdk';
 import { fetchOpenCodeModels } from './models';
 import {
@@ -53,6 +54,7 @@ import { buildOpenCodeInlineAgents } from '$backend/subagents';
 import { getOpenCodeProfileDisabledToolIds } from '$backend/mcp';
 import { resolvePermissionsFromDb, matchesAny, type ResolvedPermissions } from '$backend/permissions';
 import { formatSessionError, handleStreamError } from './error-handler';
+import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-status';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
 import { debug } from '$shared/utils/logger';
@@ -97,6 +99,72 @@ function buildOpenCodeToolDisableMap(permissions: ResolvedPermissions): Record<s
 		if (m) disable[`${m[1]}_${m[2]}`] = false;
 	}
 	return disable;
+}
+
+/**
+ * Ask the Open Code server to stop a session, bounded: the call can hang when
+ * the server is busy, and every caller is already on its way out.
+ */
+async function abortServerSession(client: OpencodeClient, sessionId: string, directory?: string): Promise<void> {
+	try {
+		await Promise.race([
+			client.session.abort({
+				path: { id: sessionId },
+				...(directory && { query: { directory } }),
+			}),
+			new Promise<void>(resolve => setTimeout(resolve, 5000))
+		]);
+		debug.log('engine', 'Open Code session aborted:', sessionId);
+	} catch (error) {
+		debug.warn('engine', 'Failed to abort Open Code session (non-fatal):', error);
+	}
+}
+
+/**
+ * Open Code retries a failed model request by itself and honours any
+ * `retry-after`, however long — an exhausted free tier answers with an hour.
+ * Its only sign is `session.status: { type: 'retry', attempt, message, next }`.
+ * Returns the error to end the turn with when that retry is not worth waiting
+ * for (see `retryGiveUpMessage`), else null.
+ */
+function openCodeRetryGiveUp(status: { message: string; next: number }): string | null {
+	return retryGiveUpMessage({ delayMs: status.next - Date.now(), error: status.message });
+}
+
+/**
+ * Watch one session's retries while a synchronous `session.prompt` waits —
+ * that call shows no sign of life of its own. Calls `onGiveUp` once when a
+ * retry is not worth waiting for. Best-effort: a watcher that cannot connect
+ * leaves the caller's own deadline in charge. Stops when `signal` aborts.
+ */
+async function watchSessionRetries(
+	client: OpencodeClient,
+	sessionId: string,
+	directory: string,
+	signal: AbortSignal,
+	onGiveUp: (reason: string) => void
+): Promise<void> {
+	let events: Awaited<ReturnType<OpencodeClient['event']['subscribe']>>;
+	try {
+		events = await client.event.subscribe({ query: { directory }, signal, sseMaxRetryAttempts: 1 });
+	} catch {
+		return;
+	}
+	void (async () => {
+		try {
+			for await (const event of events.stream) {
+				if (signal.aborted) return;
+				if ((event as { type: string }).type !== 'session.status') continue;
+				const { sessionID, status } = (event as EventSessionStatus).properties;
+				if (sessionID !== sessionId || status.type !== 'retry') continue;
+				const reason = openCodeRetryGiveUp(status);
+				if (reason) {
+					onGiveUp(reason);
+					return;
+				}
+			}
+		} catch { /* closed by `signal` */ }
+	})();
 }
 
 // ============================================================================
@@ -261,6 +329,9 @@ export class OpenCodeEngine implements AIEngine {
 		debug.log('chat', 'Open Code - Stream Query');
 		debug.log('chat', { prompt });
 
+		// Set when a provider retry is not worth waiting for (see openCodeRetryGiveUp).
+		let giveUpReason: string | null = null;
+
 		try {
 			const promptParts = this.extractPromptParts(prompt);
 
@@ -308,7 +379,13 @@ export class OpenCodeEngine implements AIEngine {
 			// 1. Subscribe to event stream FIRST (before sending prompt)
 			const eventResult = await client.event.subscribe({
 				query: { directory: projectPath },
-				signal: controller.signal
+				signal: controller.signal,
+				// The SDK's SSE client reconnects forever by default. A dropped
+				// connection means the server died or restarted; nothing missed
+				// is replayed and a respawned server never saw this session, so a
+				// reconnect only leaves the turn hanging. One attempt: a drop ends
+				// the stream and the turn reports it (see after the loop).
+				sseMaxRetryAttempts: 1
 			});
 
 			// 2. Send prompt asynchronously (non-blocking). Disabled tools enforce
@@ -720,6 +797,24 @@ export class OpenCodeEngine implements AIEngine {
 							// Only handle status for our session (sub-agent sessions have different IDs)
 							if (statusProps.sessionID !== sessionId) break;
 							const { status } = statusProps;
+							if (status.type === 'retry') {
+								// A retry that is not worth waiting for ends the turn now
+								// (and the server-side session with it — left alone it
+								// keeps hitting the provider); any other is shown with
+								// its countdown instead of a silent spinner.
+								const reason = openCodeRetryGiveUp(status);
+								if (reason) {
+									giveUpReason = reason;
+									await abortServerSession(client, sessionId, projectPath);
+									throw new Error(reason);
+								}
+								yield engineRetryStatus(sessionId, {
+									attempt: status.attempt,
+									retryAt: status.next,
+									error: status.message,
+								});
+								break;
+							}
 							if (status.type === 'idle') {
 								// Same as session.idle
 								if (currentAssistantId && !emittedMessageIds.has(currentAssistantId)) {
@@ -857,7 +952,17 @@ export class OpenCodeEngine implements AIEngine {
 				}
 			}
 
+			// Reaching here means the event stream ENDED without our session going
+			// idle — the server closed it (crashed, restarted, was reaped). The
+			// turn is not finished and nothing more will arrive, so say so instead
+			// of letting it end as an empty success.
+			if (!controller.signal.aborted) {
+				throw new Error('The connection to the Open Code server closed before the reply finished (the server may have restarted). Send the message again.');
+			}
+
 		} catch (error) {
+			// A deliberate stop is reported as is, not run through the abort filter.
+			if (giveUpReason) throw new Error(giveUpReason);
 			handleStreamError(error);
 		} finally {
 			// Retire THIS run only — a concurrent stream of another chat session in
@@ -917,20 +1022,8 @@ export class OpenCodeEngine implements AIEngine {
 		//    first could let it be reaped out from under this very call.
 		for (const run of targets) {
 			const client = run.server?.client ?? getDefaultServer()?.client;
-			const { sessionId, projectPath } = run;
-			if (!client || !sessionId) continue;
-			try {
-				await Promise.race([
-					client.session.abort({
-						path: { id: sessionId },
-						...(projectPath && { query: { directory: projectPath } }),
-					}),
-					new Promise<void>(resolve => setTimeout(resolve, 5000))
-				]);
-				debug.log('engine', 'Open Code session aborted:', sessionId);
-			} catch (error) {
-				debug.warn('engine', 'Failed to abort Open Code session (non-fatal):', error);
-			}
+			if (!client || !run.sessionId) continue;
+			await abortServerSession(client, run.sessionId, run.projectPath);
 		}
 
 		// 3. Retire the runs. Each hands its own pooled server back; a run that
@@ -1149,9 +1242,13 @@ export class OpenCodeEngine implements AIEngine {
 
 		const client = await ensureClient();
 
-		// Create a temporary session for this one-shot request
+		// Create a temporary session for this one-shot request. It is TITLED:
+		// an untitled session makes Open Code spend a second model call writing
+		// one, which for background callers (memory extraction runs after every
+		// turn) doubled the requests against the user's provider quota.
 		const sessionResult = await client.session.create({
-			query: { directory: projectPath }
+			query: { directory: projectPath },
+			body: { title: 'Clopen structured generation' }
 		});
 		const sessionId = sessionResult.data?.id;
 		if (!sessionId) {
@@ -1162,21 +1259,57 @@ export class OpenCodeEngine implements AIEngine {
 
 		debug.log('engine', `[OC structured] Sending prompt to session ${sessionId}, provider=${providerSlug}, modelId=${modelId}`);
 
-		// Use v1 SDK synchronous prompt method — waits for completion
-		const response = await client.session.prompt({
-			path: { id: sessionId },
-			body: {
-				parts: [{ type: 'text', text: jsonPrompt }],
-				...(providerSlug && modelId ? { model: { providerID: providerSlug, modelID: modelId } } : {}),
-				tools: {}
-			},
-			query: { directory: projectPath },
-			...(abortController?.signal && { signal: abortController.signal })
+		// The synchronous prompt sits through Open Code's retries without a word,
+		// including an hour-long `retry-after`. Watch them, and stop the moment
+		// one is not worth waiting for. Whatever ends this call early — a give-up,
+		// the caller's abort (memory extraction's deadline), a failure — also
+		// stops the server-side session: dropping the HTTP request alone leaves
+		// it retrying against the provider in the background.
+		let giveUpReason: string | null = null;
+		const watch = new AbortController();
+		const stopSession = () => abortServerSession(client, sessionId, projectPath);
+		const onCallerAbort = () => { void stopSession(); };
+		abortController?.signal.addEventListener('abort', onCallerAbort, { once: true });
+		await watchSessionRetries(client, sessionId, projectPath, watch.signal, (reason) => {
+			giveUpReason = reason;
+			void stopSession();
 		});
+
+		let response: Awaited<ReturnType<OpencodeClient['session']['prompt']>>;
+		try {
+			// Use v1 SDK synchronous prompt method — waits for completion
+			response = await client.session.prompt({
+				path: { id: sessionId },
+				body: {
+					parts: [{ type: 'text', text: jsonPrompt }],
+					...(providerSlug && modelId ? { model: { providerID: providerSlug, modelID: modelId } } : {}),
+					tools: {}
+				},
+				query: { directory: projectPath },
+				...(abortController?.signal && { signal: abortController.signal })
+			});
+		} catch (error) {
+			void stopSession();
+			if (giveUpReason) throw new Error(giveUpReason);
+			throw error;
+		} finally {
+			watch.abort();
+			abortController?.signal.removeEventListener('abort', onCallerAbort);
+		}
+		if (giveUpReason) throw new Error(giveUpReason);
 
 		const data = response.data;
 		if (!data) {
 			throw emptyGenerationError('OpenCode', 'no response body');
+		}
+
+		// A request the provider refused comes back as a message carrying the
+		// error and no parts. Surface the provider's reason — "Free usage limit
+		// reached" — rather than a generic "empty response", so callers (the
+		// memory queue's provider-limit pause) can tell what happened.
+		const infoError = (data.info as { error?: EventSessionError['properties']['error'] } | undefined)?.error;
+		if (infoError && (data.parts ?? []).length === 0) {
+			throw new Error(formatSessionError({ error: infoError }));
 		}
 
 		const parts = data.parts || [];

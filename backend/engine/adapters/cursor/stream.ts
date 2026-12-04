@@ -43,7 +43,7 @@ import { getCursorStore } from './environment';
 import { forkCursorAgent } from './session-fork';
 import { fetchCursorModels } from './models';
 import { createAskUserQuestionTool, formatAnswers, type PendingAsk } from './ask-question-tool';
-import { createCursorMessageConverter } from './message-converter';
+import { createCursorMessageConverter, CursorRunFailedError } from './message-converter';
 import { handleStreamError } from './error-handler';
 
 /** Strip YAML frontmatter from a subagent markdown doc, leaving the instructions. */
@@ -330,6 +330,8 @@ export class CursorEngine implements AIEngine {
 					for (const out of converter.finalize(result)) queue.push(out);
 					queue.close();
 				} catch (error) {
+					// The partial answer first, then the error that ended the run.
+					if (error instanceof CursorRunFailedError) for (const out of error.pending) queue.push(out);
 					queue.fail(error);
 				}
 			})();

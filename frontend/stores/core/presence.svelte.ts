@@ -10,6 +10,7 @@
 import { projectStatusService, type ProjectStatus } from '$frontend/services/project/status.service';
 import { appState, markSessionUnread, hasUnreadSessionsForProject } from '$frontend/stores/core/app.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
+import type { EngineActivityStatus } from '$shared/types/unified';
 
 // Shared reactive state
 export const presenceState = $state<{
@@ -97,6 +98,20 @@ export function getSessionBackgroundWait(chatSessionId: string, projectId?: stri
 		if (stream) return (stream as { waitingOnBackground?: number }).waitingOnBackground ?? 0;
 	}
 	return 0;
+}
+
+/**
+ * Why a chat session's running turn is stuck — the engine is retrying a failed
+ * model request, or nothing has come from it for a while. Null while output
+ * flows (and for sessions with no active stream).
+ */
+export function getSessionEngineStatus(chatSessionId: string, projectId?: string): EngineActivityStatus | null {
+	const statuses = projectId ? [presenceState.statuses.get(projectId)] : [...presenceState.statuses.values()];
+	for (const status of statuses) {
+		const stream = status?.streams?.find((s) => s.status === 'active' && s.chatSessionId === chatSessionId);
+		if (stream) return stream.engineStatus ?? null;
+	}
+	return null;
 }
 
 /**

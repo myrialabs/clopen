@@ -49,6 +49,7 @@ import type {
 } from '$shared/types/memory';
 import type { UnifiedMessage } from '$shared/types/unified';
 import { embedder } from '../embedding';
+import { noteMemoryModelSuccess } from '../model-pause';
 import { getMemoryConfig, type MemoryModelConfig } from '../config';
 import { ensureMemoryModel } from '../model';
 import { redactSecrets } from '../redact';
@@ -706,6 +707,7 @@ async function requestExtraction(model: MemoryModelConfig, prompt: string): Prom
 				)
 			)
 		]);
+		noteMemoryModelSuccess();
 		return result ?? {};
 	} finally {
 		clearTimeout(deadline);

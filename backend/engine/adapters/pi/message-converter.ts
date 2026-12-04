@@ -41,6 +41,7 @@ import type {
 	StopReason,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 
 // ============================================================
 // Tool name + input normalisation
@@ -363,6 +364,16 @@ export function createPiMessageConverter(options: PiConverterOptions): PiMessage
 			}
 			case 'tool_execution_end':
 				return [convertToolResult(event.toolCallId, event.result, event.isError)];
+			case 'auto_retry_start':
+				// Pi's own retry of a transient provider failure (socket close,
+				// 5xx, overload). The delay is capped by pi-ai (60s by default;
+				// a longer `retry-after` already fails the request outright).
+				return [engineRetryStatus(sessionId, {
+					attempt: event.attempt,
+					maxAttempts: event.maxAttempts,
+					delayMs: event.delayMs,
+					error: event.errorMessage,
+				})];
 			case 'agent_end': {
 				const outputs: EngineOutput[] = [];
 				// Run produced no visible output at all → tell the user rather than

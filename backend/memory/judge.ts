@@ -29,6 +29,7 @@ import { resolveGenerationTarget, GENERATION_SETTINGS } from '$backend/engine/re
 import { getDatabase } from '$backend/database';
 import { graphQueries } from '$backend/database/queries/graph-queries';
 import { debug } from '$shared/utils/logger';
+import { memoryModelPauseRemaining, noteMemoryModelFailure, noteMemoryModelSuccess } from './model-pause';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { getClopenDir } from '$backend/utils/paths';
@@ -59,12 +60,14 @@ function workdir(): string {
 }
 
 async function generate<T>(model: MemoryModelConfig, prompt: string, schema: Record<string, unknown>): Promise<T | null> {
+	// The provider is refusing the memory model right now (model-pause.ts).
+	if (memoryModelPauseRemaining() > 0) return null;
 	try {
 		const engine = await initializeEngine(model.engine);
 		if (!engine.generateStructured) return null;
 		const target = await resolveGenerationTarget(engine, model.modelId, model.providerSlug, GENERATION_SETTINGS.memory);
 		const accountId = model.accountId ?? target.accountId;
-		return await engine.generateStructured<T>({
+		const result = await engine.generateStructured<T>({
 			prompt,
 			providerSlug: target.providerSlug,
 			modelId: target.modelId,
@@ -72,7 +75,10 @@ async function generate<T>(model: MemoryModelConfig, prompt: string, schema: Rec
 			projectPath: workdir(),
 			...(accountId != null && { accountId })
 		});
+		noteMemoryModelSuccess();
+		return result;
 	} catch (error) {
+		noteMemoryModelFailure(error instanceof Error ? error.message : String(error));
 		debug.warn('memory', 'Memory judgement call failed', error);
 		return null;
 	}

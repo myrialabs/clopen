@@ -20,7 +20,9 @@ import type {
 	SDKRateLimitEvent,
 	SDKModelRefusalFallbackMessage,
 	SDKModelRefusalNoFallbackMessage,
+	SDKAPIRetryMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 // Infer block/usage types from the agent SDK so we stay in sync with whichever
 // @anthropic-ai/sdk version claude-agent-sdk bundles internally.
 type BetaContentBlock = SDKAssistantMessage['message']['content'][number];
@@ -465,6 +467,24 @@ function convertModelRefusalFallback(msg: SDKModelRefusalFallbackMessage): Notif
 	};
 }
 
+/**
+ * Convert SDKAPIRetryMessage → the unified retry status. `attempt` already
+ * counts retries (1 = the first retry, up to `max_retries`). A null `error_status` is a request that got no HTTP response at all —
+ * a first-byte timeout when `no_response` is set, a dropped connection otherwise.
+ */
+function convertApiRetry(msg: SDKAPIRetryMessage): EngineOutput {
+	const error = msg.error_status === null
+		? (msg.no_response ? 'no response' : 'connection failed')
+		: msg.error;
+	return engineRetryStatus(msg.session_id, {
+		attempt: msg.attempt,
+		maxAttempts: msg.max_retries,
+		delayMs: msg.retry_delay_ms,
+		error,
+		httpStatus: msg.error_status,
+	});
+}
+
 /** Convert SDKModelRefusalNoFallbackMessage → NotificationEvent (no retry ran). */
 function convertModelRefusalNoFallback(msg: SDKModelRefusalNoFallbackMessage): NotificationEvent {
 	return {
@@ -587,6 +607,8 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 				yield convertModelRefusalFallback(msg as SDKModelRefusalFallbackMessage);
 			} else if (subtype === 'model_refusal_no_fallback') {
 				yield convertModelRefusalNoFallback(msg as SDKModelRefusalNoFallbackMessage);
+			} else if (subtype === 'api_retry') {
+				yield convertApiRetry(msg as SDKAPIRetryMessage);
 			} else if (subtype === 'background_tasks_changed') {
 				const changed = msg as unknown as { session_id: string; tasks?: Array<{ task_id: string; description?: string }> };
 				yield {

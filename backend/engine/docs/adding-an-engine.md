@@ -135,6 +135,14 @@ mandatory files; optional files use the canonical names from §2.6.
       ...): void` (and any helper formatters specific to the SDK's error
       payload — see `opencode/error-handler.ts::formatSessionError` for the
       pattern).
+- [ ] **Retry status (mandatory).** Find how the SDK announces its own retries
+      of a failed model request and map it to `engineRetryStatus(...)` from
+      `$shared/utils/engine-status` — never a custom string, never dropped. A
+      retry notice must not end the turn; a retry not worth waiting for
+      (`retryGiveUpMessage`) must, when the SDK would wait out any delay; an
+      event channel that closes before the turn's completion signal is an
+      error. Add the native payload to `adapters/engine-status.test.ts`. See
+      adapter-contract §2.3a and §10.29.
 - [ ] `generateStructured` (optional but expected — it powers AI commit
       messages, branch names, and artifact authoring). Native-schema SDKs pass
       the schema through; the rest use `buildJsonPrompt` + `extractJson` from
@@ -323,6 +331,13 @@ Then the minimum UI scenarios that must pass:
       and confirm the same. The `chat` debug log prints one
       `Engine handoff <from> → <to>` line per switch with the turn count and
       what was cleared or omitted (§10.23).
+- [ ] **A provider that refuses or never answers.** Point the engine at a
+      local OpenAI/Anthropic-compatible stub that answers 429, 503, 429 with
+      `retry-after: 3600`, and nothing at all. The chat must show "…,
+      retrying (attempt n of m) in Ns" for the first two, end the turn with a clear error
+      within seconds for the long `retry-after` (or show the silence line if the
+      SDK waits it out without a signal), and show "No response from the model
+      for …" after 45s for the last. Never a bare spinner (§2.3a, §10.29).
 - [ ] Restart Clopen → state survives (account, provider, last-used model
       in chat).
 

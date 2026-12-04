@@ -131,6 +131,14 @@ streamManager.on('stream:background', () => {
 	});
 });
 
+// A turn started or stopped retrying / going silent: the chat indicator on every
+// device follows presence (see StreamState.engineStatus).
+streamManager.on('stream:engine-status', () => {
+	broadcastPresence().catch((err) => {
+		debug.warn('chat', 'Presence broadcast error on engine-status change:', err);
+	});
+});
+
 streamManager.on('stream:message', (payload: { event: StreamEvent; chatSessionId: string; projectId?: string }) => {
 	try {
 		handleWaitingInputChange(payload.event, payload.chatSessionId, payload.projectId);

@@ -9,6 +9,7 @@
 
 import ws, { onWsReconnect } from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
+import type { EngineActivityStatus } from '$shared/types/unified';
 
 export interface ProjectStatus {
   projectId: string;
@@ -25,6 +26,8 @@ export interface ProjectStatus {
     isWaitingInput?: boolean;
     /** Background tasks the stream waits on between turns (0 while generating). */
     waitingOnBackground?: number;
+    /** Why the running turn is stuck (retrying / silent); null while output flows. */
+    engineStatus?: EngineActivityStatus | null;
   }[];
 }
 

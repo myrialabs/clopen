@@ -30,6 +30,7 @@ import { graphQueries } from '$backend/database/queries/graph-queries';
 import { initializeEngine } from '$backend/engine';
 import { resolveGenerationTarget, GENERATION_SETTINGS } from '$backend/engine/resolve-model';
 import { debug } from '$shared/utils/logger';
+import { memoryModelPauseRemaining, noteMemoryModelFailure, noteMemoryModelSuccess } from './model-pause';
 import { getMemoryConfig, type MemoryModelConfig } from './config';
 import { notifyGraphChanged } from './notify';
 import { redactSecrets } from './redact';
@@ -257,6 +258,8 @@ List in coveredIds only the memories your summary genuinely covers. Anything tha
 Memories:
 ${listing}`).text;
 
+	// The provider is refusing the memory model right now (model-pause.ts).
+	if (memoryModelPauseRemaining() > 0) return null;
 	try {
 		const engine = await initializeEngine(model.engine);
 		if (!engine.generateStructured) return null;
@@ -264,7 +267,7 @@ ${listing}`).text;
 		const target = await resolveGenerationTarget(engine, model.modelId, model.providerSlug, GENERATION_SETTINGS.memory);
 		const accountId = model.accountId ?? target.accountId;
 
-		return await engine.generateStructured<Summary>({
+		const summary = await engine.generateStructured<Summary>({
 			prompt,
 			providerSlug: target.providerSlug,
 			modelId: target.modelId,
@@ -272,7 +275,10 @@ ${listing}`).text;
 			projectPath,
 			...(accountId != null && { accountId })
 		});
+		noteMemoryModelSuccess();
+		return summary;
 	} catch (error) {
+		noteMemoryModelFailure(error instanceof Error ? error.message : String(error));
 		debug.warn('memory', 'Cluster summary failed', error);
 		return null;
 	}

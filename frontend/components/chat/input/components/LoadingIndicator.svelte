@@ -2,7 +2,8 @@
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { getSessionBackgroundWait } from '$frontend/stores/core/presence.svelte';
+	import { getSessionBackgroundWait, getSessionEngineStatus } from '$frontend/stores/core/presence.svelte';
+	import { describeEngineActivity } from '$shared/utils/engine-status';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { fly } from 'svelte/transition';
 
@@ -20,11 +21,32 @@
 			? getSessionBackgroundWait(sessionState.currentSession.id, projectState.currentProject?.id)
 			: 0
 	);
+
+	// The engine is retrying a failed model request, or has gone quiet — say
+	// which, with a live countdown / elapsed time, instead of a bare spinner.
+	const engineStatus = $derived(
+		sessionState.currentSession?.id
+			? getSessionEngineStatus(sessionState.currentSession.id, projectState.currentProject?.id)
+			: null
+	);
+
+	let now = $state(Date.now());
+
+	$effect(() => {
+		if (!engineStatus) return;
+		now = Date.now();
+		const timer = setInterval(() => { now = Date.now(); }, 1000);
+		return () => clearInterval(timer);
+	});
+
+	const engineStatusText = $derived(engineStatus ? describeEngineActivity(engineStatus, now) : '');
 </script>
 
 {#if appState.isLoading}
+	<!-- Anchored by its bottom edge so a status that wraps grows upward, away
+	     from the composer, instead of being cut off in a narrow chat. -->
 	<div
-		class="absolute z-20 h-9 {isWelcomeState ? '-top-16' : '-top-14'} left-0 right-0 flex justify-center pointer-events-none"
+		class="absolute z-20 bottom-full {isWelcomeState ? 'mb-7' : 'mb-5'} left-0 right-0 px-2 flex justify-center pointer-events-none"
 		transition:fly={{ y: 100, duration: 300 }}
 	>
 		{#if appState.isWaitingInput}
@@ -41,6 +63,25 @@
 				<Icon name="lucide:hourglass" class="w-4 h-4 text-slate-600 dark:text-slate-400" />
 				<span class="text-sm font-medium text-slate-700 dark:text-slate-300">
 					Waiting for {backgroundWait === 1 ? 'a background task' : `${backgroundWait} background tasks`}...
+				</span>
+			</div>
+		{:else if engineStatus}
+			<!-- The engine is retrying, or nothing has come from it for a while -->
+			<div
+				class="flex items-center gap-2.5 px-4 py-2 max-w-full rounded-2xl border shadow-sm {engineStatus.kind === 'retrying'
+					? 'bg-amber-50 dark:bg-amber-950 border-amber-200 dark:border-amber-900'
+					: 'bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600'}"
+			>
+				{#if engineStatus.kind === 'retrying'}
+					<Icon name="lucide:refresh-cw" class="w-4 h-4 shrink-0 animate-spin text-amber-600 dark:text-amber-400" />
+				{:else}
+					<Icon name="lucide:hourglass" class="w-4 h-4 shrink-0 text-slate-600 dark:text-slate-400" />
+				{/if}
+				<!-- Wraps rather than truncates: the cause and the countdown are the point. -->
+				<span class="min-w-0 text-sm font-medium break-words {engineStatus.kind === 'retrying'
+					? 'text-amber-700 dark:text-amber-300'
+					: 'text-slate-700 dark:text-slate-300'}">
+					{engineStatusText}
 				</span>
 			</div>
 		{:else}

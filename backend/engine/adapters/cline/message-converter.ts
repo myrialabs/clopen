@@ -43,6 +43,7 @@ import type {
 	StopReason,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 
 // ============================================================
 // Tool name + input normalisation
@@ -380,6 +381,21 @@ export function createClineMessageConverter(options: ClineConverterOptions): Cli
 			}
 			case 'tool-finished':
 				return convertToolResults(event.message);
+			case 'status-notice': {
+				// The runtime retries a transient provider error (rate limit, 5xx,
+				// network) with backoff and announces each attempt here. Its other
+				// notices (compaction, max-tokens recovery) are progress, not
+				// trouble, and stay silent.
+				const meta = event.metadata ?? {};
+				if (meta.kind !== 'provider_error_retry') return [];
+				const num = (value: unknown) => (typeof value === 'number' ? value : null);
+				return [engineRetryStatus(sessionId, {
+					attempt: num(meta.attempt),
+					maxAttempts: num(meta.maxRetries),
+					delayMs: num(meta.delayMs),
+					error: typeof meta.providerError === 'string' ? meta.providerError : null,
+				})];
+			}
 			case 'usage-updated': {
 				totalUsage = mapUsage(event.usage);
 				if (typeof event.usage.totalCost === 'number') totalCostUsd = event.usage.totalCost;

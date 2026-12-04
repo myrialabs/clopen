@@ -2039,3 +2039,70 @@ Every managed stack only ever grew. Three independent mechanisms, one shape:
 
 The rule for any future managed stack: decide at creation time **who removes
 what replaced it**, and gate the removal on the replacement being proven usable.
+
+### 10.29 Every engine retries in silence — say why the turn is stuck
+
+**Symptom.** On OpenCode's free models a chat would, after a while of use,
+never finish: no output, no error, no hint whether it was a limit, an outage or
+a bug. Switching on a VPN "fixed" it for a while.
+
+**What was actually happening** (reproduced against a local stub provider and
+confirmed in the OpenCode server log of the affected install):
+
+- OpenCode retries a failed model request itself and honours any `retry-after`.
+  An exhausted free tier answers 429 "Free usage limit reached" with a long
+  `retry-after`; OpenCode then waits — an hour in the reproduction. Its only
+  sign is `session.status: { type: 'retry', attempt, message, next }`, which
+  the adapter ignored, so the chat showed a spinner for the whole wait. A
+  provider that never answers costs 300s per attempt (header timeout) before the
+  first retry is even announced.
+- The free tier ran out because Clopen itself spent it. Memory extraction runs
+  after every turn on the model chosen under Settings → Models → Memory — on
+  that install, the same free model. ~6,000 background sessions against ~200
+  chat sessions; each one made **two** model calls (OpenCode titles an untitled
+  session with a second call); a timed-out extraction dropped its HTTP request
+  but left the server-side session retrying; and every queued entry backed off
+  on its own, so a limit was hit again and again. The quota appears to be per
+  IP — hence the VPN.
+
+**The same silence, measured on every engine** (429 / 503 / no answer):
+
+| Engine | Native retry signal | Before |
+|---|---|---|
+| Claude | `system/api_retry` (10 retries, ~3 min) | dropped → 3 min of spinner, then the error |
+| Codex | `error` "Reconnecting... n/5" | **thrown as fatal** — the turn died on the first transient blip while Codex was still retrying; a provider that never answers: 7+ min with no event at all |
+| Qwen | `system/retry` (first one only after ~90s of SDK-internal retries; 60s apart) | dropped; its cause is never on stderr (the SDK forwards CLI stderr only at debug level) |
+| Copilot | `model.turn_retry` after `model.call_failure` | dropped → ~60s of spinner |
+| Pi | `auto_retry_start` | dropped |
+| Cline | `status-notice` (`provider_error_retry`) | dropped |
+| Cursor | none — retries are internal | a run that **returned** `status: 'error'` was reported as success: an empty, unexplained answer |
+| OpenCode | `session.status: retry` | dropped; a dead server left the SSE client reconnecting forever |
+
+Claude, Copilot and Pi already fail fast on a long `retry-after`; OpenCode and
+Qwen wait it out.
+
+**Fix — one shape, one vocabulary, one watchdog** (adapter-contract §2.3a):
+
+- `EngineStatusEvent` (`engine_status`) in the unified types; every adapter maps
+  its native signal with `engineRetryStatus(...)`. Labels, give-up rules and
+  the rendered line live in `shared/utils/engine-status.ts` — adapters pass raw
+  facts, never wording.
+- The stream manager keeps the status on the stream, clears it on the next
+  output, and derives **silence** itself (`isEngineSilent`: 45s of nothing
+  while no tool, question or background work is pending). Both travel through
+  presence and render in `LoadingIndicator.svelte`.
+- OpenCode and Qwen end the turn on a retry that cannot help
+  (`retryGiveUpMessage`: exhausted quota, or a delay past 60s) and stop the
+  SDK session. Codex reconnect notices are statuses, not errors. Cursor's error
+  status throws. OpenCode's SSE subscription gets one connection attempt, and a
+  stream that ends before `idle` is an error.
+- Memory: OpenCode `generateStructured` titles its session (one model call, not
+  two), watches its own retries, and aborts the server-side session on any early
+  exit; a provider limit pauses **all** memory model calls globally
+  (`backend/memory/model-pause.ts`, 10 min doubling to 60), and the queued entry
+  keeps its attempts.
+
+**Rule.** "The SDK handles retries" is not a reason to say nothing. Capture how
+each SDK announces a retry (stub provider + throwaway script, not the `.d.ts` —
+Copilot's event is not even in its typed union), and treat any background
+caller of a user's model as competing for the same quota.

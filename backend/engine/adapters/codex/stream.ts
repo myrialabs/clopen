@@ -45,6 +45,7 @@ import {
 	convertItemUpdated,
 	convertItemCompleted,
 	convertTurnCompleted,
+	convertReconnectNotice,
 	buildResultEvent,
 } from './message-converter';
 import {
@@ -374,8 +375,14 @@ export class CodexEngine implements AIEngine {
 					case 'turn.failed':
 						throw buildTurnError(event.error);
 
-					case 'error':
+					case 'error': {
+						const retry = convertReconnectNotice(event.message || '', state);
+						if (retry) {
+							yield retry;
+							break;
+						}
 						throw new Error(event.message || 'Unknown Codex error');
+					}
 				}
 			}
 

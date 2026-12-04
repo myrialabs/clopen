@@ -57,6 +57,7 @@ import { ingestEpisodicMemories, type EpisodicIngestInput } from './episodic';
 import { scheduleVectorIndexing } from '../indexer';
 import { notifyGraphChanged, notifyMemoryStatus } from '../notify';
 import { resetGraphEmptiness } from '../context';
+import { memoryModelPauseRemaining, noteMemoryModelFailure } from '../model-pause';
 
 /**
  * Delay between a turn finishing and its summary starting. Zero: a finished turn
@@ -230,6 +231,9 @@ const start = startExtractionRunner;
  * have happened.
  */
 export async function flushEpisodicIngest(budgetMs = 8_000): Promise<void> {
+	// The provider is refusing the memory model: nothing would get through, and
+	// the entries stay queued for the next start anyway.
+	if (memoryModelPauseRemaining() > 0) return;
 	let entries: QueuedExtraction[];
 	try {
 		entries = memoryQueueQueries.all().filter(entry => entry.status === 'pending');
@@ -301,6 +305,9 @@ async function drain(): Promise<void> {
 	const deadline = Date.now() + DRAIN_BUDGET_MS;
 	try {
 		for (;;) {
+			// The provider is refusing the memory model (see model-pause.ts):
+			// claiming entries now would only spend their attempts on it.
+			if (memoryModelPauseRemaining() > 0) return;
 			const due = memoryQueueQueries.due(MAX_CONCURRENT);
 			if (due.length === 0) return;
 
@@ -361,6 +368,16 @@ async function runOne(entry: QueuedExtraction): Promise<void> {
 		// costs nothing and the entry stays exactly where it is.
 		if (!result.countsAsAttempt) {
 			memoryQueueQueries.recordFailure(entry.id, result.error, NOT_CONFIGURED_RETRY_SECONDS, {
+				countsAsAttempt: false
+			});
+			return;
+		}
+
+		// A provider limit is the account's condition, not this turn's: every
+		// memory call stands down until it passes, and the entry keeps its
+		// attempts and comes back when the pause ends.
+		if (noteMemoryModelFailure(result.error)) {
+			memoryQueueQueries.recordFailure(entry.id, result.error, Math.ceil(memoryModelPauseRemaining() / 1000), {
 				countsAsAttempt: false
 			});
 			return;

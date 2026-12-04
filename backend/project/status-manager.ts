@@ -50,7 +50,9 @@ function toStreamStatus(stream: StreamState, worktreeMemo: Map<string, string | 
     messagesCount: stream.messages.length,
     isWaitingInput: detectStreamWaitingInput(stream),
     /** Background tasks the stream waits on between turns (0 while generating). */
-    waitingOnBackground: waitingOnBackground(stream)
+    waitingOnBackground: waitingOnBackground(stream),
+    /** Why the running turn is stuck (retrying / silent); null while output flows. */
+    engineStatus: stream.status === 'active' ? stream.engineStatus ?? null : null
   };
 }
 
