@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import PathLabel from './PathLabel.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getGitStatusLabel, getGitStatusColor } from '$frontend/utils/git-status';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
@@ -49,10 +51,9 @@
 	}
 
 	async function copyCommitHash() {
-		try {
-			await navigator.clipboard.writeText(commitHash);
+		if (await copyText(commitHash)) {
 			addNotification({ type: 'success', title: 'Copied', message: `Commit ${commitHashShort} copied to clipboard`, duration: 2000 });
-		} catch {
+		} else {
 			addNotification({ type: 'error', title: 'Failed', message: 'Could not copy to clipboard', duration: 3000 });
 		}
 	}
@@ -134,15 +135,7 @@
 						title={path}
 					>
 						<Icon name={getFileIcon(parts.fileName) as IconName} class="w-4 h-4 shrink-0" />
-						<div class="flex items-baseline gap-1.5 min-w-0 flex-1">
-							<span class="text-sm font-medium truncate">{parts.fileName}</span>
-							{#if parts.dirPath}
-								<span
-									class="text-2xs text-slate-400 dark:text-slate-500 truncate min-w-0"
-									dir="rtl"
-								>{parts.dirPath}</span>
-							{/if}
-						</div>
+						<PathLabel {path} />
 						<span class="w-4 text-center text-sm font-bold {getGitStatusColor(file.status)} shrink-0">{getGitStatusLabel(file.status)}</span>
 					</div>
 				{/each}

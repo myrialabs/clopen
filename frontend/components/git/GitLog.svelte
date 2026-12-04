@@ -1,6 +1,9 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import RowActions from './RowActions.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
 	import type { GitCommit } from '$shared/types/git';
 	import type { CommitCiStatus } from '$shared/types/git-hosting';
 
@@ -370,31 +373,31 @@
 		onViewCommit(hash);
 	}
 
-	function handleCheckoutCommit(hash: string, e: MouseEvent) {
-		e.stopPropagation();
-		if (isCheckingOut) return;
-		onCheckoutCommit(hash);
-	}
-
-	async function copyCommitHash(hash: string, e: MouseEvent) {
-		e.stopPropagation();
-		try {
-			await navigator.clipboard.writeText(hash);
+	// `copyText`, not `navigator.clipboard`: over plain HTTP (a LAN or VPS
+	// address) the latter does not exist and the copy silently did nothing.
+	async function copyCommitHash(hash: string, e?: MouseEvent) {
+		e?.stopPropagation();
+		if (await copyText(hash)) {
 			addNotification({ type: 'success', title: 'Copied', message: `Commit ${hash.substring(0, 7)} copied to clipboard`, duration: 2000 });
-		} catch {
+		} else {
 			addNotification({ type: 'error', title: 'Failed', message: 'Could not copy to clipboard', duration: 3000 });
 		}
 	}
 
-	function openCommitOnRemote(hash: string, e: MouseEvent) {
-		e.stopPropagation();
-		const remoteUrl = getRemoteCommitUrl?.(hash) ?? null;
-		if (!remoteUrl) {
-			addNotification({ type: 'error', title: 'No Remote URL', message: 'Could not build a remote commit URL', duration: 3000 });
-			return;
+	// No primary action: clicking the row already opens the commit, so on a
+	// narrow panel the rest sit behind ⋯. "Open on remote" only exists when
+	// there is a remote to open it on, instead of a button that is always off.
+	function commitActions(commit: GitCommit): RowAction[] {
+		const list: RowAction[] = [
+			{ id: 'checkout', label: `Checkout commit ${commit.hashShort}`, icon: 'lucide:arrow-right-to-line', busy: isCheckingOut,
+				title: isCheckingOut ? 'A branch action is running…' : undefined, run: () => onCheckoutCommit(commit.hash) }
+		];
+		const remoteUrl = getRemoteCommitUrl?.(commit.hash) ?? null;
+		if (remoteUrl) {
+			list.push({ id: 'remote', label: 'Open on remote', icon: 'lucide:globe', run: () => window.open(remoteUrl, '_blank', 'noopener,noreferrer') });
 		}
-
-		window.open(remoteUrl, '_blank', 'noopener,noreferrer');
+		list.push({ id: 'copy', label: 'Copy commit hash', icon: 'lucide:copy', menuOnly: true, run: () => void copyCommitHash(commit.hash) });
+		return list;
 	}
 </script>
 
@@ -423,6 +426,7 @@
 					tabindex="0"
 					onclick={() => handleViewCommit(commit.hash)}
 					onkeydown={(e) => e.key === 'Enter' && handleViewCommit(commit.hash)}
+					oncontextmenu={(e) => rowContextMenu(e, commitActions(commit), commit.message)}
 				>
 					<!-- Git Graph Column -->
 					{#if graph}
@@ -538,7 +542,7 @@
 
 						<!-- Line 3: Refs -->
 						{#if commit.refs && commit.refs.length > 0}
-							<div class="min-w-0 mt-px max-w-[80%] overflow-hidden">
+							<div class="min-w-0 mt-px overflow-hidden">
 								<span
 									class="block min-w-0 truncate text-3xs text-blue-600 dark:text-blue-400"
 									title={commit.refs.join(', ')}
@@ -548,31 +552,8 @@
 							</div>
 						{/if}
 					</div>
-					<div class="flex items-center gap-1 pr-2 shrink-0">
-						<button
-							type="button"
-							class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 transition-all hover:bg-violet-500/10 hover:text-violet-600 disabled:opacity-40 disabled:cursor-not-allowed dark:text-slate-400 dark:hover:text-violet-400"
-							onclick={(e) => handleCheckoutCommit(commit.hash, e)}
-							disabled={isCheckingOut}
-							title={isCheckingOut ? 'A branch action is running…' : `Checkout commit ${commit.hashShort}`}
-							aria-label={`Checkout commit ${commit.hashShort}`}
-						>
-							{#if isCheckingOut}
-								<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />
-							{:else}
-								<Icon name="lucide:arrow-right-to-line" class="w-3.5 h-3.5" />
-							{/if}
-						</button>
-						<button
-							type="button"
-							class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 transition-all hover:bg-violet-500/10 hover:text-violet-600 disabled:opacity-40 disabled:cursor-not-allowed dark:text-slate-400 dark:hover:text-violet-400"
-							onclick={(e) => openCommitOnRemote(commit.hash, e)}
-							disabled={!getRemoteCommitUrl?.(commit.hash)}
-							title={`Open commit ${commit.hashShort} on remote`}
-							aria-label={`Open commit ${commit.hashShort} on remote`}
-						>
-							<Icon name="lucide:globe" class="w-3.5 h-3.5" />
-						</button>
+					<div class="flex items-center pr-2 shrink-0">
+						<RowActions actions={commitActions(commit)} title={commit.message} />
 					</div>
 				</div>
 			{/each}
