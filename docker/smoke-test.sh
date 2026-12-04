@@ -11,6 +11,8 @@ IMAGE="${1:?usage: docker/smoke-test.sh <image>}"
 NAME="clopen-smoke-$$"
 VOLUME="clopen-smoke-$$"
 PORT="${SMOKE_PORT:-19141}"
+PORT_VIA_PLATFORM="${SMOKE_PORT_VIA_PLATFORM:-18080}"
+PORT_VIA_9141="${SMOKE_PORT_VIA_9141:-19142}"
 
 step() { printf '\n── %s\n' "$*"; }
 fail() {
@@ -20,6 +22,7 @@ fail() {
 }
 cleanup() {
 	docker rm -f "$NAME" >/dev/null 2>&1 || true
+	docker rm -f -v "$NAME-platform" >/dev/null 2>&1 || true
 	docker volume rm "$VOLUME" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -54,6 +57,20 @@ step "Restart keeps it working"
 docker restart "$NAME" >/dev/null
 healthy_within 60 || fail "not answering after a restart"
 if docker logs "$NAME" 2>&1 | grep -q 'Moving Clopen'; then fail "a restart replaced the installed Clopen"; fi
+
+step "A platform's PORT opens Clopen too, beside 9141"
+PLATFORM="$NAME-platform"
+docker run -d --name "$PLATFORM" -e PORT=8080 -p "$PORT_VIA_PLATFORM:8080" -p "$PORT_VIA_9141:9141" "$IMAGE" >/dev/null
+answers() { curl -fsS "http://127.0.0.1:$1/api/health" >/dev/null 2>&1; }
+i=0
+until answers "$PORT_VIA_PLATFORM"; do
+	i=$((i + 1))
+	[ "$i" -lt 120 ] || { docker logs "$PLATFORM" 2>&1 | tail -40 >&2; fail "not answering on the platform's port after 120s"; }
+	sleep 1
+done
+answers "$PORT_VIA_9141" || fail "not answering on 9141 beside the platform's port"
+docker exec "$PLATFORM" curl -fsS http://127.0.0.1:9141/api/health >/dev/null || fail "the health check's port doesn't answer"
+docker rm -f -v "$PLATFORM" >/dev/null
 
 step "Stops promptly and cleanly"
 start=$(date +%s)

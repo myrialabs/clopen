@@ -28,8 +28,14 @@ case "${1:-}" in
 	sh | bash | /*) exec "$@" ;;
 esac
 
-# The platform's port (Railway, Render, Fly, Cloud Run, Coolify… set PORT).
-export CLOPEN_PORT="${CLOPEN_PORT:-${PORT:-9141}}"
+# Clopen listens on 9141 unless CLOPEN_PORT says otherwise. A PORT the
+# platform sets (Railway, Render, Koyeb…) is opened too and passed through
+# (backend/deploy/platform-port.ts).
+# Kubernetes sets CLOPEN_PORT=tcp://<ip>:<port> in every pod once a Service
+# is named clopen (as `docker run --link` does for a container called
+# clopen): an address of that Service, not this setting.
+case "${CLOPEN_PORT:-}" in *://*) unset CLOPEN_PORT ;; esac
+export CLOPEN_PORT="${CLOPEN_PORT:-9141}"
 
 # The compose file before this image kept the data at /root/.clopen, as root.
 # That keeps working as it was; moving to /data is in docs/deploy.md.

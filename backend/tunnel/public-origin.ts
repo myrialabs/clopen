@@ -69,7 +69,7 @@ function findQuickTunnelForPort(port: number): string | null {
 
 /** The port another device must reach: Vite's in dev (it proxies to the backend), the server's in production. */
 export function getClopenPublicPort(): number {
-	return SERVER_ENV.isDevelopment ? SERVER_ENV.PORT_FRONTEND : SERVER_ENV.PORT;
+	return SERVER_ENV.PUBLIC_PORT;
 }
 
 /**
@@ -109,9 +109,8 @@ export async function resolvePublicOrigin(requestOrigin?: string): Promise<Publi
 	// Everything below opens Clopen to the internet.
 	assertExposureAllowed();
 
-	// Local install — tunnel Clopen's own port. In dev the app is served by
-	// Vite on PORT_FRONTEND (which proxies to the backend), so tunnel that; in
-	// production frontend and backend share PORT.
+	// Local install — tunnel the port the browser opens (Vite's in dev, which
+	// proxies to the backend).
 	const port = getClopenPublicPort();
 
 	debug.log('tunnel', `[remote-access] Starting quick tunnel for Clopen port ${port}`);

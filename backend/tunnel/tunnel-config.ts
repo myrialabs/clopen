@@ -44,7 +44,7 @@ export const tunnelStore = new TunnelStore({ dataDir: TUNNEL_DIR, logger: tunnel
 
 /** Ports that reach this Clopen: the server's, and in development Vite's in front of it. */
 function clopenPorts(): number[] {
-	return SERVER_ENV.isDevelopment ? [SERVER_ENV.PORT, SERVER_ENV.PORT_FRONTEND] : [SERVER_ENV.PORT];
+	return [...new Set([SERVER_ENV.PORT, SERVER_ENV.PUBLIC_PORT])];
 }
 
 export function isClopenPort(port: number): boolean {

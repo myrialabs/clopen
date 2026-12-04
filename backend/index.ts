@@ -122,6 +122,7 @@ import { serveIndexHtml, serveStaticFile } from './http/static-assets';
 import { resolvePreviewPackFile } from './preview-pack';
 import { noteDirectRequest } from './http/bearer-auth';
 import { isDirectLoopbackRequest } from './utils/client-ip';
+import { closePlatformPort, openPlatformPort } from './deploy/platform-port';
 
 /** How often (ms) the auth gate re-confirms a connection's session against the DB. */
 const SESSION_REVALIDATE_MS = 15_000;
@@ -167,7 +168,7 @@ wsRouter.setRateLimiter((conn, action, isRequest) => {
 /**
  * Clopen - Elysia Backend Server
  *
- * Development: Elysia runs on port 9161, Vite dev server proxies /api and /ws from port 9151
+ * Development: Vite serves the page on CLOPEN_PORT (9151) and proxies /api and /ws to Elysia 10 ports up
  * Production: Elysia runs on port 9141, serves static files from dist/ + API + WebSocket
  */
 
@@ -348,7 +349,7 @@ if (!isDevelopment) {
 // Start server with proper initialization sequence
 async function startServer() {
 	// Port resolution is handled by the caller:
-	// - Development: scripts/dev.ts resolves ports and passes via PORT_BACKEND env
+	// - Development: scripts/dev.ts resolves ports and passes via CLOPEN_PORT env
 	// - Production:  scripts/start.ts resolves port and passes via PORT env
 	// - CLI:         bin/clopen.ts resolves port and passes via PORT env
 	// This avoids double port-check race conditions (e.g. zombie processes on
@@ -437,7 +438,7 @@ async function startServer() {
 				port: PORT,
 				host: HOST,
 				version: RUNNING_VERSION,
-				localUrl: `http://localhost:${isDevelopment ? SERVER_ENV.PORT_FRONTEND : PORT}`,
+				localUrl: `http://localhost:${SERVER_ENV.PUBLIC_PORT}`,
 				publicUrl: null,
 				tunnelRequested: tunnelRequested(),
 				installMethod: detectInstallMethod(),
@@ -460,10 +461,12 @@ async function startServer() {
 				console.log(`🌐 Network access: http://${ip}:${PORT}`);
 			}
 		}
+		// In the image on Railway, Render…: the port the platform set leads here too.
+		void openPlatformPort(PORT, HOST).then((lines) => { for (const line of lines) console.log(line); });
 		// The setup code on a fresh install, or a recovery link when
 		// CLOPEN_RECOVERY asks for one — the server's output is the one place
 		// every way of running Clopen can show (backend/auth/recovery.ts).
-		const publicPort = isDevelopment ? SERVER_ENV.PORT_FRONTEND : PORT;
+		const publicPort = SERVER_ENV.PUBLIC_PORT;
 		try {
 			for (const line of startupNotices(publicPort)) console.log(line);
 		} catch (error) {
@@ -571,6 +574,7 @@ async function gracefulShutdown(exitCode = 0) {
 	try {
 		// Stop accepting new connections first — release the port ASAP
 		app.stop();
+		void closePlatformPort();
 		if (heartbeat) clearInterval(heartbeat);
 		clearRuntimeInfo(SERVER_ENV.DATA_DIR);
 		// Release DB Client pools up front so remote server sessions are freed

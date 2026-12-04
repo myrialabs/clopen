@@ -122,7 +122,7 @@ Everything lives in the `/data` volume: data, engine sign-ins, projects, and Clo
 
 | Variable | |
 | --- | --- |
-| `PORT` / `CLOPEN_PORT` | Port inside the container (default 9141) |
+| `CLOPEN_PORT` | Port Clopen opens on (default 9141) |
 | `CLOPEN_TUNNEL=1` | A free https address |
 | `CLOPEN_RECOVERY=1` | Print a one-time sign-in link at start |
 | `CLOPEN_DEBUG=true` | More detail in the log |
@@ -153,7 +153,7 @@ Clopen keeps its data on disk and holds connections open, so the platform needs 
 | Render | Add a disk, mount path `/data` | Needs a paid instance (disks aren't on free) |
 | Fly.io | `fly volumes create clopen_data`, mount at `/data` | Keep one machine; turn off auto-stop |
 
-The platform sets `PORT`; Clopen uses it. The setup code is in the platform's log view.
+Clopen opens on port **9141**, and the port the platform picks for the domain works too — there is nothing to set. The setup code is in the platform's log view.
 
 **Doesn't work:** serverless platforms (Vercel, Netlify, Cloud Run, Lambda), shared hosting with cPanel or PHP only, and anything without a persistent disk. Clopen also needs its own address: it can't live under a path like `example.com/clopen`.
 

@@ -19,6 +19,7 @@ import { sshForwardManager } from '../ssh/forwards';
 import { connectionManager } from '../db-client/connection-manager';
 import { sshConnectionQueries } from '../database/queries';
 import { tunnelKit, portFromService } from '../tunnel/tunnel-config';
+import { openedPlatformPort } from '../deploy/platform-port';
 import { debug } from '$shared/utils/logger';
 
 export interface OwnedPort {
@@ -94,14 +95,29 @@ function collectLocalOwnedPorts(): Map<string, OwnedPort> {
 	// In development the UI is served by Vite on its own port, in a process
 	// Clopen does not parent. It is still Clopen as far as anyone using it is
 	// concerned — and stopping it would take away the page they are reading.
-	if (SERVER_ENV.isDevelopment) {
-		owned.set(key('tcp', SERVER_ENV.PORT_FRONTEND), {
+	if (SERVER_ENV.PUBLIC_PORT !== SERVER_ENV.PORT) {
+		owned.set(key('tcp', SERVER_ENV.PUBLIC_PORT), {
 			protocol: 'tcp',
-			port: SERVER_ENV.PORT_FRONTEND,
+			port: SERVER_ENV.PUBLIC_PORT,
 			feature: 'server',
 			ownerId: null,
 			label: 'Clopen frontend',
 			detail: 'Vite dev server for the interface you are looking at',
+			isClopenItself: true
+		});
+	}
+
+	// The platform's PORT in the image, passed through to the server: closing
+	// it would cut off everyone the platform routes there.
+	const platformPort = openedPlatformPort();
+	if (platformPort !== null) {
+		owned.set(key('tcp', platformPort), {
+			protocol: 'tcp',
+			port: platformPort,
+			feature: 'server',
+			ownerId: null,
+			label: 'Clopen (platform port)',
+			detail: 'The port your hosting platform routes to, passed through to Clopen',
 			isClopenItself: true
 		});
 	}
