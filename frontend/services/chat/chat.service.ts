@@ -80,16 +80,16 @@ class ChatService {
   private settledBlocks: SettledMap = new Map();
 
   static loadingTexts: string[] = [
-    'thinking', 'processing', 'analyzing', 'calculating', 'computing',
-    'strategizing', 'learningpatterns', 'adaptingmodels', 'evaluatingoptions',
-    'executingplans', 'simulatingscenarios', 'predictingoutcomes', 'planningactions',
-    'processinginputs', 'optimizing', 'generatingresponses', 'refininglogic', 
-    'validatingoutputs', 'modulatingresponse', 'updatingmemory', 'recognizingpatterns',
-    'switchingcontext', 'allocatingresources', 'prioritizingtasks',
-    'developingawareness', 'buildingstrategies', 'assessingscenarios',
-    'bootingreasoning', 'triggeringaction', 'deployinglogic', 'synthesizinginformation',
-    'maintainingstate', 'updating', 'reflecting', 'syncinglogic',
-    'connectingdots', 'compilingideas', 'brainstorming', 'schedulingtasks'
+    'Thinking', 'Processing', 'Analyzing', 'Calculating', 'Computing',
+    'Strategizing', 'Learning patterns', 'Adapting models', 'Evaluating options',
+    'Executing plans', 'Simulating scenarios', 'Predicting outcomes', 'Planning actions',
+    'Processing inputs', 'Optimizing', 'Generating responses', 'Refining logic',
+    'Validating outputs', 'Modulating response', 'Updating memory', 'Recognizing patterns',
+    'Switching context', 'Allocating resources', 'Prioritizing tasks',
+    'Developing awareness', 'Building strategies', 'Assessing scenarios',
+    'Booting reasoning', 'Triggering action', 'Deploying logic', 'Synthesizing information',
+    'Maintaining state', 'Updating', 'Reflecting', 'Syncing logic',
+    'Connecting dots', 'Compiling ideas', 'Brainstorming', 'Scheduling tasks'
   ].map(text => text + '...');
 
   static placeholderTexts: string[] = [

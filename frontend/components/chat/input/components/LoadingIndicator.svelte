@@ -94,7 +94,7 @@
 				</svg>
 
 				<!-- Text with typewriter effect -->
-				<span class="text-sm font-medium text-slate-700 dark:text-slate-300 capitalize">
+				<span class="text-sm font-medium text-slate-700 dark:text-slate-300">
 					{visibleLoadingText}
 				</span>
 			</div>

@@ -8,8 +8,15 @@ import {
 	formatWaitDuration,
 	isUsageLimitError,
 	providerErrorDetail,
-	retryGiveUpMessage
+	readableProviderError,
+	rejectedRequestKind,
+	retryGiveUpMessage,
+	retryStopMessage
 } from './engine-status';
+
+// What Cloudflare Workers AI answers through Open Code (captured live).
+const CLOUDFLARE_PLAN = 'Forbidden: {"errors":[{"message":"AiError: Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan: Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan. Upgrade to access this model: https://dash.cloudflare.com/?to=/:account/workers/plans (fac3da7f-b395-41e2-a9a3-5af0e55bc99c)","code":5035}],"success":false,"result":{},"messages":[]}';
+const CLOUDFLARE_BAD_INPUT = 'Bad Request: {"errors":[{"message":"AiError: Bad input: Error: oneOf at \'/\' not met, 0 matches: required properties at \'/\' are \'prompt\'","code":5006}],"success":false,"result":{},"messages":[]}';
 
 describe('formatWaitDuration', () => {
 	test('seconds, minutes, hours', () => {
@@ -28,6 +35,11 @@ describe('providerErrorDetail', () => {
 	test('reads the message out of a JSON error body', () => {
 		expect(providerErrorDetail('{"error":{"message":"Rate limit exceeded"}}')).toBe('Rate limit exceeded');
 		expect(providerErrorDetail('{"type":"overloaded_error","message":"upstream overloaded"}')).toBe('upstream overloaded');
+	});
+
+	test('reads Cloudflare\'s errors array behind the HTTP reason, tidied', () => {
+		expect(providerErrorDetail(CLOUDFLARE_PLAN)).toBe('Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan. Upgrade to access this model: https://dash.cloudflare.com/?to=/:account/workers/plans');
+		expect(providerErrorDetail(CLOUDFLARE_BAD_INPUT)).toStartWith('Bad input: Error: oneOf');
 	});
 
 	test('keeps plain text, first line only', () => {
@@ -49,7 +61,13 @@ describe('describeProviderError', () => {
 
 	test('authentication — Codex retries even a 401', () => {
 		expect(describeProviderError('unexpected status 401 Unauthorized: Incorrect API key provided')).toBe('Authentication failed');
-		expect(describeProviderError('denied', 403)).toBe('Authentication failed');
+		expect(describeProviderError('denied', 403)).toBe('Access denied');
+	});
+
+	test('a model the plan does not include, and a rejected request', () => {
+		expect(describeProviderError(CLOUDFLARE_PLAN)).toBe('Model not available on this account');
+		expect(describeProviderError(CLOUDFLARE_BAD_INPUT)).toBe('Request rejected by the provider');
+		expect(describeProviderError('unexpected status 400 Bad Request: invalid tool schema')).toBe('Request rejected by the provider');
 	});
 
 	test('overload and server errors', () => {
@@ -80,7 +98,84 @@ describe('isUsageLimitError', () => {
 	});
 });
 
+describe('rejectedRequestKind', () => {
+	test('Cloudflare: plan restriction is a model problem, bad input a request problem', () => {
+		// Both bodies carry a 5xxx code ("5035", "5006") that Open Code mistakes for a 503.
+		expect(rejectedRequestKind(CLOUDFLARE_PLAN)).toBe('model');
+		expect(rejectedRequestKind(CLOUDFLARE_BAD_INPUT)).toBe('request');
+	});
+
+	test('by status when the SDK reports one', () => {
+		expect(rejectedRequestKind('denied', 403)).toBe('access');
+		expect(rejectedRequestKind('nope', 404)).toBe('model');
+		expect(rejectedRequestKind('invalid', 422)).toBe('request');
+	});
+
+	test('worth retrying: 401, 429, 5xx, and a 403 that is a rate limit', () => {
+		expect(rejectedRequestKind('unexpected status 401 Unauthorized')).toBeNull();
+		expect(rejectedRequestKind('rate_limit', 429)).toBeNull();
+		expect(rejectedRequestKind('server_error', 500)).toBeNull();
+		expect(rejectedRequestKind('You have exceeded a secondary rate limit', 403)).toBeNull();
+		expect(rejectedRequestKind('Model is temporarily not available, try again later')).toBeNull();
+	});
+});
+
+describe('rejectedRequestKind across providers', () => {
+	// Error bodies as each provider documents them, the way SDKs pass them on.
+	test.each([
+		['OpenAI model_not_found', '{"error":{"message":"The model `gpt-9` does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}', 404, 'model'],
+		['Anthropic not_found_error', '{"type":"error","error":{"type":"not_found_error","message":"model: claude-9"}}', 404, 'model'],
+		['Ollama model not found', "model 'llama9' not found", null, 'model'],
+		['Gemini invalid key as 400', '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}', 400, 'access'],
+		['Groq request too large', '{"error":{"message":"Request too large for model","type":"invalid_request_error"}}', 413, 'request'],
+		['Mistral validation error', '{"object":"error","message":"Input should be a valid list","type":"invalid_request_message_error"}', 422, 'request'],
+		['Codex reconnect cause', 'unexpected status 400 Bad Request: {"detail":"Unsupported parameter"}', null, 'request'],
+		['OpenAI-compatible 429', '{"error":{"message":"Rate limit reached for requests"}}', 429, null],
+		['Anthropic overloaded', '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', 529, null],
+		['Copilot secondary rate limit', 'You have exceeded a secondary rate limit', 403, null],
+		['Codex 401 (sign-in renewed by the engine)', 'unexpected status 401 Unauthorized: Incorrect API key provided', 401, null],
+	] as const)('%s', (_name, raw, status, kind) => {
+		expect(rejectedRequestKind(raw, status)).toBe(kind);
+	});
+
+	test('a used-up balance stops as a usage limit', () => {
+		expect(retryStopMessage({ error: '{"error":{"message":"Insufficient credits. Add more using https://openrouter.ai/credits"}}', httpStatus: 402 })).toStartWith('Usage limit reached');
+		expect(retryStopMessage({ error: '{"error":{"message":"Insufficient Balance"}}', httpStatus: 402 })).toStartWith('Usage limit reached');
+	});
+});
+
+describe('retryStopMessage', () => {
+	test('explains each final failure and keeps the provider message', () => {
+		expect(retryStopMessage({ error: CLOUDFLARE_PLAN })).toStartWith('This model is not available on this account');
+		expect(retryStopMessage({ error: CLOUDFLARE_PLAN })).toContain('not available on the Workers Free plan');
+		expect(retryStopMessage({ error: CLOUDFLARE_BAD_INPUT })).toStartWith('The provider rejected the request');
+		expect(retryStopMessage({ error: 'denied', httpStatus: 403 })).toStartWith('The provider refused access');
+		expect(retryStopMessage({ error: 'Free usage limit reached.' })).toStartWith('Usage limit reached');
+	});
+
+	test('null for a retry worth waiting for', () => {
+		expect(retryStopMessage({ error: 'rate_limit', httpStatus: 429 })).toBeNull();
+		expect(retryStopMessage({ error: 'overloaded', httpStatus: 529 })).toBeNull();
+	});
+});
+
+describe('readableProviderError', () => {
+	test('swaps a raw body for its message and keeps the status', () => {
+		expect(readableProviderError(`${CLOUDFLARE_PLAN} (status 403) [provider: cloudflare-workers-ai]`))
+			.toBe('Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan. Upgrade to access this model: https://dash.cloudflare.com/?to=/:account/workers/plans (status 403) [provider: cloudflare-workers-ai]');
+	});
+
+	test('leaves text without a body alone', () => {
+		expect(readableProviderError('Claude Code process exited with code 1')).toBe('Claude Code process exited with code 1');
+	});
+});
+
 describe('engineRetryStatus', () => {
+	test('carries giveUp for a failure no retry fixes, on every engine', () => {
+		expect(engineRetryStatus('s', { attempt: 1, error: CLOUDFLARE_PLAN }).giveUp).toStartWith('This model is not available');
+		expect(engineRetryStatus('s', { attempt: 1, error: 'rate_limit', httpStatus: 429 }).giveUp).toBeNull();
+	});
+
 	test('turns a delay into an absolute retry time', () => {
 		const before = Date.now();
 		const event = engineRetryStatus('s1', { attempt: 2, maxAttempts: 10, delayMs: 5_000, error: 'rate_limit', httpStatus: 429 });
