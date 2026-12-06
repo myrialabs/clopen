@@ -1,5 +1,5 @@
 /**
- * GitHub — the first provider behind the Issues & PRs surface.
+ * GitHub — repositories, issues, pull requests and Actions in the Git panel.
  *
  * AUTH IS A PERSONAL ACCESS TOKEN, and the guidance is CLASSIC, not
  * fine-grained. That is a correction: the first version recommended
@@ -58,10 +58,10 @@ export default defineProvider({
 		// broken token on the one commit that touched CI.
 		scopes: ['repo', 'read:org', 'workflow']
 	},
-	capabilities: ['work', 'agent-tools'],
-	// Connecting GitHub means "show me my work", not "give every agent GitHub
-	// tools". The second is one switch away in the hub.
-	defaultCapabilities: ['work'],
+	capabilities: ['agent-tools'],
+	// Connecting GitHub means "use it from the Git panel", not "give every
+	// agent GitHub tools". The second is one switch away in the hub.
+	defaultCapabilities: [],
 	credentialFields: [
 		{
 			name: 'token',

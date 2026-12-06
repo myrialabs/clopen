@@ -1,31 +1,34 @@
 <script lang="ts">
 	/**
-	 * The Git panel's hosting view — named after the service the repository's
+	 * The Git panel's host view — named after the service the repository's
 	 * remote lives on (GitHub, GitLab, …).
 	 *
-	 * Two rows of chrome and then the list, because this is a column the width
-	 * of the Git panel:
-	 *   1. PRs / Issues, which slice, filters, refresh, new, settings.
-	 *   2. Search.
+	 * Chrome, top to bottom, because this is a column the width of the Git
+	 * panel:
+	 *   1. Which repository, through which account — and, in the fork
+	 *      workflow, that items come from the parent. One line; it opens the
+	 *      repository settings, where either can be pinned.
+	 *   2. PRs / Issues, which slice, filters, refresh, new.
+	 *   3. Search.
 	 * Above the list, at most one line about the current branch, and only when
 	 * it has something to say — its pull request, or that one could be opened.
 	 * The default branch has nothing to say and gets nothing.
 	 *
-	 * Everything that is not "here is the work" — no account, no Issues & PRs
-	 * for this service, a remote that matched nothing — is one empty state with
-	 * the one action that fixes it.
+	 * Everything that is not "here are the items" — no remote on a service, no
+	 * account, a sign-in that stopped working, a service Clopen cannot read
+	 * items from yet — is one empty state with the one action that fixes it.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
-	import WorkItemList from '$frontend/components/work/WorkItemList.svelte';
-	import ListToolbar from '$frontend/components/work/ListToolbar.svelte';
-	import NewIssueModal from '$frontend/components/work/NewIssueModal.svelte';
+	import ItemList from '$frontend/components/git/hosting/items/ItemList.svelte';
+	import ListToolbar from '$frontend/components/git/hosting/items/ListToolbar.svelte';
+	import NewIssueModal from '$frontend/components/git/hosting/items/NewIssueModal.svelte';
 	import RepoHostingSettingsModal from './RepoHostingSettingsModal.svelte';
-	import { workStore, type WorkTab } from '$frontend/stores/features/work.svelte';
-	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
-	import { integrationsStore } from '$frontend/stores/features/integrations.svelte';
+	import { untrack } from 'svelte';
+	import { hostItemsStore, type HostItemTab } from '$frontend/stores/features/git-hosting-items.svelte';
+	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
-	import type { WorkItem } from '$shared/types/work';
+	import type { HostItem } from '$shared/types/git-hosting';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -42,20 +45,20 @@
 
 	let newIssueOpen = $state(false);
 	let settingsOpen = $state(false);
-	let enablingWork = $state(false);
 
-	const remote = $derived(hostingStore.primaryRemote);
-	const account = $derived(hostingStore.primaryAccount);
-	const provider = $derived(hostingStore.primaryProvider);
-	const providerName = $derived(hostingStore.providerName ?? 'Git host');
-	const noun = $derived(hostingStore.prNoun);
-	const source = $derived(workStore.source);
-	const branchPr = $derived(currentBranch ? hostingStore.branchPrs[currentBranch] ?? null : null);
-	const onDefaultBranch = $derived(!!currentBranch && currentBranch === remote?.defaultBranch);
-	const forYou = $derived([...workStore.forYou.pulls, ...workStore.forYou.issues]);
+	const repo = $derived(gitHostingStore.repo);
+	const account = $derived(gitHostingStore.account);
+	const provider = $derived(gitHostingStore.provider);
+	const providerName = $derived(gitHostingStore.providerName ?? 'Git host');
+	const noun = $derived(gitHostingStore.prNoun);
+	const capabilities = $derived(gitHostingStore.capabilities);
+	const problem = $derived(gitHostingStore.problem);
+	const branchPr = $derived(currentBranch ? gitHostingStore.branchPrs[currentBranch] ?? null : null);
+	const onDefaultBranch = $derived(!!currentBranch && currentBranch === repo?.home.defaultBranch);
+	const forYou = $derived([...hostItemsStore.forYou.pulls, ...hostItemsStore.forYou.issues]);
 
 	const checkState = $derived.by(() => {
-		const current = hostingStore.currentChecks;
+		const current = gitHostingStore.currentChecks;
 		if (!current || current.branch !== currentBranch || current.runs.length === 0) return null;
 		// The newest run per name: a re-run that passed must not still read as failing.
 		const latest = new Map<string, (typeof current.runs)[number]>();
@@ -66,52 +69,46 @@
 		return { icon: 'lucide:circle-check' as IconName, class: 'text-emerald-500', label: 'Checks passed' };
 	});
 
-	const KINDS: { id: WorkTab; icon: IconName }[] = [
+	const KINDS: { id: HostItemTab; icon: IconName }[] = [
 		{ id: 'pull-request', icon: 'lucide:git-pull-request' },
 		{ id: 'issue', icon: 'lucide:circle-dot' }
 	];
 
+	/** A server to preselect when the service's own host is not the default one (Codeberg is Gitea). */
+	const connectBaseUrl = $derived(
+		problem?.kind === 'connect' && !['github.com', 'gitlab.com', 'bitbucket.org'].includes(problem.host) ? `https://${problem.host}` : ''
+	);
+
 	/** Which empty state, if any, stands in for the view. */
 	const blocker = $derived.by(() => {
-		if (!remote) return 'no-remote' as const;
-		if (!account) return 'no-account' as const;
-		if (account.status === 'needs_auth') return 'needs-auth' as const;
-		if (!account.offersWork) return 'no-work' as const;
-		if (workStore.isLoadingSources && !source) return 'loading' as const;
-		if (source && !source.binding) return 'unbound' as const;
+		if (!repo) return gitHostingStore.isLoading && !gitHostingStore.context ? 'loading' as const : 'no-remote' as const;
+		if (problem?.kind === 'connect') return 'connect' as const;
+		if (problem?.kind === 'sign-in') return 'sign-in' as const;
+		if (!capabilities) return 'unsupported' as const;
 		return null;
 	});
 
-	// The remote decides which account this view reads from.
+	// Shown while there is something to show. The repository decides what that
+	// is, so a different one — a pin, a changed remote — starts the lists over.
+	const homeKey = $derived(blocker === null && repo ? `${repo.home.host}/${repo.home.locator}` : null);
+	let shownKey: string | null = null;
 	$effect(() => {
-		const id = account?.offersWork ? account.accountId : null;
-		if (!id) return;
-		workStore.activate(id);
-		return () => workStore.deactivate();
+		const key = homeKey;
+		if (!key) return;
+		untrack(() => {
+			if (shownKey !== null && shownKey !== key) hostItemsStore.repositoryChanged();
+			shownKey = key;
+			hostItemsStore.activate();
+		});
+		return () => hostItemsStore.deactivate();
 	});
 
-	/** Whether this service has an Issues & PRs adapter at all, or only needs the capability on. */
-	const workAvailable = $derived(provider === 'github' || provider === 'gitlab');
-
-	async function enableWork() {
-		if (!account) return;
-		const info = integrationsStore.accounts.find((entry) => entry.id === account.accountId);
-		if (!info) return;
-		enablingWork = true;
-		try {
-			await integrationsStore.update({ id: info.id, capabilities: [...new Set([...info.capabilities, 'work' as const])] });
-			await hostingStore.load({ force: true });
-		} finally {
-			enablingWork = false;
-		}
-	}
-
-	function open(item: WorkItem) {
-		void workStore.select(item);
+	function open(item: HostItem) {
+		void hostItemsStore.select(item);
 		onItemOpened();
 	}
 
-	function stateIcon(item: WorkItem): { icon: IconName; class: string } {
+	function stateIcon(item: HostItem): { icon: IconName; class: string } {
 		if (item.stateCategory === 'merged') return { icon: 'lucide:git-merge', class: 'text-violet-500' };
 		if (item.stateCategory === 'draft') return { icon: 'lucide:git-pull-request-draft', class: 'text-slate-500' };
 		if (item.stateCategory === 'closed') return { icon: item.kind === 'pull-request' ? 'lucide:git-pull-request-closed' : 'lucide:circle-check', class: 'text-slate-500' };
@@ -121,7 +118,7 @@
 	function onListScroll(event: Event) {
 		const el = event.currentTarget as HTMLElement;
 		if (el.scrollHeight - el.scrollTop - el.clientHeight > 200) return;
-		void workStore.loadMore();
+		void hostItemsStore.loadMore();
 	}
 
 	const iconButton = 'flex items-center justify-center w-7 h-7 shrink-0 rounded-md bg-transparent border-none text-slate-500 dark:text-slate-400 cursor-pointer hover:bg-violet-500/10 hover:text-slate-800 dark:hover:text-slate-200';
@@ -146,36 +143,57 @@
 	</div>
 {/snippet}
 
+<!-- Which repository, through which account. One line, and the door to its settings. -->
+{#snippet identity()}
+	{#if repo}
+		<button
+			type="button"
+			class="flex items-center gap-1.5 w-full h-8 px-3 shrink-0 text-left text-xs border-none border-b border-slate-200 dark:border-slate-800 bg-transparent cursor-pointer hover:bg-violet-500/5"
+			onclick={() => (settingsOpen = true)}
+			title="Repository settings"
+		>
+			<ProviderMark provider={repo.home.provider} size="w-3.5 h-3.5" />
+			<span class="min-w-0 truncate font-mono text-slate-700 dark:text-slate-200">{repo.home.locator}</span>
+			{#if repo.isFork}
+				<span class="flex items-center gap-1 min-w-0 shrink text-slate-400" title="Your branches go to {repo.push.locator}">
+					<Icon name="lucide:git-fork" class="w-3 h-3 shrink-0" />
+					<span class="truncate font-mono">{repo.push.locator}</span>
+				</span>
+			{/if}
+			<span class="flex-1"></span>
+			{#if repo.source === 'pinned'}
+				<Icon name="lucide:pin" class="w-3 h-3 shrink-0 text-violet-500" />
+			{/if}
+			{#if account}
+				<span class="shrink-0 max-w-[40%] truncate text-slate-500">{account.login ? `@${account.login}` : account.label}</span>
+			{/if}
+			<Icon name="lucide:chevron-down" class="w-3 h-3 shrink-0 text-slate-400" />
+		</button>
+	{/if}
+{/snippet}
+
 <div class="flex-1 flex flex-col min-h-0">
-	{#if blocker === 'no-remote'}
+	{@render identity()}
+	{#if blocker === 'loading'}
+		<div class="flex items-center justify-center flex-1"><Icon name="lucide:loader-circle" class="w-5 h-5 text-slate-400 animate-spin" /></div>
+	{:else if blocker === 'no-remote'}
 		{@render emptyState('Not on a server yet', 'Publish this repository — it is created and pushed for you.', { label: 'Publish repository', onclick: onPublish })}
-	{:else if blocker === 'no-account'}
-		{@render emptyState(`Connect ${providerName}`, `See pull requests, issues and CI for ${remote?.locator ?? 'this repository'}.`, {
+	{:else if blocker === 'connect'}
+		{@render emptyState(`Connect ${providerName}`, `See pull requests, issues and CI for ${repo?.home.locator ?? 'this repository'}.`, {
 			label: `Connect ${providerName}`,
-			onclick: () => openHostConnect({ provider })
+			onclick: () => openHostConnect({ provider, ...(connectBaseUrl && { baseUrl: connectBaseUrl }) })
 		})}
-	{:else if blocker === 'needs-auth'}
-		{@render emptyState(`Sign in to ${providerName} again`, 'The stored sign-in no longer works.', {
+	{:else if blocker === 'sign-in'}
+		{@render emptyState(`Sign in to ${providerName} again`, problem?.kind === 'sign-in' && problem.detail ? problem.detail : 'The stored sign-in no longer works.', {
 			label: 'Sign in again',
 			onclick: () => openHostConnect({ provider, accountId: account?.accountId })
 		})}
-	{:else if blocker === 'no-work'}
-		{#if workAvailable}
-			{@render emptyState('Issues & pull requests are off', `Turn them on for ${account?.label ?? 'this account'} to see them here.`, { label: 'Turn on', onclick: () => void enableWork(), busy: enablingWork })}
-		{:else}
-			{@render emptyState(
-				`${providerName} issues aren't supported yet`,
-				'Pushing, publishing and CI work. Open issues and pull requests on the web.',
-				remote?.links ? { label: `Open on ${providerName}`, onclick: () => window.open(remote!.links!.repo, '_blank', 'noopener,noreferrer') } : undefined
-			)}
-		{/if}
-	{:else if blocker === 'loading'}
-		<div class="flex items-center justify-center flex-1"><Icon name="lucide:loader-circle" class="w-5 h-5 text-slate-400 animate-spin" /></div>
-	{:else if blocker === 'unbound'}
-		{@render emptyState('Could not match this repository', `None of the remotes is a repository ${account?.label ?? 'the account'} can see.`, {
-			label: 'Choose the repository',
-			onclick: () => (settingsOpen = true)
-		})}
+	{:else if blocker === 'unsupported'}
+		{@render emptyState(
+			`${providerName} issues aren't supported yet`,
+			'Pushing, publishing and CI work. Open issues and pull requests on the web.',
+			repo?.home.links ? { label: `Open on ${providerName}`, onclick: () => window.open(repo!.home.links!.repo, '_blank', 'noopener,noreferrer') } : undefined
+		)}
 	{:else}
 		<ListToolbar>
 			{#snippet leading()}
@@ -184,8 +202,8 @@
 						<button
 							type="button"
 							class="flex items-center gap-1 h-6 px-1.5 text-xs rounded border-none cursor-pointer
-								{workStore.tab === kind.id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'bg-transparent text-slate-500'}"
-							onclick={() => void workStore.setTab(kind.id)}
+								{hostItemsStore.tab === kind.id ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm' : 'bg-transparent text-slate-500'}"
+							onclick={() => void hostItemsStore.setTab(kind.id)}
 							title={kind.id === 'issue' ? 'Issues' : `${noun.long[0]!.toUpperCase()}${noun.long.slice(1)}s`}
 						>
 							<Icon name={kind.icon} class="w-3.5 h-3.5" />
@@ -196,19 +214,16 @@
 				</div>
 			{/snippet}
 			{#snippet trailing()}
-				{#if workStore.tab === 'issue' ? source?.capabilities.createIssue : source?.capabilities.createPullRequest}
+				{#if hostItemsStore.tab === 'issue' ? capabilities?.createIssue : capabilities?.createPullRequest}
 					<button
 						type="button"
 						class={iconButton}
-						onclick={() => (workStore.tab === 'issue' ? (newIssueOpen = true) : onCreatePullRequest())}
-						title={workStore.tab === 'issue' ? 'New issue' : `New ${noun.long}`}
+						onclick={() => (hostItemsStore.tab === 'issue' ? (newIssueOpen = true) : onCreatePullRequest())}
+						title={hostItemsStore.tab === 'issue' ? 'New issue' : `New ${noun.long}`}
 					>
 						<Icon name="lucide:plus" class="w-4 h-4" />
 					</button>
 				{/if}
-				<button type="button" class={iconButton} onclick={() => (settingsOpen = true)} title="Repository settings">
-					<Icon name="lucide:settings-2" class="w-3.5 h-3.5" />
-				</button>
 			{/snippet}
 		</ListToolbar>
 
@@ -226,7 +241,7 @@
 					<span class="flex-1 min-w-0 text-xs text-slate-700 dark:text-slate-200 truncate"><span class="font-mono text-green-600 dark:text-green-400">#{branchPr.identifier}</span> {branchPr.title}</span>
 					{#if checkState}<Icon name={checkState.icon} class="w-3.5 h-3.5 shrink-0 {checkState.class}" />{/if}
 				</button>
-			{:else if currentBranch && !onDefaultBranch && source?.capabilities.createPullRequest}
+			{:else if currentBranch && !onDefaultBranch && capabilities?.createPullRequest}
 				<button
 					type="button"
 					class="flex items-center gap-2 w-full px-3 py-1.5 text-left text-xs border-none border-b border-slate-100 dark:border-slate-800 bg-transparent text-slate-600 dark:text-slate-300 hover:bg-violet-500/5 hover:text-violet-600 cursor-pointer"
@@ -240,7 +255,7 @@
 				</button>
 			{/if}
 
-			{#if forYou.length > 0 && workStore.filters.state === 'open' && !workStore.search}
+			{#if forYou.length > 0 && hostItemsStore.filters.state === 'open' && !hostItemsStore.search}
 				<!-- A shaded block of its own with a heading, and the full list gets a
 				     heading too: two lists of the same items read as one without them. -->
 				<details class="group bg-violet-500/[0.04] dark:bg-violet-500/[0.06] border-b-4 border-slate-100 dark:border-slate-800/80" open>
@@ -253,7 +268,7 @@
 							{@const style = stateIcon(item)}
 							<button
 								type="button"
-								class="flex items-center gap-2 w-full px-3 py-1 text-left border-none cursor-pointer {workStore.selectedId === item.id ? 'bg-violet-500/10' : 'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
+								class="flex items-center gap-2 w-full px-3 py-1 text-left border-none cursor-pointer {hostItemsStore.selectedId === item.id ? 'bg-violet-500/10' : 'bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
 								onclick={() => open(item)}
 								title={item.title}
 							>
@@ -266,25 +281,25 @@
 				</details>
 			{/if}
 
-			{#if workStore.isLoadingItems && workStore.items.length === 0}
+			{#if hostItemsStore.isLoadingItems && hostItemsStore.items.length === 0}
 				<div class="flex items-center justify-center py-8"><Icon name="lucide:loader-circle" class="w-5 h-5 text-slate-400 animate-spin" /></div>
-			{:else if workStore.error}
+			{:else if hostItemsStore.error}
 				<div class="flex flex-col items-center gap-2 px-6 py-8 text-center">
 					<Icon name="lucide:triangle-alert" class="w-6 h-6 text-amber-500" />
-					<p class="m-0 text-xs text-slate-600 dark:text-slate-300">{workStore.error}</p>
+					<p class="m-0 text-xs text-slate-600 dark:text-slate-300">{hostItemsStore.error}</p>
 				</div>
 			{:else}
 				<!-- A filter or search change keeps the current rows, dimmed, until
 				     the answer arrives — emptying them would flicker on every keystroke. -->
-				{#if forYou.length > 0 && workStore.filters.state === 'open' && !workStore.search}
+				{#if forYou.length > 0 && hostItemsStore.filters.state === 'open' && !hostItemsStore.search}
 					<div class="px-3 pt-2 pb-1 text-3xs font-semibold uppercase tracking-wide text-slate-500">
-						All {workStore.tab === 'issue' ? 'issues' : `${noun.short}s`}
+						All {hostItemsStore.tab === 'issue' ? 'issues' : `${noun.short}s`}
 					</div>
 				{/if}
-				<div class="transition-opacity duration-150 {workStore.isLoadingItems ? 'opacity-50 pointer-events-none' : ''}">
-					<WorkItemList onOpen={onItemOpened} />
+				<div class="transition-opacity duration-150 {hostItemsStore.isLoadingItems ? 'opacity-50 pointer-events-none' : ''}">
+					<ItemList onOpen={onItemOpened} />
 				</div>
-				{#if workStore.isLoadingMore}
+				{#if hostItemsStore.isLoadingMore}
 					<div class="flex items-center justify-center gap-2 py-3 text-xs text-slate-500"><Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />Loading more…</div>
 				{/if}
 			{/if}

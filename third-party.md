@@ -39,7 +39,7 @@ integration actually *does* lives in the surface that owns that kind of work:
 | Capability | Surface that owns it | Registered by |
 |---|---|---|
 | Agent tools | the engines, via an `mcp_servers` row | Task 1 |
-| Issues, PRs, CI | Issues panel | Task 2 |
+| Git hosting: repositories, issues, PRs, CI | the Git panel's host view | Task 2 |
 | Deployments, build logs | Deployments panel | Task 3 |
 | Database connection | DB Client | Task 4 |
 | Worktree lifecycle | worktree manager | Task 5 |
@@ -236,35 +236,86 @@ Each entry builds one provider-agnostic capability and the first provider that
 proves its shape. If the second provider needs a second panel, the interface is
 wrong and fixing it belongs here.
 
-**Task 2 — Issues surface + GitHub.** Highest ROI: an agentic session almost
-always ends at a pull request, but the git panel stops at push. Build the panel
-every issue-shaped provider plugs into — work items scoped to the current
-project, behind one interface covering list, detail, comment, state transition,
-and a "start work" action that creates a worktree, names the branch from the item
-identifier and seeds the first prompt with the item body and comments. State
-transitions stay configurable and off by default. GitHub is the first provider
-(OAuth device flow), adding pull requests, review comments and Actions runs, with
-two closed loops: open a PR from the current branch with an AI-drafted
-description, and stream a failing Actions run's logs back into the chat as
-context. Reuse `backend/git/git-service.ts` for local state and never duplicate
-remote data into local git commands. Six more providers plug in later.
+**Task 2 — Git hosting + GitHub.** Highest ROI: an agentic session almost
+always ends at a pull request, but the git panel stops at push. Build git
+hosting as ONE domain — the service a repository lives on, the repository the
+project looks at, and the issues, pull requests and CI on it — behind one
+adapter per service, covering list, detail, comment, state transition, and an
+"open in worktree" action that creates a worktree, names the branch from the
+item and seeds the first prompt with its body and comments. State transitions
+stay configurable and off by default. GitHub is the first provider, with pull
+requests, review comments and Actions runs, and two closed loops: open a PR from
+the current branch with an AI-drafted description, and stream a failing Actions
+run's logs back into the chat as context. Reuse `backend/git/git-service.ts` for
+local state and never duplicate remote data into local git commands.
 
 - [x] Done
 - Notes:
-  - **Where it lives.** The surface is `More Tools → Issues`, NOT a sixth dock
-    panel — adding one touches `PanelId`, the split tree, every layout preset and
-    both navigators, and a second entry point for the same work would repeat the
-    Notes mistake. The Git panel's More menu gained `Open pull request…`, which
-    opens THIS surface with its composer up; many doors, one room.
-  - **Adapter, not projector.** Issues registers an ADAPTER
-    (`backend/issues/registry.ts`): a projection derives a row on a surface that
-    owns a table, and work items are deliberately never copied locally, so there
-    was no row to derive — the comment in `projections/types.ts` promising an
-    `issues` projector is corrected. That left the hub reporting "Nothing to
-    probe yet" forever for a provider with no MCP row, so `health.ts` gained
-    `registerAccountProbe(provider, probe)`, which the surface registers and
-    which returns null when it has nothing to say (a GitHub account with `issues`
-    off still probes through MCP).
+  - **One domain, one name.** `backend/git-hosting/` (routes `git-hosting:*`,
+    types `$shared/types/git-hosting`, store `git-hosting.svelte.ts`, components
+    `components/git/hosting/`). It was first built as a generic "work" surface
+    meant to take non-git trackers too, beside a separate `git-hosts`
+    layer for publishing and CI — two adapters per service, two answers to
+    "which repository", and a name that said nothing about git. The tracker
+    generality never materialised and half the contract was pure git (pull
+    requests, branches, merges, CI), so both halves were folded into one and the
+    tracker design was dropped. A non-git tracker, if one is ever wanted, is its
+    own surface, not a reason to make this one vague.
+  - **One adapter per service** (`types.ts`): a core (host, locator, viewer,
+    owners, repositories, publish, fork, links, templates), a `checks` group
+    (CI per commit, runs on a branch, a failing run's logs) every service has,
+    and an optional `items` group (issues and pull requests). Gitea and
+    Bitbucket have no `items` yet, and the panel hides what is absent instead of
+    asking which service this is. GitHub's and GitLab's adapters are assembled
+    from `repos.ts` + `items.ts` over one shared client each, so they spend one
+    ETag cache and one rate limit, and `GitHubError` is a `HostApiError`.
+  - **Which repository — the one answer** (`repo-context.ts`). Derived from the
+    remotes on every read: match each remote to an account (host, then owner),
+    then settle `home` (where issues and pull requests live, what a PR targets)
+    and `push` (where branches go). `origin` + `upstream` on one service, or an
+    `origin` the service reports as a fork, is the fork workflow: items from the
+    parent, branches to the fork, pull requests opened cross-repository
+    (`owner:branch` on GitHub, a merge request created on the fork with
+    `target_project_id` on GitLab), and a fork's pull request is opened in a
+    worktree through its pull ref (`refs/pull/N/head`, `refs/merge-requests/N/head`)
+    under a name that cannot collide with a local `main`. SSH aliases
+    (`git@github-work:…`) are resolved with `ssh -G`, so two-account setups are
+    recognised. `settleRepo` is pure and every layout is a unit test.
+  - **Only choices are stored** (migration 093). `git_hosting_bindings` holds, per
+    project, an optional pinned account (two accounts on one service), an
+    optional pinned repository (a monorepo whose issues live elsewhere) and the
+    behaviour config. A detection is never stored: a remote that changes is
+    followed at once, and a pin is the one thing that does not follow it. The
+    pinned account also wins the git credential helper's choice for that
+    project. `git_hosting_item_links` (item → worktree/session/branch, keyed by
+    repository, `ON DELETE SET NULL` so deleting a worktree does not erase which
+    issue a branch belongs to) is the only thing persisted about an item.
+  - **No capability toggle.** An account on a git host serves everything the host
+    offers. The old `work` capability gated issues and pull requests while
+    publishing, pushing and CI were never gated, so one account meant two things;
+    093 strips it.
+  - **Where it lives.** The Git panel's host view — a tab named after the service
+    (GitHub, GitLab), there only when a remote is on one. Its top line names the
+    repository, the fork it pushes to, a pin, and the account, and opens the
+    repository settings where either can be pinned. Everything that is not "here
+    are the items" — no remote, no account, a broken sign-in, a service without
+    items — is one empty state with the one action that fixes it. It used to be
+    a More Tools modal with its own project picker, which was a second answer to
+    "which repository is this".
+  - **Routes take no account.** Every item route takes an optional `projectId`
+    and resolves the account from the project's `home`, so no client can read a
+    project through a different repository than the panel shows. Routes are
+    project-access gated, not admin-gated like `integrations:*` — they act
+    inside one project, the way `git:push` does.
+  - **Open in worktree.** Kind-aware: an ISSUE gets a new branch from the
+    template, a PULL REQUEST gets its head checked out (fetched through the pull
+    ref when it comes from a fork) — reviewing code on an empty branch is the
+    wrong action — and every branch step fails soft, reporting the branch it
+    actually landed on. The prompt differs per mode for the same reason. The
+    call carries a 10-minute budget: at the default 30s it timed out mid-clone
+    while the server carried on, leaving a worktree nobody was working in. The
+    configured transition applies to issues only; a pull request's state is its
+    merge.
   - **Auth.** A TOKEN, not the OAuth device flow sketched above — a device flow
     needs an embedded client id that makes every self-hosted install depend on
     one app we own, its narrowest scope is `repo` (write to EVERY repository the
@@ -282,19 +333,6 @@ remote data into local git commands. Six more providers plug in later.
     owner, which also needs an owner's approval for an organisation's
     repositories. GitHub declares `agent-tools` too (official remote MCP, same
     bearer) but OFF by default.
-  - **Schema (migration 074).** `issue_bindings` (which repo, per project per
-    account, plus the transition/branch-template config — off by default) and
-    `issue_work_links` (item → worktree/session/branch, `ON DELETE SET NULL` so
-    applying and deleting a worktree does not erase which issue a branch belongs
-    to). Nothing else about a work item is persisted. Binding is DETECTED from
-    the git remotes and recorded as detected, always overridable.
-  - **Start work.** Kind-aware: an ISSUE gets a new branch from the template, a
-    PULL REQUEST gets its head branch fetched and checked out — reviewing code on
-    an empty branch is the wrong action — and every branch step fails soft,
-    reporting the branch it actually landed on. The prompt differs per mode for
-    the same reason. `issues:start-work` timed out at the default 30s mid-clone
-    while the server carried on, leaving a worktree nobody was working in; the
-    call now carries a 10-minute budget.
   - **Actions logs.** Pull only FAILED jobs via the per-job endpoint (the
     run-level one is a zip of everything) and keep the TAIL, since a CI log's
     head is dependency installation; the redirect to signed storage is followed
@@ -311,25 +349,6 @@ remote data into local git commands. Six more providers plug in later.
     replaced six hand-rolled popovers: every menu now animates, measures itself
     against the viewport to flip left/right and up/down, and shares one z-index —
     the comment menu used to render beneath the composer.
-  - **Access.** Routes are project-access gated, not admin-gated like
-    `integrations:*` — they act inside one project, the way `git:push` does.
-    Every route takes an optional `projectId` (`ws/issues/context.ts`) so the
-    surface is genuinely global: it has its own project picker, no longer follows
-    the workspace, and only "start work" relocates you.
-  - **Layout.** The More Tools menu is capped at the viewport and scrolls (nine
-    entries ran off the top of small screens). The modal is one header row —
-    title, account and repository together, with the repository editor as a
-    popover — because two stacked strips of chrome cost a quarter of the height
-    before an issue was shown. Every control on a row is a fixed h-8/h-9 rather
-    than sized by its own padding, since a button sized by text and a `<select>`
-    sized by the browser never line up. No action is hover-revealed, because a
-    touch screen has no hover and the control simply does not exist there.
-    Behaviour is a stacked modal instead of a band that pushed the list down,
-    tabs moved into the list column (a full-width strip spent a whole row
-    labelling a third-width column), the sidebar is 19rem, and the provider mark
-    moved to the footer beside the rate limit — it is identification, not
-    navigation. The empty state deep-links to the Connect dialog for the provider
-    it needs via `openIntegrationConnect()`, not to the integrations list.
   - **Parity features.** Edit/delete comment (`canModify` computed server-side
     from authorship plus repo write access, because GitHub reports no per-comment
     permission); merge with the method choice restricted to what the repo allows;
@@ -399,12 +418,12 @@ targets plug in later; none of them may add a panel.
   - **Where it lives.** The surface is `More Tools → Deployments`, NOT a dock
     panel — same reasoning as Task 2, and `capabilities.ts` was corrected from
     the "Deployments panel" it promised.
-  - **Adapter, not projector.** Like Issues it registers an ADAPTER
+  - **Adapter, not projector.** Like git hosting it registers an ADAPTER
     (`backend/deployments/registry.ts`) plus a `registerAccountProbe`: nothing
     about a deployment is copied locally, so migration 075 creates
     `deploy_bindings` and there is no link table either — unlike an issue, a
     build leaves no worktree behind that outlives the remote record. The binding
-    is a sibling of `work_bindings` rather than a generalisation: it needs
+    is a sibling of git hosting's bindings rather than a generalisation: it needs
     `display_name` (a locator is an opaque `prj_8Qc…`, not a self-describing
     `owner/repo`) and `team_id`.
   - **The team lives on the BINDING, not the account.** One token reaches every
@@ -574,7 +593,7 @@ targets plug in later; none of them may add a panel.
     from this REST token, so declaring it would mean projecting a row this
     credential cannot fill.
   - **Shared components.** `MenuSurface`, `RefreshButton` and `ProviderMark` were
-    PROMOTED from `components/work/` to `components/common/` rather than
+    PROMOTED from the issues components to `components/common/` rather than
     duplicated; `Button` gained the `danger` variant every destructive confirm in
     the app had been hand-rolling; and spinners moved INSIDE their buttons via a
     shared `ActionButton`, since a spinner beside a row of four actions cannot
@@ -610,8 +629,8 @@ targets plug in later; none of them may add a panel.
     address. Facts and domains sit side by side rather than stacked, which was
     leaving half the pane blank while pushing the log down. Detail-pane text
     moved off 11px (fine for labels, below comfortable for content), and the
-    footer's empty left half names the provider and account owner, as the Issues
-    footer does.
+    footer's empty left half names the provider and account owner, as the Git
+    panel's host view does.
   - **Bugs found in QA.** The scoped and default project listings OVERLAP —
     `/v10/projects` with no `teamId` returns the token's DEFAULT scope, which for
     anyone in a team is that team, so the same project arrived twice and crashed
@@ -751,7 +770,7 @@ it.
     NOT an error: the database exists, the link exists, and saving the link is
     the retry (`update()` re-resolves whenever a link has no endpoint, so there
     is no second button to find). The WS call carries a four-minute budget for
-    the reason `issues:start-work` needed ten: at the default 30s the socket
+    the reason opening an item in a worktree needed ten: at the default 30s the socket
     gives up while the server carries on, and the user is told it failed while a
     real project quietly finishes provisioning. `region_selection` is used
     rather than the `region` string the API document marks deprecated, and the
@@ -912,7 +931,7 @@ it.
   - **A third-party footer on the modal, not in the tab.** Once a panel shows
     data living in someone else's service, "which account am I looking through"
     and "how much budget is left" stop being answerable from anything on screen
-    — the same gap the Issues and Deployments footers close. It sits on the DB
+    — the same gap the git hosting and Deployments footers close. It sits on the DB
     Client modal rather than inside the Supabase panel, because the question is
     just as live while browsing a table, which is most of the time, and because
     a later provider inherits it without a panel of its own. Identity comes from
@@ -993,8 +1012,8 @@ orphaned remote branch must be reported rather than silently leaked.
     last silently replaced the other's probe, and an account using only the
     losing capability would have reported on one it had switched off.
   - **Adapter AND projector, not one or the other.** `backend/worktrees/branching/`
-    registers an adapter (`registry.ts`, the sibling of the Issues, Deployments
-    and DB Client registries) because a provider has to be asked to cut a branch,
+    registers an adapter (`registry.ts`, the sibling of the git hosting,
+    Deployments and DB Client registries) because a provider has to be asked to cut a branch,
     and a projector because a branch IS a real database worth looking at —
     without it a user could see that their agent had run migrations and have no
     way to inspect what those migrations did. The projected row is deliberately
@@ -1180,7 +1199,8 @@ orphaned remote branch must be reported rather than silently leaked.
     a space, so "münchen" slugged to `mu-nchen` — a name split mid-word and not
     the one anyone would search the provider's console for. Combining marks are
     now dropped before the character class runs, in `branching/naming.ts` AND in
-    `work/start-work.ts`, which had the identical shape from `Task 2`.
+    `git-hosting/flows/open-in-worktree.ts`, which had the identical shape from
+    `Task 2`.
   - **Brand mark.** Added from Neon's own asset pack — the logomark in its two
     greens, `#37C38F` on a light background and `#34D59A` on a dark one, which
     is the pair the vendor ships rather than a tint we picked. Vercel's entry
@@ -1492,9 +1512,10 @@ None of them may add a panel.
 consumer of the `Task 1` webhook gateway: an issue arrives inbound, its stack
 trace, breadcrumbs and release metadata become session context, the agent
 reproduces it with the existing browser-automation tools, fixes it, and opens a
-PR referencing the issue. Register the inbound handler and expose issues through
-the `Task 2` interface so "start a session from this issue" is the action that
-surface already provides. This is also where the hook URL becomes real, so
+PR through git hosting (`Task 2`) that references the Sentry issue. A Sentry
+issue is not a git item and does not go through the git hosting adapter: the
+inbound handler composes the session prompt itself, and the pull request is
+the existing composer's. This is also where the hook URL becomes real, so
 surface public-URL configuration here, in the place a user is registering a
 webhook — and warn plainly when the resolved origin comes from a quick tunnel,
 whose hostname changes on every restart.
@@ -1502,32 +1523,37 @@ whose hostname changes on every restart.
 - [ ] Done
 - Notes: —
 
-**Task 8 — Linear.** Make task tracking a *trigger into* Clopen rather than a
-place to report out. An assigned-issues list through the `Task 2` interface, with
-issue-to-worktree already provided by that surface, and state transitions on
-branch push and PR open — configurable and off by default. OAuth.
+**Task 8 — PostHog.** Product reality as session context: funnels, error events
+and session replays for the current project, where a problem found in a replay
+becomes a session prompt with the reproduction steps attached. Like Sentry it is
+its own inbound source, not a git item. Read-only to start; writing feature
+flags can come later.
 
 - [ ] Done
 - Notes: —
 
-**Task 9 — GitLab, Gitea and Forgejo.** The proof that the GitHub work
-generalises: merge requests, issues and pipeline status behind the same
-issue-provider interface, with a user-supplied base URL so self-hosted instances
-work. Gitea and Forgejo matter because Clopen's audience skews toward
-self-hosting; support personal access tokens and degrade gracefully when an
-instance lacks newer API endpoints. If any of the three needs bespoke panel code,
-`Task 2`'s interface is wrong and that is what to fix.
+**Task 9 — GitLab.** The proof that the GitHub work generalises: merge requests,
+issues and pipelines behind the same git hosting adapter, with a user-supplied
+base URL so self-managed instances work. If it needs bespoke panel code, `Task
+2`'s interface is wrong and that is what to fix.
 
-- [ ] Done
-- Notes: —
+- [x] Done
+- Notes:
+  - **Where GitLab differs, it differs in its adapter.** Merge requests are
+    numbered per project by `iid`; the discussion is NOTES and system notes
+    become the timeline; a comment id carries its item (`issue:12:3456`) because
+    a note is addressed through what it belongs to; assignees are set by user
+    id; CI is pipelines, and a pipeline's logs are its failed jobs' traces.
+  - **Forks.** A merge request from a fork is created ON THE FORK with
+    `target_project_id` naming the parent, and an open one is found by
+    `source_project_id`, since a branch name alone matches a same-named branch
+    in any fork.
 
-**Task 10 — Jira and PostHog.** Jira is the enterprise counterpart to Linear
-behind the same interface: assigned issues, issue-to-worktree, status transitions
-on push, both Cloud and Data Center base URLs, and expect JQL to be the only
-reliable way to scope a query. PostHog feeds product reality into the same
-surface: funnels, error events and session replays for the current project, where
-an issue found in a replay becomes a session prompt with the reproduction steps
-attached. Read-only to start; writing feature flags can come later.
+**Task 10 — Gitea and Forgejo issues and pull requests.** Both already host
+(publish, push, fork, CI per commit); add the `items` group to their adapter.
+They matter because Clopen's audience skews toward self-hosting; support
+personal access tokens and degrade gracefully when an instance lacks newer API
+endpoints. Same test as `Task 9`: no bespoke panel code.
 
 - [ ] Done
 - Notes: —

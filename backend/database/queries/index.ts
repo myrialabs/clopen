@@ -42,8 +42,8 @@ export { integrationAccountQueries, integrationProjectionQueries, integrationWeb
 export type { IntegrationAccountRow, IntegrationAccountInput, IntegrationProjectionRow } from './integration-queries';
 export { integrationDbLinkQueries } from './integration-db-link-queries';
 export type { IntegrationDbLinkRow, IntegrationDbLinkInput } from './integration-db-link-queries';
-export { workBindingQueries, workLinkQueries, parseBindingConfig } from './work-queries';
-export type { WorkBindingRow, WorkLinkRow } from './work-queries';
+export { repoBindingQueries, itemLinkQueries, parseRepoBehaviour } from './git-hosting-queries';
+export type { RepoBindingRow, ItemLinkRow } from './git-hosting-queries';
 export { deployBindingQueries, parseDeployConfig } from './deploy-queries';
 export type { DeployBindingRow } from './deploy-queries';
 export {

@@ -36,7 +36,7 @@
 		forking = true;
 		error = null;
 		try {
-			const result = await ws.http('hosting:fork', { projectId, accountId: offer.accountId, remote: offer.remote }, 5 * 60 * 1000);
+			const result = await ws.http('git-hosting:fork', { projectId, accountId: offer.accountId, remote: offer.remote }, 5 * 60 * 1000);
 			if (result.pushed) showSuccess('Forked and pushed', result.fork.fullName);
 			else showInfo('Forked', result.pushMessage ?? result.fork.fullName);
 			onForked(result);

@@ -289,7 +289,7 @@ export interface DeploySource {
 	 * Who the stored credential belongs to.
 	 *
 	 * Resolved once per source rather than per view. Shown in the footer beside
-	 * the provider mark, the way the Issues surface shows it — a panel acting on
+	 * the provider mark, the way the Git panel's host view shows it — a panel acting on
 	 * someone's account should say whose.
 	 */
 	viewer: string | null;

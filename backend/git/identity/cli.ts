@@ -170,7 +170,7 @@ async function runHostedCredentialHelper(argv: string[]): Promise<number> {
 	if (!host) return 0;
 
 	await connectReadOnly();
-	const { answerHostedCredential } = await import('$backend/git-hosts/git-credential');
+	const { answerHostedCredential } = await import('$backend/git-hosting/git-credential');
 	const answer = await answerHostedCredential(host, request.path ?? '', projectIdFrom(argv));
 	if (!answer) return 0;
 

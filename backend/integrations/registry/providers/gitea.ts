@@ -9,7 +9,7 @@
  * on their own server (a public client — no secret is stored). `tea` is
  * borrowed when it is signed in to the same server.
  *
- * Hosting only: Clopen has no Issues & PRs adapter for Gitea yet, and saying
+ * Hosting only: the Gitea adapter has no issues and pull requests yet, and saying
  * so is better than declaring a capability that would show nothing.
  */
 

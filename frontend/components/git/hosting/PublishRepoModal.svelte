@@ -16,7 +16,7 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import ws from '$frontend/utils/ws';
-	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
+	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 	import { showSuccess, showInfo } from '$frontend/stores/ui/notification.svelte';
 	import type { HostOwner, HostTemplates, PublishRepoResult } from '$shared/types/git-hosting';
@@ -51,7 +51,7 @@
 	let publishing = $state(false);
 	let error = $state<string | null>(null);
 
-	const accounts = $derived(hostingStore.publishAccounts);
+	const accounts = $derived(gitHostingStore.publishAccounts);
 	const account = $derived(accounts.find((entry) => entry.accountId === accountId) ?? null);
 	const nameValid = $derived(/^[A-Za-z0-9._-]{1,100}$/.test(name.trim()));
 	const remoteTaken = $derived(existingRemotes.includes(remoteName.trim()));
@@ -88,8 +88,8 @@
 		templates = null;
 		try {
 			const [ownerList, templateInfo] = await Promise.all([
-				ws.http('hosting:owners', { projectId, accountId: id }),
-				ws.http('hosting:templates', { projectId, accountId: id })
+				ws.http('git-hosting:owners', { projectId, accountId: id }),
+				ws.http('git-hosting:templates', { projectId, accountId: id })
 			]);
 			if (id !== accountId) return;
 			owners = ownerList;
@@ -110,7 +110,7 @@
 		publishing = true;
 		error = null;
 		try {
-			const result = await ws.http('hosting:publish', {
+			const result = await ws.http('git-hosting:publish', {
 				projectId,
 				accountId,
 				owner,

@@ -353,7 +353,7 @@
 				deviceFlow = null;
 				browserFlow = null;
 				if (result.status === 'success' && result.accountId) {
-					const who = await ws.http('hosting:viewer', { accountId: result.accountId }).catch(() => null);
+					const who = await ws.http('git-hosting:viewer', { accountId: result.accountId }).catch(() => null);
 					await succeed(result.accountId, who);
 				} else if (result.status === 'expired') {
 					error = 'The sign-in expired before it was approved. Start it again.';

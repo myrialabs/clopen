@@ -10,7 +10,7 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import ws from '$frontend/utils/ws';
-	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
+	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 	import { relativeTime } from '$frontend/utils/relative-time';
 	import type { HostedRepo } from '$shared/types/git-hosting';
@@ -39,7 +39,7 @@
 	let adding = $state(false);
 	let generation = 0;
 
-	const accounts = $derived(hostingStore.publishAccounts);
+	const accounts = $derived(gitHostingStore.publishAccounts);
 	const remoteTaken = $derived(existingRemotes.includes(remoteName.trim()));
 
 	$effect(() => {
@@ -65,7 +65,7 @@
 		loading = true;
 		error = null;
 		try {
-			const result = await ws.http('hosting:repos', { projectId, accountId: id, ...(query.trim() && { search: query.trim() }), page: next });
+			const result = await ws.http('git-hosting:repos', { projectId, accountId: id, ...(query.trim() && { search: query.trim() }), page: next });
 			if (mine !== generation) return;
 			repos = next === 1 ? result.repos : [...repos, ...result.repos];
 			hasMore = result.hasMore;

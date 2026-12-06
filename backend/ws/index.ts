@@ -47,8 +47,7 @@ import { artifactsRouter } from './artifacts';
 import { memoryRouter } from './memory';
 import { worktreesRouter } from './worktrees';
 import { notesRouter } from './notes';
-import { workRouter } from './work';
-import { hostingRouter } from './hosting';
+import { gitHostingRouter } from './git-hosting';
 import { deploymentsRouter } from './deployments';
 import { chatAppsRouter } from './chat-apps';
 import { mentionsRouter } from './mentions';
@@ -136,11 +135,9 @@ export const wsRouter = createRouter()
 	// Notes (project-scoped markdown)
 	.merge(notesRouter)
 
-	// Issues & PRs — work items, pull requests and CI for the current project,
-	// shown in the Git panel's hosting view. Then hosting itself: publish, fork,
-	// remotes from an account, commit CI.
-	.merge(workRouter)
-	.merge(hostingRouter)
+	// Git hosting — the service a repository lives on (publish, fork, accounts,
+	// CI) and the issues and pull requests on it, shown in the Git panel.
+	.merge(gitHostingRouter)
 
 	// Deployments surface — builds, logs and what is live, for the current project
 	.merge(deploymentsRouter)

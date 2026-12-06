@@ -33,7 +33,7 @@ export type ContextKind =
 	| 'chat-message'
 	| 'project'
 	| 'ai-changes'
-	| 'work-item'
+	| 'git-item'
 	| 'note'
 	| 'memory'
 	| 'db-connection'

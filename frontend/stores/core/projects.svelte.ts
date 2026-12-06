@@ -233,11 +233,11 @@ export async function setCurrentProject(project: Project | null) {
 	initWorktreeEvents();
 	await loadWorktrees();
 
-	// The Issues & PRs surface is bound to a project — its sources, its repository
-	// binding and its work items all change with it.
-	const { initIssuesEvents, workStore } = await import('$frontend/stores/features/work.svelte');
-	initIssuesEvents();
-	workStore.reset();
+	// Issues and pull requests belong to a project's repository — the open tabs,
+	// lists and filters all change with it.
+	const { initHostItemsEvents, hostItemsStore } = await import('$frontend/stores/features/git-hosting-items.svelte');
+	initHostItemsEvents();
+	hostItemsStore.reset();
 	if (!isCurrentSwitch(token)) {
 		releaseChat?.();
 		return;
@@ -494,8 +494,8 @@ export async function loadProjects(restoreProjectId?: string | null) {
 					initWorktreeEvents();
 					await loadWorktrees();
 
-					const { initIssuesEvents } = await import('$frontend/stores/features/work.svelte');
-					initIssuesEvents();
+					const { initHostItemsEvents } = await import('$frontend/stores/features/git-hosting-items.svelte');
+					initHostItemsEvents();
 
 					// Start tracking the restored project
 					if (typeof window !== 'undefined') {

@@ -9,7 +9,7 @@
  * Access is still checked per call. `projectId` arriving from the client is a
  * request, not a permission: `requireProjectAccess` is what decides.
  *
- * Unlike the Issues surface this never resolves a worktree. A binding belongs
+ * Unlike git hosting routes this never resolves a worktree. A binding belongs
  * to the project, detection reads the project's own `.vercel/project.json` and
  * git remotes, and a worktree is a copy that carries both — so resolving one
  * would add a failure mode (a tree that was just deleted) and buy nothing.

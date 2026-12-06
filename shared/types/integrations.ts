@@ -17,8 +17,6 @@
  */
 export const INTEGRATION_CAPABILITIES = [
 	'agent-tools',
-	/** Issues, pull requests and CI — the hosting view of the Git panel. */
-	'work',
 	'deployments',
 	'database',
 	'worktree-branching',
@@ -95,7 +93,6 @@ export interface IntegrationAccountHosting {
  */
 export const INTEGRATION_CATEGORIES = [
 	'source-control',
-	'issues',
 	'deployment',
 	'database',
 	'observability',

@@ -6,8 +6,8 @@
  * The credential that reaches the provider always comes from
  * `integration_accounts`.
  *
- * There is no second table. Unlike the Issues surface, which records which
- * worktree someone opened for an issue, a deployment leaves nothing local
+ * There is no second table. Unlike git hosting, which records which worktree
+ * someone opened for an issue, a deployment leaves nothing local
  * behind that would outlive the remote record — so nothing about a deployment
  * is persisted at all. See migration 075.
  */
@@ -31,7 +31,7 @@ export interface DeployBindingRow {
 /**
  * Parse the stored config over the defaults.
  *
- * Merged rather than replaced for the reason `parseBindingConfig` is: a config
+ * Merged rather than replaced for the reason `parseRepoBehaviour` is: a config
  * written before an option existed must not read back with that option
  * `undefined`, or `environment` becomes a filter nothing matches and the list
  * renders empty on a project that has deployments.

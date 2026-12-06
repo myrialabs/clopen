@@ -12,7 +12,7 @@
  * `db_client_connections` for a database. Deployments are never copied locally
  * (see migration 075), so there is no derived row to keep in step. A deploy
  * provider registers CODE here, and the account row itself is what makes it
- * appear in the panel. That is the same conclusion the Issues surface reached.
+ * appear in the panel. That is the same conclusion git hosting reached.
  *
  * Every optional method is paired with a flag in `capabilities`. A caller must
  * read the flag rather than probe for the method, because the panel renders its

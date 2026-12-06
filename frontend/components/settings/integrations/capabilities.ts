@@ -12,7 +12,6 @@ import type { IconName } from '$shared/types/ui/icons';
 
 export const CAPABILITY_LABELS: Record<IntegrationCapability, string> = {
 	'agent-tools': 'Agent tools',
-	work: 'Issues & PRs',
 	deployments: 'Deployments',
 	database: 'Database',
 	'worktree-branching': 'Worktree branching',
@@ -24,7 +23,6 @@ export const CAPABILITY_LABELS: Record<IntegrationCapability, string> = {
 /** Where the capability's work actually happens — shown so "connect" ≠ "use". */
 export const CAPABILITY_SURFACES: Record<IntegrationCapability, string> = {
 	'agent-tools': 'Available to every engine as MCP tools',
-	work: 'The Git panel — a view named after the service, e.g. GitHub',
 	deployments: 'More Tools → Deployments',
 	database: 'DB Client',
 	'worktree-branching': 'The worktree switcher → Database branching',
@@ -36,7 +34,6 @@ export const CAPABILITY_SURFACES: Record<IntegrationCapability, string> = {
 /** Fallback glyph when a provider has no brand mark yet. */
 export const CATEGORY_ICONS: Record<IntegrationCategory, IconName> = {
 	'source-control': 'lucide:git-branch',
-	issues: 'lucide:circle-dot',
 	deployment: 'lucide:rocket',
 	database: 'lucide:database',
 	observability: 'lucide:activity',
@@ -49,7 +46,6 @@ export const CATEGORY_ICONS: Record<IntegrationCategory, IconName> = {
 
 export const CATEGORY_LABELS: Record<IntegrationCategory, string> = {
 	'source-control': 'Source control',
-	issues: 'Issues',
 	deployment: 'Deployment',
 	database: 'Database',
 	observability: 'Observability',

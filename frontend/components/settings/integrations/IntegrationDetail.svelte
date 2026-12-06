@@ -440,12 +440,20 @@
 
 						<div>
 							{@render sectionHeading('Capabilities')}
-							{#if account.capabilities.length === 0}
+							{#if account.capabilities.length === 0 && !provider?.hosting}
 								<p class="text-xs text-slate-400">
 									None enabled — this account is connected but does nothing.
 								</p>
 							{:else}
 								<div class="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
+									<!-- Git hosting is not a toggle: an account on a git host serves
+									     everything the host offers, so it is always listed. -->
+									{#if provider?.hosting}
+										<div class="flex items-center gap-3 px-3 py-1.5">
+											<span class="w-28 shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-300">Git hosting</span>
+											<span class="text-[11px] text-slate-400">The Git panel — push, publish, CI, and issues and pull requests where supported</span>
+										</div>
+									{/if}
 									{#each account.capabilities as capability (capability)}
 										<div class="flex items-center gap-3 px-3 py-1.5">
 											<span class="w-28 shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-300">{CAPABILITY_LABELS[capability]}</span>

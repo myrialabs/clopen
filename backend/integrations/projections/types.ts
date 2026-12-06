@@ -22,12 +22,12 @@
  * projection: one database credential reaches every project the token can see,
  * and the user picks as many of them as they want (see migration 077).
  *
- * `work` and `deployments` deliberately have NO projector. Work items are never copied into the
- * database (see migration 074 for why), so there is no derived row to keep in
- * step — the Issues & PRs surface registers an ADAPTER in
- * `backend/work/registry.ts` and reads the account directly, and Deployments
- * does the same in `backend/deployments/registry.ts`. A capability without a
- * table is a capability without a projection.
+ * Git hosting and `deployments` deliberately have NO projector. Issues and
+ * pull requests are never copied into the database (see migration 093), so
+ * there is no derived row to keep in step — git hosting reads the account
+ * directly through its adapter registry (`backend/git-hosting/registry.ts`),
+ * and Deployments does the same in `backend/deployments/registry.ts`. A
+ * capability without a table is a capability without a projection.
  */
 
 import type { IntegrationCapability, IntegrationTargetKind } from '$shared/types/integrations';

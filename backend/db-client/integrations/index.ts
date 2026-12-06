@@ -30,7 +30,7 @@ registerDbProvider(neonDbAdapter);
 
 // Health for an account whose capability projects no MCP row. Without this the
 // hub reports "Nothing to probe yet" forever for a Supabase account — the same
-// gap the Issues surface found and the Deployments surface closed the same way.
+// gap git hosting found and the Deployments surface closed the same way.
 //
 // `dbLinks.probe` answers null when an account has the `database` capability
 // switched off, which is what lets Neon register a SECOND probe from the

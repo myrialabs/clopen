@@ -36,7 +36,7 @@
 	import MentionMenu, { type MentionItem } from './components/MentionMenu.svelte';
 	import EngineModelPicker from './components/EngineModelPicker.svelte';
 	import SlashCommandMenu from './components/SlashCommandMenu.svelte';
-	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
+	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { searchMentions, captureMention, MENTION_LIST_LIMIT, type MentionResults } from '$frontend/services/chat/mentions';
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
 	import { describeContext } from '$shared/utils/context-document';
@@ -244,7 +244,7 @@
 	// service the repository is on even when the Git panel has never been
 	// opened. Cheap and local — remotes against accounts.
 	$effect(() => {
-		if (projectState.currentProject?.id) untrack(() => void hostingStore.load());
+		if (projectState.currentProject?.id) untrack(() => void gitHostingStore.load());
 	});
 
 	// --- `@` mentions ---
