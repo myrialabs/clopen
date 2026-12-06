@@ -9,6 +9,7 @@
 
 import { join } from 'path';
 import { engineQueries } from '../../../database/queries';
+import { claudeAccessToken } from './oauth';
 import { debug } from '$shared/utils/logger';
 import { getCleanSpawnEnv, getEngineUserConfigDir } from '../../../utils/index.js';
 
@@ -55,8 +56,8 @@ export async function setupEnvironmentOnce(): Promise<void> {
  * Merges process.env with our overrides so the SDK subprocess
  * inherits everything it needs.
  *
- * When accountId is provided, overrides the OAuth token with that
- * specific account's token instead of the globally active account.
+ * The OAuth token is that of `accountId` when given, else of the active
+ * account.
  *
  * `extraEnv` is applied last and carries per-turn values the caller resolved —
  * in practice the requester's git identity, so a `git commit` the agent runs
@@ -72,17 +73,20 @@ export function getEngineEnv(
   // Apply our overrides
   Object.assign(env, _envOverrides);
 
-  // Override with specific account token if requested
-  if (accountId !== undefined) {
-    try {
-      const account = engineQueries.getAccount(accountId);
-      if (account) {
-        env['CLAUDE_CODE_OAUTH_TOKEN'] = account.credential;
-        debug.log('engine', `Claude Code: Per-session account override → "${account.name}"`);
-      }
-    } catch {
-      // Ignore — fall back to default token from overrides
+  // The token is read from the account row on every call, never cached: an
+  // OAuth sign-in's token is renewed in place every few hours (see ./oauth.ts),
+  // and a cached copy would outlive it.
+  try {
+    const account = accountId !== undefined
+      ? engineQueries.getAccount(accountId)
+      : engineQueries.getActiveAccountForEngine('claude-code');
+    const token = claudeAccessToken(account?.credential);
+    if (account && token) {
+      env['CLAUDE_CODE_OAUTH_TOKEN'] = token;
+      if (accountId !== undefined) debug.log('engine', `Claude Code: Per-session account override → "${account.name}"`);
     }
+  } catch {
+    // DB not ready — no token; the CLI reports it is not signed in.
   }
 
   if (extraEnv) Object.assign(env, extraEnv);
@@ -104,18 +108,6 @@ async function _doSetup(): Promise<void> {
   const claudeUserDir = getClaudeUserConfigDir();
   await ensureDirectory(claudeUserDir);
   overrides['CLAUDE_CONFIG_DIR'] = claudeUserDir;
-
-  // Inject OAuth token from active account (if any)
-  try {
-    const activeAccount = engineQueries.getActiveAccountForEngine('claude-code');
-    if (activeAccount) {
-      overrides['CLAUDE_CODE_OAUTH_TOKEN'] = activeAccount.credential;
-      debug.log('engine', `✅ Claude Code: Using account "${activeAccount.name}"`);
-    }
-  } catch {
-    // DB may not be initialized yet during first startup
-    debug.warn('engine', '⚠️ Claude Code: Could not read active account (DB may not be ready)');
-  }
 
   // Terminal environment variables
   overrides['FORCE_COLOR'] = '1';

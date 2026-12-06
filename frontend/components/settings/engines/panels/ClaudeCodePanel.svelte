@@ -1,17 +1,15 @@
 <script lang="ts">
+	import AccountQuotaBadge from '$frontend/components/usage/AccountQuotaBadge.svelte';
 	import { onMount, onDestroy } from 'svelte';
-	import { browser } from '$frontend/app-environment';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import { setActiveSection, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { claudeAccountsStore, type ClaudeAccountItem as ClaudeCodeAccountItem } from '$frontend/stores/features/claude-accounts.svelte';
-	import type { TerminalViewerHandle } from '@myrialabs/ptykit/client';
 	import AccountEditForm from '../AccountEditForm.svelte';
 	import AccountField from '../AccountField.svelte';
-	import { mountDebugViewer } from './debug-viewer';
 	import type { ClaudeCodeStatus } from './panel-types';
 
 	interface Props {
@@ -39,7 +37,7 @@
 	// Rename
 	let claudeCodeRenamingId = $state<number | null>(null);
 	let claudeCodeRenameValue = $state('');
-	// When re-authenticating an existing account, the setup-token flow updates it in place.
+	// When re-authenticating an existing account, the sign-in updates it in place.
 	let claudeCodeReauthAccountId = $state<number | null>(null);
 
 	// Delete confirmation dialog
@@ -50,33 +48,8 @@
 	let claudeCodeUrlCopied = $state(false);
 	let claudeCodeUrlCopiedTimer: ReturnType<typeof setTimeout> | null = null;
 
-	// Debug stream (xterm.js) — Claude Code
-	// `showClaudeDebug` is intentionally hardcoded — flip to `true` in source
-	// when debugging the setup-token PTY flow. No UI toggle on purpose.
-	let showClaudeDebug = $state(false);
-	let claudeDebugTermContainer = $state<HTMLDivElement>();
-	let claudeDebugTerminal: TerminalViewerHandle | null = null;
-	let claudeDebugTermReady = $state(false);
-	let claudeDebugPhase = $state('');
-	let claudeDebugBufferLen = $state(0);
-	let hasClaudeDebugData = $state(false);
-
 	// Event listener cleanup functions
 	const cleanups: Array<() => void> = [];
-
-	async function initClaudeDebugTerminal() {
-		if (!browser || !claudeDebugTermContainer || claudeDebugTerminal) return;
-		claudeDebugTerminal = await mountDebugViewer(claudeDebugTermContainer);
-		claudeDebugTermReady = true;
-	}
-
-	function disposeClaudeDebugTerminal() {
-		if (claudeDebugTerminal) {
-			claudeDebugTerminal.dispose();
-			claudeDebugTerminal = null;
-			claudeDebugTermReady = false;
-		}
-	}
 
 	onMount(() => {
 		// Listen for setup events from backend
@@ -92,16 +65,8 @@
 			}),
 			ws.on('engine:claude-account-setup-error', (data: { setupId: string; message: string }) => {
 				claudeCodeSetupError = data.message;
-				claudeCodeSetupStep = 'error';
-			}),
-			ws.on('engine:claude-account-setup-pty-data', (data: { setupId: string; data: string; phase: string; bufferLength: number }) => {
-				hasClaudeDebugData = true;
-				claudeDebugPhase = data.phase;
-				claudeDebugBufferLen = data.bufferLength;
-				// Write raw data to xterm.js — it handles ANSI natively
-				if (claudeDebugTerminal) {
-					claudeDebugTerminal.write(data.data);
-				}
+				// A rejected code keeps the sign-in open: show why and let it be pasted again.
+				claudeCodeSetupStep = claudeCodeSetupStep === 'submitting' ? 'waiting-code' : 'error';
 			})
 		);
 	});
@@ -110,18 +75,9 @@
 		for (const cleanup of cleanups) cleanup();
 		cleanups.length = 0;
 
-		disposeClaudeDebugTerminal();
-
 		// Cancel any running setup
 		if (claudeCodeSetupId && claudeCodeSetupStep !== 'idle' && claudeCodeSetupStep !== 'success' && claudeCodeSetupStep !== 'error') {
 			ws.emit('engine:claude-account-setup-cancel', { setupId: claudeCodeSetupId });
-		}
-	});
-
-	// Init Claude debug terminal when container is available
-	$effect(() => {
-		if (claudeDebugTermContainer && !claudeDebugTerminal && showClaudeDebug) {
-			initClaudeDebugTerminal();
 		}
 	});
 
@@ -135,19 +91,12 @@
 		claudeCodeAuthCode = '';
 		claudeCodeAccountName = '';
 		claudeCodeReauthAccountId = null;
-		claudeDebugPhase = '';
-		claudeDebugBufferLen = 0;
-		hasClaudeDebugData = false;
-		// Clear debug terminal
-		if (claudeDebugTerminal) {
-			claudeDebugTerminal.clear();
-		}
 
 		// Fire-and-forget: server will emit 'setup-url' or 'setup-error' back
 		ws.emit('engine:claude-account-setup-start', {});
 	}
 
-	// Re-authenticate an existing account in place: run the setup-token flow but
+	// Re-authenticate an existing account in place: run the sign-in but
 	// carry the account id (+ prefill its name) so completion updates it.
 	function startClaudeCodeReauth(account: ClaudeCodeAccountItem) {
 		startClaudeCodeSetup();
@@ -253,6 +202,21 @@
 		if (claudeCodeUrlCopiedTimer) clearTimeout(claudeCodeUrlCopiedTimer);
 		claudeCodeUrlCopiedTimer = setTimeout(() => { claudeCodeUrlCopied = false; }, 2000);
 	}
+	// "Sign in again" / "Update key" from a usage card or badge: open this
+	// account's edit form with the fix already started.
+	function fixAccount(account: ClaudeCodeAccountItem) {
+		startClaudeCodeRename(account);
+		startClaudeCodeReauth(account);
+	}
+
+	$effect(() => {
+		const fix = settingsModalState.accountFix;
+		if (!fix || fix.engine !== 'claude-code') return;
+		const account = claudeCodeAccounts.find(a => a.id === fix.accountId);
+		if (!account) return;
+		clearAccountFix();
+		fixAccount(account);
+	});
 </script>
 
 <!-- Claude Code Card -->
@@ -331,6 +295,7 @@
 													{#if account.isActive}
 														<span class="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-semibold bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">Active</span>
 													{/if}
+													<AccountQuotaBadge engine="claude-code" accountId={account.id} onFix={() => fixAccount(account)} />
 												</div>
 											</div>
 											<div class="flex items-center gap-1">
@@ -476,15 +441,18 @@
 									</button>
 								</div>
 
+								{#if claudeCodeSetupError}
+									<p class="text-xs text-red-600 dark:text-red-400">{claudeCodeSetupError}</p>
+								{/if}
 								<p class="text-2xs text-slate-400 dark:text-slate-500">
-									A background process is running. It will auto-close in 5 minutes if not completed.
+									This sign-in expires in 15 minutes.
 								</p>
 							</div>
 						{:else if claudeCodeSetupStep === 'submitting'}
 							<div class="p-4 rounded-lg border border-violet-200 dark:border-violet-800/50 bg-violet-50/50 dark:bg-violet-900/10">
 								<div class="flex items-center justify-center gap-2 text-sm text-slate-500">
 									<Icon name="lucide:loader" class="w-4 h-4 animate-spin" />
-									<span>Verifying code and retrieving token...</span>
+									<span>Verifying code and signing in...</span>
 								</div>
 							</div>
 						{:else if claudeCodeSetupStep === 'success'}
@@ -523,32 +491,6 @@
 		{/if}
 	</div>
 </div>
-
-<!-- Claude Code Debug Stream (xterm.js) — toggled via the hardcoded showClaudeDebug flag -->
-{#if showClaudeDebug && (hasClaudeDebugData || claudeCodeSetupStep !== 'idle')}
-	<div class="rounded-xl border border-amber-300 dark:border-amber-700/50 bg-amber-50 dark:bg-amber-900/10 overflow-hidden">
-		<div class="flex items-center justify-between px-4 py-2 border-b border-amber-200 dark:border-amber-700/50">
-			<div class="flex items-center gap-2">
-				<Icon name="lucide:bug" class="w-4 h-4 text-amber-600" />
-				<span class="text-xs font-semibold text-amber-700 dark:text-amber-300">Claude Debug: Setup-Token PTY</span>
-				<span class="text-3xs px-1.5 py-0.5 rounded bg-amber-200 dark:bg-amber-800 text-amber-800 dark:text-amber-200">
-					phase={claudeDebugPhase} | buf={claudeDebugBufferLen} | step={claudeCodeSetupStep}
-				</span>
-			</div>
-			<button
-				type="button"
-				class="text-xs text-amber-600 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-200"
-				onclick={() => { claudeDebugTerminal?.clear(); hasClaudeDebugData = false; claudeDebugBufferLen = 0; }}
-			>
-				Clear
-			</button>
-		</div>
-		<div
-			bind:this={claudeDebugTermContainer}
-			class="h-80 bg-[#0f172a]"
-		></div>
-	</div>
-{/if}
 
 <Dialog
 	bind:isOpen={claudeCodeDeleteDialogOpen}

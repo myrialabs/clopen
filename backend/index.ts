@@ -55,7 +55,10 @@ import { securityMiddleware } from './middleware/security';
 // Database initialization
 import { initializeDatabase, closeDatabase } from './database';
 import { bootstrapAfterDbInit } from './bootstrap';
-import { startEngineConfigWatcher } from './engine/config-revision';
+import { refreshModelPricesIfStale } from './usage/pricing';
+import { startUsageBackfill } from './usage/backfill';
+import { usageService } from './usage/service';
+import { onEngineConfigChanged, startEngineConfigWatcher } from './engine/config-revision';
 import { startEngineHotReload } from './engine/hot-reload';
 import { pruneStaleChromeBuilds } from './engine/install-recipes';
 import { disposeAllEngines } from './engine';
@@ -401,6 +404,9 @@ async function startServer() {
 		// which also runs on the live process during "Clear All Data".
 		startEngineHotReload();
 		startEngineConfigWatcher();
+		// Signed in again, key replaced, account added or removed: re-read its
+		// limits now instead of showing the old answer until the next poll.
+		onEngineConfigChanged(() => usageService.syncAccounts());
 		// Sidebar count for the port manager. Idle-cheap by construction: with no
 		// terminal sessions running there are no session-born ports to count, so
 		// the tick skips the scan entirely.
@@ -412,6 +418,10 @@ async function startServer() {
 		// Scheduled cleanup (Settings → Storage). Idle-gated: a tick with a chat
 		// streaming, or before the interval has passed, returns immediately.
 		startStorageMaintenance();
+		// Token usage: prices for the ledger, and spend recovered from chats
+		// saved before usage was tracked. Both run in the background.
+		void refreshModelPricesIfStale();
+		startUsageBackfill();
 		// Tunnels the previous run left running — a restart from the UI or
 		// after an update lets go of them instead of stopping them, and a
 		// crash leaves them too. Adopted, a quick tunnel keeps its URL, so

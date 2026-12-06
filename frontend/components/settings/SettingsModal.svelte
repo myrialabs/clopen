@@ -16,6 +16,7 @@
 	import GitSettings from './model/GitSettings.svelte';
 	import ArtifactsSettings from './model/ArtifactsSettings.svelte';
 	import AIEnginesSettings from './engines/AIEnginesSettings.svelte';
+	import UsageSettings from './usage/UsageSettings.svelte';
 	import StackSettings from './stack/StackSettings.svelte';
 	import IntegrationsSettings from './integrations/IntegrationsSettings.svelte';
 	import SkillsSettings from './skills/SkillsSettings.svelte';
@@ -302,6 +303,10 @@
 					{:else if activeSection === 'engines'}
 						<div in:fly={{ x: 20, duration: 200 }}>
 							<AIEnginesSettings />
+						</div>
+					{:else if activeSection === 'usage'}
+						<div in:fly={{ x: 20, duration: 200 }}>
+							<UsageSettings />
 						</div>
 					{:else if activeSection === 'stack'}
 						<div in:fly={{ x: 20, duration: 200 }}>

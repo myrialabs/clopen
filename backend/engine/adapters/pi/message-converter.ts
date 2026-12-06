@@ -42,6 +42,7 @@ import type {
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
 import { engineRetryStatus } from '$shared/utils/engine-status';
+import { TurnTally, callUsage } from '../usage-billing';
 
 // ============================================================
 // Tool name + input normalisation
@@ -183,6 +184,13 @@ export interface PiConverterOptions {
 	sessionId: string;
 	/** Maps a Pi tool name to Clopen's canonical one (MCP names are sanitized by Pi). */
 	resolveToolName?: (name: string) => string;
+	/**
+	 * Where this run's model calls are counted. A sub-agent's converter shares
+	 * its parent's, so the parent turn's billing includes the sub-agent.
+	 */
+	spend?: TurnTally;
+	/** Report `billing` on the result (false for a sub-agent: its parent reports). */
+	reportsBilling?: boolean;
 }
 
 export interface PiMessageConverter {
@@ -194,7 +202,8 @@ export interface PiMessageConverter {
 }
 
 export function createPiMessageConverter(options: PiConverterOptions): PiMessageConverter {
-	const { engine, sessionId, resolveToolName = (name: string) => name } = options;
+	const { engine, sessionId, resolveToolName = (name: string) => name, reportsBilling = true } = options;
+	const spend = options.spend ?? new TurnTally();
 	const totalUsage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 };
 	let totalCostUsd = 0;
 	let turns = 0;
@@ -259,6 +268,14 @@ export function createPiMessageConverter(options: PiConverterOptions): PiMessage
 			totalUsage.cacheCreationInputTokens += msg.usage.cacheWrite || 0;
 			totalUsage.cacheReadInputTokens += msg.usage.cacheRead || 0;
 			totalCostUsd += msg.usage.cost?.total || 0;
+			// Pi reports input without the cache and prices each call itself.
+			spend.add(callUsage((msg as { model?: string }).model || engine.model.id, {
+				input: msg.usage.input,
+				output: msg.usage.output,
+				cacheRead: msg.usage.cacheRead,
+				cacheWrite: msg.usage.cacheWrite,
+				costUsd: msg.usage.cost?.total ?? null,
+			}));
 		}
 
 		// Nothing substantive in this message. If the model genuinely errored
@@ -387,14 +404,16 @@ export function createPiMessageConverter(options: PiConverterOptions): PiMessage
 						message: 'Pi returned an empty response. Try again or rephrase your prompt.',
 					} as NotificationEvent);
 				}
+				const entries = reportsBilling ? spend.entries() : [];
+				if (reportsBilling) spend.reset();
 				outputs.push({
 					type: 'result',
 					subtype: 'success',
 					sessionId,
 					numTurns: turns,
-					totalCostUsd,
 					usage: { ...totalUsage },
 					stopReason: null,
+					...(entries.length ? { billing: { scope: 'turn' as const, entries } } : {}),
 				} as SuccessResultEvent);
 				return outputs;
 			}

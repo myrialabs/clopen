@@ -1,11 +1,12 @@
 <script lang="ts">
+	import AccountQuotaBadge from '$frontend/components/usage/AccountQuotaBadge.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { browser } from '$frontend/app-environment';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import { setActiveSection, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { codexAccountsStore, type CodexAccountItem } from '$frontend/stores/features/codex-accounts.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -329,6 +330,21 @@
 	function openStackSection() {
 		setActiveSection('stack');
 	}
+	// "Sign in again" / "Update key" from a usage card or badge: open this
+	// account's edit form with the fix already started.
+	function fixAccount(account: CodexAccountItem) {
+		startCodexRename(account);
+		if (account.authMode === 'chatgpt') startCodexReauth(account);
+	}
+
+	$effect(() => {
+		const fix = settingsModalState.accountFix;
+		if (!fix || fix.engine !== 'codex') return;
+		const account = codexAccounts.find(a => a.id === fix.accountId);
+		if (!account) return;
+		clearAccountFix();
+		fixAccount(account);
+	});
 </script>
 
 <!-- Codex Card -->
@@ -403,6 +419,7 @@
 													{#if account.isActive}
 														<span class="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-semibold bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">Active</span>
 													{/if}
+													<AccountQuotaBadge engine="codex" accountId={account.id} onFix={() => fixAccount(account)} />
 												</div>
 											</div>
 											<div class="flex items-center gap-1">

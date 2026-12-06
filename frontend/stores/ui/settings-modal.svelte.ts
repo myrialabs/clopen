@@ -12,6 +12,7 @@ export type SettingsSection =
 	| 'git-identities'
 	| 'artifacts'
 	| 'engines'
+	| 'usage'
 	| 'stack'
 	| 'integrations'
 	| 'skills'
@@ -71,6 +72,12 @@ interface SettingsModalState {
 	gitAccountsTab: 'services' | 'identities' | null;
 	/** Stack entry to open and scroll to, for a deep link. Consumed and cleared there. */
 	stackFocus: 'preview-pack' | null;
+	/**
+	 * Engine account to open for fixing (sign in again, replace a key), set by
+	 * "Sign in again" on a usage card. The engine's panel starts the fix and
+	 * clears it.
+	 */
+	accountFix: { engine: EngineType; accountId: number } | null;
 }
 
 // Settings sections metadata
@@ -123,6 +130,13 @@ export const settingsSections: SettingsSectionMeta[] = [
 		label: 'Engines',
 		icon: 'lucide:circuit-board',
 		description: 'Accounts and providers',
+		group: 'infrastructure'
+	},
+	{
+		id: 'usage',
+		label: 'Usage',
+		icon: 'lucide:battery-medium',
+		description: 'Spend, limits and budgets',
 		group: 'infrastructure'
 	},
 	{
@@ -274,6 +288,7 @@ export const settingsModalState = $state<SettingsModalState>({
 	isOpen: false,
 	activeSection: 'assistant',
 	engineFocus: null,
+	accountFix: null,
 	integrationFocusProvider: null,
 	gitAccountsTab: null,
 	stackFocus: null
@@ -320,6 +335,19 @@ export function focusEngineSection(engine: EngineType) {
 export function openStackEntry(entry: NonNullable<SettingsModalState['stackFocus']>) {
 	settingsModalState.stackFocus = entry;
 	openSettingsModal('stack');
+}
+
+/** Open Settings → Engines on one account, with its sign-in (or key) form already started. */
+export function openAccountFix(engine: EngineType, accountId: number) {
+	settingsModalState.isOpen = true;
+	settingsModalState.activeSection = 'engines';
+	settingsModalState.engineFocus = engine;
+	settingsModalState.accountFix = { engine, accountId };
+}
+
+/** Called by an engine panel once it has started the requested fix. */
+export function clearAccountFix() {
+	settingsModalState.accountFix = null;
 }
 
 /** Called by AIEnginesSettings after consuming the focus request. */

@@ -45,6 +45,7 @@ import { resolvePermissionsFromDb, isToolAllowed } from '$backend/permissions';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
 import { scopeToParentTool } from '../parent-scope';
+import { TurnTally } from '../usage-billing';
 import { DbCredentialStore, canonicalPiProviderId, getPiAccountForProvider, parsePiCredential } from './credential';
 import { createPiRuntime } from './presets';
 import { getPiAgentDir } from './environment';
@@ -195,6 +196,8 @@ export class PiEngine implements AIEngine {
 		// Late-bound handle to the stream's event queue so the subagent runner
 		// (built before the queue exists) can push sub-activity messages into it.
 		const queueHolder: { queue: EventQueue<EngineOutput> | null } = { queue: null };
+		// Every model call of the turn, sub-agents included, for the usage ledger.
+		const spend = new TurnTally();
 
 		// ── Tools: builtins (permission-filtered) + AskUserQuestion + subagents; MCP via Pi's extension ──
 		// The builtins go in as the `defaultTools` setting, not a `tools` allowlist:
@@ -262,6 +265,8 @@ export class PiEngine implements AIEngine {
 					const subConverter = createPiMessageConverter({
 						engine: { type: 'pi', provider, model: { id: modelId, name: model.name || modelId }, account: { id: account.id, name: account.name } },
 						sessionId: sub.sessionId,
+						spend,
+						reportsBilling: false,
 					});
 					let text = '';
 					const unsub = sub.subscribe((ev) => {
@@ -340,6 +345,7 @@ export class PiEngine implements AIEngine {
 			engine: engineMeta,
 			sessionId: session.sessionId,
 			resolveToolName: (name) => resolvePiToolName(session, name),
+			spend,
 		});
 		const queue = new EventQueue<EngineOutput>();
 		queueHolder.queue = queue;

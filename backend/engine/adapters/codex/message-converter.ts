@@ -59,6 +59,7 @@ import type {
 	EditInput,
 	WebSearchInput,
 	TodoWriteInput,
+	TurnBilling,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
 import { engineRetryStatus } from '$shared/utils/engine-status';
@@ -78,7 +79,9 @@ import type {
 	TurnCompletedEvent,
 } from '@openai/codex-sdk';
 import { resolveOpenCodeToolName } from '../../../mcp';
-import { readLastTokenUsageFromRollout } from './usage-rollout';
+import { readLastTokenUsageFromRollout, readTurnUsageFromRollout } from './usage-rollout';
+import { callUsage } from '../usage-billing';
+import type { UsageEntry } from '$shared/types/usage';
 import { readFileChangeSetsFromRollout, findMatchingFileChangeSet } from './patch-rollout';
 
 // ============================================================================
@@ -113,6 +116,10 @@ export interface CodexStreamState {
 	stopReason: 'end_turn' | 'tool_use' | 'interrupted' | null;
 	/** Total turn count for ResultEvent. */
 	numTurns: number;
+	/** The thread's running totals from the last `turn.completed` (for billing). */
+	threadTotals: Usage | null;
+	/** The last turn alone, read from the rollout (for billing a thread older than tracking). */
+	turnOnly: { usage: Usage; calls: number } | null;
 }
 
 export function createCodexState(sessionId: string, modelId: string): CodexStreamState {
@@ -125,6 +132,8 @@ export function createCodexState(sessionId: string, modelId: string): CodexStrea
 		lastUsage: null,
 		stopReason: null,
 		numTurns: 0,
+		threadTotals: null,
+		turnOnly: null,
 	};
 }
 
@@ -261,16 +270,19 @@ export function convertReconnectNotice(message: string, state: CodexStreamState)
 }
 
 export function convertTurnCompleted(event: TurnCompletedEvent, state: CodexStreamState): EngineOutput[] {
-	// `event.usage` from the SDK is the SUM of `input_tokens` across every
-	// internal API call within this turn (so a 5-tool-call turn reports ~5×
-	// the actual prompt size). Prefer `last_token_usage` from the CLI's
-	// rollout JSONL — that's the real per-call context-window load. Fall
+	// `event.usage` from the SDK is the thread's running total — every call of
+	// every turn so far (verified: a second turn reported 41,176 input tokens,
+	// the rollout's `total_token_usage`, against the first turn's 13,378). It
+	// is the billing figure; the context indicator wants one call's load, so
+	// it prefers `last_token_usage` from the CLI's rollout JSONL and falls
 	// back to `event.usage` if the rollout file isn't readable.
 	// TODO(codex-sdk): once the SDK exposes per-call usage natively, replace
 	// `readLastTokenUsageFromRollout` with the SDK field and delete
 	// ./usage-rollout.ts (see migration steps in that file's header).
 	const rolloutUsage = readLastTokenUsageFromRollout(state.sessionId);
 	state.lastUsage = rolloutUsage ?? event.usage ?? state.lastUsage;
+	if (event.usage) state.threadTotals = event.usage;
+	state.turnOnly = readTurnUsageFromRollout(state.sessionId);
 	if (state.stopReason === null) {
 		state.stopReason = 'end_turn';
 	}
@@ -290,6 +302,28 @@ export function convertTurnCompleted(event: TurnCompletedEvent, state: CodexStre
 	return [stopLifecycle];
 }
 
+function codexEntry(model: string, usage: Usage, requests: number): UsageEntry {
+	return callUsage(model, {
+		input: usage.input_tokens,
+		output: usage.output_tokens,
+		cacheRead: usage.cached_input_tokens,
+		cacheWrite: usage.cache_write_input_tokens,
+		reasoning: usage.reasoning_output_tokens,
+		requests,
+		inputIncludesCache: true,
+	});
+}
+
+/** The thread's totals as `session`-scoped billing (Codex prices nothing itself). */
+export function buildCodexBilling(state: CodexStreamState): TurnBilling | undefined {
+	if (!state.threadTotals) return undefined;
+	return {
+		scope: 'session',
+		entries: [codexEntry(state.modelId, state.threadTotals, 0)],
+		turnOnly: state.turnOnly ? [codexEntry(state.modelId, state.turnOnly.usage, state.turnOnly.calls)] : [],
+	};
+}
+
 export function buildResultEvent(state: CodexStreamState, aborted: boolean): SuccessResultEvent {
 	const usage = mapUsage(state.lastUsage);
 	return {
@@ -297,9 +331,9 @@ export function buildResultEvent(state: CodexStreamState, aborted: boolean): Suc
 		subtype: 'success',
 		sessionId: state.sessionId,
 		numTurns: state.numTurns,
-		totalCostUsd: 0,
 		usage,
 		stopReason: aborted ? 'interrupted' : (state.stopReason ?? 'end_turn'),
+		billing: buildCodexBilling(state),
 	};
 }
 

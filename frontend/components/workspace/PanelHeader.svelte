@@ -27,6 +27,7 @@
 		type PreviewZoom
 	} from '$frontend/utils/preview-constants';
 	import ContextIndicator from '$frontend/components/chat/widgets/ContextIndicator.svelte';
+	import QuotaIndicator from '$frontend/components/chat/widgets/QuotaIndicator.svelte';
 
 	interface Props {
 		panelId: PanelId;
@@ -237,6 +238,7 @@
 		<!-- Panel-specific actions -->
 		<div class="flex items-center {isMobile ? 'gap-0.5' : 'gap-1.5'}">
 			{#if panelId === 'chat'}
+				<QuotaIndicator {isMobile} />
 				{#if sessionState.messages.length > 0 || sessionState.hasMessageHistory}
 					<ContextIndicator {isMobile} />
 				{/if}

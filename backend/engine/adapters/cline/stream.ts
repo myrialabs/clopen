@@ -37,6 +37,7 @@ import { resolvePermissionsFromDb, isToolAllowed } from '$backend/permissions';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
 import { scopeToParentTool } from '../parent-scope';
+import { TurnTally } from '../usage-billing';
 import { subagentQueries } from '$backend/database/queries';
 import { readSubagentMd } from '$backend/subagents/store';
 import { getClineAccountForProvider, parseClineCredential, resolveClineAuth } from './credential';
@@ -185,6 +186,8 @@ export class ClineEngine implements AIEngine {
 		// Late-bound handle to the stream's event queue so the subagent runner
 		// (built before the queue exists) can push its sub-activity messages into it.
 		const queueHolder: { queue: EventQueue<EngineOutput> | null } = { queue: null };
+		// Every run of the turn, sub-agents included, for the usage ledger.
+		const spend = new TurnTally();
 
 		// ── Tools: builtins + AskUserQuestion + MCP bridge ──
 		const { Agent, createBuiltinTools, getClineDefaultSystemPrompt } = await loadEngineSdk<typeof import('@cline/sdk')>('cline', '@cline/sdk');
@@ -261,6 +264,8 @@ export class ClineEngine implements AIEngine {
 					const subConverter = createClineMessageConverter({
 						engine: { type: 'cline', provider, model: { id: modelId, name: modelId }, account: { id: account.id, name: account.name } },
 						sessionId: crypto.randomUUID(),
+						spend,
+						reportsBilling: false,
 					});
 					const unsub = subAgent.subscribe((ev) => {
 						for (const raw of subConverter.convert(ev)) {
@@ -319,7 +324,7 @@ export class ClineEngine implements AIEngine {
 			model: { id: modelId, name: modelId },
 			account: { id: account.id, name: account.name },
 		};
-		const converter = createClineMessageConverter({ engine: engineMeta, sessionId });
+		const converter = createClineMessageConverter({ engine: engineMeta, sessionId, spend });
 		const queue = new EventQueue<EngineOutput>();
 		queueHolder.queue = queue;
 		const unsubscribe = agent.subscribe((event) => {

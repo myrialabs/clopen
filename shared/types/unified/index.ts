@@ -140,6 +140,7 @@ export type {
 	StreamLifecycleEvent,
 	StreamEvent,
 	SuccessResultEvent,
+	TurnBilling,
 	ErrorResultEvent,
 	ResultEvent,
 	SystemInitEvent,

@@ -21,6 +21,7 @@
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
 	import { remoteAccessStore } from '$frontend/stores/features/remote-access.svelte';
 	import { portsStore } from '$frontend/stores/features/ports.svelte';
+	import { initUsage } from '$frontend/stores/features/usage.svelte';
 	import { initAiChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { containersStore } from '$frontend/stores/features/containers.svelte';
 	import { startUpdateChecker, stopUpdateChecker } from '$frontend/stores/ui/update.svelte';
@@ -76,6 +77,9 @@
 			// the Files dot, the editor gutter and the Changes tab all read one
 			// store, and it must not go stale because the chat is hidden.
 			initAiChanges();
+
+			// Provider quotas and spend: pushed by the server after every turn.
+			initUsage();
 
 			// Same for the container count. A machine with no runtime costs nothing:
 			// the server remembers that answer and skips the command entirely.

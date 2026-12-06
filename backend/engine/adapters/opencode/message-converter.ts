@@ -12,6 +12,7 @@
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { toCanonicalToolName } from '$shared/types/unified';
 import type { Message as OCMessage, Part, ToolPart, AssistantMessage } from '@opencode-ai/sdk';
+import { TurnTally, callUsage } from '../usage-billing';
 import type {
 	EngineOutput,
 	UserMessage,
@@ -22,6 +23,7 @@ import type {
 	SuccessResultEvent,
 	ErrorResultEvent,
 	SystemInitEvent,
+	TurnBilling,
 	TextBlock,
 	ToolUseBlock,
 	ToolResult,
@@ -695,9 +697,11 @@ export function convertPendingTextParts(
  */
 export function convertResultMessage(
 	ocMessage: OCMessage,
-	sessionId: string
+	sessionId: string,
+	turnMessages: OCMessage[] = [ocMessage]
 ): EngineOutput {
 	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
+	const billing = buildOpenCodeBilling(turnMessages);
 
 	if (assistantMsg?.error) {
 		return {
@@ -705,6 +709,7 @@ export function convertResultMessage(
 			subtype: 'error_during_execution',
 			sessionId,
 			errors: [JSON.stringify(assistantMsg.error)],
+			...(billing ? { billing } : {}),
 		} as ErrorResultEvent;
 	}
 
@@ -713,13 +718,39 @@ export function convertResultMessage(
 		subtype: 'success',
 		sessionId,
 		numTurns: 1,
-		totalCostUsd: assistantMsg?.cost || 0,
 		usage: mapUsage(assistantMsg?.tokens) || {
 			inputTokens: 0, outputTokens: 0,
 			cacheCreationInputTokens: 0, cacheReadInputTokens: 0,
 		},
 		stopReason: assistantMsg?.finish || null,
+		...(billing ? { billing } : {}),
 	} as SuccessResultEvent;
+}
+
+/**
+ * What the turn spent. OpenCode writes one assistant message per step (each
+ * model call), each with its own tokens and the USD OpenCode priced it at, so
+ * the turn is the sum of all of them — not just the last. OpenCode counts
+ * reasoning apart from output; it is billed as output, so it is added in.
+ */
+export function buildOpenCodeBilling(turnMessages: OCMessage[]): TurnBilling | undefined {
+	const tally = new TurnTally();
+	for (const message of turnMessages) {
+		if (message.role !== 'assistant') continue;
+		const m = message as AssistantMessage;
+		const tokens = m.tokens;
+		if (!tokens) continue;
+		const reasoning = tokens.reasoning || 0;
+		tally.add(callUsage(m.modelID || 'unknown', {
+			input: tokens.input,
+			output: (tokens.output || 0) + reasoning,
+			cacheRead: tokens.cache?.read,
+			cacheWrite: tokens.cache?.write,
+			reasoning,
+			costUsd: typeof m.cost === 'number' ? m.cost : null,
+		}), m.id);
+	}
+	return tally.isEmpty ? undefined : { scope: 'turn', entries: tally.entries() };
 }
 
 /**

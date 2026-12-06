@@ -49,9 +49,11 @@ import type {
 	TokenUsage,
 	StopReason,
 	AskUserQuestion,
+	TurnBilling,
 } from '$shared/types/unified';
 import { toCanonicalToolName, toMcpServerStatus } from '$shared/types/unified';
 import { resolveOpenCodeToolName } from '../../../mcp';
+import { TurnTally, callUsage } from '../usage-billing';
 
 // ============================================================
 // Qwen-specific tool-result content markers
@@ -822,24 +824,50 @@ export function convertStreamEvent(msg: SDKPartialAssistantMessage, state: QwenC
 	return outputs;
 }
 
-export function convertResultSuccess(msg: SDKResultMessageSuccess): SuccessResultEvent {
+/**
+ * What the turn spent. Qwen's `result.usage` is a running total for the
+ * session (verified: a second turn reported 57,058 input tokens against the
+ * first turn's 20,887) and includes the CLI's own side calls, so it is the
+ * `session`-scoped figure. Its input count includes cached tokens (OpenAI
+ * convention). Qwen prices nothing itself.
+ */
+export function buildQwenBilling(
+	usage: QwenUsage | QwenExtendedUsage | null | undefined,
+	modelId: string,
+	turnCalls: TurnTally | null
+): TurnBilling | undefined {
+	const entries = usage ? [callUsage(modelId, {
+		input: usage.input_tokens,
+		output: usage.output_tokens,
+		cacheRead: usage.cache_read_input_tokens,
+		cacheWrite: usage.cache_creation_input_tokens,
+		requests: 0,
+		inputIncludesCache: true,
+	})] : [];
+	const turnOnly = turnCalls?.entries() ?? [];
+	if (entries.length === 0 && turnOnly.length === 0) return undefined;
+	return { scope: 'session', entries, turnOnly };
+}
+
+export function convertResultSuccess(msg: SDKResultMessageSuccess, modelId = '', turnCalls: TurnTally | null = null): SuccessResultEvent {
 	return {
 		type: 'result',
 		subtype: 'success',
 		sessionId: msg.session_id,
 		numTurns: msg.num_turns || 0,
-		totalCostUsd: 0,
 		usage: mapUsageRequired(msg.usage),
 		stopReason: null,
+		billing: buildQwenBilling(msg.usage, modelId, turnCalls),
 	};
 }
 
-export function convertResultError(msg: SDKResultMessageError): ErrorResultEvent {
+export function convertResultError(msg: SDKResultMessageError, modelId = '', turnCalls: TurnTally | null = null): ErrorResultEvent {
 	return {
 		type: 'result',
 		subtype: msg.subtype === 'error_max_turns' ? 'error_max_turns' : 'error_during_execution',
 		sessionId: msg.session_id,
 		errors: msg.error?.message ? [msg.error.message] : [],
+		billing: buildQwenBilling(msg.usage, modelId, turnCalls),
 	};
 }
 
@@ -991,12 +1019,24 @@ export function createSdkMessageConverter(
 ): SdkMessageConverter {
 	const state = createConverterState(modelId);
 	state.onAskUserQuestionEmitted = options.onAskUserQuestionEmitted;
+	const turnCalls = new TurnTally();
 
 	function* convert(msg: SDKMessage): Generator<EngineOutput> {
 		switch (msg.type) {
-			case 'assistant':
+			case 'assistant': {
+				const message = msg.message as { id?: string; usage?: QwenUsage | null } | undefined;
+				if (message?.usage) {
+					turnCalls.add(callUsage(state.modelId, {
+						input: message.usage.input_tokens,
+						output: message.usage.output_tokens,
+						cacheRead: message.usage.cache_read_input_tokens,
+						cacheWrite: message.usage.cache_creation_input_tokens,
+						inputIncludesCache: true,
+					}), message.id ?? msg.uuid);
+				}
 				for (const out of convertAssistantMessage(msg, state)) yield out;
 				return;
+			}
 			case 'user': {
 				const userMsg = convertUserMessage(msg, state);
 				if (userMsg) yield userMsg;
@@ -1021,10 +1061,11 @@ export function createSdkMessageConverter(
 				// (tool_use → tool_result → result).
 				yield* flushPendingOnResult(state, result.session_id);
 				if (result.subtype === 'success') {
-					yield convertResultSuccess(result);
+					yield convertResultSuccess(result, state.modelId, turnCalls);
 				} else {
-					yield convertResultError(result);
+					yield convertResultError(result, state.modelId, turnCalls);
 				}
+				turnCalls.reset();
 				return;
 			}
 		}

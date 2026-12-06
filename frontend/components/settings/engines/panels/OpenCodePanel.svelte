@@ -1,10 +1,11 @@
 <script lang="ts">
+	import AccountQuotaBadge from '$frontend/components/usage/AccountQuotaBadge.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
 	import { debug } from '$shared/utils/logger';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import { setActiveSection, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { opencodeProvidersStore, type OpenCodeProviderItem, type OpenCodeAccountItem, type ModelsDevProviderItem } from '$frontend/stores/features/opencode-providers.svelte';
 	import { settings, togglePinnedModel } from '$frontend/stores/features/settings.svelte';
@@ -465,6 +466,18 @@
 	function openStackSection() {
 		setActiveSection('stack');
 	}
+	// "Update key" from a usage card: open this account's edit form.
+	$effect(() => {
+		const fix = settingsModalState.accountFix;
+		if (!fix || fix.engine !== 'opencode') return;
+		for (const provider of ocProviders) {
+			const account = provider.accounts.find(a => a.id === fix.accountId);
+			if (!account) continue;
+			clearAccountFix();
+			startOCRename(account, provider);
+			return;
+		}
+	});
 </script>
 
 <!-- OpenCode Card -->
@@ -564,6 +577,7 @@
 															{#if account.isActive}
 																<span class="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-semibold bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">Active</span>
 															{/if}
+															<AccountQuotaBadge engine="opencode" accountId={account.id} onFix={() => startOCRename(account, provider)} />
 														</div>
 													</div>
 													<div class="flex items-center gap-1">
@@ -650,6 +664,7 @@
 																{#if account.isActive}
 																	<span class="inline-flex items-center px-2 py-0.5 rounded-full text-3xs font-semibold bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300">Active</span>
 																{/if}
+																<AccountQuotaBadge engine="opencode" accountId={account.id} onFix={() => startOCRename(account, provider)} />
 															</div>
 														</div>
 														<div class="flex items-center gap-1">

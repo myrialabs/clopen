@@ -44,7 +44,8 @@ export type LogLabel =
 	| 'control'
 	| 'chat-apps'
 	| 'rate-limit'
-	
+	| 'usage'
+
 	// Configuration
 	| 'project'
 	| 'workspace'

@@ -150,3 +150,78 @@ export function readLastTokenUsageFromRollout(threadId: string): Usage | null {
 		reasoning_output_tokens: last.reasoning_output_tokens ?? 0,
 	};
 }
+
+interface RolloutTotals {
+	input_tokens?: number;
+	cached_input_tokens?: number;
+	cache_write_input_tokens?: number;
+	output_tokens?: number;
+	reasoning_output_tokens?: number;
+}
+
+/**
+ * What the LATEST turn of a thread spent, from its rollout.
+ *
+ * Every model call appends a `token_count` event carrying the thread's
+ * running `total_token_usage`; every turn starts with a `task_started` event.
+ * The turn's spend is the last total minus the total standing when the turn
+ * started. Used only when the thread's earlier totals were never recorded
+ * (a thread older than usage tracking) — see TurnBilling.turnOnly.
+ */
+export function readTurnUsageFromRollout(threadId: string): { usage: Usage; calls: number } | null {
+	const file = findRolloutFile(threadId);
+	if (!file) return null;
+
+	let lines: string[];
+	try {
+		lines = fs.readFileSync(file, 'utf-8').split('\n');
+	} catch {
+		return null;
+	}
+
+	let latest: RolloutTotals | null = null;
+	let before: RolloutTotals | null = null;
+	let calls = 0;
+	for (let i = lines.length - 1; i >= 0; i--) {
+		const line = lines[i];
+		if (!line) continue;
+		const isCount = line.includes('"token_count"');
+		const isStart = line.includes('"task_started"');
+		if (!isCount && !isStart) continue;
+		let payload: { type?: string; info?: { total_token_usage?: RolloutTotals } | null } | undefined;
+		try {
+			payload = JSON.parse(line)?.payload;
+		} catch {
+			continue;
+		}
+		if (payload?.type === 'task_started') {
+			// Keep scanning back for the total that stood before this turn.
+			for (let j = i - 1; j >= 0; j--) {
+				const prior = lines[j];
+				if (!prior || !prior.includes('"token_count"')) continue;
+				try {
+					const total = JSON.parse(prior)?.payload?.info?.total_token_usage as RolloutTotals | undefined;
+					if (total) { before = total; break; }
+				} catch { /* malformed — keep scanning */ }
+			}
+			break;
+		}
+		if (payload?.type === 'token_count' && payload.info?.total_token_usage) {
+			latest ??= payload.info.total_token_usage;
+			calls++;
+		}
+	}
+	if (!latest) return null;
+
+	const diff = (key: keyof RolloutTotals) => Math.max(0, (latest![key] ?? 0) - (before?.[key] ?? 0));
+	return {
+		usage: {
+			input_tokens: diff('input_tokens'),
+			cached_input_tokens: diff('cached_input_tokens'),
+			cache_write_input_tokens: diff('cache_write_input_tokens'),
+			output_tokens: diff('output_tokens'),
+			reasoning_output_tokens: diff('reasoning_output_tokens'),
+		},
+		calls,
+	};
+}
