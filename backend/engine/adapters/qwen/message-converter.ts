@@ -54,6 +54,7 @@ import type {
 import { toCanonicalToolName, toMcpServerStatus } from '$shared/types/unified';
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { TurnTally, callUsage } from '../usage-billing';
+import { mergeAdjacentTextParts } from '../prompt-parts';
 
 // ============================================================
 // Qwen-specific tool-result content markers
@@ -1111,6 +1112,8 @@ export function toSdkUserMessage(msg: UserMessage): SDKUserMessage {
 		}
 	}
 
+	// One text item, not several: see mergeAdjacentTextParts.
+	mergeAdjacentTextParts(sdkContent);
 	const content: string | QwenContentBlock[] =
 		sdkContent.length === 1 && sdkContent[0].type === 'text'
 			? sdkContent[0].text

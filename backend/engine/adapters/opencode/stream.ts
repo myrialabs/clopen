@@ -55,6 +55,7 @@ import { getOpenCodeProfileDisabledToolIds } from '$backend/mcp';
 import { resolvePermissionsFromDb, matchesAny, type ResolvedPermissions } from '$backend/permissions';
 import { formatSessionError, handleStreamError } from './error-handler';
 import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-status';
+import { mergeAdjacentTextParts } from '../prompt-parts';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
 import { debug } from '$shared/utils/logger';
@@ -344,6 +345,7 @@ export class OpenCodeEngine implements AIEngine {
 			if (artifactsContext) {
 				promptParts.unshift({ type: 'text', text: artifactsContext });
 			}
+			mergeAdjacentTextParts(promptParts);
 
 			// Create or fork a session
 			// When resuming, fork the session to create a new branch

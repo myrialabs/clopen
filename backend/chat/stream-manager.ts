@@ -54,7 +54,7 @@ import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
-import { ENGINE_SILENCE_MS } from '$shared/utils/engine-status';
+import { ENGINE_SILENCE_MS, readableProviderError } from '$shared/utils/engine-status';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
 import { usageService } from '$backend/usage/service';
 
@@ -632,6 +632,24 @@ class StreamManager extends EventEmitter {
 		if (streamState.engineStatus) this.setEngineStatus(streamState, null);
 	}
 
+	/**
+	 * Stop the engine's run for this stream without cancelling the stream:
+	 * the turn ends as an error, not as a user stop. Bounded like cancelStream,
+	 * since an SDK mid-retry may not answer promptly.
+	 */
+	private async stopEngineRun(streamState: StreamState): Promise<void> {
+		const engine = streamState.engineInstance;
+		if (!engine || !streamState.abortController) return;
+		try {
+			await Promise.race([
+				engine.cancel(streamState.abortController),
+				new Promise<void>(resolve => setTimeout(resolve, 5000))
+			]);
+		} catch (error) {
+			debug.error('chat', 'Error stopping engine run after a final retry (non-fatal):', error);
+		}
+	}
+
 	private setEngineStatus(streamState: StreamState, status: EngineActivityStatus | null): void {
 		streamState.engineStatus = status;
 		this.emit('stream:engine-status', {
@@ -1152,6 +1170,14 @@ class StreamManager extends EventEmitter {
 
 				this.trackTurnGap(streamState, output);
 				this.trackEngineActivity(streamState, output);
+
+				// A retry no attempt can fix (model not on the plan, request
+				// rejected, quota used up): stop the engine's run and end the turn
+				// with the reason, rather than watching it fail again and again.
+				if (output.type === 'engine_status' && output.giveUp) {
+					await this.stopEngineRun(streamState);
+					throw new Error(output.giveUp);
+				}
 
 				// ── Route by type discriminant ──────────────────────────────
 
@@ -2182,6 +2208,9 @@ class StreamManager extends EventEmitter {
 
 		// Strip a second redundant "Error: " that may remain (e.g. "UnknownError: Error: ...")
 		cleaned = cleaned.replace(/^Error:\s*/, '');
+
+		// A raw provider body ("Forbidden: {"errors":[…]} (status 403)") reads as its message.
+		cleaned = readableProviderError(cleaned);
 
 		return cleaned.trim() || text;
 	}

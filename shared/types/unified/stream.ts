@@ -249,6 +249,14 @@ export interface EngineStatusEvent {
 	type: 'engine_status';
 	sessionId: string;
 	status: EngineRetryStatus;
+	/**
+	 * Set when the failure is one no retry can fix (the model is not on the
+	 * account's plan, the provider rejected the request as malformed, the
+	 * quota is used up). The stream manager ends the turn with this message
+	 * instead of letting the SDK retry it — some SDKs retry anything whose
+	 * body happens to contain "503" (Cloudflare's error code 5035).
+	 */
+	giveUp?: string | null;
 }
 
 // ============================================================
