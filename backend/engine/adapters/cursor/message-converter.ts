@@ -37,6 +37,7 @@ import type {
 import { toCanonicalToolName } from '$shared/types/unified';
 import type { SDKMessage, RunResult, TokenUsage as CursorTokenUsage } from '@cursor/sdk';
 import { resolveOpenCodeToolName } from '../../../mcp';
+import { callUsage } from '../usage-billing';
 
 // ============================================================
 // Tool name + input normalisation
@@ -340,6 +341,8 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 	/** Agent (task) tool ids whose sub-agent steps were streamed live via onDelta. */
 	const streamedSubagents = new Set<string>();
 	let lastUsage: TokenUsage | null = null;
+	/** Raw per-turn usage as Cursor reported it, for billing. */
+	let lastRawUsage: CursorTokenUsage | null = null;
 	let turns = 0;
 	// ── Live-typing + accumulation state ──
 	// Cursor's `run.stream()` yields each text/thinking CHUNK as its own
@@ -572,6 +575,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 
 			case 'usage':
 				lastUsage = mapUsage(message.usage);
+				lastRawUsage = message.usage;
 				return [];
 
 			default:
@@ -589,14 +593,30 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 			throw new CursorRunFailedError(result.error?.message || 'Cursor run failed', out);
 		}
 		if (result.usage) lastUsage = mapUsage(result.usage);
+		// The run's usage covers this send (one Clopen turn). Cursor counts
+		// input without the cache; its cost is only reported per agent, later,
+		// so the turn is priced from the model list.
+		const raw = result.usage ?? lastRawUsage;
 		const event: SuccessResultEvent = {
 			type: 'result',
 			subtype: 'success',
 			sessionId,
 			numTurns: turns,
-			totalCostUsd: 0,
 			usage: lastUsage ?? { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
 			stopReason: result.status === 'cancelled' ? 'interrupted' : 'end_turn',
+			...(raw ? {
+				billing: {
+					scope: 'turn' as const,
+					entries: [callUsage(result.model?.id || engine.model.id, {
+						input: raw.inputTokens,
+						output: raw.outputTokens,
+						cacheRead: raw.cacheReadTokens,
+						cacheWrite: raw.cacheWriteTokens,
+						reasoning: raw.reasoningTokens,
+						requests: Math.max(1, turns),
+					})],
+				},
+			} : {}),
 		};
 		out.push(event);
 		return out;

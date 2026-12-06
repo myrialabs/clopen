@@ -21,6 +21,7 @@ import type {
 	SDKModelRefusalFallbackMessage,
 	SDKModelRefusalNoFallbackMessage,
 	SDKAPIRetryMessage,
+	ModelUsage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { engineRetryStatus } from '$shared/utils/engine-status';
 // Infer block/usage types from the agent SDK so we stay in sync with whichever
@@ -46,9 +47,12 @@ import type {
 	BackgroundWorkEvent,
 	TokenUsage,
 	StopReason,
+	TurnBilling,
 } from '$shared/types/unified';
 import { toCanonicalToolName, toMcpServerStatus } from '$shared/types/unified';
 import { scopeToParentTool } from '../parent-scope';
+import { TurnTally, callUsage } from '../usage-billing';
+import type { UsageEntry } from '$shared/types/usage';
 
 // ============================================================
 // Helper Mappers
@@ -282,12 +286,15 @@ export interface StreamConverterState {
 	reasoningBlocks: Map<number, boolean>;
 	/** Workflow background task id → originating Workflow tool_use id. */
 	workflowParents: Map<string, string>;
+	/** This turn's model calls (main loop and sub-agents), for `TurnBilling.turnOnly`. */
+	turnCalls: TurnTally;
 }
 
 export function createStreamConverterState(): StreamConverterState {
 	return {
 		reasoningBlocks: new Map(),
 		workflowParents: new Map(),
+		turnCalls: new TurnTally(),
 	};
 }
 
@@ -360,21 +367,48 @@ export function convertStreamEvent(
 	return outputs;
 }
 
+/**
+ * What the turn spent. `modelUsage` covers every call of the query — main
+ * loop, sub-agents, compaction — with the SDK's own cost, but it is a running
+ * total that carries over resume and fork (verified: three resumed turns
+ * reported 13,941 → 17,413 → 17,474 cache-write tokens), so it is reported as
+ * `session` scope. `turnOnly` is this turn's calls, counted from the assistant
+ * messages, for a session whose earlier totals were never recorded.
+ */
+export function buildClaudeBilling(
+	modelUsage: Record<string, ModelUsage> | undefined,
+	turnCalls: TurnTally | null
+): TurnBilling | undefined {
+	const entries: UsageEntry[] = Object.entries(modelUsage ?? {}).map(([model, mu]) => ({
+		model: mu.canonicalModel || model,
+		inputTokens: mu.inputTokens || 0,
+		outputTokens: mu.outputTokens || 0,
+		cacheReadTokens: mu.cacheReadInputTokens || 0,
+		cacheWriteTokens: mu.cacheCreationInputTokens || 0,
+		reasoningTokens: mu.thinkingTokens || 0,
+		requests: 0,
+		costUsd: typeof mu.costUSD === 'number' ? mu.costUSD : null,
+	}));
+	const turnOnly = turnCalls?.entries() ?? [];
+	if (entries.length === 0 && turnOnly.length === 0) return undefined;
+	return { scope: 'session', entries, turnOnly };
+}
+
 /** Convert SDKResultSuccess → SuccessResultEvent */
-export function convertResultSuccess(msg: SDKResultSuccess): SuccessResultEvent {
+export function convertResultSuccess(msg: SDKResultSuccess, turnCalls: TurnTally | null = null): SuccessResultEvent {
 	return {
 		type: 'result',
 		subtype: 'success',
 		sessionId: msg.session_id,
 		numTurns: msg.num_turns || 0,
-		totalCostUsd: msg.total_cost_usd || 0,
 		usage: mapRawUsage(msg.usage as unknown as Record<string, number>),
 		stopReason: msg.stop_reason || null,
+		billing: buildClaudeBilling(msg.modelUsage, turnCalls),
 	};
 }
 
 /** Convert SDKResultError → ErrorResultEvent */
-export function convertResultError(msg: SDKResultError): ErrorResultEvent {
+export function convertResultError(msg: SDKResultError, turnCalls: TurnTally | null = null): ErrorResultEvent {
 	return {
 		type: 'result',
 		subtype: msg.subtype === 'error_max_turns' ? 'error_max_turns'
@@ -382,7 +416,21 @@ export function convertResultError(msg: SDKResultError): ErrorResultEvent {
 			: 'error_during_execution',
 		sessionId: msg.session_id,
 		errors: msg.errors || [],
+		billing: buildClaudeBilling(msg.modelUsage, turnCalls),
 	};
+}
+
+/** Count one model call toward the turn, once however many messages repeat it. */
+function tallyAssistantCall(msg: SDKAssistantMessage, state: StreamConverterState): void {
+	const message = msg.message as { id?: string; model?: string; usage?: BetaUsage } | undefined;
+	if (!message?.usage) return;
+	const usage = message.usage;
+	state.turnCalls.add(callUsage(message.model || 'unknown', {
+		input: usage.input_tokens,
+		output: usage.output_tokens,
+		cacheRead: usage.cache_read_input_tokens,
+		cacheWrite: usage.cache_creation_input_tokens,
+	}), message.id ?? msg.uuid);
 }
 
 /** Convert SDKSystemMessage (init) → SystemInitEvent */
@@ -551,6 +599,8 @@ export function* convertSdkMessage(msg: SDKMessage): Generator<EngineOutput> {
  * child's output reach the main turn (see parent-scope.ts).
  */
 function* dispatchSdkMessage(msg: SDKMessage, state: StreamConverterState): Generator<EngineOutput> {
+	// Sub-agent calls are spent like any other — count them before scoping.
+	if (msg.type === 'assistant') tallyAssistantCall(msg as SDKAssistantMessage, state);
 	const parentToolUseId = (msg as { parent_tool_use_id?: string | null }).parent_tool_use_id || null;
 	if (!parentToolUseId) {
 		yield* dispatchUnscopedSdkMessage(msg, state);
@@ -587,10 +637,12 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 
 		case 'result':
 			if (msg.subtype === 'success') {
-				yield convertResultSuccess(msg as SDKResultSuccess);
+				yield convertResultSuccess(msg as SDKResultSuccess, state.turnCalls);
 			} else {
-				yield convertResultError(msg as SDKResultError);
+				yield convertResultError(msg as SDKResultError, state.turnCalls);
 			}
+			// A query can run several turns (background work re-enters it).
+			state.turnCalls.reset();
 			break;
 
 		case 'system': {

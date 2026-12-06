@@ -9,6 +9,7 @@
  */
 
 import type { TokenUsage } from './common';
+import type { UsageEntry } from '../usage';
 import type {
 	UserMessage,
 	AssistantMessage,
@@ -45,14 +46,37 @@ export type StreamEvent =
 // Result Events (transient, completion info)
 // ============================================================
 
+/**
+ * What a turn spent, per model, for the usage ledger.
+ *
+ * Engines report spend in two shapes and the adapter says which:
+ *   - `turn`    — the entries cover this turn only (Copilot, OpenCode, Pi,
+ *                 Cline, Cursor once the adapter sums the turn's calls).
+ *   - `session` — running totals for the engine session, carried across
+ *                 resume and fork (Claude `modelUsage`, Codex
+ *                 `turn.completed.usage`, Qwen `result.usage`). The
+ *                 stream-manager subtracts the totals it recorded for the
+ *                 session this turn resumed from.
+ *
+ * `turnOnly` is this turn alone, summed from its per-call usage. It is used
+ * for a `session` report only when no earlier total is on record — a session
+ * that began before usage was tracked — so its first tracked turn is not
+ * charged with everything before it.
+ */
+export interface TurnBilling {
+	scope: 'turn' | 'session';
+	entries: UsageEntry[];
+	turnOnly?: UsageEntry[];
+}
+
 export interface SuccessResultEvent {
 	type: 'result';
 	subtype: 'success';
 	sessionId: string;
 	numTurns: number;
-	totalCostUsd: number;
 	usage: TokenUsage;
 	stopReason: string | null;
+	billing?: TurnBilling;
 }
 
 export interface ErrorResultEvent {
@@ -60,6 +84,8 @@ export interface ErrorResultEvent {
 	subtype: 'error_max_turns' | 'error_during_execution' | 'error_max_budget';
 	sessionId: string;
 	errors: string[];
+	/** A turn that failed part-way still spent what it used before failing. */
+	billing?: TurnBilling;
 }
 
 export type ResultEvent =

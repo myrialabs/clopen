@@ -44,6 +44,7 @@ import type {
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
 import { engineRetryStatus } from '$shared/utils/engine-status';
+import { TurnTally, callUsage } from '../usage-billing';
 
 // ============================================================
 // Tool name + input normalisation
@@ -204,6 +205,13 @@ function extractResultText(output: unknown): string {
 export interface ClineConverterOptions {
 	engine: MessageEngine;
 	sessionId: string;
+	/**
+	 * Where this run's spend is counted. A sub-agent's converter shares its
+	 * parent's, so the parent turn's billing includes the sub-agent.
+	 */
+	spend?: TurnTally;
+	/** Report `billing` on the result (false for a sub-agent: its parent reports). */
+	reportsBilling?: boolean;
 }
 
 export interface ClineMessageConverter {
@@ -214,7 +222,8 @@ export interface ClineMessageConverter {
 }
 
 export function createClineMessageConverter(options: ClineConverterOptions): ClineMessageConverter {
-	const { engine, sessionId } = options;
+	const { engine, sessionId, reportsBilling = true } = options;
+	const spend = options.spend ?? new TurnTally();
 	let totalUsage: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 };
 	let totalCostUsd = 0;
 	let turns = 0;
@@ -407,6 +416,18 @@ export function createClineMessageConverter(options: ClineConverterOptions): Cli
 					totalUsage = mapUsage(event.result.usage);
 					if (typeof event.result.usage.totalCost === 'number') totalCostUsd = event.result.usage.totalCost;
 				}
+				// One Agent per turn, so the run's totals are the turn's. Cline
+				// counts input without the cache and prices the run itself.
+				spend.add(callUsage(engine.model.id, {
+					input: totalUsage.inputTokens,
+					output: totalUsage.outputTokens,
+					cacheRead: totalUsage.cacheReadInputTokens,
+					cacheWrite: totalUsage.cacheCreationInputTokens,
+					costUsd: totalCostUsd,
+					requests: turns,
+				}));
+				const entries = reportsBilling ? spend.entries() : [];
+				if (reportsBilling) spend.reset();
 				if (!emittedContent) {
 					outputs.push({
 						type: 'notification',
@@ -421,9 +442,9 @@ export function createClineMessageConverter(options: ClineConverterOptions): Cli
 					subtype: 'success',
 					sessionId,
 					numTurns: turns,
-					totalCostUsd,
 					usage: { ...totalUsage },
 					stopReason: null,
+					...(entries.length ? { billing: { scope: 'turn' as const, entries } } : {}),
 				} as SuccessResultEvent);
 				return outputs;
 			}

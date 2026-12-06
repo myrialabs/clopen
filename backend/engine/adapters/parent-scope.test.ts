@@ -31,7 +31,7 @@ describe('scopeToParentTool', () => {
 		const transient: EngineOutput[] = [
 			{ type: 'stream_event', event: 'delta', sessionId: 's', text: 'x', reasoning: true },
 			{ type: 'stream_event', event: 'start', sessionId: 's', reasoning: false },
-			{ type: 'result', subtype: 'success', sessionId: 's', numTurns: 1, totalCostUsd: 0, usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, stopReason: null },
+			{ type: 'result', subtype: 'success', sessionId: 's', numTurns: 1, usage: { inputTokens: 0, outputTokens: 0, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 }, stopReason: null },
 		];
 		for (const output of transient) expect(scopeToParentTool(output, 'agent-1')).toBeNull();
 	});

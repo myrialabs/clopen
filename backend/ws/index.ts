@@ -53,6 +53,7 @@ import { deploymentsRouter } from './deployments';
 import { chatAppsRouter } from './chat-apps';
 import { mentionsRouter } from './mentions';
 import { previewPackRouter } from './preview-pack';
+import { usageRouter } from './usage';
 
 // ============================================
 // Main App Router - Merge All Module Routers
@@ -94,6 +95,9 @@ export const wsRouter = createRouter()
 
 	// AI Engine Management
 	.merge(engineRouter)
+
+	// Usage & quota (token spend, cost, provider limits, budgets)
+	.merge(usageRouter)
 
 	// Stack (install Git, Claude Code, OpenCode, Chrome binaries)
 	.merge(stackRouter)

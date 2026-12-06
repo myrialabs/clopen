@@ -56,6 +56,7 @@ import { debug } from '$shared/utils/logger';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
 import { ENGINE_SILENCE_MS } from '$shared/utils/engine-status';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
+import { usageService } from '$backend/usage/service';
 
 // ============================================================================
 // Types
@@ -135,6 +136,19 @@ export interface StreamState {
 	 * to it (see attachSubmittedAnswers).
 	 */
 	submittedAnswers: Map<string, Record<string, string>>;
+	/**
+	 * What the usage ledger needs to record this stream's turns: the provider
+	 * and account the turn ran on, and the engine session it continued.
+	 * `resumedFrom` moves to each result's session id, so a second turn in the
+	 * same stream is measured against the first.
+	 */
+	usage?: {
+		provider: string;
+		accountName: string | null;
+		resumedFrom: string | null;
+		/** Resumed from a point inside the session (a deduplicated fork) — its totals are not comparable. */
+		resumedFromPoint: boolean;
+	};
 }
 
 // ============================================================================
@@ -832,6 +846,12 @@ class StreamManager extends EventEmitter {
 				}
 			}
 			streamState.resumeTargetSessionId = engineResume ?? null;
+			streamState.usage = {
+				provider: requestEngine.provider,
+				accountName: requestEngine.account.name || null,
+				resumedFrom: engineResume ? resumeSessionId ?? null : null,
+				resumedFromPoint: !!engineResumeAt,
+			};
 
 			// Convert raw SDK prompt → UserMessage (unified)
 			const userMessage = convertRawPromptToUserMessage(rawPrompt);
@@ -1249,6 +1269,7 @@ class StreamManager extends EventEmitter {
 								}
 							);
 						}
+						if (accountId) usageService.noteTurnEnded(streamState.engine, accountId);
 						this.emitStreamEvent(streamState, 'rate_limit', {
 							chatSessionId: streamState.chatSessionId,
 							engine: streamState.engine,
@@ -1278,6 +1299,7 @@ class StreamManager extends EventEmitter {
 
 					// ── Result ─────────────────────────────────────────────
 					case 'result': {
+						this.recordTurnUsage(streamState, output as SuccessResultEvent | ErrorResultEvent);
 						if (output.subtype === 'success') {
 							const successResult = output as SuccessResultEvent;
 							// Backfill stopReason to last assistant message if SDK left it null
@@ -2029,6 +2051,37 @@ class StreamManager extends EventEmitter {
 		} catch (err) {
 			debug.error('chat', 'Failed to backfill stopReason:', err);
 			return null;
+		}
+	}
+
+	/**
+	 * Hand a turn's spend to the usage ledger, then point the stream at the
+	 * session this result belongs to so the next turn in it is measured from
+	 * here.
+	 */
+	private recordTurnUsage(streamState: StreamState, result: SuccessResultEvent | ErrorResultEvent): void {
+		const usage = streamState.usage;
+		if (!usage) return;
+		if (result.billing) {
+			usageService.recordTurn({
+				engine: streamState.engine,
+				provider: usage.provider,
+				accountId: streamState.accountId ?? null,
+				accountName: usage.accountName,
+				projectId: streamState.projectId ?? null,
+				chatSessionId: streamState.chatSessionId || null,
+				billing: result.billing,
+				sessionKey: result.sessionId || null,
+				resumedFrom: usage.resumedFrom,
+				resumedFromPoint: usage.resumedFromPoint,
+			});
+		} else {
+			// Nothing to record, but the turn may still have moved the account's limits.
+			usageService.noteTurnEnded(streamState.engine, streamState.accountId);
+		}
+		if (result.sessionId) {
+			usage.resumedFrom = result.sessionId;
+			usage.resumedFromPoint = false;
 		}
 	}
 

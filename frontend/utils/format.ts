@@ -6,6 +6,9 @@ export function formatProvider(provider: string): string {
 }
 
 export function formatTokens(tokens: number): string {
+	if (tokens >= 1_000_000_000) {
+		return `${(tokens / 1_000_000_000).toFixed(tokens % 1_000_000_000 === 0 ? 0 : 1)}B`;
+	}
 	if (tokens >= 1_000_000) {
 		return `${(tokens / 1_000_000).toFixed(tokens % 1_000_000 === 0 ? 0 : 1)}M`;
 	}

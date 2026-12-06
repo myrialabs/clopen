@@ -63,6 +63,7 @@ import {
 	convertToolStart,
 	convertToolComplete,
 	captureUsage,
+	tallyUsage,
 	buildResultEvent,
 	flushPending,
 	resolveParentToolUseId,
@@ -535,8 +536,12 @@ export class CopilotEngine implements AIEngine {
 
 					case 'assistant.usage':
 						// Sub-agent usage belongs to its own LLM call, not the main
-						// turn — skip so we don't attach it to a parent message.
-						if (parentToolUseId) break;
+						// turn — don't attach it to a parent message, but the turn
+						// still spent it.
+						if (parentToolUseId) {
+							tallyUsage(event.data, state);
+							break;
+						}
 						// Attaches usage to the last pending message and flushes.
 						yield* captureUsage(event.data, state);
 						break;

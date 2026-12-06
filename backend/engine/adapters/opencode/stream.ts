@@ -781,11 +781,11 @@ export class OpenCodeEngine implements AIEngine {
 								yield convertStreamStop(sessionId);
 							}
 
-							// Emit result message with token usage from the last assistant message
+							// Result: the last message decides success/error; billing sums every step of the turn
 							if (currentAssistantId) {
 								const lastMsg = assistantMessages.get(currentAssistantId);
 								if (lastMsg && lastMsg.role === 'assistant') {
-									yield convertResultMessage(lastMsg, sessionId);
+									yield convertResultMessage(lastMsg, sessionId, [...assistantMessages.values()]);
 								}
 							}
 
@@ -834,6 +834,13 @@ export class OpenCodeEngine implements AIEngine {
 									}
 								} else {
 									yield convertStreamStop(sessionId);
+								}
+								// Same as session.idle: the turn's result, so what it spent is recorded.
+								if (currentAssistantId) {
+									const lastMsg = assistantMessages.get(currentAssistantId);
+									if (lastMsg && lastMsg.role === 'assistant') {
+										yield convertResultMessage(lastMsg, sessionId, [...assistantMessages.values()]);
+									}
 								}
 								return;
 							}

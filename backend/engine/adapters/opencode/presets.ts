@@ -11,9 +11,10 @@
  * `./config.ts`.
  */
 import { settingsQueries } from '../../../database/queries';
+import { fetchModelsDevCatalog } from '$backend/utils/models-dev';
+import { cacheModelPrices } from '$backend/usage/pricing';
 import { debug } from '$shared/utils/logger';
 
-const MODELS_DEV_URL = 'https://models.dev/api.json';
 const CACHE_KEY = 'opencode.models_dev_cache';
 const CACHE_TS_KEY = 'opencode.models_dev_cached_at';
 
@@ -56,24 +57,10 @@ export function withCuratedProviders(catalog: ModelsDevProvider[]): ModelsDevPro
  * Returns the parsed catalog.
  */
 export async function fetchAndCacheModelsDevCatalog(): Promise<ModelsDevProvider[]> {
-	debug.log('engine', 'Fetching models.dev catalog...');
-
-	const response = await fetch(MODELS_DEV_URL, {
-		signal: AbortSignal.timeout(30_000),
-	});
-
-	if (!response.ok) {
-		throw new Error(`Failed to fetch models.dev: ${response.status} ${response.statusText}`);
-	}
-
-	const raw = await response.json() as Record<string, {
-		id?: string;
-		name?: string;
-		npm?: string;
-		env?: string[];
-		api?: string;
-		models?: Record<string, unknown>;
-	}>;
+	const raw = await fetchModelsDevCatalog();
+	// The same response carries every model's price; keep the ledger's copy
+	// current while we have it rather than fetching it a second time.
+	cacheModelPrices(raw);
 
 	const catalog: ModelsDevProvider[] = [];
 	for (const [key, entry] of Object.entries(raw)) {

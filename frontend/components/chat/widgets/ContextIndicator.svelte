@@ -1,7 +1,7 @@
 <!--
   Context Window Indicator (compact)
 
-  Displays remaining context window as a mini progress bar in the PanelHeader.
+  Displays the context window used as a ring + % in the PanelHeader.
   Click to show detail popover with token breakdown.
   Uses the session's actual model to determine context window size.
 -->
@@ -99,27 +99,14 @@
 	<div class="relative" bind:this={containerRef}>
 		<button
 			type="button"
-			class="flex items-center justify-center px-2 @max-[26rem]:px-0 {isMobile ? 'h-8 @max-[26rem]:w-9' : 'h-6 @max-[26rem]:w-7'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 group"
+			class="flex items-center justify-center px-1.5 @max-[26rem]:px-0 {isMobile ? 'h-8 @max-[26rem]:w-9' : 'h-6 @max-[26rem]:w-7'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 group"
 			onclick={togglePopover}
 			title={usage.unknown ? `Context: ${formatTokens(usage.current)} used / max unknown for this model` : `Context: ${formatTokens(usage.current)} / ${formatTokens(usage.max)} (${Math.round(usage.percentage)}%)`}
 		>
-			<div class="flex items-center gap-1.5">
-				<!-- Default: linear bar + %. Collapses to a ring-only when the panel/dock is narrow (container query on PanelHeader). -->
-				<div class="flex items-center gap-1.5 @max-[26rem]:hidden">
-					<div class="{isMobile ? 'w-14' : 'w-12'} h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-						<div
-							class="{barColor} h-full transition-all duration-500"
-							style="width: {usage.unknown ? 0 : Math.min(usage.percentage, 100)}%"
-						></div>
-					</div>
-					<span class="text-2xs font-medium {textColor} tabular-nums group-hover:text-slate-900 dark:group-hover:text-slate-100 transition-colors">
-						{usage.unknown ? '?' : `${Math.round(usage.percentage)}%`}
-					</span>
-				</div>
-
-				<!-- Narrow / dock kecil: ring only -->
+			<!-- A ring that fills with the context used, then the % (ring only when the panel is narrow), same shape as the usage-limits battery beside it. -->
+			<div class="flex items-center gap-1">
 				<svg
-					class="hidden @max-[26rem]:block {isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} -rotate-90 shrink-0"
+					class="{isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} -rotate-90 shrink-0"
 					viewBox="0 0 20 20"
 					fill="none"
 				>
@@ -135,6 +122,9 @@
 						stroke-dashoffset={ringOffset}
 					/>
 				</svg>
+				<span class="text-2xs font-medium {textColor} tabular-nums @max-[26rem]:hidden group-hover:text-slate-900 dark:group-hover:text-slate-100 transition-colors">
+					{usage.unknown ? '?' : `${Math.round(usage.percentage)}%`}
+				</span>
 			</div>
 		</button>
 

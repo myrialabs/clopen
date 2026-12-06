@@ -32,6 +32,7 @@ import { createSdkMessageConverter, toSdkUserMessage } from './message-converter
 import { WorkflowTranscriptTailer } from './workflow-transcript';
 import { resolveOsPath } from '$backend/utils/paths';
 import { setupEnvironmentOnce, getEngineEnv } from './environment';
+import { ensureFreshClaudeAccount } from './oauth';
 import { handleStreamError } from './error-handler';
 import { emptyGenerationError } from '../../structured-helpers';
 import { getEnabledMcpServers, getAllowedMcpTools } from '../../../mcp';
@@ -248,6 +249,9 @@ export class ClaudeCodeEngine implements AIEngine {
       // Environment is passed via env option — no process.env mutation.
       // When accountId is specified, the env overrides the OAuth token
       // with that specific account's token instead of the globally active one.
+      // An OAuth sign-in's token lasts hours, not days: renew it before the
+      // CLI starts, since the CLI takes it from the env and cannot renew it.
+      await ensureFreshClaudeAccount(accountId);
       const sdkOptions: Options = {
         permissionMode: 'bypassPermissions' as PermissionMode,
         allowDangerouslySkipPermissions: true,
@@ -557,6 +561,7 @@ export class ClaudeCodeEngine implements AIEngine {
 
     const controller = abortController || new AbortController();
     const resolvedPath = resolveOsPath(projectPath);
+    await ensureFreshClaudeAccount(accountId);
 
     // Optimized for one-shot structured generation:
     // - tools: [] prevents tool use (no agentic loops)

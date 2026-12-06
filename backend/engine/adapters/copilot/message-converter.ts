@@ -53,6 +53,7 @@ import type {
 import { toCanonicalToolName } from '$shared/types/unified';
 import type { SessionEvent } from '@github/copilot-sdk';
 import { resolveOpenCodeToolName } from '../../../mcp';
+import { TurnTally, callUsage } from '../usage-billing';
 
 // Derive data payload types from the SessionEvent discriminated union so we
 // don't depend on internal type re-exports that aren't part of the SDK's
@@ -511,6 +512,8 @@ export interface StreamConverterState {
 	lastCallFailure: { statusCode: number | null; errorMessage: string | null } | null;
 	/** Retries of the current model call so far; reset once output flows again. */
 	retryAttempt: number;
+	/** Every model call of the current turn (main and sub-agents), for billing. */
+	turnCalls: TurnTally;
 }
 
 export function createStreamConverterState(sessionId: string, modelId: string): StreamConverterState {
@@ -527,6 +530,7 @@ export function createStreamConverterState(sessionId: string, modelId: string): 
 		ignoredToolCallIds: new Set(),
 		agentParentMap: new Map(),
 		askUserQuestions: new Map(),
+		turnCalls: new TurnTally(),
 		lastCallFailure: null,
 		retryAttempt: 0,
 	};
@@ -984,8 +988,26 @@ function extractToolResultContent(data: ToolExecutionCompleteData): string {
  * The aggregate usage is also retained on `state.lastUsage` for the final
  * `result` event built at session.idle.
  */
+/**
+ * Count one model call toward the turn's billing — main agent or sub-agent.
+ * Input includes cached tokens (OpenAI convention). `cost` is the
+ * premium-request multiplier, not USD — the plan's premium requests are read
+ * from GitHub, not added up here.
+ */
+export function tallyUsage(data: AssistantUsageData, state: StreamConverterState): void {
+	state.turnCalls.add(callUsage(data.model || state.modelId, {
+		input: data.inputTokens,
+		output: data.outputTokens,
+		cacheRead: data.cacheReadTokens,
+		cacheWrite: data.cacheWriteTokens,
+		reasoning: data.reasoningTokens,
+		inputIncludesCache: true,
+	}), data.apiCallId ?? null);
+}
+
 export function captureUsage(data: AssistantUsageData, state: StreamConverterState): EngineOutput[] {
 	state.lastUsage = data;
+	tallyUsage(data, state);
 
 	const pending = state.pendingMessages;
 	if (pending.length > 0) {
@@ -997,14 +1019,16 @@ export function captureUsage(data: AssistantUsageData, state: StreamConverterSta
 
 export function buildResultEvent(state: StreamConverterState, aborted: boolean): SuccessResultEvent {
 	const usage = mapUsage(state.lastUsage);
+	const entries = state.turnCalls.entries();
+	state.turnCalls.reset();
 	return {
 		type: 'result',
 		subtype: 'success',
 		sessionId: state.sessionId,
 		numTurns: 0,
-		totalCostUsd: state.lastUsage?.cost ?? 0,
 		usage,
 		stopReason: aborted ? 'interrupted' : 'end_turn',
+		...(entries.length ? { billing: { scope: 'turn' as const, entries } } : {}),
 	};
 }
 
