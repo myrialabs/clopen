@@ -7,7 +7,7 @@
  * as `email:token` and git over HTTPS as `x-bitbucket-api-token-auth:token` —
  * which is why the email is a field.
  *
- * Hosting only, like Gitea: no Issues & PRs adapter yet.
+ * Hosting only, like Gitea: no issues and pull requests in its adapter yet.
  */
 
 import { defineProvider } from '../define';

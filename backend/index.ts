@@ -97,7 +97,7 @@ import { browserPreviewServiceManager } from './preview';
 
 // MCP remote server for Open Code custom tools
 import { handleMcpRequest, handleExternalMcpRequest, handleProjectMcpRequest, closeMcpServer, completeAuthorization } from './mcp';
-import { completeBrowserFlow, failBrowserFlow } from './git-hosts';
+import { completeBrowserFlow, failBrowserFlow } from './git-hosting';
 
 // Auth middleware
 import { checkRouteAccess, PUBLIC_ROUTES } from './auth/permissions';

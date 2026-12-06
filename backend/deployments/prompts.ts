@@ -2,7 +2,7 @@
  * The prompt this surface sends into a chat session.
  *
  * It lives on the SERVER, next to the data that fills it, for the same reason
- * the Issues surface's prompts do: the text is assembled from a provider
+ * git hosting's prompts do: the text is assembled from a provider
  * response the client never receives in full, and duplicating the assembly on
  * both sides would mean two versions of the instructions to keep in step.
  */

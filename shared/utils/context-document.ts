@@ -41,7 +41,7 @@ export const CONTEXT_NOUNS: Record<ContextKind, string> = {
 	'chat-message': 'chat message',
 	project: 'project overview',
 	'ai-changes': 'changes made by the AI',
-	'work-item': 'issue or pull request',
+	'git-item': 'issue or pull request',
 	note: 'note',
 	memory: 'memory',
 	'db-connection': 'database schema',
@@ -190,6 +190,9 @@ export function readContextHeader(text: string): ContextSource | null {
 	if (end === -1) return null;
 	try {
 		const parsed = JSON.parse(text.slice(HEADER_START.length, end)) as Partial<ContextSource>;
+		// Documents saved before issues and pull requests became git hosting's
+		// were headed `work-item`; they are the same kind.
+		if ((parsed.kind as string) === 'work-item') parsed.kind = 'git-item';
 		if (typeof parsed.kind !== 'string' || !(parsed.kind in CONTEXT_NOUNS)) return null;
 		if (typeof parsed.label !== 'string') return null;
 		return {

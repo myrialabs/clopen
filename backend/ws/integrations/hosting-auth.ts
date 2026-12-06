@@ -32,7 +32,7 @@ import {
 	probeServer,
 	startBrowserFlow,
 	startDeviceFlow
-} from '$backend/git-hosts';
+} from '$backend/git-hosting';
 import type { GitHostKind } from '$shared/types/git-hosting';
 import type { IntegrationCapability } from '$shared/types/integrations';
 import { ACCOUNT_SCHEMA, CAPABILITY_SCHEMA, announce } from './crud';

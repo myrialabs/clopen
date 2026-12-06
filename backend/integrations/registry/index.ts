@@ -19,7 +19,7 @@ import telegram from './providers/telegram';
 import vercel from './providers/vercel';
 import type { IntegrationProvider } from './types';
 import type { IntegrationProviderInfo } from '$shared/types/integrations';
-import { hasBundledClientId } from '$backend/git-hosts/auth/client-ids';
+import { hasBundledClientId } from '$backend/git-hosting/auth/client-ids';
 
 export type { IntegrationProvider, McpPreset, WebhookSpec } from './types';
 export { defineProvider } from './define';

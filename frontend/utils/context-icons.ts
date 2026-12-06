@@ -26,7 +26,7 @@ export const CONTEXT_ICONS: Record<ContextKind, IconName> = {
 	'chat-message': 'lucide:message-square',
 	project: 'lucide:folder-kanban',
 	'ai-changes': 'lucide:sparkles',
-	'work-item': 'lucide:circle-dot',
+	'git-item': 'lucide:circle-dot',
 	note: 'lucide:notebook-pen',
 	memory: 'lucide:brain',
 	'db-connection': 'lucide:database',

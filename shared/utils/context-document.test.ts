@@ -43,6 +43,10 @@ describe('context documents', () => {
 		expect(readContextHeader('<!-- clopen-context {"kind":"nope","label":"x"} -->')).toBeNull();
 	});
 
+	it('read an issue saved under its old kind as a git item', () => {
+		expect(readContextHeader('<!-- clopen-context {"kind":"work-item","label":"#12 Fix it"} -->')?.kind).toBe('git-item');
+	});
+
 	it('name files and lines the way people read them', () => {
 		expect(contextFileSlug('  ')).toBe('context');
 		expect(contextFileSlug('src/App.svelte:10-20')).toBe('src-app-svelte-10-20');

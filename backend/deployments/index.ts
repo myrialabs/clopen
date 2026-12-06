@@ -26,7 +26,7 @@ registerDeployProvider(vercelDeployAdapter);
 
 // Health for accounts whose capability projects no MCP row. Without this the
 // hub would report "Nothing to probe yet" for a Vercel account forever — the
-// same gap the Issues surface found and closed.
+// same gap git hosting found and closed.
 registerAccountProbe('vercel', (accountId, projectId) => deployService.probe(accountId, projectId));
 
 export { deployService } from './service';

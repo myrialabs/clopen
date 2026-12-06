@@ -20,7 +20,7 @@ import { defaultCapabilitiesOf, getProvider, type IntegrationProvider } from './
 import { randomBytes } from 'crypto';
 import { reproject, releaseAll } from './projections';
 import { debug } from '$shared/utils/logger';
-import { getHostAdapter } from '$backend/git-hosts/registry';
+import { getHostAdapter } from '$backend/git-hosting/registry';
 import type { IntegrationAccountHosting, IntegrationAuthMethod } from '$shared/types/integrations';
 
 /**

@@ -35,7 +35,7 @@ export default defineProvider({
 		// authorise a push on every version.
 		scopes: ['api', 'read_user', 'write_repository']
 	},
-	capabilities: ['work'],
+	capabilities: [],
 	credentialFields: [
 		{
 			name: 'token',

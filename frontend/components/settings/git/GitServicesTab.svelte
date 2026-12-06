@@ -4,7 +4,7 @@
 	 *
 	 * Every GitHub, GitLab, Gitea and Bitbucket sign-in, how it signs in, and a
 	 * way to sign in again. Global only: what belongs to one repository opens
-	 * from the Git panel's hosting view.
+	 * from the Git panel's host view.
 	 */
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -12,7 +12,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import { integrationsStore } from '$frontend/stores/features/integrations.svelte';
-	import { hostingStore } from '$frontend/stores/features/hosting.svelte';
+	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 	import { GIT_HOST_KINDS, type GitHostKind } from '$shared/types/git-hosting';
 	import type { IntegrationAccountInfo } from '$shared/types/integrations';
@@ -67,7 +67,7 @@
 		removing = account.id;
 		try {
 			await integrationsStore.disconnect(account.id);
-			await hostingStore.load({ force: true });
+			await gitHostingStore.load({ force: true });
 		} finally {
 			removing = null;
 		}

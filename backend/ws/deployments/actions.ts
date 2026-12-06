@@ -110,7 +110,7 @@ export const deploymentsActionsHandler = createRouter()
 	 * A failed build's log, as the text the chat will send.
 	 *
 	 * The text is handed BACK to the client rather than injected into a session
-	 * here, for the reason the Issues surface hands its prompts back: the chat
+	 * here, for the reason git hosting hands its prompts back: the chat
 	 * pipeline is browser-owned, and a second injection path would race it.
 	 */
 	.http('deployments:send-logs', {

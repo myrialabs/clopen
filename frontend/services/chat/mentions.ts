@@ -19,14 +19,14 @@ import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { chatModelState } from '$frontend/stores/ui/chat-model.svelte';
 import { terminalStore } from '$frontend/stores/features/terminal.svelte';
 import { activeWorktree, currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
-import { hostingStore } from '$frontend/stores/features/hosting.svelte';
+import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 import { addToComposer } from '$frontend/stores/ui/chat-input.svelte';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { bestFuzzyScore } from '$shared/utils/fuzzy';
 import { buildContextDocument, CONTEXT_MEDIA_TYPE, countLines, textToBase64, type ContextDocument, type ContextDocumentInput } from '$shared/utils/context-document';
 import type { CapturedAttachment, ContextKind, MentionCandidate, MentionRef } from '$shared/types/mentions';
 import type { IconName } from '$shared/types/ui/icons';
-import type { WorkItem } from '$shared/types/work';
+import type { HostItem } from '$shared/types/git-hosting';
 import { debug } from '$shared/utils/logger';
 
 /** A list the picker can open, as a row. */
@@ -74,22 +74,22 @@ function terminalRows(query: string, limit: number): MentionCandidate[] {
 		.map((entry) => entry.row);
 }
 
-function issueRow(item: WorkItem): MentionCandidate {
+function issueRow(item: HostItem): MentionCandidate {
 	const isPull = item.kind === 'pull-request';
 	return {
-		key: `work-item:${item.kind}:${item.id}`,
-		kind: 'work-item',
+		key: `git-item:${item.kind}:${item.id}`,
+		kind: 'git-item',
 		group: 'Issues & pull requests',
 		label: `#${item.identifier} ${item.title}`,
-		detail: `${isPull ? hostingStore.prNoun.short : 'Issue'} · ${item.state}`,
+		detail: `${isPull ? gitHostingStore.prNoun.short : 'Issue'} · ${item.state}`,
 		icon: isPull ? 'lucide:git-pull-request' : 'lucide:circle-dot',
 		ref: { id: item.id, kind: item.kind, identifier: item.identifier, title: item.title }
 	};
 }
 
 async function issueRows(query: string, wait: number | null): Promise<MentionCandidate[]> {
-	if (!hostingStore.offersWork) return [];
-	const search = hostingStore.searchWorkItems(query).then((items) => items.map(issueRow)).catch(() => []);
+	if (!gitHostingStore.hasItems) return [];
+	const search = gitHostingStore.searchItems(query).then((items) => items.map(issueRow)).catch(() => []);
 	if (wait === null) return search;
 	return Promise.race([search, new Promise<MentionCandidate[]>((resolve) => setTimeout(() => resolve([]), wait))]);
 }
@@ -100,8 +100,8 @@ function clientCategories(): MentionCategoryRow[] {
 	if (terminalStore.sessions.length) {
 		categories.push({ id: TERMINALS, label: 'Terminals', detail: `${terminalStore.sessions.length} open`, icon: 'lucide:square-terminal', group: 'Workspace' });
 	}
-	if (hostingStore.offersWork) {
-		categories.push({ id: ISSUES, label: 'Issues & pull requests', detail: hostingStore.providerName ? `From ${hostingStore.providerName}` : 'From the linked repository', icon: 'lucide:circle-dot', group: 'Workspace' });
+	if (gitHostingStore.hasItems) {
+		categories.push({ id: ISSUES, label: 'Issues & pull requests', detail: gitHostingStore.repo ? `From ${gitHostingStore.repo.home.locator}` : 'From the repository', icon: 'lucide:circle-dot', group: 'Workspace' });
 	}
 	return categories;
 }
@@ -159,9 +159,9 @@ export function clientContext(input: ContextDocumentInput): CapturedAttachment {
 
 /** The snapshot of a picked row, as attachments: its documents, then its pictures. */
 export async function captureMention(kind: ContextKind, ref: MentionRef): Promise<CapturedAttachment[]> {
-	if (kind === 'work-item') {
-		const item = { id: String(ref.id), kind: ref.kind, identifier: String(ref.identifier), title: String(ref.title) } as WorkItem;
-		const document = await hostingStore.workItemDocument(item);
+	if (kind === 'git-item') {
+		const item = { id: String(ref.id), kind: ref.kind, identifier: String(ref.identifier), title: String(ref.title) } as HostItem;
+		const document = await gitHostingStore.itemDocument(item);
 		if (!document) throw new Error('This project is not connected to an issue tracker');
 		return [documentAttachment(document)];
 	}

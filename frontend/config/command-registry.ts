@@ -21,13 +21,13 @@ import {
 	openContainersDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
-import { hostingStore, type HostingIntent } from '$frontend/stores/features/hosting.svelte';
+import { gitHostingStore, type GitHostingIntent } from '$frontend/stores/features/git-hosting.svelte';
 import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 
 /** Bring the Git panel up, then hand it the intent — it owns the dialogs. */
-function askGitPanel(intent: HostingIntent): void {
+function askGitPanel(intent: GitHostingIntent): void {
 	showPanel('git');
-	hostingStore.request(intent);
+	gitHostingStore.request(intent);
 }
 
 export interface CommandAction {
@@ -221,9 +221,9 @@ export function getCommandActions(): CommandAction[] {
 	});
 
 	if (projectState.currentProject) {
-		const service = hostingStore.providerName;
-		const noun = hostingStore.prNoun;
-		if (hostingStore.context && hostingStore.remotes.length === 0) {
+		const service = gitHostingStore.providerName;
+		const noun = gitHostingStore.prNoun;
+		if (gitHostingStore.context && gitHostingStore.remotes.length === 0) {
 			actions.push({
 				id: 'git-publish',
 				label: 'Publish Repository',
@@ -233,7 +233,7 @@ export function getCommandActions(): CommandAction[] {
 				run: () => askGitPanel('publish')
 			});
 		}
-		if (hostingStore.offersWork) {
+		if (gitHostingStore.hasItems) {
 			actions.push({
 				id: 'git-open-pr',
 				label: `Open ${noun.short} for This Branch`,
@@ -243,7 +243,7 @@ export function getCommandActions(): CommandAction[] {
 				run: () => askGitPanel('open-pr')
 			});
 			actions.push({
-				id: 'git-search-work',
+				id: 'git-search-items',
 				label: `Search Issues & ${noun.short}s`,
 				description: `Issues and ${noun.long}s on ${service}`,
 				icon: 'lucide:circle-dot',

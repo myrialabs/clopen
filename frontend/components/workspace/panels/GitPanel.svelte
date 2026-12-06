@@ -85,10 +85,10 @@
 	import PublishRepoModal from '$frontend/components/git/hosting/PublishRepoModal.svelte';
 	import RepoPickerModal from '$frontend/components/git/hosting/RepoPickerModal.svelte';
 	import ForkOfferDialog from '$frontend/components/git/hosting/ForkOfferDialog.svelte';
-	import PullRequestComposer from '$frontend/components/work/PullRequestComposer.svelte';
+	import PullRequestComposer from '$frontend/components/git/hosting/pulls/PullRequestComposer.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
-	import { hostingStore, initHostingEvents } from '$frontend/stores/features/hosting.svelte';
-	import { workStore } from '$frontend/stores/features/work.svelte';
+	import { gitHostingStore, initGitHostingEvents } from '$frontend/stores/features/git-hosting.svelte';
+	import { hostItemsStore } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 
 	// Derived state
@@ -1600,8 +1600,8 @@
 		try {
 			const list = await ws.http('git:remotes', { projectId });
 			remotes = list;
-			// Remotes decide which service and account the hosting view reads.
-			void hostingStore.load({ force: true });
+			// Remotes decide which service and account the host view reads.
+			void gitHostingStore.load({ fresh: true });
 			// Only restore from localStorage if current selection is empty or invalid
 			// (otherwise we'd overwrite the user's just-clicked star with the stale saved value)
 			if (!selectedRemote || !list.find(r => r.name === selectedRemote)) {
@@ -5445,12 +5445,12 @@
 		// Named after the service the remote lives on, and only there when it
 		// lives on one — a repository with no remote gets the Publish card in
 		// Changes instead of an empty tab.
-		...(hostingStore.primaryProvider
+		...(gitHostingStore.provider
 			? [{
 				id: 'host' as const,
-				label: hostingStore.providerName ?? 'Remote',
+				label: gitHostingStore.providerName ?? 'Remote',
 				icon: 'lucide:git-pull-request' as IconName,
-				badge: hostingStore.offersWork && workStore.forYouCount > 0 ? workStore.forYouCount : null
+				badge: gitHostingStore.hasItems && hostItemsStore.forYouCount > 0 ? hostItemsStore.forYouCount : null
 			}]
 			: [])
 	]);
@@ -5459,55 +5459,55 @@
 	// Hosting — GitHub, GitLab, Gitea, Bitbucket
 	// ============================
 
-	onMount(() => initHostingEvents());
+	onMount(() => initGitHostingEvents());
 
-	// Re-match remotes against accounts whenever the repository changes under us.
+	// Re-settle the repository whenever the project under us changes.
 	$effect(() => {
 		if (!projectId || !isRepo) return;
-		untrack(() => void hostingStore.load({ force: true }));
+		untrack(() => void gitHostingStore.load({ fresh: true }));
 	});
 
 	// A restored "host" view on a repository that no longer has a hosted remote.
 	$effect(() => {
-		if (activeView === 'host' && hostingStore.context && !hostingStore.isLoading && !hostingStore.primaryProvider) {
+		if (activeView === 'host' && gitHostingStore.context && !gitHostingStore.isLoading && !gitHostingStore.provider) {
 			untrack(() => switchToView('changes'));
 		}
 	});
 
 	// Branch badges and the current branch's CI, once an account can answer.
 	$effect(() => {
-		if (!hostingStore.offersWork) return;
-		untrack(() => void hostingStore.loadBranchPrs());
+		if (!gitHostingStore.hasItems) return;
+		untrack(() => void gitHostingStore.loadBranchPrs());
 	});
 	$effect(() => {
 		const branch = branchInfo?.current ?? null;
-		if (!hostingStore.offersWork || !branch) return;
-		untrack(() => void hostingStore.loadCurrentChecks(branch));
+		if (!gitHostingStore.hasItems || !branch) return;
+		untrack(() => void gitHostingStore.loadCurrentChecks(branch));
 	});
 
 	// CI dots for the commits History is showing.
 	$effect(() => {
-		if (activeView !== 'log' || !hostingStore.primaryAccount) return;
+		if (activeView !== 'log' || !gitHostingStore.repo?.home.accountId) return;
 		const shas = filteredCommits.slice(0, 40).map((commit) => commit.hash);
-		untrack(() => void hostingStore.loadCi(shas));
+		untrack(() => void gitHostingStore.loadCi(shas));
 	});
 
 	// The command palette's hosting commands land here. Each intent is a
 	// counter, so the effect only acts on a change, never on mount.
-	let seenIntents = { ...hostingStore.intents };
+	let seenIntents = { ...gitHostingStore.intents };
 	$effect(() => {
-		const intents = hostingStore.intents;
+		const intents = gitHostingStore.intents;
 		untrack(() => {
 			if (intents.publish !== seenIntents.publish) {
-				if (hostingStore.publishAccounts.length > 0) showPublishModal = true;
+				if (gitHostingStore.publishAccounts.length > 0) showPublishModal = true;
 				else openHostConnect({ onConnected: () => (showPublishModal = true) });
 			}
 			if (intents['open-pr'] !== seenIntents['open-pr']) {
-				const pr = branchInfo?.current ? hostingStore.branchPrs[branchInfo.current] : undefined;
-				if (pr) openWorkItem(pr);
+				const pr = branchInfo?.current ? gitHostingStore.branchPrs[branchInfo.current] : undefined;
+				if (pr) openHostItem(pr);
 				else openCreatePullRequest();
 			}
-			if (intents['show-host'] !== seenIntents['show-host'] && hostingStore.primaryProvider) {
+			if (intents['show-host'] !== seenIntents['show-host'] && gitHostingStore.provider) {
 				switchToView('host');
 				if (!isTwoColumnMode) viewMode = 'list';
 			}
@@ -5518,7 +5518,7 @@
 	/** The service's own page for a commit, from the hosting links when there are some. */
 	function remoteCommitUrl(hash: string, repoPath?: string): string | null {
 		if (repoPath) return buildRemoteCommitUrl(hash, repoPath);
-		return hostingStore.link('commit', { sha: hash }) ?? buildRemoteCommitUrl(hash);
+		return gitHostingStore.link('commit', { sha: hash }) ?? buildRemoteCommitUrl(hash);
 	}
 
 	/** The active diff tab's file on the service, at the branch or commit it shows. */
@@ -5529,27 +5529,26 @@
 		if (!ref) return null;
 		// A working-tree file only exists on the service once its branch is pushed.
 		if (!tab.commitHash && !headIsPushed()) return null;
-		return hostingStore.link('file', { ref, path: tab.filePath });
+		return gitHostingStore.link('file', { ref, path: tab.filePath });
 	});
 
-	/** Open an item in the hosting view, from anywhere in the panel. */
-	function openWorkItem(item: import('$shared/types/work').WorkItem) {
-		const account = hostingStore.primaryAccount;
-		if (!account?.offersWork) return;
-		workStore.activate(account.accountId);
+	/** Open an item in the host view, from anywhere in the panel. */
+	function openHostItem(item: import('$shared/types/git-hosting').HostItem) {
+		if (!gitHostingStore.hasItems) return;
+		hostItemsStore.activate();
 		switchToView('host');
-		void workStore.select(item);
+		void hostItemsStore.select(item);
 		if (!isTwoColumnMode) viewMode = 'diff';
 	}
 
 	function openCreatePullRequest() {
-		if (!hostingStore.offersWork) return;
+		if (!gitHostingStore.hasItems) return;
 		prComposerOpen = true;
 	}
 
 	async function handlePublished() {
 		await Promise.all([loadRemotes(), loadBranches(), loadPushTarget(), loadStatus()]);
-		await hostingStore.load({ force: true });
+		await gitHostingStore.load({ fresh: true });
 	}
 
 	async function addRemoteFromPicker(name: string, url: string) {
@@ -5572,9 +5571,9 @@
 	async function offerForkIfRefused(message: string, remote: string) {
 		if (!isPermissionRefusal(message) || !projectId) return;
 		try {
-			const check = await ws.http('hosting:can-push', { projectId, remote });
+			const check = await ws.http('git-hosting:can-push', { projectId, remote });
 			if (check.canPush !== false || !check.accountId || !check.repo) return;
-			const account = hostingStore.accounts.find((entry) => entry.accountId === check.accountId);
+			const account = gitHostingStore.accounts.find((entry) => entry.accountId === check.accountId);
 			forkOffer = {
 				accountId: check.accountId,
 				remote,
@@ -6590,7 +6589,7 @@
 					target="_blank"
 					rel="noopener noreferrer"
 					class="flex items-center justify-center px-2.5 border-l border-slate-200/50 dark:border-slate-700/50 text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex-shrink-0"
-					title="Open this file on {hostingStore.providerName ?? 'the web'}"
+					title="Open this file on {gitHostingStore.providerName ?? 'the web'}"
 				>
 					<Icon name="lucide:external-link" class="w-3.5 h-3.5" />
 				</a>
@@ -6628,12 +6627,12 @@
 					? 'text-violet-600 dark:text-violet-400'
 					: 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}"
 				onclick={() => switchToView(tab.id)}
-				title={isHost && hostingStore.primaryRemote?.locator ? `${tab.label} · ${hostingStore.primaryRemote.locator}` : tab.label}
+				title={isHost && gitHostingStore.repo ? `${tab.label} · ${gitHostingStore.repo.home.locator}` : tab.label}
 				aria-label={tab.label}
 			>
 				<span class="relative flex @[26rem]:hidden">
-					{#if isHost && hostingStore.primaryProvider}
-						<ProviderMark provider={hostingStore.primaryProvider} size="w-4 h-4" />
+					{#if isHost && gitHostingStore.provider}
+						<ProviderMark provider={gitHostingStore.provider} size="w-4 h-4" />
 					{:else}
 						<Icon name={tab.icon} class="w-4 h-4" />
 					{/if}
@@ -6642,7 +6641,7 @@
 					{/if}
 				</span>
 				<span class="hidden @[26rem]:flex items-center gap-1.5 min-w-0">
-					{#if isHost && hostingStore.primaryProvider}<ProviderMark provider={hostingStore.primaryProvider} size="w-3.5 h-3.5" />{/if}
+					{#if isHost && gitHostingStore.provider}<ProviderMark provider={gitHostingStore.provider} size="w-3.5 h-3.5" />{/if}
 					<span class="whitespace-nowrap">{tab.label}</span>
 					{#if tab.badge}
 						<span class="min-w-4 h-4 px-1 rounded-full bg-violet-500/15 dark:bg-violet-500/25 text-3xs font-semibold flex items-center justify-center">{tab.badge}</span>
@@ -6787,28 +6786,28 @@
 					<div class="flex-1 min-w-0">
 						<div class="text-xs font-semibold text-slate-800 dark:text-slate-100">Publish this repository</div>
 						<div class="text-3xs text-slate-500">
-							{hostingStore.publishAccounts.length > 0
-								? `Create it on ${[...new Set(hostingStore.publishAccounts.map((account) => account.providerName))].join(' or ')} and push.`
+							{gitHostingStore.publishAccounts.length > 0
+								? `Create it on ${[...new Set(gitHostingStore.publishAccounts.map((account) => account.providerName))].join(' or ')} and push.`
 								: 'Connect GitHub, GitLab or another service to create the repository and push.'}
 						</div>
 					</div>
 					<button
 						type="button"
 						class="shrink-0 cursor-pointer rounded-md border-none bg-violet-600 px-2.5 py-1 text-3xs font-semibold text-white hover:bg-violet-700"
-						onclick={() => (hostingStore.publishAccounts.length > 0 ? (showPublishModal = true) : openHostConnect({ onConnected: () => (showPublishModal = true) }))}
+						onclick={() => (gitHostingStore.publishAccounts.length > 0 ? (showPublishModal = true) : openHostConnect({ onConnected: () => (showPublishModal = true) }))}
 					>
-						{hostingStore.publishAccounts.length > 0 ? 'Publish' : 'Connect'}
+						{gitHostingStore.publishAccounts.length > 0 ? 'Publish' : 'Connect'}
 					</button>
 				</div>
 			</div>
-		{:else if hostingStore.offersWork && branchInfo?.current && !branchInfo.detached}
-			{@const branchPr = hostingStore.branchPrs[branchInfo.current]}
+		{:else if gitHostingStore.hasItems && branchInfo?.current && !branchInfo.detached}
+			{@const branchPr = gitHostingStore.branchPrs[branchInfo.current]}
 			{#if branchPr}
 				<div class="px-2 pb-2">
 					<button
 						type="button"
 						class="flex w-full items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/5 px-2.5 py-1.5 text-left cursor-pointer hover:bg-green-500/10"
-						onclick={() => openWorkItem(branchPr)}
+						onclick={() => openHostItem(branchPr)}
 						title={branchPr.title}
 					>
 						<Icon name="lucide:git-pull-request" class="w-3.5 h-3.5 shrink-0 text-green-600 dark:text-green-400" />
@@ -6816,7 +6815,7 @@
 						<Icon name="lucide:chevron-right" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
 					</button>
 				</div>
-			{:else if headIsPushed() && branchInfo.current !== hostingStore.primaryRemote?.defaultBranch && (branchInfo.ahead ?? 0) === 0}
+			{:else if headIsPushed() && branchInfo.current !== gitHostingStore.repo?.home.defaultBranch && (branchInfo.ahead ?? 0) === 0}
 				<div class="px-2 pb-2">
 					<button
 						type="button"
@@ -6824,7 +6823,7 @@
 						onclick={openCreatePullRequest}
 					>
 						<Icon name="lucide:git-pull-request-create" class="w-3.5 h-3.5 shrink-0" />
-						<span class="flex-1">Open a {hostingStore.prNoun.long} for <span class="font-mono">{branchInfo.current}</span></span>
+						<span class="flex-1">Open a {gitHostingStore.prNoun.long} for <span class="font-mono">{branchInfo.current}</span></span>
 					</button>
 				</div>
 			{/if}
@@ -6955,7 +6954,7 @@
 								{/if}
 							</button>
 							{#if showHistoryFilterMenu}
-								<!-- Floating (fixed, measured), like the hosting view's filters:
+								<!-- Floating (fixed, measured), like the host view's filters:
 								     an absolute panel was clipped by the list it sits over. -->
 								<MenuSurface width="w-64" class="p-3 space-y-3">
 									<div class="space-y-1">
@@ -7059,7 +7058,7 @@
 							onCheckoutCommit={checkoutCommit}
 							isCheckingOut={ops.isBranching}
 							getRemoteCommitUrl={remoteCommitUrl}
-							ciStatuses={hostingStore.ci}
+							ciStatuses={gitHostingStore.ci}
 						/>
 					{/if}
 				</div>
@@ -7135,11 +7134,11 @@
 												<!-- Everything but the name lives on this line: on a narrow panel a
 												     badge beside the name squeezed the name out entirely. -->
 												<div class="flex min-w-0 items-center gap-1.5 mt-0.5 text-xs text-slate-500 leading-tight">
-													{#if hostingStore.branchPrs[branch.name]}
-														{@const pr = hostingStore.branchPrs[branch.name]}
-														<button type="button" class="shrink-0 inline-flex items-center gap-0.5 px-1 rounded text-3xs font-semibold font-mono border-none cursor-pointer bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/20" onclick={(e) => { e.stopPropagation(); openWorkItem(pr); }} title={pr.title}><Icon name="lucide:git-pull-request" class="w-3 h-3" />#{pr.identifier}</button>
-													{:else if pushedBranchNames.has(branch.name) && hostingStore.primaryRemote?.defaultBranch && branch.name !== hostingStore.primaryRemote.defaultBranch && hostingStore.link('compare')}
-														<a href={hostingStore.link('compare', { base: hostingStore.primaryRemote.defaultBranch, head: branch.name })} target="_blank" rel="noopener noreferrer" class="shrink-0 flex items-center text-slate-400 hover:text-violet-500" onclick={(e) => e.stopPropagation()} title="Compare with {hostingStore.primaryRemote.defaultBranch} on {hostingStore.providerName}"><Icon name="lucide:git-compare-arrows" class="w-3 h-3" /></a>
+													{#if gitHostingStore.branchPrs[branch.name]}
+														{@const pr = gitHostingStore.branchPrs[branch.name]}
+														<button type="button" class="shrink-0 inline-flex items-center gap-0.5 px-1 rounded text-3xs font-semibold font-mono border-none cursor-pointer bg-green-500/10 text-green-700 dark:text-green-400 hover:bg-green-500/20" onclick={(e) => { e.stopPropagation(); openHostItem(pr); }} title={pr.title}><Icon name="lucide:git-pull-request" class="w-3 h-3" />#{pr.identifier}</button>
+													{:else if pushedBranchNames.has(branch.name) && gitHostingStore.repo?.home.defaultBranch && branch.name !== gitHostingStore.repo.home.defaultBranch && gitHostingStore.link('compare')}
+														<a href={gitHostingStore.link('compare', { base: gitHostingStore.repo.home.defaultBranch, head: branch.name })} target="_blank" rel="noopener noreferrer" class="shrink-0 flex items-center text-slate-400 hover:text-violet-500" onclick={(e) => e.stopPropagation()} title="Compare with {gitHostingStore.repo.home.defaultBranch} on {gitHostingStore.providerName}"><Icon name="lucide:git-compare-arrows" class="w-3 h-3" /></a>
 													{/if}
 													{#if branch.ahead > 0}<span class="shrink-0" title="{branch.ahead} ahead">↑{branch.ahead}</span>{/if}
 													{#if branch.behind > 0}<span class="shrink-0" title="{branch.behind} behind">↓{branch.behind}</span>{/if}
@@ -7233,11 +7232,11 @@
 							</div>
 						{:else}
 							<div class="flex gap-1.5">
-								<button type="button" class="flex flex-1 items-center justify-center gap-2 py-2 px-3 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg text-xs text-slate-500 hover:text-violet-600 hover:border-violet-400 transition-colors cursor-pointer bg-transparent" onclick={() => (hostingStore.publishAccounts.length > 0 ? (showRepoPicker = true) : openHostConnect({ onConnected: () => (showRepoPicker = true) }))} title="Pick one of your repositories on a connected account"><Icon name="lucide:book-marked" class="w-3.5 h-3.5" /><span>From your repositories</span></button>
+								<button type="button" class="flex flex-1 items-center justify-center gap-2 py-2 px-3 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg text-xs text-slate-500 hover:text-violet-600 hover:border-violet-400 transition-colors cursor-pointer bg-transparent" onclick={() => (gitHostingStore.publishAccounts.length > 0 ? (showRepoPicker = true) : openHostConnect({ onConnected: () => (showRepoPicker = true) }))} title="Pick one of your repositories on a connected account"><Icon name="lucide:book-marked" class="w-3.5 h-3.5" /><span>From your repositories</span></button>
 								<button type="button" class="flex items-center justify-center gap-2 py-2 px-3 border border-dashed border-slate-300 dark:border-slate-600 rounded-lg text-xs text-slate-500 hover:text-violet-600 hover:border-violet-400 transition-colors cursor-pointer bg-transparent" onclick={() => showAddRemoteForm = true} title="Add a remote by URL"><Icon name="lucide:link" class="w-3.5 h-3.5" /><span>By URL</span></button>
 							</div>
 							{#if remotes.length === 0}
-								<button type="button" class="mt-1.5 flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-colors cursor-pointer border-none" onclick={() => (hostingStore.publishAccounts.length > 0 ? (showPublishModal = true) : openHostConnect({ onConnected: () => (showPublishModal = true) }))}><Icon name="lucide:cloud-upload" class="w-3.5 h-3.5" /><span>Publish repository</span></button>
+								<button type="button" class="mt-1.5 flex items-center justify-center gap-2 w-full py-2 px-3 rounded-lg text-xs font-semibold text-white bg-violet-600 hover:bg-violet-700 transition-colors cursor-pointer border-none" onclick={() => (gitHostingStore.publishAccounts.length > 0 ? (showPublishModal = true) : openHostConnect({ onConnected: () => (showPublishModal = true) }))}><Icon name="lucide:cloud-upload" class="w-3.5 h-3.5" /><span>Publish repository</span></button>
 							{/if}
 						{/if}
 					</div>
@@ -7768,9 +7767,8 @@
 	/>
 	<PullRequestComposer
 		bind:isOpen={prComposerOpen}
-		accountId={hostingStore.primaryAccount?.offersWork ? hostingStore.primaryAccount.accountId : null}
 		onClose={() => (prComposerOpen = false)}
-		onOpenItem={openWorkItem}
+		onOpenItem={openHostItem}
 	/>
 
 	<!-- Merge Branch Modal -->

@@ -147,7 +147,7 @@ export function selectOldChats(options: {
 		  AND (? = 0 OR cs.slimmed_at IS NULL)
 		  AND cs.id NOT IN (SELECT current_session_id FROM workspace_projects WHERE current_session_id IS NOT NULL)
 		  AND cs.id NOT IN (SELECT active_session_id FROM channel_links WHERE active_session_id IS NOT NULL)
-		  AND cs.id NOT IN (SELECT session_id FROM work_links WHERE session_id IS NOT NULL)
+		  AND cs.id NOT IN (SELECT session_id FROM git_hosting_item_links WHERE session_id IS NOT NULL)
 	`).all(
 		cutoff,
 		options.projectId ?? null, options.projectId ?? null,

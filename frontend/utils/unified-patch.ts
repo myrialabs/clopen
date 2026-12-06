@@ -2,7 +2,7 @@
  * A unified patch, split back into the two files it describes.
  *
  * A provider hands over one `@@` patch per file; a diff EDITOR wants the two
- * sides. Splitting is what lets the Issues & PRs surface render a pull request
+ * sides. Splitting is what lets the Git panel's host view render a pull request
  * through the same Monaco diff the Git panel uses, instead of colouring patch
  * lines by their leading character — which cannot align two columns, and is
  * what made the split view collide with itself.

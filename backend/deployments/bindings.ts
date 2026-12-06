@@ -21,6 +21,7 @@
 
 import { join } from 'path';
 import { gitService } from '$backend/git/git-service';
+import { parseRemoteUrl } from '$backend/git-hosting/urls';
 import {
 	deployBindingQueries,
 	integrationAccountQueries,
@@ -74,21 +75,15 @@ async function remoteRepoPaths(projectRoot: string): Promise<Set<string>> {
 	return paths;
 }
 
-/** `owner/repo` out of either git URL form, without the `.git` suffix. */
+/**
+ * `owner/repo` out of any git remote form, lowercased.
+ *
+ * The parsing is git hosting's (`parseRemoteUrl`), so a deploy target and the
+ * Git panel never disagree about which repository a remote names.
+ */
 export function repoPathOf(url: string): string | null {
-	if (!url) return null;
-	const trimmed = url.trim().replace(/\.git$/, '');
-	// scp-like: git@host:owner/repo
-	const scp = trimmed.match(/^[^@]+@[^:]+:(.+)$/);
-	if (scp) return scp[1].toLowerCase();
-	// URL form: https://host/owner/repo, ssh://git@host/owner/repo
-	try {
-		const parsed = new URL(trimmed);
-		const path = parsed.pathname.replace(/^\/+/, '');
-		return path ? path.toLowerCase() : null;
-	} catch {
-		return null;
-	}
+	const path = parseRemoteUrl(url)?.path;
+	return path ? path.toLowerCase() : null;
 }
 
 /**

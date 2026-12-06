@@ -13,7 +13,7 @@
 import { buildGitIdentityEnv, buildHostedCredentialPairs, remoteHost } from './env';
 import { helperCommand, pickCredentialIdentity, resolveIdentity, toEnvIdentity } from './resolve';
 import { toDTO } from './service';
-import { hostAccounts } from '$backend/git-hosts/accounts';
+import { hostAccounts } from '$backend/git-hosting/accounts';
 import type { GitIdentityRow } from '$backend/database/queries';
 import { debug } from '$shared/utils/logger';
 import type { ResolvedGitIdentity } from '$shared/types/git-identity';
