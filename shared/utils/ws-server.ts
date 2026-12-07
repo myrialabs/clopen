@@ -14,6 +14,7 @@ import type { Elysia } from 'elysia';
 import { t, type TSchema, type Static } from 'elysia';
 import { Value } from '@sinclair/typebox/value';
 import { debug } from './logger';
+import { describeError } from './module-skew';
 import { sendBinary, sendReply, sendText } from '$backend/utils/ws-wire';
 
 // ============================================================================
@@ -617,8 +618,10 @@ export class WSRouter<
 				debug.log('websocket', 'HTTP success (JSON):', action);
 			}
 		} catch (err) {
-			// Catch ANY error and send wrapped in { success: false, error, requestId }
-			const errorMessage = err instanceof Error ? err.message : String(err);
+			// Catch ANY error and send wrapped in { success: false, error, requestId }.
+			// A module missing because an update landed under this server is
+			// explained as such (module-skew.ts), not shown as Bun's raw text.
+			const errorMessage = describeError(err);
 
 			const errorResponse = { success: false, error: errorMessage, requestId };
 			try {

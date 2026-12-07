@@ -2,11 +2,14 @@
  * Restarting the server from the UI, so an update finishes without the user
  * going back to the terminal where they ran `clopen`.
  *
+ * When and in what order — waiting for chats, installing, then this — is
+ * decided by backend/update/run.ts; this module is the restart itself.
+ *
  * It works because the server runs under `clopen`: the server exits with
  * RELOAD_EXIT_CODE, the launcher starts a fresh core from the files on disk —
  * the new version — and the core a fresh server (launcher-protocol.ts). Every
- * open tab reloads once it sees the new version
- * (frontend/stores/ui/update.svelte.ts). Under a launcher from before there
+ * open tab waits on the update page (backend/update/page.ts) and returns once
+ * the new server answers. Under a launcher from before there
  * was a core, the server exits with RESTART_EXIT_CODE and only it is replaced.
  * It is offered only when that is actually what will happen:
  *
@@ -42,7 +45,8 @@ import { LAUNCHER_FINGERPRINT_ENV, computeLauncherFingerprint } from '$shared/ut
 import { writeRestartIntent } from '$shared/utils/restart-intent';
 import { SERVER_ENV } from '$backend/utils/env';
 import { streamManager } from '$backend/chat/stream-manager';
-import { countLiveSessions } from '$backend/terminal/ptykit';
+import { sessionsWithQueuedMessages } from '$backend/ws/chat/composer';
+import { countBusySessions } from '$backend/terminal/ptykit';
 import { debug } from '$shared/utils/logger';
 import { fetchLatestManifest, type PackageManifest } from './registry';
 
@@ -54,9 +58,26 @@ export interface RestartReadiness {
 	/** The Bun range the new version needs, when `bun-outdated`. */
 	requiredBun?: string;
 	runningBun: string;
-	/** Work a restart would stop — shown so nobody loses a reply mid-stream. */
+	/**
+	 * Chats replying, or with messages queued behind a reply. An update waits
+	 * for these: cutting a turn off spoils the agent's work.
+	 */
 	activeChats: number;
+	/**
+	 * Terminals running a command. An update does not wait for these — a dev
+	 * server never finishes by itself — it only says they will be stopped.
+	 */
 	activeTerminals: number;
+}
+
+/** What a restart is meant to bring up: what is on disk now, or a release about to be installed. */
+export type RestartTarget = { kind: 'installed' } | { kind: 'release'; manifest: PackageManifest };
+
+/** Chats an update has to wait for: replying, or holding queued messages (which a restart drops). */
+export function countActiveChats(): number {
+	const sessions = sessionsWithQueuedMessages();
+	for (const stream of streamManager.getActiveStreams()) sessions.add(stream.chatSessionId);
+	return sessions.size;
 }
 
 const PACKAGE_ROOT = join(import.meta.dir, '..', '..');
@@ -83,15 +104,21 @@ function installedLauncherFingerprint(): string | null {
  * dialog can offer "Update & restart" in one go).
  */
 export async function getRestartReadiness(target: 'installed' | 'latest'): Promise<RestartReadiness> {
-	return (await planRestart(target)).readiness;
+	const resolved: RestartTarget = target === 'installed' ? { kind: 'installed' } : { kind: 'release', manifest: await fetchLatestManifest() };
+	return planRestart(resolved).readiness;
 }
 
-/** The readiness, and when it is available, the exit code that brings up `target`. */
-async function planRestart(target: 'installed' | 'latest'): Promise<{ readiness: RestartReadiness; exitCode: number }> {
+/**
+ * The readiness, and when it is available, the exit code that brings up
+ * `target`. For a release, judged on that release's own manifest — the one
+ * the update then installs by its exact version, so a release published in
+ * between cannot slip in unchecked.
+ */
+export function planRestart(target: RestartTarget): { readiness: RestartReadiness; exitCode: number } {
 	const base = {
 		runningBun: Bun.version,
-		activeChats: streamManager.getActiveStreams().length,
-		activeTerminals: countLiveSessions()
+		activeChats: countActiveChats(),
+		activeTerminals: countBusySessions()
 	};
 	const blocked = (blocker: RestartBlocker, extra: Partial<RestartReadiness> = {}) => ({
 		readiness: { ...base, available: false, blocker, ...extra },
@@ -99,7 +126,7 @@ async function planRestart(target: 'installed' | 'latest'): Promise<{ readiness:
 	});
 	const available = (exitCode: number) => ({ readiness: { ...base, available: true }, exitCode });
 
-	const manifest = target === 'installed' ? readInstalledManifest() : await fetchLatestManifest();
+	const manifest = target.kind === 'installed' ? readInstalledManifest() : target.manifest;
 
 	// First, because it holds however Clopen is restarted: by hand, the new
 	// version would fail to start just the same, so `bun upgrade` is the step
@@ -112,7 +139,7 @@ async function planRestart(target: 'installed' | 'latest'): Promise<{ readiness:
 	if (!isSupervised()) return blocked('unsupervised');
 	if (!runningLauncher) return blocked('launcher-unknown');
 
-	const targetLauncher = target === 'installed'
+	const targetLauncher = target.kind === 'installed'
 		? installedLauncherFingerprint()
 		: manifest.clopenLauncherFingerprint ?? null;
 	if (!targetLauncher) return blocked('launcher-unknown');
@@ -124,17 +151,6 @@ async function planRestart(target: 'installed' | 'latest'): Promise<{ readiness:
 
 	// Under a launcher from before the core, there is only a supervisor to restart the server.
 	return available(launcherPid() ? RELOAD_EXIT_CODE : RESTART_EXIT_CODE);
-}
-
-let installing = false;
-
-/** Set by system:run-update around `bun add -g`; a restart in the middle would start a half-written install. */
-export function setInstalling(value: boolean): void {
-	installing = value;
-}
-
-export function isInstalling(): boolean {
-	return installing;
 }
 
 let restartHandler: ((exitCode: number) => void) | null = null;
@@ -149,10 +165,10 @@ export function onRestartRequested(handler: (exitCode: number) => void): void {
  * go. Deferred a moment so the reply to the request that asked for this still
  * reaches the browser. Throws, before anything happens, when it can't.
  */
-export async function requestRestart(): Promise<void> {
+export function requestRestart(): void {
 	if (!restartHandler) throw new Error('Restart is not available in this process');
 	const handler = restartHandler;
-	const { readiness, exitCode } = await planRestart('installed');
+	const { readiness, exitCode } = planRestart({ kind: 'installed' });
 	if (!readiness.available) throw new Error(`Restart is not available here (${readiness.blocker})`);
 	// A relaunch comes back under a new launcher, which no intent can name;
 	// it comes back on the port the service is configured with.

@@ -39,13 +39,16 @@ import { clearRuntimeInfo, findRunningServer, updateRuntimeInfo, writeRuntimeInf
 import { detectInstallMethod } from './update/install-method';
 import { runningAsService } from './deploy/service';
 import { LAUNCHER_FINGERPRINT_ENV } from '$shared/utils/launcher-fingerprint';
-import { restartOntoInstalled } from './ws/system/operations';
 import { launcherPid, restartOwner, supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
 import { onRestartRequested } from './update/restart';
+import { isUpdating, startUpdate, startUpdateWatch } from './update/run';
+import { installedOverRunning } from './update/versions';
+import { updatePageResponse, updatePageUrl, updateStatusResponse } from './update/page';
 import { clearRestartIntent } from '$shared/utils/restart-intent';
 import { collectDescendants, signalAll } from '$shared/utils/process-tree';
 import { ptyKitManager } from './terminal/ptykit';
-import { tunnelKit, CLOPEN_INSTANCE, isClopenTunnel } from './tunnel/tunnel-config';
+import { streamManager } from './chat/stream-manager';
+import { tunnelKit, CLOPEN_INSTANCE, detachedTunnelPids, isClopenTunnel } from './tunnel/tunnel-config';
 import { watchClopenTunnel } from './tunnel/link-watch';
 import { corsMiddleware } from './middleware/cors';
 import { errorHandlerMiddleware } from './middleware/error-handler';
@@ -221,6 +224,11 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 		instance: CLOPEN_INSTANCE
 	}))
 
+	// The page every tab shows while Clopen updates, and what it polls. Served
+	// from memory (backend/update/page.ts): the files on disk are being replaced.
+	.get('/api/update/page', () => updatePageResponse())
+	.get('/api/update/status', ({ request }) => updateStatusResponse(request))
+
 	// MCP remote server endpoint for Open Code custom tools
 	// Handles GET (SSE stream), POST (JSON-RPC), DELETE (session close)
 	.all('/mcp', async ({ request, server }) => {
@@ -335,7 +343,7 @@ if (!isDevelopment) {
 	const indexEtag = `W/"${Bun.hash(indexHtml).toString(36)}"`;
 
 	// Caching and compression are decided in backend/http/static-assets.ts.
-	app.all('/*', ({ path, request }) => {
+	app.all('/*', async ({ path, request }) => {
 		// Serve static files from dist/
 		if (path !== '/' && !path.includes('..')) {
 			const filePath = resolve(distDir, path.slice(1));
@@ -351,7 +359,26 @@ if (!isDevelopment) {
 			if (packFile) return serveStaticFile(request, path, packFile);
 		}
 
-		// SPA fallback: serve cached index.html
+		// While an update replaces the files, a page load (a refresh, a device
+		// opening Clopen) gets the update page: the bundle index.html names is
+		// being deleted under it.
+		if (isUpdating()) {
+			const url = new URL(request.url);
+			return new Response(null, { status: 302, headers: { Location: updatePageUrl(url.pathname + url.search + url.hash), 'Cache-Control': 'no-store' } });
+		}
+
+		// SPA fallback: serve cached index.html — unless a version was installed
+		// over this server and it awaits a restart. The bundle the cached copy
+		// names was deleted by that install, so a page load would come up blank;
+		// the new index.html on disk loads, and shows the restart banner.
+		if (installedOverRunning()) {
+			try {
+				const html = await Bun.file(resolve(distDir, 'index.html')).text();
+				return serveIndexHtml(request, html, `W/"${Bun.hash(html).toString(36)}"`);
+			} catch {
+				// Mid-install: the cached copy is all there is.
+			}
+		}
 		return serveIndexHtml(request, indexHtml, indexEtag);
 	});
 }
@@ -461,6 +488,7 @@ async function startServer() {
 				installMethod: detectInstallMethod(),
 				launcherFingerprint: process.env[LAUNCHER_FINGERPRINT_ENV] || null,
 				service: runningAsService(),
+				selfUpdate: process.platform !== 'win32',
 				startedAt: new Date().toISOString()
 			});
 		} catch (error) {
@@ -499,6 +527,8 @@ async function startServer() {
 		// webhook makes the platform deliver to it right away, and a tunnel
 		// started for it forwards to this port.
 		void startChatApps();
+		// Auto-update, and noticing a version installed over this one from outside.
+		startUpdateWatch();
 	};
 
 	// "Every address" means IPv6 as well: `::` is dual-stack, `0.0.0.0` is
@@ -573,19 +603,37 @@ startServer().catch((error) => {
 // Graceful shutdown - properly close server and database
 let isShuttingDown = false;
 
+/** How long shutting down may take before whatever is stuck is killed. */
+const SHUTDOWN_TIMEOUT_MS = 12_000;
+
+/** How long running chat turns get to stop and save what they have. */
+const STREAM_CANCEL_TIMEOUT_MS = 6_000;
+
 async function gracefulShutdown(exitCode = 0) {
 	if (isShuttingDown) return;
 	isShuttingDown = true;
+
+	const restarting = exitCode === RESTART_EXIT_CODE || exitCode === RELOAD_EXIT_CODE || exitCode === RELAUNCH_EXIT_CODE;
+	// Named before each step, so a shutdown that hangs says where.
+	let stage = 'releasing the port';
 
 	// The port is released first thing (app.stop below), so the rest takes the
 	// time it actually needs. This only bounds a step that hangs: whatever this
 	// process started is then killed with it — the preview's Chrome sits in a
 	// process group of its own and would otherwise outlive us.
+	//
+	// A restart still exits with its own code. It used to exit 1 here, which
+	// the supervisor took for a crash: a page of process listings in the
+	// terminal, a restart counted against the crash limit, and on an update the
+	// core — which only reloads on RELOAD_EXIT_CODE — left on the old version.
+	// The tunnels a restart detached are spared, so devices that reach Clopen
+	// through one are back as soon as it is.
 	const forceExitTimer = setTimeout(() => {
-		debug.warn('server', '⚠️ Shutdown timeout — forcing exit');
-		signalAll(collectDescendants(process.pid), 'SIGKILL');
-		process.exit(1);
-	}, 12_000);
+		console.error(`⚠️  Shutdown took over ${SHUTDOWN_TIMEOUT_MS / 1000}s (stuck ${stage}) — stopping what is left.`);
+		const spared = restarting ? new Set(detachedTunnelPids()) : new Set<number>();
+		signalAll(collectDescendants(process.pid).filter((pid) => !spared.has(pid)), 'SIGKILL');
+		process.exit(restarting ? exitCode : 1);
+	}, SHUTDOWN_TIMEOUT_MS);
 
 	console.log('\n🛑 Shutting down server...');
 	try {
@@ -594,28 +642,41 @@ async function gracefulShutdown(exitCode = 0) {
 		void closePlatformPort();
 		if (heartbeat) clearInterval(heartbeat);
 		clearRuntimeInfo(SERVER_ENV.DATA_DIR);
+		// Chat turns still running stop the way the Stop button stops them: the
+		// reply so far is saved, marked interrupted, while the database is still
+		// open. Done before the engines are disposed — killing an engine under a
+		// live turn lost its unsaved text, and the turn's error path then wrote
+		// to a database already closed. No new turn may start from here on.
+		stage = 'stopping chat replies';
+		streamManager.refuseNewStreams('Clopen is shutting down');
+		await streamManager.cancelAllStreams(restarting ? 'server-restart' : 'server-shutdown', STREAM_CANCEL_TIMEOUT_MS);
 		// Release DB Client pools up front so remote server sessions are freed
 		// immediately on restart (dev `bun --watch`), before the slower engine
 		// and browser teardown below — otherwise the old process keeps those
 		// sockets open long enough to overlap the new process ("too many clients").
+		stage = 'closing database connections';
 		await connectionManager.closeAll();
 		// Engines next, because they own CHILD PROCESSES. Everything below is
 		// in-process cleanup that dies with us anyway, but an `opencode serve`
 		// we fail to kill outlives the restart holding its port and data-dir
 		// lock — and the 5s force-exit above used to fire before we got here.
+		stage = 'stopping engines';
 		await disposeAllEngines();
 		// Same reasoning for SSH: stop the forwards' listeners and close every
 		// transport so their remote sessions and bound ports are released now.
+		stage = 'closing SSH connections';
 		await sshForwardManager.stopAll();
 		sshClientPool.closeAll();
 		// Terminal tabs: each session's shell and everything started from it
 		// (a dev server, a background job) ends with the server.
+		stage = 'closing terminals';
 		ptyKitManager.dispose();
 		// Tunnels: on a restart they stay up for the next run to adopt — a
 		// quick tunnel keeps its URL that way. On a real stop cloudflared drains
 		// before it exits; wait for it so nothing is left serving this server's
 		// public URL.
-		if (exitCode === RESTART_EXIT_CODE || exitCode === RELOAD_EXIT_CODE || exitCode === RELAUNCH_EXIT_CODE) tunnelKit.detachAll();
+		stage = 'closing tunnels';
+		if (restarting) tunnelKit.detachAll();
 		else await tunnelKit.stopAll();
 		// Dispose rate limiter timer
 		authRateLimiter.dispose();
@@ -633,20 +694,29 @@ async function gracefulShutdown(exitCode = 0) {
 		stopAllBuildLogStreams();
 		// Chat-app bots: abort long-polls and close ChatKit's state store
 		// before the database (and the process) goes.
+		stage = 'stopping chat apps';
 		await stopChatApps();
 		// Close MCP remote server (before engines, as they may still reference it)
+		stage = 'closing the MCP server';
 		await closeMcpServer();
 		// Cleanup browser preview sessions
+		stage = 'closing the preview browser';
 		await browserPreviewServiceManager.cleanup();
 		// Write out any memory extraction still in flight or held back by a live
 		// stream. Bounded, because each entry is a model call with no timeout of its
 		// own — and the queue is a table, so whatever is left is picked up on the next
-		// start rather than lost.
+		// start rather than lost. Skipped on a restart: the next start is seconds
+		// away and picks the queue up itself, and a model call here is what most
+		// often held a restart past the force-exit above.
 		stopMemoryMaintenance();
 		stopStorageMaintenance();
 		stopExtractionRunner();
-		await flushEpisodicIngest();
+		if (!restarting) {
+			stage = 'saving memories';
+			await flushEpisodicIngest();
+		}
 		// Close database connection
+		stage = 'closing the database';
 		closeDatabase();
 		debug.log('server', '✅ Graceful shutdown completed');
 	} catch (error) {
@@ -665,13 +735,17 @@ process.on('SIGTERM', () => void gracefulShutdown());
 // ending in the exit code that says what to start again.
 onRestartRequested((exitCode) => void gracefulShutdown(exitCode));
 
-// SIGUSR2: `clopen update` installed a new version and asks this server to
-// move onto it — the same restart as Restart now in the UI, tabs included.
-// Not on Windows, which has no such signal; there the CLI says to restart.
+// SIGUSR2: `clopen update` asks this server to update itself — the same run
+// as Update in the UI: after the replying chats, install, restart, tabs
+// included (backend/update/run.ts). An older `clopen update` sends it after
+// installing; the run then finds the version on disk and only restarts.
+// Not on Windows, which has no such signal; there the CLI installs and says
+// to restart.
 if (process.platform !== 'win32') {
 	process.on('SIGUSR2', () => {
-		restartOntoInstalled().catch((error) => {
-			console.error(`⚠️ Update installed, but Clopen can't restart itself: ${error instanceof Error ? error.message : error}`);
+		console.log('⬆️  Update requested by `clopen update`');
+		startUpdate({ kind: 'install' }).catch((error) => {
+			console.error(`⚠️  Clopen can't update itself: ${error instanceof Error ? error.message : error}`);
 		});
 	});
 }

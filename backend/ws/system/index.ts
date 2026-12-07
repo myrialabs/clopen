@@ -9,7 +9,7 @@
 
 import { createRouter } from '$shared/utils/ws-server';
 import { t } from 'elysia';
-import { operationsHandler } from './operations';
+import { operationsHandler, updateRunSchema } from './operations';
 import { deviceInfoHandler } from './device-info';
 import { doctorHandler } from './doctor';
 
@@ -25,4 +25,6 @@ export const systemRouter = createRouter()
 	// Declare system:restarting event (broadcast just before a restart from the UI)
 	.emit('system:restarting', t.Object({
 		toVersion: t.String()
-	}));
+	}))
+	// The update in progress changed (backend/update/run.ts): every tab shows the same run
+	.emit('system:update-run', updateRunSchema);

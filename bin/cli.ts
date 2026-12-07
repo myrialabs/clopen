@@ -172,8 +172,33 @@ async function cmdUpdate(options: Options) {
 	const blocker = updateInstallBlocker();
 	if (blocker) fail(blocker);
 
+	// A running Clopen that updates itself is asked to: the same run as Update
+	// in the UI — after its replying chats, then install and restart, with
+	// every open tab following along. Installing under it from here would leave
+	// it running old code over new files until it restarted.
+	const runningBefore = await findRunningServer(dataDir());
+	if (runningBefore?.selfUpdate && process.platform !== 'win32') {
+		try {
+			process.kill(runningBefore.pid, 'SIGUSR2');
+		} catch {
+			fail('Couldn\'t ask Clopen to update.', 1, 'Update it from Settings → Updates, or stop it and run clopen update again.');
+		}
+		startSpinner(`Updating Clopen to v${latest} (it waits for replying chats to finish first)...`);
+		const deadline = Date.now() + 30 * 60_000;
+		while (Date.now() < deadline) {
+			await Bun.sleep(1000);
+			const now = readRuntimeInfo(dataDir());
+			if (now && now.pid !== runningBefore.pid && now.version === latest && (await findRunningServer(dataDir()))) {
+				stopSpinner();
+				console.log(`${green('✓')} Clopen v${latest} is running at ${now.localUrl}`);
+				return;
+			}
+		}
+		fail('Clopen has not updated yet.', 1, 'It may still be waiting for chats to finish. Check Settings → Updates, or the terminal Clopen runs in.');
+	}
+
 	startSpinner(`Installing v${latest}...`);
-	const proc = Bun.spawn(['bun', 'add', '-g', '@myrialabs/clopen@latest'], { stdout: 'pipe', stderr: 'pipe', env: updateEnv() });
+	const proc = Bun.spawn(['bun', 'add', '-g', `@myrialabs/clopen@${latest}`], { stdout: 'pipe', stderr: 'pipe', env: updateEnv() });
 	const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
 	const exitCode = await proc.exited;
 	stopSpinner();

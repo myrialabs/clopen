@@ -130,7 +130,9 @@
 									{#each changes as change, index (index)}
 										<li class="flex items-start gap-2 text-sm leading-snug {group.kind === 'other' ? 'text-slate-500 dark:text-slate-400' : 'text-slate-700 dark:text-slate-300'}">
 											<span class="w-1 h-1 mt-2 rounded-full bg-current opacity-50 shrink-0"></span>
-											<span class="flex-1 min-w-0">
+											<!-- Text and PR number share a baseline: with different font
+											     sizes, aligning their tops put the number a few pixels high. -->
+											<span class="flex-1 min-w-0 self-baseline">
 												{#if change.breaking}
 													<span class="mr-1 px-1 py-px rounded text-2xs font-semibold bg-red-500/10 text-red-600 dark:text-red-400 align-middle">Breaking</span>
 												{/if}
@@ -144,7 +146,7 @@
 													href={change.pullUrl}
 													target="_blank"
 													rel="noopener noreferrer"
-													class="shrink-0 font-mono text-xs text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+													class="shrink-0 self-baseline font-mono text-xs text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
 												>
 													#{change.pullNumber}
 												</a>

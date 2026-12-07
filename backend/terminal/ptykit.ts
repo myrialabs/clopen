@@ -17,6 +17,7 @@ import { projectQueries } from '$backend/database/queries';
 import { isScopeOfProject, makeScopeKey, scopeProjectId } from '$shared/utils/workspace-scope';
 import { writeScopeConfig } from '$backend/git/identity';
 import { FILTERED_NAMES } from '$backend/utils/env';
+import { pidsWithChildren } from '$shared/utils/process-tree';
 
 /** Singleton session engine — replaces pty-session-manager + stream-manager. */
 export const ptyKitManager = new PtyKitManager({
@@ -106,11 +107,28 @@ export function cleanupProjectSessions(projectId: string): number {
 
 /** Shells still running anywhere — what a server restart would end. */
 export function countLiveSessions(): number {
-	let count = 0;
+	return liveSessions().length;
+}
+
+/**
+ * Shells running a command right now (a dev server, `ping`, a build) — what a
+ * restart would actually interrupt. A shell waiting at its prompt loses
+ * nothing that matters: its tab comes back with a fresh one. Where that
+ * cannot be told (Windows), every live shell counts.
+ */
+export function countBusySessions(): number {
+	const live = liveSessions();
+	if (live.length === 0) return 0;
+	const busy = pidsWithChildren(live.map((session) => session.pid));
+	return busy ? live.filter((session) => busy.has(session.pid)).length : live.length;
+}
+
+function liveSessions() {
+	const sessions = [];
 	for (const namespace of knownNamespaces) {
-		count += ptyKitManager.list(namespace).filter((session) => session.status === 'active').length;
+		sessions.push(...ptyKitManager.list(namespace).filter((session) => session.status === 'active'));
 	}
-	return count;
+	return sessions;
 }
 
 /**

@@ -53,6 +53,7 @@ import { inlineAsFiles, labelAttachments, mentionedSkillSlugs, refusedInline, re
 import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts';
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
+import { moduleSkewMessage } from '$shared/utils/module-skew';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
 import { ENGINE_SILENCE_MS, readableProviderError } from '$shared/utils/engine-status';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
@@ -400,6 +401,40 @@ class StreamManager extends EventEmitter {
 		this.activeRateLimits.delete(this.getAccountKey(engine, accountId));
 	}
 
+	/**
+	 * Why new turns are refused right now, or null when they are not: an
+	 * update is being installed, or the server is shutting down. Every turn —
+	 * the web composer, the message queue, a chat app — starts through
+	 * startStream, so this is the one gate.
+	 */
+	private refusal: string | null = null;
+
+	/** Refuse new turns, saying `reason`, until acceptNewStreams(). */
+	refuseNewStreams(reason: string): void {
+		this.refusal = reason;
+	}
+
+	acceptNewStreams(): void {
+		this.refusal = null;
+	}
+
+	/**
+	 * Stop every running turn the way the Stop button does — the reply so far
+	 * is saved, marked interrupted — before the server goes. Bounded: each
+	 * cancel already gives its engine five seconds, and a shutdown must not
+	 * wait on a stuck one beyond `timeoutMs`.
+	 */
+	async cancelAllStreams(reason: string, timeoutMs: number): Promise<void> {
+		const active = this.getActiveStreams();
+		if (active.length === 0) return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		await Promise.race([
+			Promise.allSettled(active.map(stream => this.cancelStream(stream.streamId, reason))),
+			new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs); })
+		]);
+		if (timer) clearTimeout(timer);
+	}
+
 	constructor() {
 		super();
 		// Increase max listeners for high concurrency
@@ -449,6 +484,7 @@ class StreamManager extends EventEmitter {
 	 * Start a new background stream
 	 */
 	async startStream(request: StreamRequest): Promise<string> {
+		if (this.refusal) throw new Error(this.refusal);
 		const streamId = crypto.randomUUID();
 		const processId = crypto.randomUUID();
 
@@ -2212,6 +2248,10 @@ class StreamManager extends EventEmitter {
 	 */
 	private extractErrorDetail(error: unknown): string {
 		if (!error) return 'Unknown error';
+		// An engine adapter that fails to load because an update landed under
+		// this server: say so instead of Bun's "Cannot find module" text.
+		const skew = moduleSkewMessage(error);
+		if (skew) return skew;
 		if (typeof error === 'string') return this.normalizeErrorText(error);
 		if (!(error instanceof Error)) return this.normalizeErrorText(String(error));
 

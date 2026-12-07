@@ -12,11 +12,14 @@
 	 * network sits right next to it, because the same address on the wrong
 	 * chain loses the money.
 	 *
-	 * `compact` is the strip at the foot of the What's new dialog: the same
-	 * picker and address, with the QR code behind a button so the dialog keeps
-	 * its height.
+	 * `compact` is the strip at the foot of the What's new dialog: one line
+	 * that opens onto the same picker and address, with the QR code behind a
+	 * button. Folded by default — the dialog is about the update, and a third
+	 * of it given to donations every release crowded out the button that
+	 * finishes it.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { slide } from 'svelte/transition';
 	import TunnelQRCode from '$frontend/components/tunnel/TunnelQRCode.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
@@ -30,6 +33,7 @@
 
 	let selectedId = $state(CRYPTO_SUPPORT_METHODS[0].id);
 	let qrOpen = $state(false);
+	let expanded = $state(false);
 	let copied = $state(false);
 	let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -111,37 +115,51 @@
 {/snippet}
 
 {#if compact}
-	<div class="flex flex-col gap-2">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<div class="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-slate-100">
-				<Icon name="lucide:heart" class="w-4 h-4 text-rose-500" />
-				Support Clopen
-			</div>
-			{@render coinPicker()}
-		</div>
-		<p class="text-xs text-slate-600 dark:text-slate-400">
-			Clopen is free and open source. Donations pay for the time that goes into releases like this one.
-		</p>
-		{@render addressRow()}
-		{#if qrOpen}
-			<div class="flex justify-center">
-				<TunnelQRCode value={selected.address} size={132} />
+	<div class="flex flex-col">
+		<button
+			type="button"
+			onclick={() => (expanded = !expanded)}
+			aria-expanded={expanded}
+			class="flex items-center gap-2 w-full py-1 text-left cursor-pointer group"
+		>
+			<Icon name="lucide:heart" class="w-4 h-4 text-rose-500 shrink-0" />
+			<span class="shrink-0 text-sm font-semibold text-slate-900 dark:text-slate-100">Support Clopen</span>
+			<span class="hidden sm:block flex-1 min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">Donations pay for releases like this one</span>
+			<span class="ml-auto shrink-0 inline-flex items-center gap-1 text-xs font-semibold text-violet-600 dark:text-violet-400 group-hover:underline">
+				{expanded ? 'Hide' : 'Donate'}
+				<Icon name="lucide:chevron-down" class="w-3.5 h-3.5 transition-transform {expanded ? 'rotate-180' : ''}" />
+			</span>
+		</button>
+		{#if expanded}
+			<div transition:slide={{ duration: 200 }} class="flex flex-col gap-2 pt-2">
+				<div class="flex flex-wrap items-center justify-between gap-2">
+					<p class="text-xs text-slate-600 dark:text-slate-400">
+						Clopen is free and open source.
+					</p>
+					{@render coinPicker()}
+				</div>
+				{@render addressRow()}
+				{#if qrOpen}
+					<div class="flex justify-center">
+						<TunnelQRCode value={selected.address} size={132} />
+					</div>
+				{/if}
+				<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+					{@render networkWarning()}
+					{#each LINK_SUPPORT_METHODS as method (method.id)}
+						<a
+							href={method.url}
+							target="_blank"
+							rel="noopener noreferrer"
+							class="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+						>
+							In {method.region}? <span class="font-semibold">{method.name}</span>
+							<Icon name="lucide:external-link" class="w-3 h-3" />
+						</a>
+					{/each}
+				</div>
 			</div>
 		{/if}
-		<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-			{@render networkWarning()}
-			{#each LINK_SUPPORT_METHODS as method (method.id)}
-				<a
-					href={method.url}
-					target="_blank"
-					rel="noopener noreferrer"
-					class="inline-flex items-center gap-1 text-xs text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
-				>
-					In {method.region}? <span class="font-semibold">{method.name}</span>
-					<Icon name="lucide:external-link" class="w-3 h-3" />
-				</a>
-			{/each}
-		</div>
 	</div>
 {:else}
 	<div class="@container rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 overflow-hidden">
