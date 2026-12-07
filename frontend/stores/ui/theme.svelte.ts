@@ -11,7 +11,9 @@ export const themeStore = $state({
 		mode: 'light' as const
 	} as Theme,
 	isDark: false,
-	isSystemDark: false
+	isSystemDark: false,
+	/** False once the user picks a theme by hand; mirrors `clopen-theme-manual`. */
+	followsSystem: true
 });
 
 // Derived values as functions (cannot export derived state from modules)
@@ -111,6 +113,7 @@ export function toggleDarkMode() {
 	
 	// Mark as manual theme choice
 	localStorage.setItem('clopen-theme-manual', 'true');
+	themeStore.followsSystem = false;
 }
 
 export function initializeTheme() {
@@ -125,6 +128,7 @@ export function initializeTheme() {
 	const isManualTheme = localStorage.getItem('clopen-theme-manual') === 'true';
 	
 	let initialTheme: Theme;
+	themeStore.followsSystem = !isManualTheme;
 	
 	if (savedTheme && isManualTheme) {
 		// Use saved manual theme preference
@@ -170,10 +174,12 @@ export function initializeTheme() {
 export function setManualTheme(theme: Theme) {
 	setTheme(theme);
 	localStorage.setItem('clopen-theme-manual', 'true');
+	themeStore.followsSystem = false;
 }
 
 export function useSystemTheme() {
 	localStorage.removeItem('clopen-theme-manual');
+	themeStore.followsSystem = true;
 	const defaultTheme = themeStore.isSystemDark ? themes[1] : themes[0];
 	setTheme(defaultTheme);
 }

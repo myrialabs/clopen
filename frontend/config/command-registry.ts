@@ -1,13 +1,29 @@
 /**
- * Command Palette action registry — SSOT for the palette's "Actions" category.
- * Add a new command here and it automatically shows up in the Command Palette.
+ * Command Palette action registry — SSOT for the palette's "Actions" and
+ * "Quick Settings" categories. Add a command here and it shows up in the
+ * Command Palette; give it a `control` instead of `run` and it renders as an
+ * inline switch, segmented choice or slider the user adjusts without leaving
+ * the palette.
  */
 
 import type { IconName } from '$shared/types/ui/icons';
 import { projectState } from '$frontend/stores/core/projects.svelte';
 import { createNewChatSession, setCurrentSession } from '$frontend/stores/core/sessions.svelte';
-import { toggleNavigator, resetToDefault, showPanel } from '$frontend/stores/ui/workspace.svelte';
-import { toggleDarkMode } from '$frontend/stores/ui/theme.svelte';
+import {
+	workspaceState,
+	toggleNavigator,
+	resetToDefault,
+	showPanel,
+	getVisiblePanels,
+	splitPanel,
+	setPanelAtPath,
+	closePanel,
+	canClosePanel,
+	setActiveMobilePanel,
+	PANEL_OPTIONS,
+	type PanelId
+} from '$frontend/stores/ui/workspace.svelte';
+import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
 import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
@@ -18,8 +34,14 @@ import {
 	openDbClientDialog,
 	openSshClientDialog,
 	openPortsDialog,
-	openContainersDialog
+	openContainersDialog,
+	openMemoryDialog,
+	openNotesDialog,
+	openDeploymentsDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
+import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
+import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
+import { authStore } from '$frontend/stores/features/auth.svelte';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { gitHostingStore, type GitHostingIntent } from '$frontend/stores/features/git-hosting.svelte';
 import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
@@ -30,14 +52,54 @@ function askGitPanel(intent: GitHostingIntent): void {
 	gitHostingStore.request(intent);
 }
 
-export interface CommandAction {
+/** On/off switch. Enter flips it; ← turns it off, → on. */
+export interface ToggleControl {
+	type: 'toggle';
+	checked: boolean;
+	disabled?: boolean;
+	set: (on: boolean) => void;
+}
+
+/** Segmented choice. Enter cycles forward; ←/→ step through the options. */
+export interface ChoiceControl {
+	type: 'choice';
+	value: string;
+	options: { value: string; label: string; icon?: IconName }[];
+	set: (value: string) => void;
+}
+
+/** Slider. ←/→ move one step; a reset button shows when off its default. */
+export interface RangeControl {
+	type: 'range';
+	value: number;
+	min: number;
+	max: number;
+	step: number;
+	defaultValue?: number;
+	format: (value: number) => string;
+	set: (value: number) => void;
+}
+
+export type CommandControl = ToggleControl | ChoiceControl | RangeControl;
+
+interface CommandBase {
 	id: string;
+	/**
+	 * A control's label names the setting ("Theme"), never its state — the
+	 * control shows the state, and a fixed name keeps "dark mode" and "light
+	 * mode" finding the same row whichever is on.
+	 */
 	label: string;
 	description: string;
 	icon: IconName;
 	keywords?: string[];
-	run: () => void | Promise<void>;
 }
+
+export type CommandAction = CommandBase &
+	(
+		| { run: () => void | Promise<void>; control?: undefined }
+		| { control: CommandControl; run?: undefined }
+	);
 
 async function runNewChatSession() {
 	const project = projectState.currentProject;
@@ -69,109 +131,295 @@ function setFontSize(size: number): void {
 	updateSettings({ fontSize: clamped });
 }
 
-/** Actions visible right now — gated by the current project context. */
-export function getCommandActions(): CommandAction[] {
+// Below this width WorkspaceLayout swaps the dock for the one-panel mobile
+// layout, so panel commands switch the active panel instead of the split tree.
+const MOBILE_BREAKPOINT = 1024;
+
+function isMobileViewport(): boolean {
+	return typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT;
+}
+
+/** What people call each panel, beyond its title. */
+const PANEL_KEYWORDS: Record<PanelId, string[]> = {
+	chat: ['chat', 'assistant', 'ai', 'agent', 'conversation', 'prompt'],
+	files: ['files', 'explorer', 'file tree', 'folders', 'editor', 'code'],
+	git: ['git', 'source control', 'scm', 'changes', 'commit', 'branch', 'diff', 'version control'],
+	terminal: ['terminal', 'shell', 'console', 'command line', 'cli', 'bash', 'zsh', 'powershell'],
+	preview: ['preview', 'browser', 'web', 'localhost', 'website', 'page', 'devtools']
+};
+
+/**
+ * Bring a panel on screen. A panel already in the layout is restored in place;
+ * one that isn't is docked beside the last panel — the terminal below it, the
+ * rest to its right, the way people usually arrange them.
+ */
+function openPanel(panelId: PanelId): void {
+	if (isMobileViewport()) {
+		setActiveMobilePanel(panelId);
+		return;
+	}
+	const visible = getVisiblePanels(workspaceState.layout);
+	if (!visible.includes(panelId)) {
+		const anchor = visible[visible.length - 1];
+		if (anchor) splitPanel(anchor, panelId === 'terminal' ? 'horizontal' : 'vertical', panelId);
+		else setPanelAtPath([], panelId);
+	}
+	showPanel(panelId);
+}
+
+/** One command per panel, worded for what it will do from the current layout. */
+function panelActions(): CommandAction[] {
+	const mobile = isMobileViewport();
+	const inLayout = getVisiblePanels(workspaceState.layout);
 	const actions: CommandAction[] = [];
 
+	for (const panel of PANEL_OPTIONS) {
+		const keywords = [...PANEL_KEYWORDS[panel.id], 'panel', 'show', 'hide', 'open', 'close'];
+		if (mobile) {
+			if (workspaceState.activeMobilePanel === panel.id) continue;
+			actions.push({
+				id: `panel-${panel.id}`,
+				label: `Go to ${panel.title}`,
+				description: `Switch to the ${panel.title} panel`,
+				icon: panel.icon,
+				keywords,
+				run: () => openPanel(panel.id)
+			});
+			continue;
+		}
+
+		const onScreen = inLayout.includes(panel.id) && !workspaceState.panels[panel.id].minimized;
+		if (!onScreen) {
+			actions.push({
+				id: `panel-${panel.id}`,
+				label: `Show ${panel.title} Panel`,
+				description: inLayout.includes(panel.id)
+					? `Restore the ${panel.title} panel`
+					: `Add the ${panel.title} panel to this layout`,
+				icon: panel.icon,
+				keywords,
+				run: () => openPanel(panel.id)
+			});
+		} else if (canClosePanel()) {
+			// The last panel on screen can't close, so it gets no command at all.
+			actions.push({
+				id: `panel-${panel.id}`,
+				label: `Hide ${panel.title} Panel`,
+				description: `Remove the ${panel.title} panel from this layout`,
+				icon: 'lucide:eye-off',
+				keywords,
+				run: () => {
+					closePanel(panel.id);
+				}
+			});
+		}
+	}
+	return actions;
+}
+
+/**
+ * Actions visible right now — gated by the current project context.
+ *
+ * Only real preferences (what Settings → Appearance/Notifications holds) get a
+ * `control` and land in Quick Settings. Workspace and viewer state — panels,
+ * the sidebar, how diffs are laid out — stay plain actions worded for what
+ * they will do ("Hide Terminal Panel"), with keywords covering both states so
+ * either word finds them.
+ */
+export function getCommandActions(): CommandAction[] {
+	const actions: CommandAction[] = [];
+	const project = projectState.currentProject;
+	const mobile = isMobileViewport();
+
+	// ── Workspace ───────────────────────────────────────────────────────────
 	actions.push({
 		id: 'new-project',
 		label: 'New Project',
 		description: 'Add a project from a folder on disk',
 		icon: 'lucide:folder-plus',
-		keywords: ['add', 'create', 'open', 'folder'],
+		keywords: ['add', 'create', 'open', 'folder', 'import', 'workspace', 'repository', 'clone'],
 		run: openNewProjectDialog
 	});
 
-	if (projectState.currentProject) {
+	if (project) {
 		actions.push({
 			id: 'new-chat-session',
 			label: 'New Chat Session',
-			description: `Start a fresh session in ${projectState.currentProject.name}`,
+			description: `Start a fresh session in ${project.name}`,
 			icon: 'lucide:message-square-plus',
-			keywords: ['chat', 'session', 'new'],
+			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: runNewChatSession
 		});
+
+		const changes = aiChangesState.net;
+		if (changes.filesChanged > 0) {
+			const files = changes.filesChanged === 1 ? '1 file' : `${changes.filesChanged} files`;
+			actions.push({
+				id: 'review-chat-changes',
+				label: 'Review Changes from This Chat',
+				description: `${files} · +${changes.insertions} −${changes.deletions}`,
+				icon: 'lucide:file-diff',
+				keywords: ['changes', 'diff', 'review', 'edits', 'modified', 'ai changes', 'what changed', 'undo', 'revert'],
+				run: () => openAiChanges()
+			});
+		}
+
+		actions.push(...panelActions());
 	}
 
-	actions.push({
-		id: 'toggle-sidebar',
-		label: 'Toggle Sidebar',
-		description: 'Collapse or expand the project navigator',
-		icon: 'lucide:panel-left-close',
-		keywords: ['navigator', 'collapse', 'expand', 'sidebar'],
-		run: toggleNavigator
-	});
-
-	actions.push({
-		id: 'toggle-dark-mode',
-		label: 'Toggle Dark Mode',
-		description: 'Switch between light and dark themes',
-		icon: 'lucide:moon',
-		keywords: ['theme', 'dark', 'light', 'appearance', 'color'],
-		run: toggleDarkMode
-	});
-
-	// ── Preference toggles ──────────────────────────────────────────────────
-	// Each flips one AppSettings field via updateSettings (instant + persisted
-	// per-user, no engine). Labels are action-oriented (they name the target
-	// state) and keywords cover BOTH sides so either term finds the one command.
-
-	actions.push({
-		id: 'toggle-message-layout',
-		label: settings.chatAppearance === 'compact' ? 'Use Classic Message Layout' : 'Use Compact Message Layout',
-		description: 'Switch how AI chat messages are displayed',
-		icon: 'lucide:layout-list',
-		keywords: ['message', 'layout', 'chat', 'classic', 'compact', 'density', 'appearance'],
-		run: () =>
-			updateSettings({ chatAppearance: settings.chatAppearance === 'compact' ? 'classic' : 'compact' })
-	});
-
-	// ── Font size ───────────────────────────────────────────────────────────
-	actions.push({
-		id: 'increase-font-size',
-		label: 'Increase Font Size',
-		description: 'Make the interface text larger',
-		icon: 'lucide:zoom-in',
-		keywords: ['font', 'text', 'size', 'bigger', 'larger', 'zoom', 'increase'],
-		run: () => setFontSize(settings.fontSize + 1)
-	});
-
-	actions.push({
-		id: 'decrease-font-size',
-		label: 'Decrease Font Size',
-		description: 'Make the interface text smaller',
-		icon: 'lucide:zoom-out',
-		keywords: ['font', 'text', 'size', 'smaller', 'zoom', 'decrease'],
-		run: () => setFontSize(settings.fontSize - 1)
-	});
-
-	actions.push({
-		id: 'reset-font-size',
-		label: 'Reset Font Size',
-		description: `Restore the default text size (${FONT_SIZE_DEFAULT}px)`,
-		icon: 'lucide:type',
-		keywords: ['font', 'text', 'size', 'default', 'reset'],
-		run: () => setFontSize(FONT_SIZE_DEFAULT)
-	});
+	if (!mobile) {
+		const collapsed = workspaceState.navigatorCollapsed;
+		actions.push({
+			id: 'toggle-sidebar',
+			label: collapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
+			description: collapsed ? 'Show the project navigator' : 'Hide the project navigator',
+			icon: collapsed ? 'lucide:panel-left-open' : 'lucide:panel-left-close',
+			keywords: ['sidebar', 'navigator', 'projects list', 'collapse', 'expand', 'hide', 'show', 'toggle'],
+			run: toggleNavigator
+		});
+	}
 
 	// Layout presets are intentionally NOT exposed as palette commands — they live
 	// in the dedicated Layout Presets menu, and listing all of them here just
 	// clutters search. Only "Reset Layout" stays as a quick utility.
+	if (project && !mobile) {
+		actions.push({
+			id: 'reset-layout',
+			label: 'Reset Layout',
+			description: 'Restore the default panel arrangement',
+			icon: 'lucide:rotate-ccw',
+			keywords: ['layout', 'default', 'reset', 'panel', 'restore', 'arrangement', 'split'],
+			run: resetToDefault
+		});
+	}
+
+	// ── Quick settings (inline controls) ────────────────────────────────────
+	const dark = themeStore.isDark;
+	const themeValue = themeStore.followsSystem ? 'system' : dark ? 'dark' : 'light';
 	actions.push({
-		id: 'reset-layout',
-		label: 'Reset Layout',
-		description: 'Restore the default panel arrangement',
-		icon: 'lucide:rotate-ccw',
-		keywords: ['layout', 'default', 'reset', 'panel'],
-		run: resetToDefault
+		id: 'theme',
+		label: 'Theme',
+		description: themeStore.followsSystem
+			? `Following this device — ${dark ? 'dark' : 'light'} right now`
+			: dark
+				? 'Dark mode'
+				: 'Light mode',
+		icon: dark ? 'lucide:moon' : 'lucide:sun',
+		keywords: [
+			'theme', 'dark mode', 'light mode', 'night mode', 'day mode', 'system theme', 'auto',
+			'appearance', 'color scheme', 'toggle'
+		],
+		control: {
+			type: 'choice',
+			value: themeValue,
+			options: [
+				{ value: 'light', label: 'Light', icon: 'lucide:sun' },
+				{ value: 'dark', label: 'Dark', icon: 'lucide:moon' },
+				{ value: 'system', label: 'System', icon: 'lucide:monitor' }
+			],
+			set: (value) => {
+				if (value === 'system') useSystemTheme();
+				else setManualTheme(value === 'dark' ? themes[1] : themes[0]);
+			}
+		}
 	});
 
+	actions.push({
+		id: 'font-size',
+		label: 'Font Size',
+		description: settings.fontSize === FONT_SIZE_DEFAULT ? 'Default size' : `Default is ${FONT_SIZE_DEFAULT}px`,
+		icon: 'lucide:type',
+		keywords: [
+			'font', 'text size', 'bigger', 'larger', 'smaller', 'zoom in', 'zoom out', 'increase', 'decrease',
+			'reset', 'scale', 'ui size'
+		],
+		control: {
+			type: 'range',
+			value: settings.fontSize,
+			min: FONT_SIZE_MIN,
+			max: FONT_SIZE_MAX,
+			step: 1,
+			defaultValue: FONT_SIZE_DEFAULT,
+			format: (value) => `${value}px`,
+			set: setFontSize
+		}
+	});
+
+	actions.push({
+		id: 'message-layout',
+		label: 'Message Layout',
+		description: 'How AI chat messages are displayed',
+		icon: 'lucide:layout-list',
+		keywords: ['message', 'chat', 'classic', 'compact', 'density', 'appearance', 'bubble', 'style'],
+		control: {
+			type: 'choice',
+			value: settings.chatAppearance,
+			options: [
+				{ value: 'classic', label: 'Classic' },
+				{ value: 'compact', label: 'Compact' }
+			],
+			set: (value) => updateSettings({ chatAppearance: value as 'classic' | 'compact' })
+		}
+	});
+
+	const sound = settings.soundNotifications;
+	actions.push({
+		id: 'notification-sound',
+		label: 'Notification Sound',
+		description: sound ? 'Plays when a chat finishes' : 'Muted',
+		icon: sound ? 'lucide:volume-2' : 'lucide:volume-x',
+		keywords: ['sound', 'audio', 'mute', 'unmute', 'notification', 'alert', 'beep', 'silent', 'quiet'],
+		control: { type: 'toggle', checked: sound, set: (on) => updateSettings({ soundNotifications: on }) }
+	});
+
+	if (sound) {
+		actions.push({
+			id: 'notification-volume',
+			label: 'Notification Volume',
+			description: 'Loudness of the notification sound',
+			icon: 'lucide:volume-2',
+			keywords: ['volume', 'sound', 'loud', 'quiet', 'louder', 'softer', 'audio', 'notification'],
+			control: {
+				type: 'range',
+				value: Math.round((settings.notificationVolume ?? 1) * 100),
+				min: 0,
+				max: 100,
+				step: 5,
+				defaultValue: 100,
+				format: (value) => `${value}%`,
+				set: (value) => updateSettings({ notificationVolume: value / 100 })
+			}
+		});
+	}
+
+	// ── Diff view (viewer state, so plain actions) ──────────────────────────
+	const sideBySide = settings.gitDiffSideBySide;
+	actions.push({
+		id: 'toggle-diff-layout',
+		label: sideBySide ? 'Show Diffs Inline' : 'Show Diffs Side by Side',
+		description: 'Diff layout in the Git panel and chat changes',
+		icon: sideBySide ? 'lucide:rows-2' : 'lucide:columns-2',
+		keywords: ['diff', 'git', 'side by side', 'split', 'inline', 'unified', 'columns', 'layout', 'compare'],
+		run: () => updateSettings({ gitDiffSideBySide: !sideBySide })
+	});
+
+	const changesOnly = settings.diffChangesOnly;
+	actions.push({
+		id: 'toggle-diff-context',
+		label: changesOnly ? 'Show Whole Files in Diffs' : 'Show Only Changed Lines in Diffs',
+		description: changesOnly ? 'Unfold the lines no change touches' : 'Fold the lines no change touches',
+		icon: changesOnly ? 'lucide:unfold-vertical' : 'lucide:fold-vertical',
+		keywords: ['diff', 'fold', 'unfold', 'collapse', 'expand', 'unchanged', 'context', 'full file', 'whole file', 'changes only'],
+		run: () => updateSettings({ diffChangesOnly: !changesOnly })
+	});
+
+	// ── Tools (mirrors the More Tools menu) ─────────────────────────────────
 	actions.push({
 		id: 'remote-access',
 		label: 'Remote Access',
 		description: 'Share a link to reach this Clopen',
 		icon: 'lucide:radio',
-		keywords: ['share', 'device', 'link'],
+		keywords: ['share', 'device', 'link', 'qr', 'qr code', 'pair', 'phone', 'mobile', 'tablet', 'another device'],
 		run: openRemoteAccessDialog
 	});
 
@@ -180,7 +428,7 @@ export function getCommandActions(): CommandAction[] {
 		label: 'Public Tunnel',
 		description: 'Expose a local port via Cloudflare',
 		icon: 'lucide:cloud-upload',
-		keywords: ['cloudflare', 'expose', 'port'],
+		keywords: ['cloudflare', 'expose', 'port', 'public url', 'domain', 'share', 'localhost', 'ngrok', 'tunnel'],
 		run: openTunnelDialog
 	});
 
@@ -189,7 +437,7 @@ export function getCommandActions(): CommandAction[] {
 		label: 'DB Client',
 		description: 'Connect to a database',
 		icon: 'lucide:database',
-		keywords: ['sql', 'database', 'query'],
+		keywords: ['sql', 'database', 'query', 'table', 'postgres', 'postgresql', 'mysql', 'mariadb', 'sqlite', 'mongodb', 'redis', 'mssql'],
 		run: openDbClientDialog
 	});
 
@@ -198,7 +446,7 @@ export function getCommandActions(): CommandAction[] {
 		label: 'SSH Client',
 		description: 'Open a shell, browse files, forward a port',
 		icon: 'lucide:server',
-		keywords: ['ssh', 'shell', 'sftp', 'remote', 'server', 'tunnel', 'port forward'],
+		keywords: ['ssh', 'shell', 'sftp', 'remote', 'server', 'vps', 'tunnel', 'port forward', 'host'],
 		run: openSshClientDialog
 	});
 
@@ -207,7 +455,7 @@ export function getCommandActions(): CommandAction[] {
 		label: 'Ports',
 		description: 'What is listening on this machine, and how to stop it',
 		icon: 'lucide:cable',
-		keywords: ['port', 'listening', 'process', 'kill', 'netstat', 'lsof', 'in use', 'occupied'],
+		keywords: ['port', 'listening', 'process', 'kill', 'netstat', 'lsof', 'in use', 'occupied', 'address already in use'],
 		run: openPortsDialog
 	});
 
@@ -220,7 +468,35 @@ export function getCommandActions(): CommandAction[] {
 		run: openContainersDialog
 	});
 
-	if (projectState.currentProject) {
+	actions.push({
+		id: 'memory',
+		label: 'Memory',
+		description: 'What this workspace has learned',
+		icon: 'lucide:brain',
+		keywords: ['memory', 'remember', 'recall', 'knowledge', 'graph', 'learned', 'facts', 'forget'],
+		run: openMemoryDialog
+	});
+
+	actions.push({
+		id: 'notes',
+		label: 'Notes',
+		description: 'Project notes with images',
+		icon: 'lucide:sticky-note',
+		keywords: ['note', 'notes', 'memo', 'scratchpad', 'jot', 'sticky', 'todo', 'write'],
+		run: openNotesDialog
+	});
+
+	actions.push({
+		id: 'deployments',
+		label: 'Deployments',
+		description: 'Builds, logs and what is live',
+		icon: 'lucide:rocket',
+		keywords: ['deploy', 'deployment', 'build', 'release', 'ship', 'hosting', 'production', 'live', 'logs', 'vercel', 'netlify', 'railway', 'render', 'coolify'],
+		run: () => openDeploymentsDialog()
+	});
+
+	// ── Git hosting ─────────────────────────────────────────────────────────
+	if (project) {
 		const service = gitHostingStore.providerName;
 		const noun = gitHostingStore.prNoun;
 		if (gitHostingStore.context && gitHostingStore.remotes.length === 0) {
@@ -262,12 +538,13 @@ export function getCommandActions(): CommandAction[] {
 		run: () => openHostConnect()
 	});
 
+	// ── App ─────────────────────────────────────────────────────────────────
 	actions.push({
 		id: 'open-settings',
 		label: 'Open Settings',
 		description: 'Assistant, engines, appearance, and more',
 		icon: 'lucide:settings',
-		keywords: ['preferences', 'config'],
+		keywords: ['settings', 'preferences', 'config', 'configuration', 'options'],
 		run: () => openSettingsModal()
 	});
 
@@ -276,7 +553,7 @@ export function getCommandActions(): CommandAction[] {
 		label: 'Check for Updates',
 		description: 'Look for a newer version of Clopen',
 		icon: 'lucide:refresh-cw',
-		keywords: ['update', 'upgrade', 'version', 'release'],
+		keywords: ['update', 'upgrade', 'version', 'release', 'latest'],
 		run: () => {
 			openSettingsModal('system');
 			void checkForUpdate();
@@ -288,7 +565,7 @@ export function getCommandActions(): CommandAction[] {
 		label: "What's New in Clopen",
 		description: 'Release notes for the latest versions',
 		icon: 'lucide:sparkles',
-		keywords: ['release notes', 'changelog', 'changes', 'version'],
+		keywords: ['release notes', 'changelog', 'changes', 'version', 'news'],
 		run: () => openWhatsNew()
 	});
 
@@ -300,6 +577,21 @@ export function getCommandActions(): CommandAction[] {
 		keywords: ['donate', 'donation', 'sponsor', 'fund', 'crypto', 'bitcoin', 'ethereum', 'usdt', 'solana', 'saweria'],
 		run: () => openSettingsModal('support')
 	});
+
+	// Without sign-in there is no session to end — logging out would just log
+	// straight back in.
+	if (!authStore.isNoAuth && authStore.isAuthenticated) {
+		actions.push({
+			id: 'sign-out',
+			label: 'Sign Out',
+			description: authStore.currentUser?.name
+				? `Sign ${authStore.currentUser.name} out of this device`
+				: 'Sign out of this device',
+			icon: 'lucide:log-out',
+			keywords: ['sign out', 'log out', 'logout', 'signout', 'exit', 'lock', 'account'],
+			run: () => authStore.logout()
+		});
+	}
 
 	return actions;
 }

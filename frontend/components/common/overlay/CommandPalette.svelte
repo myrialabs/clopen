@@ -12,9 +12,9 @@
 	import { projectState, setCurrentProject } from '$frontend/stores/core/projects.svelte';
 	import { setCurrentSession } from '$frontend/stores/core/sessions.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
-	import { getCommandActions } from '$frontend/config/command-registry';
+	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
 	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
-	import { bestFuzzyScore } from '$shared/utils/fuzzy';
+	import { searchScore } from '$shared/utils/fuzzy';
 	import { usageBoost, recordCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
@@ -25,7 +25,7 @@
 	/** ChatSession plus a highlighted match snippet — set only for content matches. */
 	type SessionSearchResult = ChatSession & { matchSnippet?: string };
 
-	type ResultKind = 'project' | 'action' | 'setting' | 'session' | 'file';
+	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'session' | 'file';
 
 	/** A file name match within the current project (from `files:search-files`). */
 	interface FileHit {
@@ -50,6 +50,8 @@
 		/** Raw FTS snippet with sentinel markers around the matched text. */
 		snippet?: string;
 		icon: IconName;
+		/** Inline switch/choice/slider — set on Quick Settings rows instead of `run`. */
+		control?: CommandControl;
 		run: () => void | Promise<void>;
 	}
 
@@ -159,6 +161,14 @@
 		if (commandPaletteState.isOpen) triggerFileSearch(effectiveQuery);
 	});
 
+	// Verbs people type in front of what they want ("open terminal", "turn off
+	// sound"). They count when an item mentions them, but an item that doesn't
+	// still matches on the rest of the query.
+	const OPTIONAL_WORDS: ReadonlySet<string> = new Set([
+		'open', 'show', 'go', 'goto', 'to', 'the', 'a', 'an', 'my', 'launch', 'start', 'run', 'view',
+		'switch', 'toggle', 'turn', 'use', 'set', 'change', 'enable', 'disable', 'on', 'off'
+	]);
+
 	// Empty-state cap for actions — with layout presets and theme commands the
 	// registry is long, so when nothing is typed we surface the most-used few
 	// (usage-ranked) instead of dumping the whole list.
@@ -174,13 +184,20 @@
 			return base.slice(0, 6);
 		}
 		return projectState.projects
-			.map((p) => ({ p, match: bestFuzzyScore(q, [p.name, p.path]) }))
+			.map((p) => ({ p, match: searchScore(q, [p.name, p.path], OPTIONAL_WORDS) }))
 			.filter((x) => x.match > 0)
 			.map((x) => ({ p: x.p, score: x.match + usageBoost(`project-${x.p.id}`) }))
 			.sort((a, b) => b.score - a.score)
 			.slice(0, 6)
 			.map((x) => x.p);
 	});
+
+	/** A choice's option labels are searchable too — "compact" finds Message Layout. */
+	function actionTexts(a: ReturnType<typeof getCommandActions>[number]): string[] {
+		const texts = [a.label, a.description, ...(a.keywords ?? [])];
+		if (a.control?.type === 'choice') texts.push(...a.control.options.map((o) => o.label));
+		return texts;
+	}
 
 	const matchedActions = $derived.by(() => {
 		if (fileOnly) return [];
@@ -192,7 +209,7 @@
 				.slice(0, EMPTY_ACTION_LIMIT);
 		}
 		return all
-			.map((a) => ({ a, match: bestFuzzyScore(q, [a.label, a.description, ...(a.keywords ?? [])]) }))
+			.map((a) => ({ a, match: searchScore(q, actionTexts(a), OPTIONAL_WORDS) }))
 			.filter((x) => x.match > 0)
 			.map((x) => ({ a: x.a, score: x.match + usageBoost(`action-${x.a.id}`) }))
 			.sort((x, y) => y.score - x.score)
@@ -203,10 +220,16 @@
 		if (fileOnly) return [];
 		const q = effectiveQuery;
 		if (!q) return [];
+		// "settings" is a candidate on every section so "notification settings"
+		// lands on Notifications rather than failing on the second word.
 		return settingsSections
-			.map((s) => ({ s, match: bestFuzzyScore(q, [s.label, s.description]) }))
+			.map((s) => ({
+				s,
+				match: searchScore(q, [s.label, s.description, 'settings', ...(s.keywords ?? [])], OPTIONAL_WORDS)
+			}))
 			.filter((x) => x.match > 0)
-			.sort((x, y) => y.match - x.match)
+			.map((x) => ({ s: x.s, score: x.match + usageBoost(`setting-${x.s.id}`) }))
+			.sort((x, y) => y.score - x.score)
 			.map((x) => x.s);
 	});
 
@@ -244,15 +267,20 @@
 			});
 		}
 
-		for (const a of matchedActions) {
-			list.push({
-				kind: 'action',
-				id: `action-${a.id}`,
-				label: a.label,
-				description: a.description,
-				icon: a.icon,
-				run: a.run
-			});
+		// Quick Settings follow Actions in the list, so build both from one pass.
+		for (const kind of ['action', 'control'] as const) {
+			for (const a of matchedActions) {
+				if ((a.control ? 'control' : 'action') !== kind) continue;
+				list.push({
+					kind,
+					id: `action-${a.id}`,
+					label: a.label,
+					description: a.description,
+					icon: a.icon,
+					control: a.control,
+					run: a.run ?? (() => {})
+				});
+			}
 		}
 
 		for (const s of matchedSettings) {
@@ -307,6 +335,7 @@
 		const all = [
 			{ label: 'Projects', items: indexedItems.filter((i) => i.kind === 'project') },
 			{ label: 'Actions', items: indexedItems.filter((i) => i.kind === 'action') },
+			{ label: 'Quick Settings', items: indexedItems.filter((i) => i.kind === 'control') },
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
 			{ label: 'Files', items: indexedItems.filter((i) => i.kind === 'file') },
 			{ label: 'Sessions', items: indexedItems.filter((i) => i.kind === 'session') }
@@ -355,7 +384,51 @@
 		selectedIndex = index;
 	}
 
+	/**
+	 * Change a Quick Settings control. The palette stays open — settings are
+	 * adjusted in passes (a bit bigger, a bit more) and closing after each
+	 * one would mean reopening and retyping for the next.
+	 */
+	function adjustControl(item: PaletteItem, direction: 'next' | 'prev' | 'enter') {
+		const control = item.control;
+		if (!control) return;
+		recordCommandUsage(item.id);
+		if (control.type === 'toggle') {
+			if (control.disabled) return;
+			const on = direction === 'enter' ? !control.checked : direction === 'next';
+			if (on !== control.checked) control.set(on);
+		} else if (control.type === 'choice') {
+			const index = control.options.findIndex((o) => o.value === control.value);
+			const count = control.options.length;
+			// Enter wraps around so it can cycle; arrows stop at the ends like a slider.
+			const nextIndex =
+				direction === 'enter'
+					? (index + 1) % count
+					: Math.min(count - 1, Math.max(0, index + (direction === 'next' ? 1 : -1)));
+			if (nextIndex !== index) control.set(control.options[nextIndex].value);
+		} else if (direction !== 'enter') {
+			const delta = direction === 'next' ? control.step : -control.step;
+			const value = Math.min(control.max, Math.max(control.min, control.value + delta));
+			if (value !== control.value) control.set(value);
+		}
+	}
+
+	function setRange(item: PaletteItem, value: number) {
+		if (item.control?.type !== 'range') return;
+		recordCommandUsage(item.id);
+		item.control.set(value);
+	}
+
+	/** Pointer edits move focus off the query; hand it back so typing still searches. */
+	function refocusQuery() {
+		inputEl?.focus();
+	}
+
 	async function activate(item: PaletteItem) {
+		if (item.control) {
+			adjustControl(item, 'enter');
+			return;
+		}
 		// Track usage so frequent/recent entries rank higher next time.
 		recordCommandUsage(item.id);
 		await item.run();
@@ -463,6 +536,18 @@
 			return;
 		}
 
+		// ←/→ adjust the highlighted control. Only on control rows, so the
+		// arrows keep moving the caret in the query everywhere else.
+		if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+			const item = items[selectedIndex];
+			if (item?.control) {
+				event.preventDefault();
+				event.stopPropagation();
+				adjustControl(item, event.key === 'ArrowRight' ? 'next' : 'prev');
+			}
+			return;
+		}
+
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			event.stopPropagation();
@@ -478,12 +563,57 @@
 		}
 	}
 
+	const selectedControl = $derived(items[selectedIndex]?.control);
+
+	function rowClass(index: number): string {
+		return `flex items-center gap-3 w-[calc(100%-1rem)] mx-2 px-2.5 py-2 rounded-lg text-left ${
+			index === selectedIndex ? 'bg-violet-500/10 text-slate-900 dark:text-slate-100' : 'text-slate-700 dark:text-slate-300'
+		}`;
+	}
+
+	function rangePercent(control: { value: number; min: number; max: number }): number {
+		return ((control.value - control.min) / (control.max - control.min)) * 100;
+	}
+
 	function handleBackdropClick(event: MouseEvent) {
 		if (event.target === event.currentTarget) closeCommandPalette();
 	}
 </script>
 
 <svelte:window onkeydowncapture={handleGlobalKeydown} />
+
+{#snippet rowBody(item: PaletteItem & { index: number })}
+	<Icon
+		name={item.icon}
+		class="w-4 h-4 shrink-0 {item.index === selectedIndex
+			? 'text-violet-600 dark:text-violet-400'
+			: 'text-slate-400 dark:text-slate-500'}"
+	/>
+	<div class="flex-1 min-w-0">
+		<span class="block text-sm font-medium truncate">{item.label}</span>
+		{#if item.snippet}
+			<p class="text-xs text-slate-400 dark:text-slate-500 truncate">
+				{#each parseSnippet(item.snippet) as part}
+					{#if part.hl}<mark class="bg-transparent text-violet-600 dark:text-violet-400 font-semibold">{part.text}</mark>{:else}{part.text}{/if}
+				{/each}
+			</p>
+		{:else if item.description}
+			<span class="block text-xs text-slate-400 dark:text-slate-500 truncate">{item.description}</span>
+		{/if}
+		{#if item.meta && item.meta.length > 0}
+			<div class="flex items-center gap-1.5 text-3xs font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
+				{#each item.meta as m, i (m.icon + m.text)}
+					{#if i > 0}<span class="opacity-40">·</span>{/if}
+					<span class="flex items-center gap-1 truncate">
+						<Icon name={m.icon} class="w-2.5 h-2.5 shrink-0" />
+						<span class="truncate">{m.text}</span>
+					</span>
+				{/each}
+			</div>
+		{/if}
+	</div>
+{/snippet}
+
 
 {#if commandPaletteState.isOpen}
 	<!-- Above Dialog's z-10000: the palette is reachable from anywhere, including
@@ -532,47 +662,127 @@
 							{group.label}
 						</div>
 						{#each group.items as item (item.id)}
-							<button
-								type="button"
-								data-index={item.index}
-								class="flex items-center gap-3 w-[calc(100%-1rem)] mx-2 px-2.5 py-2 rounded-lg text-left bg-transparent border-none cursor-pointer
-									{item.index === selectedIndex
-									? 'bg-violet-500/10 text-slate-900 dark:text-slate-100'
-									: 'text-slate-700 dark:text-slate-300'}"
-								onmouseenter={() => handleItemMouseEnter(item.index)}
-								onmousemove={(event) => handleItemMouseMove(item.index, event)}
-								onclick={() => activate(item)}
-							>
-								<Icon
-									name={item.icon}
-									class="w-4 h-4 shrink-0 {item.index === selectedIndex
-										? 'text-violet-600 dark:text-violet-400'
-										: 'text-slate-400 dark:text-slate-500'}"
-								/>
-								<div class="flex-1 min-w-0">
-									<span class="block text-sm font-medium truncate">{item.label}</span>
-									{#if item.snippet}
-										<p class="text-xs text-slate-400 dark:text-slate-500 truncate">
-											{#each parseSnippet(item.snippet) as part}
-												{#if part.hl}<mark class="bg-transparent text-violet-600 dark:text-violet-400 font-semibold">{part.text}</mark>{:else}{part.text}{/if}
+							{@const control = item.control}
+							{#if control?.type === 'toggle'}
+								<!-- The whole row is the switch's label, so clicking anywhere on it flips. -->
+								<label
+									data-index={item.index}
+									class="{rowClass(item.index)} {control.disabled ? 'cursor-default' : 'cursor-pointer'}"
+									onmouseenter={() => handleItemMouseEnter(item.index)}
+									onmousemove={(event) => handleItemMouseMove(item.index, event)}
+								>
+									{@render rowBody(item)}
+									<input
+										type="checkbox"
+										role="switch"
+										class="sr-only"
+										checked={control.checked}
+										disabled={control.disabled}
+										onchange={() => {
+											adjustControl(item, 'enter');
+											refocusQuery();
+										}}
+									/>
+									<span
+										class="relative w-8 h-4.5 shrink-0 rounded-full transition-colors duration-150
+											{control.checked ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}
+											{control.disabled ? 'opacity-50' : ''}"
+									>
+										<span
+											class="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform duration-150
+												{control.checked ? 'translate-x-3.5' : ''}"
+										></span>
+									</span>
+								</label>
+							{:else if control}
+								<div
+									data-index={item.index}
+									role="group"
+									aria-label={item.label}
+									class={rowClass(item.index)}
+									onmouseenter={() => handleItemMouseEnter(item.index)}
+									onmousemove={(event) => handleItemMouseMove(item.index, event)}
+								>
+									{@render rowBody(item)}
+									{#if control.type === 'choice'}
+										<div class="flex items-center gap-0.5 p-0.5 rounded-md bg-slate-100 dark:bg-slate-800 shrink-0">
+											{#each control.options as option (option.value)}
+												<!-- mousedown is cancelled so focus stays in the query input. -->
+												<button
+													type="button"
+													class="flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border-none cursor-pointer transition-colors duration-150
+														{option.value === control.value
+														? 'bg-white dark:bg-slate-700 text-violet-600 dark:text-violet-300 shadow-sm'
+														: 'bg-transparent text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'}"
+													aria-pressed={option.value === control.value}
+													onmousedown={(event) => event.preventDefault()}
+													onclick={() => {
+														recordCommandUsage(item.id);
+														control.set(option.value);
+													}}
+												>
+													{#if option.icon}<Icon name={option.icon} class="w-3.5 h-3.5" />{/if}
+													{option.label}
+												</button>
 											{/each}
-										</p>
-									{:else if item.description}
-										<span class="block text-xs text-slate-400 dark:text-slate-500 truncate">{item.description}</span>
-									{/if}
-									{#if item.meta && item.meta.length > 0}
-										<div class="flex items-center gap-1.5 text-3xs font-medium text-slate-500 dark:text-slate-400 truncate mt-0.5">
-											{#each item.meta as m, i (m.icon + m.text)}
-												{#if i > 0}<span class="opacity-40">·</span>{/if}
-												<span class="flex items-center gap-1 truncate">
-													<Icon name={m.icon} class="w-2.5 h-2.5 shrink-0" />
-													<span class="truncate">{m.text}</span>
-												</span>
-											{/each}
+										</div>
+									{:else}
+										<div class="flex items-center gap-2 shrink-0">
+											<div class="relative w-28 h-1.5">
+												<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
+												<div
+													class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
+													style="width: {rangePercent(control)}%"
+												></div>
+												<input
+													type="range"
+													aria-label={item.label}
+													min={control.min}
+													max={control.max}
+													step={control.step}
+													value={control.value}
+													oninput={(event) => setRange(item, Number(event.currentTarget.value))}
+													onchange={refocusQuery}
+													class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+												/>
+												<div
+													class="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
+													style="left: calc({rangePercent(control)}% - {(rangePercent(control) / 100) * 14}px)"
+												></div>
+											</div>
+											<span class="w-10 text-right text-xs font-semibold tabular-nums text-violet-600 dark:text-violet-400">
+												{control.format(control.value)}
+											</span>
+											<!-- Fixed slot so the slider doesn't shift when the reset button appears. -->
+											<span class="w-5 h-5 flex items-center justify-center">
+												{#if control.defaultValue !== undefined && control.value !== control.defaultValue}
+													<button
+														type="button"
+														class="flex items-center justify-center w-5 h-5 rounded bg-transparent border-none cursor-pointer text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
+														title="Reset to {control.format(control.defaultValue)}"
+														aria-label="Reset {item.label}"
+														onmousedown={(event) => event.preventDefault()}
+														onclick={() => setRange(item, control.defaultValue ?? control.value)}
+													>
+														<Icon name="lucide:rotate-ccw" class="w-3.5 h-3.5" />
+													</button>
+												{/if}
+											</span>
 										</div>
 									{/if}
 								</div>
-							</button>
+							{:else}
+								<button
+									type="button"
+									data-index={item.index}
+									class="{rowClass(item.index)} bg-transparent border-none cursor-pointer"
+									onmouseenter={() => handleItemMouseEnter(item.index)}
+									onmousemove={(event) => handleItemMouseMove(item.index, event)}
+									onclick={() => activate(item)}
+								>
+									{@render rowBody(item)}
+								</button>
+							{/if}
 						{/each}
 					{/each}
 				{/if}
@@ -581,7 +791,14 @@
 			<!-- Footer Hints -->
 			<div class="flex items-center gap-3 px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-3xs text-slate-400 dark:text-slate-500 shrink-0">
 				<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↑↓</kbd> Navigate</span>
-				<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↵</kbd> Select</span>
+				{#if selectedControl}
+					{#if selectedControl.type !== 'range'}
+						<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↵</kbd> {selectedControl.type === 'toggle' ? 'Toggle' : 'Next'}</span>
+					{/if}
+					<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">←→</kbd> Adjust</span>
+				{:else}
+					<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↵</kbd> Select</span>
+				{/if}
 				<span class="ml-auto flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">{modifierLabel}K</kbd> Toggle</span>
 			</div>
 		</div>
