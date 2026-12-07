@@ -11,6 +11,8 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { logicallyContains } from '$frontend/utils/portal';
 	import AccountQuotaCard from '$frontend/components/usage/AccountQuotaCard.svelte';
 	import { chatModelState } from '$frontend/stores/ui/chat-model.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
@@ -95,7 +97,7 @@
 		now = Date.now();
 		const tick = setInterval(() => { now = Date.now(); }, 30_000);
 		const handleClickOutside = (e: MouseEvent) => {
-			if (containerRef && !containerRef.contains(e.target as Node)) showPopover = false;
+			if (containerRef && !logicallyContains(containerRef, e.target as Node)) showPopover = false;
 		};
 		document.addEventListener('click', handleClickOutside, true);
 		return () => {
@@ -133,8 +135,7 @@
 		</button>
 
 		{#if showPopover}
-			<div class="fixed inset-0 z-40" onclick={() => showPopover = false}></div>
-			<div class="absolute top-full right-0 mt-2 z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg w-76 max-w-[calc(100vw-1.5rem)] max-h-[75vh] overflow-y-auto divide-y divide-slate-200 dark:divide-slate-700">
+			<MenuSurface width="w-76" class="divide-y divide-slate-200 dark:divide-slate-700" label="Usage limits" sheetOnTouch onClose={() => (showPopover = false)}>
 				<section class="p-3.5 space-y-3">
 					<div class="flex items-center gap-2">
 						<Icon name="lucide:battery-medium" class="w-4 h-4 text-violet-500" />
@@ -173,7 +174,7 @@
 						All accounts and spend
 					</button>
 				</div>
-			</div>
+			</MenuSurface>
 		{/if}
 	</div>
 {/if}

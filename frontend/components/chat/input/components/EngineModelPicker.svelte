@@ -33,6 +33,7 @@
 	import { formatProvider, formatTokens } from '$frontend/utils/format';
 	import { CLIENT_ID } from '$frontend/utils/client-id';
 	import { anchoredPopover } from '$frontend/utils/anchored-popover';
+	import { portal } from '$frontend/utils/portal';
 
 	// ════════════════════════════════════════════
 	// Collaborative sync
@@ -945,9 +946,10 @@
 
 <!-- Account dropdown (Claude Code + Copilot) -->
 {#if showAccountDropdown}
-	<div class="fixed inset-0" style="z-index: 9998;" onclick={closeAccountDropdown}></div>
+	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeAccountDropdown}></div>
 
 	<div
+		use:portal
 		use:anchoredPopover={{ anchor: accountTriggerButton, onClose: closeAccountDropdown, maxHeight: 256 }}
 		style="position: fixed; z-index: 9999;"
 		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
@@ -1003,9 +1005,10 @@
 
 <!-- OpenCode Account dropdown -->
 {#if showOCAccountDropdown && ocMatchingProvider}
-	<div class="fixed inset-0" style="z-index: 9998;" onclick={closeOCAccountDropdown}></div>
+	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeOCAccountDropdown}></div>
 
 	<div
+		use:portal
 		use:anchoredPopover={{ anchor: ocAccountTriggerButton, onClose: closeOCAccountDropdown, maxHeight: 256 }}
 		style="position: fixed; z-index: 9999;"
 		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
@@ -1048,9 +1051,10 @@
 
 <!-- Reasoning-level dropdown -->
 {#if showReasoningDropdown && currentReasoningControl}
-	<div class="fixed inset-0" style="z-index: 9998;" onclick={closeReasoningDropdown}></div>
+	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeReasoningDropdown}></div>
 
 	<div
+		use:portal
 		use:anchoredPopover={{ anchor: reasoningTriggerButton, onClose: closeReasoningDropdown, maxHeight: 256 }}
 		style="position: fixed; z-index: 9999;"
 		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-40 max-w-[calc(100vw-1rem)] flex flex-col"
@@ -1089,9 +1093,10 @@
 
 <!-- Model dropdown rendered as fixed portal to escape overflow-hidden parent -->
 {#if showDropdown}
-	<div class="fixed inset-0" style="z-index: 9998;" onclick={closeDropdown}></div>
+	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeDropdown}></div>
 
 	<div
+		use:portal
 		use:anchoredPopover={{ anchor: triggerButton, onClose: closeDropdown, maxHeight: 384 }}
 		style="position: fixed; z-index: 9999;"
 		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden w-80 max-w-[calc(100vw-1rem)] flex flex-col"

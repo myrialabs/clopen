@@ -4,6 +4,9 @@
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { clickOutside } from '$frontend/utils/click-outside';
+	import { portal } from '$frontend/utils/portal';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import {
 		workspaceState,
@@ -192,8 +195,9 @@
 
 
 		{#if showActionsMenu}
-			<div class="fixed inset-0 z-40" onclick={closeActionsMenu}></div>
+			<div use:portal class="fixed inset-0 z-40" onclick={closeActionsMenu}></div>
 			<div
+				use:portal
 				class="fixed z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden min-w-44 py-1"
 				style="top: {menuPosition.top}px; left: {menuPosition.left}px;"
 				transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
@@ -260,14 +264,6 @@
 						<Icon name="lucide:undo-2" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
 					</button>
 				{/if}
-				<button
-					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-					onclick={() => chatPanelRef?.panelActions?.newIsolatedChat()}
-					title="New Isolated Chat"
-				>
-					<Icon name="lucide:git-fork" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
-				</button>
 				<button
 					type="button"
 					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
@@ -370,7 +366,7 @@
 				{@const mcpLocked = previewPanelRef?.panelActions?.getIsMcpControlled()}
 				{@const showFrame = previewPanelRef?.panelActions?.getShowFrame() ?? true}
 				{@const zoom = previewPanelRef?.panelActions?.getZoom() ?? 'fit'}
-				<div class="relative">
+				<div class="relative" use:clickOutside={closeDeviceDropdown}>
 					<button
 						type="button"
 						class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md transition-all duration-150 text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
@@ -382,11 +378,7 @@
 
 					<!-- Dropdown menu -->
 					{#if showDeviceDropdown}
-						<div
-							class="fixed inset-0 z-40"
-							onclick={closeDeviceDropdown}
-						></div>
-						<div class="absolute top-full right-0 mt-1 z-50 max-h-[70vh] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg {isMobile ? 'min-w-60' : 'min-w-56'}">
+						<MenuSurface width="w-max {isMobile ? 'min-w-60' : 'min-w-56'}" label="Device size" sheetOnTouch onClose={closeDeviceDropdown}>
 							{#if mcpLocked}
 								<div class="px-3 py-2 text-xs text-amber-600 dark:text-amber-400 border-b border-slate-200 dark:border-slate-700">
 									Size is controlled by the agent right now.
@@ -464,7 +456,7 @@
 									{/each}
 								</div>
 							</div>
-						</div>
+						</MenuSurface>
 					{/if}
 				</div>
 

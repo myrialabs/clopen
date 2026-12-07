@@ -110,7 +110,7 @@
 				<Icon name="lucide:paperclip" class="text-slate-600 dark:text-slate-400 w-4.5 h-4.5" />
 			</button>
 			{#if attachMenuOpen}
-				<MenuSurface prefer="start" width="w-40" class="py-0.5">
+				<MenuSurface prefer="start" width="w-40" class="py-0.5" label="Attach" onClose={() => (attachMenuOpen = false)}>
 					<button type="button" class={menuRowClass} onclick={() => pick(onAttachFile)}>
 						<Icon name="lucide:file-plus" class="w-3.5 h-3.5 shrink-0" />
 						<span class="min-w-0 flex-1 truncate">Files</span>

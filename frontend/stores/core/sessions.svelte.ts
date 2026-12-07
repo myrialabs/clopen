@@ -221,7 +221,7 @@ export async function setCurrentSession(session: ChatSession | null, skipLoadMes
 export async function createSession(projectId: string, title: string, forceNew: boolean = false, worktreeId?: string | null): Promise<ChatSession | null> {
 	try {
 		// A new chat inherits the tree the user is currently working in, unless the
-		// caller names one explicitly (the "new isolated chat" shortcut).
+		// caller names one explicitly.
 		const { worktreeState } = await import('$frontend/stores/features/worktrees.svelte');
 		const targetWorktreeId = worktreeId === undefined ? worktreeState.activeId : worktreeId;
 
