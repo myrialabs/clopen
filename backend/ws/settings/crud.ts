@@ -115,6 +115,7 @@ export const crudHandler = createRouter()
 				model: t.Object({ id: t.String(), name: t.String() }),
 				account: t.Object({ id: t.Number(), name: t.String() }),
 			}),
+			transport: t.Optional(t.String()),
 			limit: t.Object({ input: t.Number(), output: t.Number() }),
 			modalities: t.Object({
 				input: t.Object({ text: t.Boolean(), image: t.Boolean(), audio: t.Boolean(), video: t.Boolean(), pdf: t.Boolean() }),

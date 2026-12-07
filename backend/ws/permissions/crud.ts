@@ -4,6 +4,7 @@
  *   - permissions:list      — stored allow/deny sets (global + optional project)
  *   - permissions:inventory — tool inventory offered as allow/deny targets
  *   - permissions:save      — upsert one (scope, project, engine) rule set
+ *   - permissions:file-access — whether an engine may open a saved attachment
  *
  * Rules are enforced at each engine's runtime auto-approve hook (real on
  * Claude/Qwen/Copilot; best-effort/unverified on OpenCode/Codex). Changes take
@@ -14,6 +15,7 @@ import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { debug } from '$shared/utils/logger';
 import { permissionService } from '$backend/permissions';
+import { resolveActiveProfileId } from '$backend/profiles';
 import type { PermissionScope } from '$backend/database/queries';
 import type { EngineType } from '$shared/types/unified';
 
@@ -50,6 +52,18 @@ export const permissionsCrudHandler = createRouter()
 	}, async () => {
 		debug.log('path', 'permissions:inventory');
 		return permissionService.inventory();
+	})
+	.http('permissions:file-access', {
+		data: t.Object({
+			engine: t.String(),
+			projectId: t.Optional(t.String()),
+			profileId: t.Optional(t.Union([t.Number(), t.Null()]))
+		}),
+		response: t.Object({ canOpenFiles: t.Boolean() })
+	}, async ({ data }) => {
+		// The profile a chat runs under, resolved as the stream resolves it.
+		const profileId = resolveActiveProfileId(data.profileId, data.projectId) ?? undefined;
+		return { canOpenFiles: permissionService.canOpenFiles(data.engine as EngineType, data.projectId, profileId) };
 	})
 	.http('permissions:save', {
 		data: t.Object({

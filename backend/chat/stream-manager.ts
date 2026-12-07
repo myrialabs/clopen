@@ -49,7 +49,7 @@ import { extractMessageText } from '../snapshot/helpers';
 import { deferEpisodicIngest, ingestTurn } from '../memory/extract';
 import { buildMemoryContext, withMemoryContext } from '../memory/context';
 import { buildEngineHandoff, resolveBranchEngine, withHandoff } from './engine-handoff';
-import { labelAttachments, mentionedSkillSlugs } from './attachments';
+import { inlineAsFiles, labelAttachments, mentionedSkillSlugs, refusedInline, rememberRefused } from './attachments';
 import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts';
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
@@ -988,31 +988,40 @@ class StreamManager extends EventEmitter {
 				debug.warn('chat', 'Resolving what the mentioned skills require failed:', error);
 			}
 
-			if ((engineSwitched || resumeLost) && chatSessionId) {
+			// Replays the branch to an engine with no session to resume from: after
+			// a switch, a lost transcript, or a retry without inline files (below).
+			const carryOverBranch = (prompt: UserMessage, previousEngine: EngineType | null): UserMessage => {
+				if (!chatSessionId) return prompt;
 				try {
 					const handoff = buildEngineHandoff(
 						chatSessionId,
 						requestEngine.type,
 						requestEngine.model.id || '',
-						// Same engine, lost transcript: not a takeover from another engine.
-						engineSwitched ? branchEngine : null,
+						previousEngine,
+						projectPath,
 						userMessageId
 					);
-					if (handoff) {
-						enginePrompt = withHandoff(enginePrompt, handoff.blocks);
-						const { turns, clearedToolResults, droppedAttachments, estimatedTokens } = handoff.stats;
-						debug.log(
-							'chat',
-							`Engine handoff ${branchEngine} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
-							(clearedToolResults ? `, ${clearedToolResults} tool result(s) cleared` : '') +
-							(droppedAttachments ? `, ${droppedAttachments} attachment(s) omitted (unsupported by target)` : '')
-						);
-					}
+					if (!handoff) return prompt;
+					const { turns, clearedToolResults, savedAttachments, droppedAttachments, estimatedTokens } = handoff.stats;
+					debug.log(
+						'chat',
+						`Engine handoff ${previousEngine ?? requestEngine.type} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
+						(clearedToolResults ? `, ${clearedToolResults} tool result(s) cleared` : '') +
+						(savedAttachments ? `, ${savedAttachments} attachment(s) handed over as files` : '') +
+						(droppedAttachments ? `, ${droppedAttachments} attachment(s) omitted (could not be saved)` : '')
+					);
+					return withHandoff(prompt, handoff.blocks);
 				} catch (error) {
 					// A failed handoff must not block the turn — the engine simply
 					// starts without carried context.
 					debug.error('chat', 'Engine handoff failed, continuing without carried context:', error);
+					return prompt;
 				}
+			};
+
+			if (engineSwitched || resumeLost) {
+				// Same engine, lost transcript: not a takeover from another engine.
+				enginePrompt = carryOverBranch(enginePrompt, engineSwitched ? branchEngine : null);
 			}
 
 			// ── Memory Graph injection ──
@@ -1135,11 +1144,11 @@ class StreamManager extends EventEmitter {
 			if (setupIssue) throw new Error(setupIssue.message);
 
 			// Stream EngineOutput events through the engine adapter
-			const streamIterable = engine.streamQuery({
+			const query = (prompt: UserMessage, resume: string | undefined, resumeAt: string | undefined) => engine.streamQuery({
 				projectPath,
-				prompt: enginePrompt,
-				resume: engineResume,
-				...(engineResumeAt && { resumeAt: engineResumeAt }),
+				prompt,
+				resume,
+				...(resumeAt && { resumeAt }),
 				providerSlug: requestEngine.provider,
 				modelId: requestEngine.model.id,
 				...(streamState.reasoningEffort && { reasoningEffort: streamState.reasoningEffort }),
@@ -1154,6 +1163,38 @@ class StreamManager extends EventEmitter {
 				// identities existed.
 				...(projectId && { gitIdentityEnv: resolveGitEnv(projectId) }),
 			});
+
+			// An engine that turns an inline file away fails the turn before it says
+			// anything, even when the shared rule expected it to take the file (a
+			// provider nobody measured). The files go again as saved files, which
+			// every engine can open — in a fresh engine session, since the refused
+			// one keeps the file in its history and would refuse every later turn
+			// too, so the branch is carried over the way a switch carries it.
+			const promptForQuery = enginePrompt;
+			const resetEngineSession = () => {
+				sdkSessionId = undefined;
+				streamState.sdkSessionId = undefined;
+				streamState.resumeTargetSessionId = null;
+			};
+			const streamIterable = (async function* (): AsyncGenerator<EngineOutput> {
+				let answered = false;
+				try {
+					for await (const output of query(promptForQuery, engineResume, engineResumeAt)) {
+						if (output.type === 'assistant' || output.type === 'reasoning' || output.type === 'result') answered = true;
+						yield output;
+					}
+				} catch (error) {
+					if (answered || streamState.abortController?.signal.aborted || !refusedInline(error)) throw error;
+					const { content, moved } = inlineAsFiles(promptForQuery.content, projectPath);
+					if (moved.length === 0) throw error;
+					rememberRefused(requestEngine.type, requestEngine.model.id || '', moved);
+					debug.warn('chat', `${requestEngine.type} refused ${moved.join(', ')} inline (${error instanceof Error ? error.message : error}); sending them as saved files`);
+					let retryPrompt: UserMessage = { ...promptForQuery, content };
+					if (engineResume) retryPrompt = carryOverBranch(retryPrompt, null);
+					resetEngineSession();
+					yield* query(retryPrompt, undefined, undefined);
+				}
+			})();
 
 			await projectContextService.runWithContextAsync(
 				{ chatSessionId, projectId, streamId: streamState.streamId },

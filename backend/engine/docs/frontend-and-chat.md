@@ -253,12 +253,14 @@ Two further invariants the builder upholds:
 - **Exclude the turn's own user message.** It is already saved and *is* the
   branch head by the time the handoff runs, so without `excludeMessageId` the
   transcript ends with a copy of the message the engine is about to answer.
-- **Attachments pass two independent gates** — `modalities.input.image` / `.pdf`
-  (what the *model* accepts) **and** an adapter table (what the adapter actually
-  forwards). They genuinely differ: Codex, Cursor, Pi and Cline have no document
-  path at all, so a PDF handed to them vanishes whatever the catalog claims.
-  Unsupported attachments degrade to the same placeholder as cleared tool
-  results.
+- **Attachments pass two independent gates** — `modalities.input` (what the
+  *model* accepts) **and** what the adapter carries (for OpenCode, the AI SDK
+  package behind the model): `shared/utils/attachment-delivery.ts::deliversInline`,
+  the same rule a new message gets. They genuinely differ: Codex, Cursor, Pi
+  and Cline have no document path at all and Qwen none for anything. What the
+  target cannot carry inline is saved under the session's folder and named
+  with its path, so the engine can still open it; only a file that cannot be
+  saved degrades to a placeholder.
 
 After the handoff turn the new engine has minted its own session id, so every
 subsequent turn resumes natively — the cost is paid once per switch.
