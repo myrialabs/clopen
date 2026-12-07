@@ -60,12 +60,12 @@ describe('data directory isolation', () => {
 
 describe('system settings writes', () => {
 	test('merge into the stored blob instead of replacing it', () => {
-		writeSystemSettings({ onboarding: 'complete', maxFileSizeMB: 123 });
+		writeSystemSettings({ onboarding: 'complete', mergeProbe: 123 });
 		writeSystemSettings({ authMode: 'required' });
 
 		const stored = readSystemSettings();
 		expect(stored.authMode).toBe('required');
-		expect(stored.maxFileSizeMB).toBe(123);
+		expect(stored.mergeProbe).toBe(123);
 		// The sibling that used to disappear.
 		expect(stored.onboarding).toBe('complete');
 	});

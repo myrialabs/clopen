@@ -78,6 +78,7 @@ import { wsRouter } from './ws';
 // HTTP upload route — bypasses the Vite WS proxy, which corrupts sustained
 // binary transfers with `write EPIPE`. See backend/http/files-upload.ts.
 import { filesUploadRoute } from './http/files-upload';
+import { chatAttachmentsRoute } from './http/chat-attachments';
 import { filesDownloadRoute } from './http/files-download';
 import { filesSharedRoute } from './http/files-shared';
 
@@ -189,6 +190,11 @@ const isDevelopment = SERVER_ENV.isDevelopment;
 const PORT = SERVER_ENV.PORT;
 const HOST = SERVER_ENV.HOST;
 
+// Bun refuses request bodies over 128 MB unless told otherwise. Uploads (files
+// and chat attachments) stream to disk and are bounded by the disk-space guard
+// (backend/files/disk-space.ts), so the body size is not capped here.
+const SERVE_OPTIONS = { maxRequestBodySize: Number.MAX_SAFE_INTEGER };
+
 // Create Elysia app
 // Socket options must be given at the app level: Elysia only passes the
 // server-wide `websocket` config to Bun.serve and silently ignores the same
@@ -296,6 +302,7 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	// HTTP file transfer — mounted before the WS plugin so /api/files/* stays
 	// on the HTTP path through the Vite dev proxy.
 	.use(filesUploadRoute)
+	.use(chatAttachmentsRoute)
 	.use(filesDownloadRoute)
 	.use(filesSharedRoute)
 
@@ -499,17 +506,17 @@ async function startServer() {
 	// IPv6 at all refuses `::`; there IPv4 is every address there is.
 	if (HOST === '0.0.0.0') {
 		try {
-			app.listen({ port: PORT, hostname: '::' }, onListening);
+			app.listen({ ...SERVE_OPTIONS, port: PORT, hostname: '::' }, onListening);
 		} catch (error) {
 			debug.warn('server', 'IPv6 is not available here; listening on IPv4 only:', error);
-			app.listen({ port: PORT, hostname: '0.0.0.0' }, onListening);
+			app.listen({ ...SERVE_OPTIONS, port: PORT, hostname: '0.0.0.0' }, onListening);
 		}
 	} else {
 		// `localhost` resolves to [::1] alone on macOS and on many Linux
 		// servers, where a proxy, a health check or a tunnel pointed at
 		// 127.0.0.1 — the usual way to write it — then finds nothing. Browsers
 		// opening http://localhost fall back to 127.0.0.1 at once.
-		app.listen({ port: PORT, hostname: HOST === 'localhost' ? '127.0.0.1' : HOST }, onListening);
+		app.listen({ ...SERVE_OPTIONS, port: PORT, hostname: HOST === 'localhost' ? '127.0.0.1' : HOST }, onListening);
 	}
 }
 

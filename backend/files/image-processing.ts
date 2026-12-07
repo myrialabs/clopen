@@ -17,7 +17,6 @@ import sharp from 'sharp';
 import type { Sharp } from 'sharp';
 
 import type { ImageEditRecipe, ImageEditRegion, ImageEditStroke } from '$shared/types/filesystem';
-import { validateFileSize } from './file-size-limit';
 
 export interface ProcessedImage {
 	data: Buffer;
@@ -208,7 +207,6 @@ export async function processImageEdit(
 	const compress = recipe.output.compress ?? false;
 	if (!compress && !hasEdits(recipe) && srcMeta.format === recipe.output.format) {
 		const data = Buffer.from(await Bun.file(sourcePath).arrayBuffer());
-		validateFileSize(data.length);
 		return {
 			data,
 			format: srcMeta.format ?? recipe.output.format,
@@ -347,9 +345,6 @@ export async function processImageEdit(
 	}
 
 	const { data, info } = await encodeToBuffer(pipeline, recipe.output, fast);
-
-	// Guard against producing an output larger than the configured file-size limit.
-	validateFileSize(data.length);
 
 	return {
 		data,

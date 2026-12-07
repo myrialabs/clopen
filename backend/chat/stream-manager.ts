@@ -1185,7 +1185,7 @@ class StreamManager extends EventEmitter {
 					}
 				} catch (error) {
 					if (answered || streamState.abortController?.signal.aborted || !refusedInline(error)) throw error;
-					const { content, moved } = inlineAsFiles(promptForQuery.content, projectPath);
+					const { content, moved } = inlineAsFiles(promptForQuery.content, projectPath, chatSessionId);
 					if (moved.length === 0) throw error;
 					rememberRefused(requestEngine.type, requestEngine.model.id || '', moved);
 					debug.warn('chat', `${requestEngine.type} refused ${moved.join(', ')} inline (${error instanceof Error ? error.message : error}); sending them as saved files`);

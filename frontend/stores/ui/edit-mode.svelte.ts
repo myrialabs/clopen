@@ -10,14 +10,21 @@
  */
 
 import ws from '$frontend/utils/ws';
+import type { ContextSource } from '$shared/types/mentions';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { appState } from '$frontend/stores/core/app.svelte';
 
+/** A file of the message being edited: by its stored id, or its bytes. */
 export interface EditAttachment {
 	type: string;
-	data: string; // base64
 	mediaType: string;
 	fileName: string;
+	size?: number;
+	blob?: string;
+	/** base64 */
+	data?: string;
+	/** What a snapshot is. */
+	context?: ContextSource;
 }
 
 interface EditModeState {

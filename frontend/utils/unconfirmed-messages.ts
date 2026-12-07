@@ -14,7 +14,8 @@ import type { FrontendMessage, OptimisticUserMessage } from '$frontend/stores/co
 /** A message's content as the composer takes it back. */
 export interface ComposerContent {
 	text: string;
-	attachments: { fileName: string; mediaType: string; data: string }[];
+	/** By the stored id when uploaded, else by their bytes (base64 `data`). */
+	attachments: { fileName: string; mediaType: string; data?: string; blob?: string; size?: number }[];
 }
 
 /**
@@ -66,9 +67,17 @@ export function bubbleToComposer(bubble: OptimisticUserMessage): ComposerContent
 	const attachments: ComposerContent['attachments'] = [];
 	for (const block of bubble.content as unknown[]) {
 		if (!block || typeof block !== 'object') continue;
-		const item = block as { type?: unknown; text?: unknown; data?: unknown; mediaType?: unknown; title?: unknown };
+		const item = block as { type?: unknown; text?: unknown; data?: unknown; mediaType?: unknown; title?: unknown; blob?: unknown; size?: unknown };
 		if (item.type === 'text' && typeof item.text === 'string') {
 			if (item.text) text.push(item.text);
+		} else if (item.type === 'file' && typeof item.blob === 'string') {
+			// Uploaded before it was sent: the server still has it.
+			attachments.push({
+				fileName: typeof item.title === 'string' && item.title ? item.title : `attachment-${attachments.length + 1}`,
+				mediaType: typeof item.mediaType === 'string' && item.mediaType ? item.mediaType : 'application/octet-stream',
+				blob: item.blob,
+				...(typeof item.size === 'number' && { size: item.size })
+			});
 		} else if ((item.type === 'image' || item.type === 'document') && typeof item.data === 'string' && item.data) {
 			const mediaType =
 				typeof item.mediaType === 'string' && item.mediaType

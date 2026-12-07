@@ -92,6 +92,7 @@ import * as migration090 from './090_create_storage_tables';
 import * as migration091 from './091_add_password_and_passkeys';
 import * as migration092 from './092_create_usage_tables';
 import * as migration093 from './093_git_hosting_tables';
+import * as migration094 from './094_create_attachment_refs';
 
 // Export all migrations in order
 export const migrations = [
@@ -654,6 +655,12 @@ export const migrations = [
 		description: migration093.description,
 		up: migration093.up,
 		down: migration093.down
+	},
+	{
+		id: '094',
+		description: migration094.description,
+		up: migration094.up,
+		down: migration094.down
 	}
 ];
 

@@ -1,5 +1,6 @@
 import { getContext, onDestroy, setContext } from 'svelte';
 import { isFileDrag } from '$frontend/utils/file-drop';
+import { takeTransfer } from '$frontend/utils/picked-files';
 
 /**
  * The whole chat panel takes dropped files, not just the message box.
@@ -20,7 +21,8 @@ import { isFileDrag } from '$frontend/utils/file-drop';
 
 const KEY = Symbol('chat-drop-zone');
 
-type DropHandler = (files: File[]) => void;
+/** What was dropped — files and folders, taken while the drop was handled (see picked-files.ts). */
+type DropHandler = (taken: ReturnType<typeof takeTransfer>) => void;
 
 interface DropTarget {
 	handler: DropHandler;
@@ -105,9 +107,10 @@ export function provideChatDropZone() {
 			return;
 		}
 		event.preventDefault();
-		const files = Array.from(event.dataTransfer?.files ?? []);
+		// A folder can only be read through its entry, and only now.
+		const taken = takeTransfer(event.dataTransfer);
 		end();
-		if (files.length > 0) handler(files);
+		if (taken.length > 0) handler(taken);
 	}
 
 	onDestroy(end);

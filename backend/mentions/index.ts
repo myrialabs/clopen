@@ -7,8 +7,8 @@
  */
 
 import type { CapturedAttachment, ContextKind, MentionCandidate, MentionRef } from '$shared/types/mentions';
-import { CONTEXT_MEDIA_TYPE } from '$shared/utils/context-document';
-import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { CONTEXT_MEDIA_TYPE, readContextHeader } from '$shared/utils/context-document';
+import { putBlob } from '$backend/chat/attachment-store';
 import { debug } from '$shared/utils/logger';
 import { bestFuzzyScore } from '$shared/utils/fuzzy';
 import { filesSource } from './sources/files';
@@ -87,25 +87,26 @@ export async function searchMentions(
 	return { items, categories };
 }
 
-/** Take the snapshot of what was picked: its documents, then its pictures. */
+/**
+ * Take the snapshot of what was picked: its documents, then its pictures.
+ *
+ * Each is kept in the attachment store right here and the browser is given
+ * its id, never its bytes — a snapshot is only bounded by the disk, however
+ * long the terminal's scrollback or the chat it copies.
+ */
 export async function captureMention(ctx: MentionContext, kind: ContextKind, ref: MentionRef): Promise<CapturedAttachment[]> {
 	const source = SOURCES.find((entry) => entry.kinds.includes(kind));
 	if (!source) throw new Error(`Nothing can be mentioned as ${kind}`);
 	const captured = await source.capture(ctx, kind, ref);
-	return [
-		...captured.documents.map((document) => ({
-			fileName: document.fileName,
-			mediaType: CONTEXT_MEDIA_TYPE,
-			data: withinLimit(document.text).toString('base64')
-		})),
-		...(captured.images ?? [])
-	];
-}
-
-/** The document's bytes, cut to what an attachment may hold — the header always survives. */
-function withinLimit(text: string): Buffer {
-	const bytes = Buffer.from(text, 'utf8');
-	if (bytes.length <= MAX_ATTACHMENT_BYTES) return bytes;
-	const note = Buffer.from(`\n\n… cut here: the snapshot was larger than ${Math.round(MAX_ATTACHMENT_BYTES / (1024 * 1024))} MB.\n`, 'utf8');
-	return Buffer.concat([bytes.subarray(0, MAX_ATTACHMENT_BYTES - note.length), note]);
+	const documents = captured.documents.map((document): CapturedAttachment => {
+		const { blob, size } = putBlob(Buffer.from(document.text, 'utf8'));
+		const context = readContextHeader(document.text);
+		return { fileName: document.fileName, mediaType: CONTEXT_MEDIA_TYPE, blob, size, ...(context && { context }) };
+	});
+	const images = (captured.images ?? []).map((image): CapturedAttachment => {
+		if (!image.data) return image;
+		const { blob, size } = putBlob(Buffer.from(image.data, 'base64'));
+		return { fileName: image.fileName, mediaType: image.mediaType, blob, size };
+	});
+	return [...documents, ...images];
 }

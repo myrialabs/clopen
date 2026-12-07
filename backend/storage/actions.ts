@@ -30,11 +30,14 @@ import { profileDirName, profilesRoot } from '$backend/preview/browser/browser-p
 import { makeScopeKey } from '$shared/utils/workspace-scope';
 import { worktreeQueries } from '$backend/database/queries';
 import { join } from 'node:path';
+import { removeUnusedStoredFiles } from '$backend/chat/attachment-store';
+import { attachmentBlobsInUse } from '$backend/ws/chat/composer';
 
 export const CLEANUP_ACTIONS: CleanupActionMeta[] = [
 	{ id: 'orphan-transcripts', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
 	{ id: 'dedupe-transcripts', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
 	{ id: 'orphan-snapshots', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
+	{ id: 'orphan-attachments', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
 	{ id: 'orphan-profiles', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
 	{ id: 'orphan-worktree-dirs', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
 	{ id: 'legacy-engine-data', tier: 'safe', usesAge: false, projectScoped: false, automatable: true },
@@ -179,6 +182,10 @@ async function perform(request: CleanupRequest): Promise<CleanupResult> {
 				deleted += await deleteBlobs(hashes.slice(i, i + 500));
 			}
 			return done(deleted === hashes.length ? bytes : Math.round(bytes * (deleted / Math.max(1, hashes.length))), deleted);
+		}
+		case 'orphan-attachments': {
+			const result = removeUnusedStoredFiles(attachmentBlobsInUse());
+			return done(result.freedBytes, result.removed);
 		}
 		case 'orphan-profiles': {
 			const result = await removeProfileDirs(orphanProfiles(await listProfileDirs()));

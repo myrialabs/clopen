@@ -11,7 +11,7 @@ import { t } from 'elysia';
 import { existsSync, readdirSync, statSync } from 'fs';
 import { basename, join, relative, resolve } from 'path';
 import { resolveSessionPath, isPathInside } from '$backend/worktrees';
-import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { MAX_OUTBOUND_FILE_BYTES } from '$backend/chat-apps/limits';
 import { formatBytes } from '$backend/chat/attachments';
 import type { ControlChoice } from '../types';
 import { defineAction } from '../define';
@@ -109,8 +109,8 @@ export const getFile = defineAction({
 			);
 			return { text: `**📂 \`${shown}\`** in ${escapeMd(projectLabel(project))}${range}`, choices };
 		}
-		if (stats.size > MAX_ATTACHMENT_BYTES) {
-			throw new Error(`\`${shown}\` is ${formatBytes(stats.size)}, and a chat can only take files up to ${formatBytes(MAX_ATTACHMENT_BYTES)}.`);
+		if (stats.size > MAX_OUTBOUND_FILE_BYTES) {
+			throw new Error(`\`${shown}\` is ${formatBytes(stats.size)}, and a bot can only send files up to ${formatBytes(MAX_OUTBOUND_FILE_BYTES)}. Open it in Clopen in the browser instead.`);
 		}
 		const mime = Bun.file(full).type.split(';')[0] || 'application/octet-stream';
 		return { text: `📄 \`${shown}\` · ${formatBytes(stats.size)}`, files: [{ path: full, filename: basename(full), mime }] };

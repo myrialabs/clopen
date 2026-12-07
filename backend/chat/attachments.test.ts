@@ -12,6 +12,7 @@ import { registerModels } from '$shared/constants/engines';
 import { base64Size, CONTEXT_NOTE, inlineAsFiles, labelAttachments, mentionedSkillSlugs, normalizeAttachments, refusedInline, rememberRefused, savedCopy } from './attachments';
 import { artifactReferenceDocument, buildContextDocument, fileReferenceDocument } from '$shared/utils/context-document';
 import { getSkillDir, getSkillMdPath } from '$backend/skills/store';
+import { blobPath, putBlob } from './attachment-store';
 import type { EngineType, FileBlock, UserContentBlock } from '$shared/types/unified';
 
 const VISION = { text: true, image: true, pdf: true, audio: false, video: false };
@@ -101,22 +102,22 @@ describe('attachments', () => {
 			],
 			root
 		);
-		const { content: retried, moved } = inlineAsFiles(content, root);
+		const { content: retried, moved } = inlineAsFiles(content, root, 's');
 		expect(moved).toEqual(['audio/mpeg']);
 		expect(retried.map((block) => block.type)).toEqual(['text', 'text']);
-		expect((retried[0] as { text: string }).text).toMatch(/^\[Attachment @1: "talk\.mp3" \(audio\/mpeg, 3 B\), saved at \.\/\.clopen\/attachments\/[0-9a-f]{16}-talk\.mp3\]$/);
+		expect((retried[0] as { text: string }).text).toMatch(/^\[Attachment @1: "talk\.mp3" \(audio\/mpeg, 3 B\), saved at \.\/\.clopen\/attachments\/s\/[0-9a-f]{12}-talk\.mp3\]$/);
 		expect((retried[1] as { text: string }).text).toBe('what is said in @1');
 	});
 
 	it('saves the same inline file once however often it is handed over', () => {
 		const block = { type: 'image' as const, mediaType: 'image/png', data: b64('png'), title: 'shot.png', index: 2 };
-		const first = savedCopy(root, block)!;
-		const second = savedCopy(root, block)!;
+		const first = savedCopy(root, 's', block)!;
+		const second = savedCopy(root, 's', block)!;
 		expect(second.path).toBe(first.path);
 		expect(first.index).toBe(2);
 		expect(readFileSync(first.path, 'utf8')).toBe('png');
 		const untouched: UserContentBlock[] = [{ type: 'text', text: 'hi' }];
-		expect(inlineAsFiles(untouched, root)).toEqual({ content: untouched, moved: [] });
+		expect(inlineAsFiles(untouched, root, 's')).toEqual({ content: untouched, moved: [] });
 	});
 
 	it('leaves a prompt without attachments alone', async () => {
@@ -147,7 +148,8 @@ describe('attachments', () => {
 		);
 		const content = result.prompt.content as Array<{ type: string; path?: string; title?: string; size?: number; text?: string }>;
 		expect(content.map((block) => block.type)).toEqual(['file', 'text']);
-		expect(content[0].path!.startsWith(join(root, '.clopen', 'attachments'))).toBe(true);
+		// The chat's own copy, in its own folder.
+		expect(content[0].path!.startsWith(join(root, '.clopen', 'attachments', 's'))).toBe(true);
 		expect(readFileSync(content[0].path!, 'utf8')).toBe('a,b\n1,2');
 		expect(content[0].title).toBe('data.csv');
 		expect(content[0].size).toBe(7);
@@ -208,6 +210,40 @@ describe('attachments', () => {
 		expect((labelled[1] as { text: string }).text).toMatch(
 			/^\[Attachment @1: terminal output "dev server" \(2 lines, captured 2026-11-27T10:00:00\.000Z\), saved at \.\/\.clopen\/attachments\/.+\.md\]$/
 		);
+	});
+
+	it('reads what a stored snapshot is from its own header, whatever its size', async () => {
+		// Bigger than the old 20 MB snapshot cut, and nothing is cut.
+		const snapshot = buildContextDocument({
+			kind: 'terminal',
+			label: 'long build',
+			capturedAt: '2026-12-07T10:00:00.000Z',
+			sections: [{ title: 'Output', body: `${crypto.randomUUID()}\n${'x'.repeat(21 * 1024 * 1024)}\nend of log`, fence: 'text' }]
+		});
+		const { blob, size } = putBlob(Buffer.from(snapshot.text, 'utf8'));
+		const result = await normalizeAttachments(
+			request('vision', [{ type: 'file', mediaType: 'text/markdown', title: snapshot.fileName, size, blob }]),
+			root
+		);
+		const [file] = result.prompt.content as FileBlock[];
+		expect(file.type).toBe('file');
+		expect(file.blob).toBe(blob);
+		expect(file.source?.kind).toBe('terminal');
+		expect(file.size).toBe(size);
+		expect(readFileSync(file.path, 'utf8').endsWith('end of log\n```\n')).toBe(true);
+		// Unique bytes, so the stored file is this test's alone to remove.
+		rmSync(blobPath(blob), { force: true });
+	});
+
+	it('points a stored reference at the project file, like one sent as bytes', async () => {
+		mkdirSync(join(root, 'src'), { recursive: true });
+		writeFileSync(join(root, 'src', 'main.ts'), 'export {};\n');
+		const reference = fileReferenceDocument('src/main.ts');
+		const { blob, size } = putBlob(Buffer.from(reference.text, 'utf8'));
+		const result = await normalizeAttachments(request('vision', [{ type: 'file', mediaType: 'text/markdown', title: reference.fileName, size, blob }]), root);
+		const [file] = result.prompt.content as FileBlock[];
+		expect(file.path).toBe(join(root, 'src', 'main.ts'));
+		expect(file.source?.kind).toBe('file');
 	});
 
 	it('points the engine at a mentioned project file rather than a copy', async () => {

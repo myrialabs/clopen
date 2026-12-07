@@ -2,7 +2,8 @@
   Full-screen viewer for chat attachments — the ones in the message box and
   the ones in sent messages. Shows one file at a time through MediaPreview (the
   same viewer as the Files panel) and steps through the rest with the arrows,
-  the keyboard or a swipe, each one under the number `@N` refers to.
+  the keyboard or a swipe, each one under the number `@N` refers to. An
+  attached folder shows what is in it; any file in it opens in the same viewer.
 -->
 <script lang="ts" module>
 	export interface ViewerItem {
@@ -14,8 +15,24 @@
 		number?: number;
 		/** The bytes, for a file held in the browser. */
 		base64?: string;
+		/** The file itself, for one picked in this browser and not uploaded yet. */
+		file?: Blob;
+		/** The stored original of a chat attachment (backend/chat/attachment-store.ts). */
+		blob?: string;
 		/** Where the file is on the server, for one saved there. */
 		path?: string;
+		/** A folder's files, when this browser has them; otherwise they are read from `blob`. */
+		folder?: FolderViewEntry[];
+	}
+
+	/** A file inside an attached folder. */
+	export interface FolderViewEntry {
+		/** Path inside the folder, `/`-separated. */
+		path: string;
+		size: number;
+		mediaType: string;
+		file?: Blob;
+		blob?: string;
 	}
 </script>
 
@@ -28,8 +45,10 @@
 	import { formatFileSize } from '$frontend/utils/format';
 	import { isImageFile } from '$frontend/utils/file-type';
 	import { base64ToBlob } from '$frontend/utils/base64';
+	import { fetchStoredAttachment } from '$frontend/utils/attachment-upload';
 	import { portal } from '$frontend/utils/portal';
 	import { debug } from '$shared/utils/logger';
+	import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 	import ws from '$frontend/utils/ws';
 
 	interface Props {
@@ -45,6 +64,54 @@
 	const item = $derived(items[Math.min(Math.max(index, 0), Math.max(items.length - 1, 0))] as ViewerItem | undefined);
 	const hasMany = $derived(items.length > 1);
 
+	// ── Folders ──
+	let folderEntries = $state<FolderViewEntry[] | null>(null);
+	let folderError = $state<string | null>(null);
+	/** The file of the folder that is open, if one is. */
+	let openedEntry = $state<FolderViewEntry | null>(null);
+
+	// A folder's list: from this browser while it has the files, otherwise
+	// from the stored folder. Stepping to another item closes what was open.
+	$effect(() => {
+		const target = item;
+		openedEntry = null;
+		folderEntries = null;
+		folderError = null;
+		if (!target || target.mediaType !== FOLDER_MEDIA_TYPE) return;
+		if (target.folder) {
+			folderEntries = target.folder;
+			return;
+		}
+		if (!target.blob) {
+			folderError = 'This folder is not available any more';
+			return;
+		}
+		let stale = false;
+		fetchStoredAttachment(target.blob, 'application/json')
+			.then((data) => data.text())
+			.then((text) => {
+				if (stale) return;
+				const manifest = JSON.parse(text) as { entries?: FolderViewEntry[] };
+				folderEntries = (manifest.entries ?? []).map(({ path, size, mediaType, blob }) => ({ path, size, mediaType, blob }));
+			})
+			.catch((error) => {
+				debug.warn('chat', `Could not read folder ${target.name}:`, error);
+				if (!stale) folderError = error instanceof Error ? error.message : 'Could not read the folder';
+			});
+		return () => {
+			stale = true;
+		};
+	});
+
+	/** A folder's file as something the viewer shows. */
+	function entryItem(entry: FolderViewEntry): ViewerItem {
+		return { name: entry.path.split('/').pop() || entry.path, mediaType: entry.mediaType, size: entry.size, file: entry.file, blob: entry.blob };
+	}
+
+	/** What is on screen: the item, or the file of the folder that is open. */
+	const shown = $derived(item && openedEntry ? entryItem(openedEntry) : item);
+	const showsFolder = $derived(shown?.mediaType === FOLDER_MEDIA_TYPE);
+
 	/**
 	 * What a file is, independent of the object describing it. The chat
 	 * rebuilds its items whenever its messages change — on every streamed token
@@ -52,10 +119,10 @@
 	 * object remounted the file each time and the viewer flickered.
 	 */
 	function identityOf(target: ViewerItem): string {
-		return [target.path ?? '', target.name, target.mediaType, target.size ?? '', target.number ?? '', target.base64?.length ?? ''].join('\u0000');
+		return [target.blob ?? target.path ?? '', target.name, target.mediaType, target.size ?? '', target.number ?? '', target.base64?.length ?? '', target.file ? 'local' : ''].join('\u0000');
 	}
 
-	const itemKey = $derived(item ? identityOf(item) : '');
+	const itemKey = $derived(shown ? identityOf(shown) : '');
 
 	// Each file is read once, however often it is shown or downloaded.
 	const loads = new Map<string, Promise<Blob | null>>();
@@ -65,7 +132,10 @@
 		let load = loads.get(key);
 		if (!load) {
 			load = (async () => {
+				if (target.file) return target.file;
 				if (target.base64 !== undefined) return base64ToBlob(target.base64, target.mediaType);
+				// The original as attached, whatever the agent did to the chat's copy since.
+				if (target.blob) return fetchStoredAttachment(target.blob, target.mediaType);
 				if (target.path) {
 					const response = await ws.http('files:read-content', { path: target.path });
 					if (!response.content) return null;
@@ -91,7 +161,9 @@
 		if (!isOpen) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			onClose();
+			// A file opened from a folder goes back to the folder first.
+			if (openedEntry) openedEntry = null;
+			else onClose();
 		} else if (event.key === 'ArrowRight' && hasMany) {
 			event.preventDefault();
 			step(1);
@@ -121,8 +193,8 @@
 	}
 
 	async function download() {
-		if (!item) return;
-		const target = item;
+		if (!shown) return;
+		const target = shown;
 		const blob = await blobOf(target);
 		if (!blob) return;
 		const url = URL.createObjectURL(blob);
@@ -136,10 +208,11 @@
 	}
 
 	async function openInNewTab() {
-		if (!item) return;
+		if (!shown) return;
+		const target = shown;
 		// Opened before the await, or a mobile browser blocks it as a popup.
 		const tab = window.open('', '_blank');
-		const blob = await blobOf(item);
+		const blob = await blobOf(target);
 		if (!blob) {
 			tab?.close();
 			return;
@@ -175,16 +248,25 @@
 	>
 		<!-- Header: which file, where in the set, and what can be done with it -->
 		<div class="flex items-center gap-2 px-2 sm:px-4 py-2 text-white shrink-0">
+			{#if openedEntry}
+				<button type="button" onclick={() => (openedEntry = null)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Back to the folder" title="Back to {item.name} (Esc)">
+					<Icon name="lucide:arrow-left" class="w-5 h-5" />
+				</button>
+			{/if}
 			{#if item.number}
 				<span class="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-md bg-violet-600 text-xs font-semibold tabular-nums shrink-0" title="Write @{item.number} to refer to this file">
 					@{item.number}
 				</span>
 			{/if}
-			<Icon name={getAttachmentIcon(item.name, item.mediaType)} class="w-5 h-5 shrink-0" />
+			<Icon name={getAttachmentIcon(shown!.name, shown!.mediaType)} class="w-5 h-5 shrink-0" />
 			<div class="min-w-0 flex-1">
-				<div class="text-sm font-medium truncate" title={item.name}>{item.name}</div>
-				{#if item.size !== undefined}
-					<div class="text-xs text-white/60">{formatFileSize(item.size)}</div>
+				<div class="text-sm font-medium truncate" title={openedEntry ? `${item.name}/${openedEntry.path}` : shown!.name}>
+					{#if openedEntry}<span class="text-white/60">{item.name}/</span>{openedEntry.path}{:else}{shown!.name}{/if}
+				</div>
+				{#if showsFolder && folderEntries}
+					<div class="text-xs text-white/60">{folderEntries.length} {folderEntries.length === 1 ? 'file' : 'files'}{#if shown!.size !== undefined} · {formatFileSize(shown!.size)}{/if}</div>
+				{:else if shown!.size !== undefined}
+					<div class="text-xs text-white/60">{formatFileSize(shown!.size)}</div>
 				{/if}
 			</div>
 
@@ -201,12 +283,14 @@
 				<span class="w-px h-5 bg-white/20 shrink-0"></span>
 			{/if}
 
-			<button type="button" onclick={openInNewTab} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Open in new tab" title="Open in new tab">
-				<Icon name="lucide:external-link" class="w-4.5 h-4.5" />
-			</button>
-			<button type="button" onclick={download} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Download" title="Download">
-				<Icon name="lucide:download" class="w-4.5 h-4.5" />
-			</button>
+			{#if !showsFolder}
+				<button type="button" onclick={openInNewTab} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Open in new tab" title="Open in new tab">
+					<Icon name="lucide:external-link" class="w-4.5 h-4.5" />
+				</button>
+				<button type="button" onclick={download} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Download" title="Download">
+					<Icon name="lucide:download" class="w-4.5 h-4.5" />
+				</button>
+			{/if}
 			<button type="button" onclick={onClose} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Close" title="Close (Esc)">
 				<Icon name="lucide:x" class="w-5 h-5" />
 			</button>
@@ -220,16 +304,44 @@
 			role="presentation"
 		>
 			<div class="h-full w-full overflow-hidden sm:rounded-xl bg-white dark:bg-slate-900">
-				{#key itemKey}
-					{@const shown = item}
-					<MediaPreview
-						fileName={shown.name}
-						filePath={shown.path ?? `attachment:${index}:${shown.name}`}
-						mediaType={shown.mediaType}
-						loadBlob={() => blobOf(shown)}
-						textPreview
-					/>
-				{/key}
+				{#if showsFolder}
+					<!-- The folder: every file in it, each one opens in this viewer -->
+					<div class="h-full overflow-y-auto p-2" role="list" aria-label="Files in {item.name}">
+						{#if folderError}
+							<p class="p-4 text-sm text-slate-500 dark:text-slate-400">{folderError}</p>
+						{:else if !folderEntries}
+							<p class="p-4 text-sm text-slate-500 dark:text-slate-400">Reading the folder…</p>
+						{:else if folderEntries.length === 0}
+							<p class="p-4 text-sm text-slate-500 dark:text-slate-400">This folder is empty.</p>
+						{:else}
+							{#each folderEntries as entry (entry.path)}
+								<button
+									type="button"
+									role="listitem"
+									onclick={() => (openedEntry = entry)}
+									class="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-left hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+								>
+									<Icon name={getAttachmentIcon(entry.path, entry.mediaType)} class="w-5 h-5 shrink-0" />
+									<span class="min-w-0 flex-1 truncate text-sm text-slate-700 dark:text-slate-200" title={entry.path}>
+										{#if entry.path.includes('/')}<span class="text-slate-400 dark:text-slate-500">{entry.path.slice(0, entry.path.lastIndexOf('/') + 1)}</span>{/if}{entry.path.split('/').pop()}
+									</span>
+									<span class="shrink-0 text-xs tabular-nums text-slate-500 dark:text-slate-400">{formatFileSize(entry.size)}</span>
+								</button>
+							{/each}
+						{/if}
+					</div>
+				{:else}
+					{#key itemKey}
+						{@const current = shown!}
+						<MediaPreview
+							fileName={current.name}
+							filePath={current.path ?? `attachment:${index}:${openedEntry?.path ?? current.name}`}
+							mediaType={current.mediaType}
+							loadBlob={() => blobOf(current)}
+							textPreview
+						/>
+					{/key}
+				{/if}
 			</div>
 		</div>
 	</div>

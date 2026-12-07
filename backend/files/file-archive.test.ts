@@ -4,26 +4,18 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { zip, type ZipEntryInput } from '@myrialabs/zipkit';
 
-// Stub settingsQueries before importing the module under test so the file-size
-// limit is controllable and never touches a real database during unit tests.
-let mockSettingsRow: { key: string; value: string; updated_at: string } | null = null;
-await mock.module('../database/queries', () => ({
-	settingsQueries: {
-		get: (_key: string) => mockSettingsRow,
-		getAll: () => [],
-		set: () => {},
-		delete: () => {}
-	}
+// Extraction is bounded by what the disk can take while keeping its reserve.
+// Stub that measurement so a test can stand in for a nearly full disk.
+let mockWritableBytes: number | null = null;
+await mock.module('./disk-space', () => ({
+	writableBytesAt: () => mockWritableBytes,
+	ensureDiskSpace: () => {}
 }));
 
 const { extractArchiveOperation } = await import('./file-archive');
 
-function setLimitMB(mb: number): void {
-	mockSettingsRow = {
-		key: 'system:settings',
-		value: JSON.stringify({ maxFileSizeMB: mb }),
-		updated_at: ''
-	};
+function setWritableMB(mb: number): void {
+	mockWritableBytes = mb * 1024 * 1024;
 }
 
 function writeU32(buf: Uint8Array, off: number, val: number): void {
@@ -57,17 +49,17 @@ function forgeUncompressedSizes(zip: Uint8Array, fakeSize: number): Uint8Array {
 	return out;
 }
 
-describe('extractZipOperation — output-size cap', () => {
+describe('extractZipOperation — disk-space cap', () => {
 	let testDir: string;
 
 	beforeEach(async () => {
-		mockSettingsRow = null;
+		mockWritableBytes = null;
 		testDir = join(tmpdir(), `clopen-archive-test-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		await mkdir(testDir, { recursive: true });
 	});
 
 	afterEach(async () => {
-		mockSettingsRow = null;
+		mockWritableBytes = null;
 		await rm(testDir, { recursive: true, force: true });
 	});
 
@@ -87,25 +79,25 @@ describe('extractZipOperation — output-size cap', () => {
 		expect(await Bun.file(join(extractDir, 'file2.txt')).text()).toBe('Another test file with some content');
 	});
 
-	test('rejects when actual decompressed output exceeds the limit', async () => {
-		// 4MB of zeros compresses to a few KB, so the compressed archive sails
-		// past the compressed-size guard — only the streaming output cap catches it.
-		setLimitMB(1);
+	test('rejects when actual decompressed output would not fit on the disk', async () => {
+		// 4MB of zeros compresses to a few KB, so only the streaming output cap
+		// catches it.
+		setWritableMB(1);
 		const archive = await makeZip({ 'big.bin': new Uint8Array(4 * 1024 * 1024) });
 		const archivePath = join(testDir, 'big.zip');
 		await Bun.write(archivePath, archive);
 
-		expect(archive.byteLength).toBeLessThan(1024 * 1024); // compressed archive is under the limit
+		expect(archive.byteLength).toBeLessThan(1024 * 1024); // compressed archive fits
 
 		await expect(extractArchiveOperation(archivePath, join(testDir, 'out'))).rejects.toThrow(
-			/exceeds maximum allowed size/
+			/does not fit on the disk/
 		);
 	});
 
 	test('rejects even when the zip metadata forges a tiny uncompressed size', async () => {
 		// The whole point of the reshape: the cap counts ACTUAL decompressed
 		// bytes, so lying about the size in the central directory cannot bypass it.
-		setLimitMB(1);
+		setWritableMB(1);
 		const honest = await makeZip({ 'bomb.bin': new Uint8Array(4 * 1024 * 1024) });
 		const forged = forgeUncompressedSizes(honest, 10);
 
@@ -117,7 +109,7 @@ describe('extractZipOperation — output-size cap', () => {
 		await Bun.write(archivePath, forged);
 
 		await expect(extractArchiveOperation(archivePath, join(testDir, 'out'))).rejects.toThrow(
-			/exceeds maximum allowed size/
+			/does not fit on the disk/
 		);
 	});
 
@@ -134,13 +126,13 @@ describe('extractArchiveOperation — encryption', () => {
 	let testDir: string;
 
 	beforeEach(async () => {
-		mockSettingsRow = null;
+		mockWritableBytes = null;
 		testDir = join(tmpdir(), `clopen-archive-enc-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		await mkdir(testDir, { recursive: true });
 	});
 
 	afterEach(async () => {
-		mockSettingsRow = null;
+		mockWritableBytes = null;
 		await rm(testDir, { recursive: true, force: true });
 	});
 

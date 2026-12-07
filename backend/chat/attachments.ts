@@ -19,24 +19,27 @@
  * is. A mentioned project file is not copied at all — the engine is pointed at
  * the file itself.
  *
- * Files land in `.clopen/attachments/` under the session's working root. The
- * folder ignores itself (`.clopen/.gitignore` is `*`), so an attachment never
- * shows up in git or in a turn's snapshot as a change the agent made.
+ * Files are kept once in Clopen's attachment store and each chat gets its own
+ * copy in `.clopen/attachments/<chat id>/` under its working root (see
+ * attachment-store.ts). The folder ignores itself (`.clopen/.gitignore` is
+ * `*`), so an attachment never shows up in git or in a turn's snapshot as a
+ * change the agent made.
  */
 
-import { mkdirSync, writeFileSync, existsSync, statSync } from 'fs';
-import { join, extname, basename, dirname, relative, isAbsolute, resolve, sep } from 'path';
+import { existsSync, statSync } from 'fs';
+import { basename, dirname, relative, isAbsolute, resolve, sep } from 'path';
 import type { DocumentBlock, EngineModel, EngineType, FileBlock, ImageBlock, StreamRequest, UserContentBlock } from '$shared/types/unified';
 import type { ContextSource } from '$shared/types/mentions';
-import { CONTEXT_MEDIA_TYPE, CONTEXT_NOUNS, isReferenceKind, readContextHeaderFromBase64 } from '$shared/utils/context-document';
+import { CONTEXT_HEADER_PROBE_BYTES, CONTEXT_MEDIA_TYPE, CONTEXT_NOUNS, isReferenceKind, readContextHeader, readContextHeaderFromBase64 } from '$shared/utils/context-document';
 import { getModelsByEngine, registerModels } from '$shared/constants/engines';
 import { debug } from '$shared/utils/logger';
-import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
-import { deliversInline } from '$shared/utils/attachment-delivery';
+import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
+import { deliversInline, INLINE_IMAGE_TYPES } from '$shared/utils/attachment-delivery';
+import { blobSize, copyForChat, hasBlob, isBlobId, putBlob, readBlob, readBlobHead, readFolder, recordUse } from './attachment-store';
 import { getSkillsRootDir } from '$backend/skills/store';
 import { getSubagentsRootDir } from '$backend/subagents/store';
 
-export const ATTACHMENTS_DIR = join('.clopen', 'attachments');
+export { ATTACHMENTS_DIR } from './attachment-store';
 
 /** A model's catalog entry — from the registry, filling it on first use. */
 export async function findModel(engine: EngineType, modelId: string): Promise<EngineModel | undefined> {
@@ -98,67 +101,23 @@ export function base64Size(data: string): number {
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`;
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-const EXTENSION_BY_TYPE: Record<string, string> = {
-	'image/jpeg': '.jpg',
-	'image/png': '.png',
-	'image/gif': '.gif',
-	'image/webp': '.webp',
-	'application/pdf': '.pdf',
-	'text/plain': '.txt',
-	'audio/ogg': '.ogg',
-	'audio/mpeg': '.mp3',
-	'video/mp4': '.mp4'
-};
-
-/** A file name that is safe on every OS and keeps its extension. */
-function safeName(name: string | null | undefined, mediaType: string): string {
-	const base = basename(name?.trim() || 'attachment').replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '-').slice(0, 120) || 'attachment';
-	return extname(base) ? base : `${base}${EXTENSION_BY_TYPE[mediaType] ?? ''}`;
-}
-
-function stamp(date = new Date()): string {
-	const pad = (value: number) => String(value).padStart(2, '0');
-	return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-}
-
-/**
- * Write one attachment under `root` and return its path relative to `root`.
- * With a `key` (a digest of the bytes) the name is fixed, so saving the same
- * file again finds the copy already there instead of writing another.
- */
-export function saveAttachment(root: string, input: { data: Uint8Array; mediaType: string; name?: string | null; key?: string }): string {
-	const dir = join(root, ATTACHMENTS_DIR);
-	mkdirSync(dir, { recursive: true });
-	const ignore = join(root, '.clopen', '.gitignore');
-	if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
-
-	const name = safeName(input.name, input.mediaType);
-	if (input.key) {
-		const file = `${input.key}-${name}`;
-		if (!existsSync(join(dir, file))) writeFileSync(join(dir, file), input.data);
-		return join(ATTACHMENTS_DIR, file);
-	}
-	let file = `${stamp()}-${name}`;
-	for (let n = 2; existsSync(join(dir, file)); n++) file = `${stamp()}-${n}-${name}`;
-	writeFileSync(join(dir, file), input.data);
-	return join(ATTACHMENTS_DIR, file);
+	if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 /**
  * An inline attachment as a saved file, for when it can no longer ride inline:
- * the engine refused it, or the engine a chat moves to cannot carry it. Keyed
- * by its bytes, so a later handoff of the same branch reuses the copy.
+ * the engine refused it, or the engine a chat moves to cannot carry it. Kept
+ * once in the attachment store and copied into this chat's own folder, so a
+ * later handoff of the same branch finds the copy already there.
  */
-export function savedCopy(root: string, block: ImageBlock | DocumentBlock): FileBlock | null {
+export function savedCopy(root: string, chatSessionId: string, block: ImageBlock | DocumentBlock): FileBlock | null {
 	try {
-		const data = Buffer.from(block.data, 'base64');
-		const key = new Bun.CryptoHasher('sha256').update(data).digest('hex').slice(0, 16);
+		const { blob, size } = block.blob && hasBlob(block.blob) ? { blob: block.blob, size: blobSize(block.blob) } : putBlob(Buffer.from(block.data, 'base64'));
 		const title = block.title?.trim() || null;
-		const path = saveAttachment(root, { data, mediaType: block.mediaType, name: title, key });
-		return { type: 'file', mediaType: block.mediaType, title, size: data.byteLength, path: join(root, path), ...(block.index && { index: block.index }) };
+		const path = copyForChat(root, chatSessionId, blob, title, block.mediaType);
+		recordUse(chatSessionId, [blob]);
+		return { type: 'file', mediaType: block.mediaType, title, size, path, blob, ...(block.index && { index: block.index }) };
 	} catch (error) {
 		debug.warn('chat', 'Saving an attachment failed:', error);
 		return null;
@@ -170,7 +129,7 @@ export function savedCopy(root: string, block: ImageBlock | DocumentBlock): File
  * its label, and the media types that moved. What a turn is retried with when
  * the engine turned an inline file away.
  */
-export function inlineAsFiles(content: UserContentBlock[], root: string): { content: UserContentBlock[]; moved: string[] } {
+export function inlineAsFiles(content: UserContentBlock[], root: string, chatSessionId: string): { content: UserContentBlock[]; moved: string[] } {
 	const result: UserContentBlock[] = [];
 	const moved: string[] = [];
 	for (const block of content) {
@@ -183,7 +142,7 @@ export function inlineAsFiles(content: UserContentBlock[], root: string): { cont
 		const inlineLabel = `[${attachmentLabel({ index: block.index ?? 0, title: block.title, mediaType: block.mediaType, size: base64Size(block.data) })}]`;
 		const previous = result[result.length - 1];
 		if (block.index && previous?.type === 'text' && previous.text === inlineLabel) result.pop();
-		const file = savedCopy(root, block);
+		const file = savedCopy(root, chatSessionId, block);
 		const name = block.title?.trim() ? `"${block.title.trim()}"` : block.mediaType;
 		if (!file) {
 			result.push({ type: 'text', text: `[Attachment ${block.index ? `@${block.index} ` : ''}${name} could not be saved.]` });
@@ -197,9 +156,14 @@ export function inlineAsFiles(content: UserContentBlock[], root: string): { cont
 }
 
 /**
- * Keep what the model reads inline; save the rest under `root` and keep a
- * `file` block saying where it went. Every attachment is numbered in the
- * order it was attached — the `@N` the user writes about it.
+ * Keep what the model reads inline; give the chat its own copy of the rest
+ * and keep a `file` block saying where it is. Every attachment is numbered in
+ * the order it was attached — the `@N` the user writes about it.
+ *
+ * Files from the web arrive already uploaded (a `file` block naming a stored
+ * file by `blob`); snapshots and files from chat apps arrive as bytes and are
+ * stored here. Either way the stored file is the original and the chat's copy
+ * is what the engine works on.
  */
 export async function normalizeAttachments(request: StreamRequest, root: string): Promise<StreamRequest> {
 	const content = (request.prompt as { content?: unknown })?.content;
@@ -207,48 +171,77 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 	if (!content.some(isAttachment)) return request;
 
 	const { type: engine, model: { id: modelId } } = request.engine;
+	const chatSessionId = request.chatSessionId;
 	const model = await findModel(engine, modelId);
 	const normalized: unknown[] = [];
+	const used: string[] = [];
 	let index = 0;
+
+	/** A stored file: inline when it goes inline, otherwise this chat's copy. */
+	const fromStore = (blob: string, mediaType: string, title: string | null, source: ContextSource | null): unknown => {
+		if (!hasBlob(blob)) {
+			return { type: 'text', text: `[Attachment @${index} "${title ?? 'attachment'}" is no longer stored. Attach it again.]` };
+		}
+		used.push(blob);
+		const folder = mediaType === FOLDER_MEDIA_TYPE ? readFolder(blob) : null;
+		const size = folder ? folder.entries.reduce((total, entry) => total + entry.size, 0) : blobSize(blob);
+		if (!folder && !source && goesInline(engine, modelId, model, mediaType, size)) {
+			const data = readBlob(blob).toString('base64');
+			const kind = (INLINE_IMAGE_TYPES as readonly string[]).includes(mediaType) ? 'image' : 'document';
+			return { type: kind, mediaType, data, title, index, blob };
+		}
+		const path = copyForChat(root, chatSessionId, blob, title, mediaType);
+		return { type: 'file', mediaType, title, size, path, index, blob, ...(source && { source }) } satisfies FileBlock;
+	};
+
 	for (const block of content) {
 		if (!isAttachment(block)) {
 			normalized.push(block);
 			continue;
 		}
 		index++;
-		if (block.type === 'file') {
-			normalized.push({ ...block, index });
-			continue;
-		}
-		if (typeof block.data !== 'string') {
-			normalized.push({ ...block, index });
-			continue;
-		}
 		const mediaType = typeof block.mediaType === 'string' && block.mediaType ? block.mediaType : 'application/octet-stream';
 		const title = typeof block.title === 'string' && block.title.trim() ? block.title.trim() : null;
-		const size = base64Size(block.data);
-		const source = mediaType === CONTEXT_MEDIA_TYPE ? readContextHeaderFromBase64(block.data, mediaType) : null;
-		if (source && isReferenceKind(source.kind)) {
-			normalized.push(referenceBlock(root, source, index));
-			continue;
-		}
-		if (!source && goesInline(engine, modelId, model, mediaType, size)) {
-			normalized.push({ ...block, index });
-			continue;
-		}
-		if (size > MAX_ATTACHMENT_BYTES) {
-			normalized.push({ type: 'text', text: `[Attachment @${index} "${title ?? 'attachment'}" (${formatBytes(size)}) was too large to keep. The limit is ${formatBytes(MAX_ATTACHMENT_BYTES)}.]` });
-			continue;
-		}
 		try {
-			const path = saveAttachment(root, { data: Buffer.from(block.data, 'base64'), mediaType, name: title });
-			normalized.push({ type: 'file', mediaType, title, size, path: join(root, path), index, ...(source && { source }) } satisfies FileBlock);
+			if (block.type === 'file') {
+				if (!isBlobId(block.blob)) {
+					normalized.push({ ...block, index });
+					continue;
+				}
+				// A stored snapshot says what it is in its own header, like one sent as bytes.
+				const source = mediaType === CONTEXT_MEDIA_TYPE && hasBlob(block.blob) ? storedContext(block.blob) : null;
+				normalized.push(source && isReferenceKind(source.kind) ? referenceBlock(root, source, index) : fromStore(block.blob, mediaType, title, source));
+				continue;
+			}
+			if (typeof block.data !== 'string') {
+				normalized.push({ ...block, index });
+				continue;
+			}
+			const size = base64Size(block.data);
+			const source = mediaType === CONTEXT_MEDIA_TYPE ? readContextHeaderFromBase64(block.data, mediaType) : null;
+			if (source && isReferenceKind(source.kind)) {
+				normalized.push(referenceBlock(root, source, index));
+				continue;
+			}
+			if (!source && goesInline(engine, modelId, model, mediaType, size)) {
+				normalized.push({ ...block, index });
+				continue;
+			}
+			const { blob } = putBlob(Buffer.from(block.data, 'base64'));
+			normalized.push(fromStore(blob, mediaType, title, source));
 		} catch (error) {
 			debug.warn('chat', 'Saving an attachment failed:', error);
-			normalized.push({ type: 'text', text: `[Attachment @${index} "${title ?? 'attachment'}" could not be saved.]` });
+			const reason = error instanceof Error && /disk space/i.test(error.message) ? ` ${error.message}` : '';
+			normalized.push({ type: 'text', text: `[Attachment @${index} "${title ?? 'attachment'}" could not be saved.${reason}]` });
 		}
 	}
+	recordUse(chatSessionId, used);
 	return { ...request, prompt: { ...request.prompt, content: normalized } as StreamRequest['prompt'] };
+}
+
+/** What a stored snapshot is, from its header; null for any other file. */
+export function storedContext(blob: string): ContextSource | null {
+	return readContextHeader(readBlobHead(blob, CONTEXT_HEADER_PROBE_BYTES));
 }
 
 /** Whether `path` is `dir` or inside it. */
@@ -290,7 +283,7 @@ function referenceBlock(root: string, source: ContextSource, index: number): Use
 	return { type: 'text', text: `[Attachment @${index} "${source.label}" ${missing}.]` };
 }
 
-type AttachmentLike = { type: 'image' | 'document' | 'file'; data?: unknown; mediaType?: unknown; title?: unknown };
+type AttachmentLike = { type: 'image' | 'document' | 'file'; data?: unknown; mediaType?: unknown; title?: unknown; blob?: unknown };
 
 function isAttachment(block: unknown): block is AttachmentLike {
 	const type = (block as { type?: unknown } | null)?.type;

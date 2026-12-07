@@ -2,7 +2,7 @@ import { dirname, extname, join } from 'path';
 import { mkdir as fsMkdir, readdir as fsReaddir, rename as fsRename, rmdir as fsRmdir, stat as fsStat, unlink as fsUnlink, rm as fsRm } from 'node:fs/promises';
 
 import { debug } from '$shared/utils/logger';
-import { validateFileSize } from './file-size-limit';
+import { ensureDiskSpace } from './disk-space';
 
 // Cross-platform readdir using fs.promises
 async function readdir(path: string): Promise<string[]> {
@@ -75,9 +75,8 @@ export async function writeFileOperation(filePath: string, content: string, base
 		throw new Error('Content must be a string');
 	}
 
-	// Validate content size before writing
-	const contentSize = Buffer.byteLength(content, 'utf8');
-	validateFileSize(contentSize);
+	// Only the disk bounds what can be written
+	ensureDiskSpace(filePath, Buffer.byteLength(content, 'utf8'));
 
 	// Optimistic concurrency: if the caller told us which on-disk version their
 	// content is based on, refuse to overwrite when the file has since changed.
@@ -122,7 +121,7 @@ export async function createFileOperation(filePath: string, content: string = ''
 		throw new Error('File path is required');
 	}
 
-	validateFileSize(Buffer.byteLength(content, 'utf8'));
+	ensureDiskSpace(filePath, Buffer.byteLength(content, 'utf8'));
 
 	try {
 		// Normalize path for Windows only

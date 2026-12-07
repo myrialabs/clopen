@@ -14,7 +14,7 @@ import {
 } from '@myrialabs/zipkit';
 
 import { debug } from '$shared/utils/logger';
-import { getMaxFileSize, validateFileSize } from './file-size-limit';
+import { ensureDiskSpace, writableBytesAt } from './disk-space';
 
 /** Container formats Clopen can produce. */
 export type ArchiveKind = 'zip' | 'tar' | 'tar.gz' | 'tar.zst' | '7z';
@@ -138,7 +138,7 @@ export async function createArchiveOperation(
 		}
 
 		const archive = await buildArchive(format, files, emptyDirs, opts);
-		validateFileSize(archive.byteLength);
+		ensureDiskSpace(targetPath, archive.byteLength);
 		await Bun.write(targetPath, archive);
 		const stats = await stat(targetPath);
 
@@ -203,8 +203,9 @@ async function writeEntry(fullPath: string, chunks: Uint8Array[], total: number)
  * Extract an archive into `targetDir`. Auto-detects the container (ZIP, tar,
  * `.tar.gz`/`.tar.zst`, 7z, …) from the filename or magic bytes and streams via
  * ZipKit's {@link extractStream}, which caps the running total of *actually
- * decompressed* bytes at the configured file-size limit — so a crafted archive
- * that forges its uncompressed-size fields still can't blow past the cap. Each
+ * decompressed* bytes at what the disk can take while keeping its reserve
+ * (see disk-space.ts) — so a crafted archive that forges its uncompressed-size
+ * fields still can't fill the disk. Each
  * entry is path-checked before it touches disk; symlinks are skipped to avoid
  * symlink-escape writes.
  */
@@ -219,12 +220,8 @@ export async function extractArchiveOperation(
 	const archiveFile = Bun.file(archivePath);
 	if (!(await archiveFile.exists())) throw new Error('Archive does not exist');
 
-	const limit = getMaxFileSize();
-	const limitMB = Math.floor(limit / (1024 * 1024));
-	const stats = await stat(archivePath);
-	if (stats.size > limit) {
-		throw new Error(`Archive exceeds maximum allowed size of ${limitMB}MB`);
-	}
+	// What the disk can take; an unmeasurable disk leaves only ZipKit's own bounds.
+	const limit = writableBytesAt(targetDir) ?? Number.MAX_SAFE_INTEGER;
 
 	try {
 		const targetExists = await Bun.file(targetDir).exists();
@@ -237,7 +234,7 @@ export async function extractArchiveOperation(
 		// entered, or an incorrect one — never leaves an empty folder behind.
 
 		const data = new Uint8Array(await archiveFile.arrayBuffer());
-		const entryCount = await extractWithinLimit(data, archivePath, targetDir, limit, limitMB, password);
+		const entryCount = await extractWithinLimit(data, archivePath, targetDir, limit, password);
 
 		// Ensure the directory exists even for an archive that yielded no file
 		// entries, so the stat below has something to read.
@@ -276,7 +273,6 @@ async function extractWithinLimit(
 	archivePath: string,
 	targetDir: string,
 	limit: number,
-	limitMB: number,
 	password?: string
 ): Promise<number> {
 	let entryCount = 0;
@@ -323,7 +319,7 @@ async function extractWithinLimit(
 		}
 	} catch (error) {
 		if (error instanceof Error && /maxTotalBytes|remaining cap/.test(error.message)) {
-			throw new Error(`Extracted content exceeds maximum allowed size of ${limitMB}MB`);
+			throw new Error('Extracted content does not fit on the disk: extracting it would leave less than the space Clopen keeps free.');
 		}
 		throw error;
 	}

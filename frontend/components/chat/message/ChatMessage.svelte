@@ -374,9 +374,10 @@
 				} else if (item.type === 'image' || item.type === 'document') {
 					const mediaType = item.mediaType || (item.type === 'image' ? 'image/png' : 'application/pdf');
 					const extension = mediaType.split('/')[1] || 'bin';
+					// Uploaded files go back by their stored id; the bytes stay on the server.
 					found.push(Promise.resolve({
 						type: item.type,
-						data: item.data,
+						...(item.blob ? { blob: item.blob } : { data: item.data }),
 						mediaType,
 						fileName: item.title || `${item.type === 'image' ? 'image' : 'document'}-${found.length + 1}.${extension}`
 					}));
@@ -388,6 +389,16 @@
 						data: textToBase64(document.text),
 						mediaType: CONTEXT_MEDIA_TYPE,
 						fileName: document.fileName
+					}));
+				} else if (item.type === 'file' && item.blob) {
+					// The stored original, as attached — not the chat's copy the agent may have changed.
+					found.push(Promise.resolve({
+						type: item.mediaType.startsWith('image/') ? 'image' : 'document',
+						blob: item.blob,
+						size: item.size,
+						...(item.source && { context: item.source }),
+						mediaType: item.mediaType,
+						fileName: item.title || `attachment-${found.length + 1}`
 					}));
 				} else if (item.type === 'file') {
 					// Saved to the session's folder rather than kept in the message: read it back.

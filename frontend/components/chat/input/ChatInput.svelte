@@ -47,7 +47,8 @@
 	// Composables
 	import {
 		useFileHandling,
-		attachmentFromBase64,
+		attachmentFromSource,
+		type AttachmentSource,
 		type FileAttachment
 	} from './composables/use-file-handling.svelte';
 	import { usePlaceholderAnimation, useLoadingTextAnimation } from './composables/use-animations.svelte';
@@ -55,6 +56,7 @@
 	import { useChatActions } from './composables/use-chat-actions.svelte';
 	import { useInputState } from './composables/use-input-state.svelte';
 	import { useChatDropTarget } from './composables/use-chat-drop-zone.svelte';
+	import { foldersFromPicker, readTransfer, takeTransfer } from '$frontend/utils/picked-files';
 	import { useAttachmentNotices } from './composables/use-attachment-notices.svelte';
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
@@ -80,9 +82,11 @@
 	const textareaClass =
 		'w-full px-4 pt-3 pb-2 border-0 bg-transparent resize-none focus:outline-none text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 text-base leading-relaxed';
 	let fileInputElement: HTMLInputElement;
+	let folderInputElement: HTMLInputElement;
 
 	// Initialize composables
-	const fileHandling = useFileHandling();
+	// A finished upload is saved to the draft: until then the file has no stored id to name.
+	const fileHandling = useFileHandling({ onUploaded: () => inputState.saveAttachments(fileHandling.attachedFiles) });
 	const attachmentNotices = useAttachmentNotices({
 		attachments: () => fileHandling.attachedFiles,
 		engine: () => chatModelState.engine,
@@ -176,6 +180,7 @@
 	const chatActions = useChatActions({
 		getAttachedFiles: () => fileHandling.attachedFiles,
 		isProcessingFiles: () => fileHandling.isProcessingFiles,
+		hasPendingUploads: () => fileHandling.isUploading || fileHandling.hasFailedUploads,
 		clearAllAttachments: fileHandling.clearAllAttachments,
 		takeAttachments: fileHandling.takeAttachments,
 		restoreAttachments: fileHandling.restoreAttachments,
@@ -198,6 +203,8 @@
 		if (blockedPlaceholder) return blockedPlaceholder;
 		if (modelStore.isLoading(chatModelState.engine)) return 'Loading models…';
 		if (fileHandling.isProcessingFiles) return 'Attachments are still loading…';
+		if (fileHandling.isUploading) return 'Attachments are still uploading…';
+		if (fileHandling.hasFailedUploads) return 'An attachment failed to upload — retry or remove it';
 		if (appState.isWaitingInput) return 'Answer the question above first';
 		if (appState.isCancelling) return 'Stopping…';
 		if (editModeState.isEditing && appState.isLoading) return 'Stop the response before sending an edit';
@@ -314,7 +321,7 @@
 		if (!mentionCategory) {
 			fileHandling.attachedFiles.forEach((attachment, i) => {
 				const token = mentionToken(i + 1);
-				const label = attachment.context ? describeContext(attachment.context) : attachment.file.name;
+				const label = attachment.context ? describeContext(attachment.context) : attachment.name;
 				if (query && !token.slice(1).startsWith(query) && !label.toLowerCase().includes(query)) return;
 				rows.push({
 					action: 'attachment',
@@ -323,8 +330,8 @@
 						group: 'Attached to this message',
 						token,
 						label,
-						detail: attachment.context?.detail ?? formatFileSize(attachment.file.size),
-						icon: attachment.context ? CONTEXT_ICONS[attachment.context.kind] : getAttachmentIcon(attachment.file.name, attachment.file.type),
+						detail: attachment.context?.detail ?? formatFileSize(attachment.size),
+						icon: attachment.context ? CONTEXT_ICONS[attachment.context.kind] : getAttachmentIcon(attachment.name, attachment.mediaType),
 						thumbnailUrl: attachment.type === 'image' ? attachment.previewUrl : undefined
 					}
 				});
@@ -569,8 +576,9 @@
 		const release = fileHandling.holdPlace();
 		try {
 			const captured = await captureMention(candidate.kind, candidate.ref);
+			// Captured on the server: already stored, named by id with what it is.
 			const restored = captured
-				.map((a) => attachmentFromBase64({ fileName: a.fileName, mediaType: a.mediaType, base64: a.data }))
+				.map((a) => attachmentFromSource(a))
 				.filter((a): a is FileAttachment => a !== null);
 			if (restored.length === 0) throw new Error('Nothing was captured');
 			const first = fileHandling.attachedFiles.length + 1;
@@ -705,7 +713,7 @@
 			const tokenOf = (file: File | null | undefined) => {
 				if (!file) return null;
 				const index = fileHandling.attachedFiles.findIndex(
-					(attachment) => attachment.file.name === file.name && attachment.file.size === file.size
+					(attachment) => attachment.name === file.name && attachment.size === file.size
 				);
 				return index === -1 ? null : mentionToken(index + 1);
 			};
@@ -731,6 +739,7 @@
 	}
 
 	const handleFileInputChange = (event: Event) => addFilesWithMentions(fileHandling.handleFileInputChange(event));
+	const handleFolderInputChange = (event: Event) => addFilesWithMentions(fileHandling.handleFileInputChange(event, foldersFromPicker));
 	const handlePaste = (event: ClipboardEvent) => {
 		const note = readNoteClipboard(event.clipboardData);
 		// Short text with no images is left to the browser: its `text/plain` is
@@ -740,14 +749,18 @@
 			void pasteFromNotes(note);
 			return;
 		}
-		void addFilesWithMentions(fileHandling.handlePaste(event));
+		// Files and folders pasted from the OS: taken now, read after.
+		const taken = takeTransfer(event.clipboardData);
+		if (taken.length === 0) return;
+		event.preventDefault();
+		void addFilesWithMentions(readTransfer(taken).then((picked) => fileHandling.processFiles(picked)));
 	};
 
 	// Files dropped anywhere on the chat panel land here.
 	useChatDropTarget(
-		(files) => {
+		(taken) => {
 			if (!hasActiveProject) return;
-			void addFilesWithMentions(fileHandling.processFiles(files));
+			void addFilesWithMentions(readTransfer(taken).then((picked) => fileHandling.processFiles(picked)));
 		},
 		() => textareaElement?.isConnected === true
 	);
@@ -839,11 +852,11 @@
 	 */
 	function appendToComposer(
 		incomingText: string,
-		attachments: { fileName: string; mediaType: string; data: string }[],
+		attachments: AttachmentSource[],
 		mention = false
 	) {
 		const restored = attachments
-			.map((a) => attachmentFromBase64({ fileName: a.fileName, mediaType: a.mediaType, base64: a.data }))
+			.map((a) => attachmentFromSource(a))
 			.filter((a): a is FileAttachment => a !== null);
 		const first = fileHandling.attachedFiles.length + 1;
 		// Its `@1` meant its own first file, which now follows the ones already here.
@@ -1077,6 +1090,15 @@
 		onchange={handleFileInputChange}
 		class="hidden"
 	/>
+	<!-- Hidden folder input -->
+	<input
+		bind:this={folderInputElement}
+		type="file"
+		webkitdirectory
+		multiple
+		onchange={handleFolderInputChange}
+		class="hidden"
+	/>
 
 	<!-- Input container with modern design -->
 	<div class="{isWelcomeState ? 'max-w-3xl mx-auto' : 'max-w-4xl mx-auto'} relative">
@@ -1084,6 +1106,7 @@
 		<FileAttachmentPreview
 			attachedFiles={fileHandling.attachedFiles}
 			notices={attachmentNotices.notices}
+			onRetry={fileHandling.retryUpload}
 			highlighted={caretAttachment}
 			pendingCount={fileHandling.pendingCount}
 			onRemove={handleRemoveAttachment}
@@ -1182,7 +1205,6 @@
 						isLoading={appState.isLoading}
 						isCancelling={appState.isCancelling}
 						{hasActiveProject}
-						attachmentCount={fileHandling.attachedFiles.length}
 						isProcessingFiles={fileHandling.isProcessingFiles}
 						{submitMode}
 						{hasContent}
@@ -1190,6 +1212,7 @@
 						onSubmit={handleSubmit}
 						onCancel={chatActions.cancelRequest}
 						onAttachFile={() => fileHandling.handleFileSelect(fileInputElement)}
+						onAttachFolder={() => fileHandling.handleFileSelect(folderInputElement)}
 						onMention={startMention}
 					/>
 				</div>

@@ -22,7 +22,7 @@ import { debug } from '$shared/utils/logger';
 import { fileAuditLogQueries } from '../database/queries';
 import { findContainingProjectId, resolveFilePath } from '../ws/files/path-access';
 import { clientIpFromRequest } from '../utils/client-ip';
-import { validateFileSize } from '../files/file-size-limit';
+import { ensureDiskSpace } from '../files/disk-space';
 import { uploadTempCleanup } from './upload-temp-cleanup';
 import { authenticateRequest, type AuthIdentity } from './bearer-auth';
 
@@ -51,23 +51,6 @@ export const filesUploadRoute = new Elysia().post('/api/files/upload', async ({ 
 	const userAgent = request.headers.get('user-agent') ?? undefined;
 	const projectId = await findContainingProjectId(`${targetPathParam}/${fileNameParam}`);
 
-	try {
-		validateFileSize(fileSizeParam);
-	} catch (error) {
-		fileAuditLogQueries.logOperation({
-			userId: identity.userId,
-			projectId,
-			action: 'upload',
-			filePath: `${targetPathParam}/${fileNameParam}`,
-			fileSize: fileSizeParam,
-			ipAddress,
-			userAgent,
-			success: false,
-			errorMessage: 'File too large'
-		});
-		return new Response(error instanceof Error ? error.message : 'Invalid file size', { status: 413 });
-	}
-
 	let resolvedTarget: string;
 	let resolvedFinal: string;
 	try {
@@ -88,6 +71,24 @@ export const filesUploadRoute = new Elysia().post('/api/files/upload', async ({ 
 			errorMessage: 'Path access denied'
 		});
 		return new Response(message, { status: 403 });
+	}
+
+	// No size cap: only the disk bounds an upload.
+	try {
+		ensureDiskSpace(resolvedTarget, fileSizeParam);
+	} catch (error) {
+		fileAuditLogQueries.logOperation({
+			userId: identity.userId,
+			projectId,
+			action: 'upload',
+			filePath: `${targetPathParam}/${fileNameParam}`,
+			fileSize: fileSizeParam,
+			ipAddress,
+			userAgent,
+			success: false,
+			errorMessage: 'Not enough disk space'
+		});
+		return new Response(error instanceof Error ? error.message : 'Not enough disk space', { status: 507 });
 	}
 
 	try {
@@ -155,25 +156,6 @@ export const filesUploadRoute = new Elysia().post('/api/files/upload', async ({ 
 			uploadTempCleanup.deregister(tempPath);
 			await unlink(tempPath).catch(() => {});
 			return new Response(`Incomplete upload: received ${written} of ${fileSizeParam} bytes`, { status: 400 });
-		}
-
-		try {
-			validateFileSize(written);
-		} catch (error) {
-			uploadTempCleanup.deregister(tempPath);
-			await unlink(tempPath).catch(() => {});
-			fileAuditLogQueries.logOperation({
-				userId: identity.userId,
-				projectId,
-				action: 'upload',
-				filePath: resolvedFinal,
-				fileSize: written,
-				ipAddress,
-				userAgent,
-				success: false,
-				errorMessage: 'File too large'
-			});
-			return new Response(error instanceof Error ? error.message : 'File too large', { status: 413 });
 		}
 
 		// Atomic exclusive link — fails with EEXIST if final already exists

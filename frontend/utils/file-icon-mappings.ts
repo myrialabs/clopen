@@ -1,4 +1,6 @@
 import type { IconName } from '$shared/types/ui/icons';
+import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
+import { getFolderIcon } from './folder-icon-mappings';
 
 /**
  * Comprehensive file type icon mapping - using Material Icons
@@ -785,6 +787,7 @@ export function getFileIcon(fileName: string): IconName {
 
 /** An attachment's icon: by its name, or by its type when the name says nothing. */
 export function getAttachmentIcon(fileName: string, mediaType: string): IconName {
+	if (mediaType === FOLDER_MEDIA_TYPE) return getFolderIcon(fileName, false);
 	const byName = getFileIcon(fileName);
 	if (byName !== 'material:document') return byName;
 	if (mediaType === 'application/pdf') return getFileIcon('.pdf');

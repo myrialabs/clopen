@@ -1,12 +1,13 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { clickOutside } from '$frontend/utils/click-outside';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
 		isLoading: boolean;
 		isCancelling: boolean;
 		hasActiveProject: boolean;
-		attachmentCount: number;
 		isProcessingFiles: boolean;
 		/** What the submit button does right now. */
 		submitMode: 'send' | 'queue' | 'edit';
@@ -17,6 +18,7 @@
 		onSubmit: () => void;
 		onCancel: () => void;
 		onAttachFile: () => void;
+		onAttachFolder: () => void;
 		/** Open the `@` picker, as typing "@" does. */
 		onMention: () => void;
 	}
@@ -25,7 +27,6 @@
 		isLoading,
 		isCancelling,
 		hasActiveProject,
-		attachmentCount,
 		isProcessingFiles,
 		submitMode,
 		hasContent,
@@ -33,6 +34,7 @@
 		onSubmit,
 		onCancel,
 		onAttachFile,
+		onAttachFolder,
 		onMention
 	}: Props = $props();
 
@@ -40,7 +42,25 @@
 		isProcessingFiles || !hasActiveProject
 	);
 
-	const attachTitle = 'Attach files';
+	const attachTitle = 'Attach files or a folder';
+
+	let attachMenuOpen = $state(false);
+	const menuRowClass =
+		'flex items-center gap-2 w-full px-3 py-1.5 text-xs text-left transition-colors text-slate-700 dark:text-slate-200 hover:bg-violet-500/10';
+
+	/** Phones have no folder picker: there the button picks files at once. */
+	function handleAttachClick() {
+		if (window.matchMedia('(pointer: coarse)').matches) {
+			onAttachFile();
+			return;
+		}
+		attachMenuOpen = !attachMenuOpen;
+	}
+
+	function pick(action: () => void) {
+		attachMenuOpen = false;
+		action();
+	}
 
 	const submitLabel = $derived(
 		submitMode === 'queue' ? 'Queue message' : submitMode === 'edit' ? 'Send edited message' : 'Send message'
@@ -73,22 +93,35 @@
 			<Icon name="lucide:at-sign" class="text-slate-600 dark:text-slate-400 w-4.5 h-4.5" />
 		</button>
 
-		<!-- Attach file button -->
-		<button
-			type="button"
-			onclick={onAttachFile}
-			disabled={attachDisabled}
-			class="relative inline-flex w-8 h-8 pointer-coarse:w-10 pointer-coarse:h-10 shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-			title={attachTitle}
-			aria-label={attachTitle}
-		>
-			<Icon name="lucide:paperclip" class="text-slate-600 dark:text-slate-400 w-4.5 h-4.5" />
-			{#if attachmentCount > 0}
-				<span class="absolute top-0.5 -right-1 w-4 h-4 bg-violet-500 text-white text-xs rounded-full flex items-center justify-center">
-					{attachmentCount}
-				</span>
+		<!-- Attach: files or a folder. A browser picker takes one or the other, so
+		     the button offers both; phones have no folder picker and go straight
+		     to files. Drop and paste take both at once. -->
+		<div class="relative shrink-0" use:clickOutside={() => (attachMenuOpen = false)}>
+			<button
+				type="button"
+				onclick={handleAttachClick}
+				disabled={attachDisabled}
+				class="inline-flex w-8 h-8 pointer-coarse:w-10 pointer-coarse:h-10 shrink-0 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg items-center justify-center transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+				title={attachTitle}
+				aria-label={attachTitle}
+				aria-haspopup="menu"
+				aria-expanded={attachMenuOpen}
+			>
+				<Icon name="lucide:paperclip" class="text-slate-600 dark:text-slate-400 w-4.5 h-4.5" />
+			</button>
+			{#if attachMenuOpen}
+				<MenuSurface prefer="start" width="w-40" class="py-0.5">
+					<button type="button" class={menuRowClass} onclick={() => pick(onAttachFile)}>
+						<Icon name="lucide:file-plus" class="w-3.5 h-3.5 shrink-0" />
+						<span class="min-w-0 flex-1 truncate">Files</span>
+					</button>
+					<button type="button" class={menuRowClass} onclick={() => pick(onAttachFolder)}>
+						<Icon name="lucide:folder-plus" class="w-3.5 h-3.5 shrink-0" />
+						<span class="min-w-0 flex-1 truncate">Folder</span>
+					</button>
+				</MenuSurface>
 			{/if}
-		</button>
+		</div>
 	</div>
 
 	{#if showSubmit}
