@@ -19,14 +19,20 @@
 import type { SessionScopedChanges } from '$shared/types/database/schema';
 import { naturalCompare } from '$shared/utils/compare';
 import { countLineChangesAsync, isBinaryBuffer } from '$shared/utils/diff-calculator';
+import { detectRenames, type FingerprintSource, type PathChange } from './rename-detection';
 
 export { isBinaryBuffer };
 
-export type TurnFileStatus = 'added' | 'modified' | 'deleted';
+export type TurnFileStatus = 'added' | 'modified' | 'deleted' | 'renamed';
 
 export interface TurnFileChange {
-	/** Project-relative path with forward slashes, as stored in the snapshot. */
+	/**
+	 * Project-relative path with forward slashes, as stored in the snapshot.
+	 * For a rename, where the file is now.
+	 */
 	path: string;
+	/** For a rename only: where the file was before the turn. */
+	oldPath?: string;
 	status: TurnFileStatus;
 	insertions: number;
 	deletions: number;
@@ -115,30 +121,63 @@ export function statsFromBlobs(readBlob: (hash: string) => Promise<Buffer>): Lin
 }
 
 /**
- * Turn one checkpoint's `session_changes` into a displayable file list.
- *
- * `statsFor` is injected so this stays a pure function over its inputs — the
- * only I/O is the source the caller hands in.
+ * Turn a list of path changes into displayable rows, a deletion and a creation
+ * that are really one move folded into a single `renamed` row (see
+ * rename-detection.ts). A rename's +/- is old content against new content —
+ * what the move changed, not the whole file twice.
  */
-export async function buildTurnFiles(
-	changes: SessionScopedChanges,
-	statsFor: LineStatsSource
+async function buildFiles(
+	changes: PathChange[],
+	statsFor: LineStatsSource,
+	fingerprintOf: FingerprintSource
 ): Promise<TurnFileChange[]> {
+	const renames = await detectRenames(changes, fingerprintOf);
+	const renamedAway = new Set(renames.values());
 	const files: TurnFileChange[] = [];
 
-	for (const [path, change] of Object.entries(changes)) {
-		const status = statusOf(change.oldHash, change.newHash);
+	for (let index = 0; index < changes.length; index++) {
+		if (renamedAway.has(index)) continue;
+		const change = changes[index];
+		const from = renames.get(index);
+		const source = from === undefined ? null : changes[from];
+		const oldHash = source ? source.oldHash : change.oldHash;
 		const { insertions, deletions, isBinary, contentAvailable } = await statsFor(
-			change.oldHash,
+			oldHash,
 			change.newHash
 		);
-		files.push({ path, status, insertions, deletions, isBinary, contentAvailable });
+		files.push({
+			path: change.path,
+			...(source ? { oldPath: source.path } : {}),
+			status: source ? 'renamed' : statusOf(change.oldHash, change.newHash),
+			insertions,
+			deletions,
+			isBinary,
+			contentAvailable
+		});
 	}
 
 	// Natural sort: a turn's file list is read as a checklist, and a stable order
 	// is what lets the eye return to the same row after a refetch.
 	files.sort((a, b) => naturalCompare(a.path, b.path));
 	return files;
+}
+
+/**
+ * Turn one checkpoint's `session_changes` into a displayable file list.
+ *
+ * Both sources are injected so this stays a pure function over its inputs —
+ * the only I/O is what the caller hands in.
+ */
+export function buildTurnFiles(
+	changes: SessionScopedChanges,
+	statsFor: LineStatsSource,
+	fingerprintOf: FingerprintSource
+): Promise<TurnFileChange[]> {
+	return buildFiles(
+		Object.entries(changes).map(([path, change]) => ({ path, ...change })),
+		statsFor,
+		fingerprintOf
+	);
 }
 
 /**
@@ -212,25 +251,27 @@ export function netChangeRuns(turns: SessionScopedChanges[]): Map<string, Change
 	return runs;
 }
 
-/** The chat-level numbers: net files changed, and net lines in and out. */
+/**
+ * The chat-level numbers: net files changed, and net lines in and out.
+ *
+ * Renames are paired over the net, not per turn, so a file deleted in one turn
+ * and recreated elsewhere in a later one is one move — as `git diff -M` from
+ * before the first turn would report it.
+ */
 export async function summariseNetChanges(
 	turns: SessionScopedChanges[],
-	statsFor: LineStatsSource
+	statsFor: LineStatsSource,
+	fingerprintOf: FingerprintSource
 ): Promise<{ filesChanged: number; insertions: number; deletions: number }> {
-	let insertions = 0;
-	let deletions = 0;
-	const runs = netChangeRuns(turns);
-
-	for (const [path, list] of runs) {
-		const changes: SessionScopedChanges = {};
-		// Each run is counted on its own; keyed apart so buildTurnFiles keeps them.
-		list.forEach((run, index) => {
-			changes[`${index}\0${path}`] = run;
-		});
-		const summary = summariseTurnFiles(await buildTurnFiles(changes, statsFor));
-		insertions += summary.insertions;
-		deletions += summary.deletions;
+	const changes: PathChange[] = [];
+	for (const [path, list] of netChangeRuns(turns)) {
+		// Each run is counted on its own, so a broken history adds up its parts.
+		for (const run of list) changes.push({ path, ...run });
 	}
 
-	return { filesChanged: runs.size, insertions, deletions };
+	const files = await buildFiles(changes, statsFor, fingerprintOf);
+	const { insertions, deletions } = summariseTurnFiles(files);
+	// A path with several runs is still one file, and a rename's old path is
+	// not a file of its own.
+	return { filesChanged: new Set(files.map((file) => file.path)).size, insertions, deletions };
 }

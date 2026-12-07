@@ -6,12 +6,14 @@
  * disagree with each other were exactly the parts nothing could assert on.
  */
 
-export type TurnFileStatus = 'added' | 'modified' | 'deleted';
+export type TurnFileStatus = 'added' | 'modified' | 'deleted' | 'renamed';
 
 /** One file changed by one turn. Mirrors the backend's TurnFileChange. */
 export interface TurnFileChange {
-	/** Project-relative path with forward slashes. */
+	/** Project-relative path with forward slashes. For a rename, where it is now. */
 	path: string;
+	/** For a rename only: where the file was before the turn. */
+	oldPath?: string;
 	status: TurnFileStatus;
 	insertions: number;
 	deletions: number;
@@ -74,22 +76,30 @@ export function indexTurnsByPath(turns: TurnChanges[], root: string): Map<string
 	const byPath = new Map<string, PathChanges>();
 	if (!root) return byPath;
 
+	const add = (turn: TurnChanges, relativePath: string, status: TurnFileStatus) => {
+		const absolutePath = toAbsolutePath(root, relativePath);
+		const existing = byPath.get(absolutePath);
+		if (existing) {
+			// Both paths of a rename can name the same turn; list it once.
+			if (!existing.turns.includes(turn)) existing.turns.push(turn);
+			existing.isPending ||= turn.checkpointMessageId === null;
+			return;
+		}
+		byPath.set(absolutePath, {
+			absolutePath,
+			relativePath,
+			turns: [turn],
+			latestStatus: status,
+			isPending: turn.checkpointMessageId === null
+		});
+	};
+
 	for (const turn of turns) {
 		for (const file of turn.files) {
-			const absolutePath = toAbsolutePath(root, file.path);
-			const existing = byPath.get(absolutePath);
-			if (existing) {
-				existing.turns.push(turn);
-				existing.isPending ||= turn.checkpointMessageId === null;
-				continue;
-			}
-			byPath.set(absolutePath, {
-				absolutePath,
-				relativePath: file.path,
-				turns: [turn],
-				latestStatus: file.status,
-				isPending: turn.checkpointMessageId === null
-			});
+			add(turn, file.path, file.status);
+			// The old path of a move is still a change this chat made — git lists
+			// it as a deletion until the move is staged — so it keeps its marker.
+			if (file.oldPath) add(turn, file.oldPath, 'deleted');
 		}
 	}
 

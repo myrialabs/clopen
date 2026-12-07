@@ -24,6 +24,7 @@ import { TurnActivity, type ObservedOutput } from './turn-activity';
 import { fileWatcher } from '../files/file-watcher';
 import type { MessageSnapshot, SessionScopedChanges } from '$shared/types/database/schema';
 import { buildTurnFiles, summariseTurnFiles } from './turn-changes';
+import { blobFingerprints } from './blob-fingerprints';
 import { blobLineStats } from './line-stats';
 import { makeScopeKey } from '$shared/utils/workspace-scope';
 import { debug } from '$shared/utils/logger';
@@ -1076,7 +1077,7 @@ export class SnapshotService {
 	private async calculateChangeStats(
 		sessionChanges: SessionScopedChanges
 	): Promise<{ filesChanged: number; insertions: number; deletions: number }> {
-		return summariseTurnFiles(await buildTurnFiles(sessionChanges, blobLineStats));
+		return summariseTurnFiles(await buildTurnFiles(sessionChanges, blobLineStats, blobFingerprints));
 	}
 
 	/**

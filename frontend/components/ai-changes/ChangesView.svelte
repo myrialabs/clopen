@@ -26,6 +26,7 @@
 	import { NO_CHANGES, type ChangeControls, type ChangeState } from '$frontend/components/common/editor/editor-changes';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
+	import { getGitStatusColor } from '$frontend/utils/git-status';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
 	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
@@ -201,6 +202,7 @@
 		if (!query) return true;
 		return (
 			file.path.toLowerCase().includes(query) ||
+			!!file.oldPath?.toLowerCase().includes(query) ||
 			turn.promptText.toLowerCase().includes(query)
 		);
 	}
@@ -277,7 +279,12 @@
 	$effect(() => {
 		if (focusApplied || !focusPath || turns.length === 0) return;
 		for (const turn of turns) {
-			const file = turn.files.find((candidate) => absolutePathOf(candidate.path) === focusPath);
+			// A moved file is reachable from either of its paths.
+			const file = turn.files.find(
+				(candidate) =>
+					absolutePathOf(candidate.path) === focusPath ||
+					(!!candidate.oldPath && absolutePathOf(candidate.oldPath) === focusPath)
+			);
 			if (file) {
 				focusApplied = true;
 				expandedTurns = new Set([...expandedTurns, turnId(turn)]);
@@ -496,6 +503,7 @@
 		try {
 			const response = await ws.http('snapshot:read-turn-file', {
 				filePath: file.path,
+				...(file.oldPath ? { oldPath: file.oldPath } : {}),
 				...(turn.checkpointMessageId
 					? { messageId: turn.checkpointMessageId }
 					: { sessionId: sessionId ?? '' })
@@ -601,16 +609,28 @@
 		return parts.join('/');
 	}
 
+	/** The letter git uses for the same change, so the two panels read alike. */
 	function statusLabel(status: TurnFileChange['status']): string {
-		return status === 'added' ? 'A' : status === 'deleted' ? 'D' : 'M';
+		return status === 'added' ? 'A' : status === 'deleted' ? 'D' : status === 'renamed' ? 'R' : 'M';
 	}
 
 	function statusColor(status: TurnFileChange['status']): string {
-		return status === 'added'
-			? 'text-emerald-500'
-			: status === 'deleted'
-				? 'text-red-500'
-				: 'text-amber-500';
+		return getGitStatusColor(statusLabel(status));
+	}
+
+	/** A row's full path; for a move, both ends of it. */
+	function pathTitle(file: TurnFileChange): string {
+		return file.oldPath ? `${file.oldPath} → ${file.path}` : file.path;
+	}
+
+	/**
+	 * The faint text after a row's name. A move shows where it came from —
+	 * just the folder when the name stayed, the whole old path when it did not.
+	 */
+	function rowHint(file: TurnFileChange): string {
+		if (!file.oldPath) return dirOf(file.path);
+		const from = fileNameOf(file.oldPath) === fileNameOf(file.path) ? dirOf(file.oldPath) || '/' : file.oldPath;
+		return `${from} → ${dirOf(file.path) || '/'}`;
 	}
 
 	function turnLabel(turn: TurnChanges): string {
@@ -775,7 +795,7 @@
 									<Icon name={getFileIcon(fileNameOf(file.path)) as IconName} class="w-3.5 h-3.5 shrink-0" />
 									<!-- The folder, faintly, after the name: two index.ts in one turn
 									     are otherwise the same row twice. -->
-									<span class="min-w-0 flex-1 flex items-baseline gap-1.5 overflow-hidden" title={file.path}>
+									<span class="min-w-0 flex-1 flex items-baseline gap-1.5 overflow-hidden" title={pathTitle(file)}>
 										<span
 											class="min-w-0 shrink-0 max-w-full text-sm font-medium truncate {selected?.file.path === file.path && turnId(selected.turn) === id
 												? 'text-violet-700 dark:text-violet-300'
@@ -783,10 +803,10 @@
 										>
 											{fileNameOf(file.path)}
 										</span>
-										{#if dirOf(file.path)}
+										{#if rowHint(file)}
 											<span class="min-w-0 truncate text-[11px] text-slate-400 dark:text-slate-500" dir="rtl">
 												<!-- LTR isolate: a bare RTL run turns `.github/x` into `github/x.` -->
-												<bdi dir="ltr">{dirOf(file.path)}</bdi>
+												<bdi dir="ltr">{rowHint(file)}</bdi>
 											</span>
 										{/if}
 									</span>
@@ -831,7 +851,7 @@
 									type="button"
 									onclick={() => pick(entry.turn, entry.file)}
 									data-row="file"
-									title={entry.turn.promptText}
+									title={entry.file.oldPath ? `${entry.turn.promptText}\n\nMoved from ${entry.file.oldPath}` : entry.turn.promptText}
 									class="flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-lg text-left transition-colors {selected?.file.path === group.path && turnId(selected.turn) === turnId(entry.turn)
 										? 'bg-violet-500/10'
 										: 'hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
@@ -903,6 +923,12 @@
 						class="shrink-0 px-1 text-xs text-slate-500 dark:text-slate-400"
 						title={selected?.turn.promptText}
 					>{selected ? turnLabel(selected.turn) : ''}</span>
+					{#if selected?.file.oldPath}
+						<span
+							class="min-w-0 truncate px-1 text-xs text-slate-400 dark:text-slate-500"
+							title={pathTitle(selected.file)}
+						>from {selected.file.oldPath}</span>
+					{/if}
 				{/snippet}
 			</EditorHeader>
 

@@ -13,7 +13,9 @@ import { buildContextDocument, type ContextSection } from '$shared/utils/context
 import { loadMessage } from '$shared/utils/message-formatter';
 import { snapshotQueries } from '$backend/database/queries';
 import { extractMessageText } from '$backend/snapshot/helpers';
-import { excerptPrompt, statusOf } from '$backend/snapshot/turn-changes';
+import { excerptPrompt, netChangeRuns, statusOf } from '$backend/snapshot/turn-changes';
+import { blobFingerprints } from '$backend/snapshot/blob-fingerprints';
+import { detectRenames, type PathChange } from '$backend/snapshot/rename-detection';
 import { activeCheckpoints, parseSessionChanges, readTextBlob } from '$backend/ws/snapshot/changes';
 import { unifiedDiff } from '../diff';
 import { ago, rank, wants } from '../shared';
@@ -102,28 +104,38 @@ export const aiChangesSource: MentionSource = {
 		const chosen = checkpointId ? turns.filter((turn) => turn.checkpointId === checkpointId) : turns;
 		if (chosen.length === 0) throw new Error('Those changes are no longer on this branch');
 
-		// Net over the turns: the first "before" and the last "after" of each file.
-		const net = new Map<string, { oldHash: string; newHash: string }>();
-		for (const turn of chosen) {
-			for (const [path, change] of Object.entries(turn.changes)) {
-				const known = net.get(path);
-				net.set(path, { oldHash: known ? known.oldHash : change.oldHash, newHash: change.newHash });
-			}
+		// Net over the turns, folded the way the AI-changes panel folds them: an
+		// edit made between two turns (the user's, another chat's) breaks the run
+		// rather than being passed off as this chat's.
+		const changes: PathChange[] = [];
+		for (const [path, runs] of netChangeRuns(chosen.map((turn) => turn.changes))) {
+			for (const run of runs) changes.push({ path, ...run });
 		}
+		// A move is one change with the edits it carried, not a whole file
+		// deleted and a whole file added.
+		const renames = await detectRenames(changes, blobFingerprints);
+		const renamedAway = new Set(renames.values());
 
 		const sections: ContextSection[] = [];
 		const summary: string[] = [];
-		for (const [path, change] of net) {
-			if (change.oldHash === change.newHash) continue;
-			const status = statusOf(change.oldHash, change.newHash);
-			summary.push(`${status.padEnd(8)} ${path}`);
-			const before = change.oldHash ? await readTextBlob(change.oldHash) : '';
-			const after = change.newHash ? await readTextBlob(change.newHash) : '';
+		for (let index = 0; index < changes.length; index++) {
+			if (renamedAway.has(index)) continue;
+			const { path, newHash } = changes[index];
+			const from = renames.get(index);
+			const source = from === undefined ? null : changes[from];
+			const oldHash = source ? source.oldHash : changes[index].oldHash;
+			const status = source ? 'renamed' : statusOf(oldHash, newHash);
+			const title = source ? `${source.path} → ${path}` : path;
+			summary.push(`${status.padEnd(8)} ${title}`);
+			const before = oldHash ? await readTextBlob(oldHash) : '';
+			const after = newHash ? await readTextBlob(newHash) : '';
 			if (before === null || after === null) {
-				sections.push({ title: path, body: `Binary file ${status}.` });
+				sections.push({ title, body: `Binary file ${status}.` });
 				continue;
 			}
-			sections.push({ title: path, body: await unifiedDiff(path, before, after), fence: 'diff' });
+			// An untouched move has no diff to show; say what happened instead.
+			const diff = await unifiedDiff(path, before, after, source?.path);
+			sections.push(diff ? { title, body: diff, fence: 'diff' } : { title, body: 'Moved without changes.' });
 		}
 
 		const label = checkpointId ? `Turn ${chosen[0].index}: ${chosen[0].prompt || '(no text)'}` : 'Everything this chat changed';

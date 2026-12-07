@@ -84,6 +84,25 @@ describe('indexTurnsByPath', () => {
 		expect(index.get('/proj/src/a.ts')?.latestStatus).toBe('added');
 	});
 
+	test('marks both ends of a move, so the deleted row in git keeps its dot', () => {
+		const moved = turn('c1', 1, [file('lib/a.ts', { status: 'renamed', oldPath: 'src/a.ts' })]);
+		const index = indexTurnsByPath([moved], ROOT);
+
+		expect(index.get('/proj/lib/a.ts')?.latestStatus).toBe('renamed');
+		expect(index.get('/proj/src/a.ts')?.latestStatus).toBe('deleted');
+		expect(index.get('/proj/src/a.ts')?.turns).toEqual([moved]);
+	});
+
+	test('lists a turn once when it both moved a file away and back', () => {
+		const swap = turn('c1', 1, [
+			file('a.ts', { status: 'renamed', oldPath: 'b.ts' }),
+			file('b.ts', { status: 'renamed', oldPath: 'a.ts' })
+		]);
+		const index = indexTurnsByPath([swap], ROOT);
+
+		expect(index.get('/proj/a.ts')?.turns).toHaveLength(1);
+	});
+
 	test('flags a file the running turn is touching', () => {
 		const index = indexTurnsByPath(
 			[turn(null, null, [file('src/a.ts')]), turn('c1', 1, [file('src/b.ts')])],

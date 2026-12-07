@@ -22,7 +22,8 @@ import { sessionTitle } from './sessions';
 
 interface TurnFile {
 	path: string;
-	status: 'added' | 'modified' | 'deleted';
+	oldPath?: string;
+	status: 'added' | 'modified' | 'deleted' | 'renamed';
 	insertions: number;
 	deletions: number;
 	isBinary: boolean;
@@ -33,7 +34,7 @@ interface TurnChanges {
 	net: { filesChanged: number; insertions: number; deletions: number };
 }
 
-const STATUS_MARK: Record<TurnFile['status'], string> = { added: '🆕', modified: '✏️', deleted: '🗑️' };
+const STATUS_MARK: Record<TurnFile['status'], string> = { added: '🆕', modified: '✏️', deleted: '🗑️', renamed: '🔀' };
 
 /** Entries that are never worth listing in a folder. */
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store']);
@@ -60,7 +61,8 @@ export const turnDiff = defineAction({
 
 		const lines = turn.files.slice(0, 30).map((file) => {
 			const counts = file.isBinary ? 'binary' : `+${file.insertions} −${file.deletions}`;
-			return `${STATUS_MARK[file.status]} \`${file.path}\` ${counts}`;
+			const path = file.oldPath ? `\`${file.oldPath}\` → \`${file.path}\`` : `\`${file.path}\``;
+			return `${STATUS_MARK[file.status]} ${path} ${counts}`;
 		});
 		const more = turn.files.length > 30 ? `\n…and ${turn.files.length - 30} more.` : '';
 		const latest = turn === turns[0] ? 'the last turn' : `turn ${turn.turnIndex} (the latest that changed files)`;
