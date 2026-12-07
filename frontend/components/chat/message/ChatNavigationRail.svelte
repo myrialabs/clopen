@@ -136,6 +136,60 @@
 	/** Keep the rail fully visible while it is doing something. */
 	const isEngaged = $derived(scrub !== null || (pendingId !== null && showPending));
 
+	// --- Slim at rest, full when reached for ---
+	//
+	// At rest the rail is a column of ticks inside the list's own side padding,
+	// next to the scrollbar, so it never lies over a message: a copy button in
+	// a message's corner used to sit under the pill and the click went to the
+	// rail. Open, it is a tab against the panel's right edge — square on that
+	// side, so it reads as part of the edge rather than a capsule stuck to it.
+	// It opens once the pointer reaches it, a key focuses it or a finger
+	// presses it, and folds back a moment after.
+	let pointerInside = $state(false);
+	let keyboardInside = $state(false);
+	let touching = $state(false);
+	let collapseTimer: ReturnType<typeof setTimeout> | null = null;
+	const COLLAPSE_DELAY_MS = 250;
+	const expanded = $derived(pointerInside || keyboardInside || touching || isEngaged);
+
+	function railEnter(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
+		if (collapseTimer) clearTimeout(collapseTimer);
+		collapseTimer = null;
+		pointerInside = true;
+	}
+
+	function railLeave(event: PointerEvent) {
+		if (event.pointerType !== 'mouse') return;
+		if (collapseTimer) clearTimeout(collapseTimer);
+		collapseTimer = setTimeout(() => {
+			collapseTimer = null;
+			pointerInside = false;
+		}, COLLAPSE_DELAY_MS);
+	}
+
+	function railFocusIn() {
+		if (pillEl?.querySelector(':focus-visible')) keyboardInside = true;
+	}
+
+	function railFocusOut(event: FocusEvent) {
+		if (!pillEl?.contains(event.relatedTarget as Node | null)) keyboardInside = false;
+	}
+
+	/** The scrollbar's width: the rail sits just left of it, in the side padding. */
+	let scrollbarWidth = $state(0);
+	$effect(() => {
+		const el = scrollEl;
+		if (!el) return;
+		const measure = () => {
+			scrollbarWidth = Math.max(0, el.offsetWidth - el.clientWidth);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
+
 	/**
 	 * Where the reader's eye is: a prompt becomes active once its top crosses
 	 * this line, and stays active through its replies until the next prompt
@@ -281,6 +335,7 @@
 	onMount(() => {
 		return () => {
 			if (rafId) cancelAnimationFrame(rafId);
+			if (collapseTimer) clearTimeout(collapseTimer);
 			endPress();
 		};
 	});
@@ -418,6 +473,7 @@
 		if (event.pointerType === 'mouse' || !event.isPrimary || items.length === 0) return;
 		endPress();
 		hovered = null;
+		touching = true;
 		const onControl = (event.target as HTMLElement).closest('[data-nav-ctrl]') !== null;
 		const dotIdx = onControl ? -1 : nearestDot(event.clientY);
 		press = {
@@ -526,6 +582,7 @@
 		if (press?.timer) clearTimeout(press.timer);
 		press = null;
 		scrub = null;
+		touching = false;
 	}
 
 	function buzz() {
@@ -574,7 +631,8 @@
 {#if items.length >= 1}
 	<div
 		bind:this={bandEl}
-		class="absolute right-3 lg:right-4 top-3 bottom-14 lg:bottom-16 w-8 pointer-events-none z-20 flex flex-col items-center justify-center"
+		class="absolute top-3 bottom-14 lg:bottom-16 w-4 lg:w-5 pointer-events-none z-20 flex flex-col items-end justify-center"
+		style="right: {scrollbarWidth}px"
 		bind:clientHeight={bandHeight}
 	>
 		<!-- touch-action: none so a press-and-slide scrubs instead of scrolling the chat -->
@@ -587,8 +645,14 @@
 			onpointerup={onPressEnd}
 			onpointercancel={onPressCancel}
 			oncontextmenu={onContextMenu}
-			class="pointer-events-auto touch-none select-none [-webkit-touch-callout:none] flex flex-col items-center rounded-full py-2 bg-white/30 dark:bg-slate-900/20 backdrop-blur-sm ring-1 ring-slate-200/40 dark:ring-slate-700/40 transition-opacity duration-200
-				{isEngaged ? 'opacity-100' : 'opacity-40 hover:opacity-100 focus-within:opacity-100'}"
+			onpointerenter={railEnter}
+			onpointerleave={railLeave}
+			onfocusin={railFocusIn}
+			onfocusout={railFocusOut}
+			class="pointer-events-auto touch-none select-none [-webkit-touch-callout:none] flex flex-col items-center py-2 rounded-l-2xl border border-r-0 transition-[width,opacity,background-color,border-color] duration-200
+				{expanded
+					? 'w-7 opacity-100 bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm border-slate-200/70 dark:border-slate-700/60'
+					: 'w-full opacity-60 bg-transparent border-transparent'}"
 		>
 		<div
 			class="relative"
@@ -603,7 +667,7 @@
 				onfocus={(e) => focusIn(e, 'up')}
 				onblur={() => focusOut('up')}
 				disabled={!canGoUp}
-				class="flex p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+				class="flex p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30 disabled:cursor-not-allowed transition-[color,opacity] {expanded ? '' : 'opacity-0!'}"
 				aria-label="Previous user message"
 			>
 				{#if showPending && pendingSource === 'up'}
@@ -627,14 +691,14 @@
 					onclick={() => pageBy(-pageStep)}
 					disabled={moreAbove === 0}
 					tabindex={moreAbove === 0 ? -1 : 0}
-					class="flex items-center justify-center w-6 h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreAbove === 0 ? 'opacity-0 pointer-events-none' : ''}"
+					class="flex items-center justify-center w-full h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreAbove === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
 					aria-label="Show {moreAbove} earlier user message{moreAbove === 1 ? '' : 's'}"
 					title="{moreAbove} more above"
 				>
 					<Icon name="lucide:ellipsis-vertical" class="w-3.5 h-3.5" />
 				</button>
 			{/if}
-			<div class="relative w-6">
+			<div class="relative w-full">
 				<div class="overflow-hidden" style="height: {windowSize * PER_DOT}px">
 					<div
 						class="flex flex-col ease-out {animate ? 'transition-transform' : ''}"
@@ -659,7 +723,7 @@
 									onblur={() => focusOut(item.messageId)}
 									tabindex={visible ? 0 : -1}
 									aria-hidden={!visible}
-									class="flex items-center justify-center w-6 h-full cursor-pointer group"
+									class="flex items-center justify-center w-full h-full cursor-pointer group"
 									aria-label="Jump to user message {idx + 1} of {items.length}: {previewText(item.text)}"
 									aria-busy={loading}
 								>
@@ -669,8 +733,8 @@
 										<span
 											class="block h-px rounded-full transition-all duration-150
 												{active
-													? 'w-4 bg-slate-600 dark:bg-slate-300'
-													: 'w-2 bg-slate-400 dark:bg-slate-500 group-hover:w-3 group-hover:bg-slate-600 dark:group-hover:bg-slate-300'}"
+													? `${expanded ? 'w-4' : 'w-2.5'} bg-slate-600 dark:bg-slate-300`
+													: `${expanded ? 'w-2' : 'w-1.5'} bg-slate-400 dark:bg-slate-500 group-hover:w-3 group-hover:bg-slate-600 dark:group-hover:bg-slate-300`}"
 										></span>
 									{/if}
 								</button>
@@ -692,7 +756,7 @@
 					onclick={() => pageBy(pageStep)}
 					disabled={moreBelow === 0}
 					tabindex={moreBelow === 0 ? -1 : 0}
-					class="flex items-center justify-center w-6 h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreBelow === 0 ? 'opacity-0 pointer-events-none' : ''}"
+					class="flex items-center justify-center w-full h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreBelow === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
 					aria-label="Show {moreBelow} later user message{moreBelow === 1 ? '' : 's'}"
 					title="{moreBelow} more below"
 				>
@@ -714,7 +778,7 @@
 				onfocus={(e) => focusIn(e, 'down')}
 				onblur={() => focusOut('down')}
 				disabled={!canGoDown}
-				class="flex p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+				class="flex p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-30 disabled:cursor-not-allowed transition-[color,opacity] {expanded ? '' : 'opacity-0!'}"
 				aria-label="Next user message"
 			>
 				{#if showPending && pendingSource === 'down'}
@@ -767,7 +831,7 @@
 		onclick={jumpToBottom}
 		in:fade={{ duration: 150 }}
 		out:fade={{ duration: 100 }}
-		class="absolute right-3 lg:right-4 bottom-3 lg:bottom-4 z-30 flex items-center justify-center w-9 h-9 rounded-full bg-white/95 dark:bg-slate-700/95 backdrop-blur-sm ring-1 ring-slate-200 dark:ring-slate-600 shadow-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
+		class="absolute right-4 lg:right-5 bottom-3 lg:bottom-4 z-30 flex items-center justify-center w-9 h-9 rounded-full bg-white/95 dark:bg-slate-700/95 backdrop-blur-sm ring-1 ring-slate-200 dark:ring-slate-600 shadow-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-colors"
 		aria-label="Scroll to bottom"
 	>
 		<Icon name="lucide:arrow-down" class="w-4 h-4" />

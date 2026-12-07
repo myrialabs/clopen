@@ -9,21 +9,34 @@ import { isFileDrag } from '$frontend/utils/file-drop';
  * edge went nowhere (or opened the file in the tab). The panel provides the
  * zone and its overlay; the composer on screen registers what to do with the
  * files.
+ *
+ * More than one composer can be registered at once: the welcome box and the
+ * chat box overlap while the view swaps, and Svelte may build a branch off
+ * screen and then throw it away. With a single slot, the one thrown away took
+ * the slot with it and drops did nothing until a reload, while paste — handled
+ * by the box itself — kept working. So every composer keeps its own entry, and
+ * a drop goes to the newest one actually in the page.
  */
 
 const KEY = Symbol('chat-drop-zone');
 
 type DropHandler = (files: File[]) => void;
 
+interface DropTarget {
+	handler: DropHandler;
+	/** Whether the composer is in the page (not off screen or torn down). */
+	isActive: () => boolean;
+}
+
 interface ChatDropZoneContext {
-	register: (handler: DropHandler) => () => void;
+	register: (target: DropTarget) => () => void;
 }
 
 /** A drag that stopped sending dragover (Esc, left the window) is over. */
 const STALE_DRAG_MS = 1000;
 
 export function provideChatDropZone() {
-	let handler = $state<DropHandler | null>(null);
+	const targets: DropTarget[] = [];
 	let isDragging = $state(false);
 	// dragenter/dragleave fire for every child crossed; the drag is over the
 	// zone while more have been entered than left.
@@ -44,18 +57,27 @@ export function provideChatDropZone() {
 		staleTimer = setTimeout(end, STALE_DRAG_MS);
 	}
 
+	/** The newest composer in the page, or null when none takes files. */
+	function activeHandler(): DropHandler | null {
+		for (let i = targets.length - 1; i >= 0; i--) {
+			if (targets[i].isActive()) return targets[i].handler;
+		}
+		return null;
+	}
+
 	setContext<ChatDropZoneContext>(KEY, {
-		register(next) {
-			handler = next;
+		register(target) {
+			targets.push(target);
 			return () => {
-				if (handler === next) handler = null;
+				const index = targets.indexOf(target);
+				if (index !== -1) targets.splice(index, 1);
 				end();
 			};
 		}
 	});
 
 	function ondragenter(event: DragEvent) {
-		if (!handler || !isFileDrag(event)) return;
+		if (!activeHandler() || !isFileDrag(event)) return;
 		event.preventDefault();
 		depth++;
 		isDragging = true;
@@ -63,7 +85,7 @@ export function provideChatDropZone() {
 	}
 
 	function ondragover(event: DragEvent) {
-		if (!handler || !isFileDrag(event)) return;
+		if (!activeHandler() || !isFileDrag(event)) return;
 		event.preventDefault();
 		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
 		isDragging = true;
@@ -71,13 +93,17 @@ export function provideChatDropZone() {
 	}
 
 	function ondragleave(event: DragEvent) {
-		if (!handler || !isFileDrag(event)) return;
+		if (!isFileDrag(event)) return;
 		depth = Math.max(0, depth - 1);
 		if (depth === 0) end();
 	}
 
 	function ondrop(event: DragEvent) {
-		if (!handler || !isFileDrag(event)) return;
+		const handler = activeHandler();
+		if (!handler || !isFileDrag(event)) {
+			end();
+			return;
+		}
 		event.preventDefault();
 		const files = Array.from(event.dataTransfer?.files ?? []);
 		end();
@@ -97,10 +123,13 @@ export function provideChatDropZone() {
 	};
 }
 
-/** Take the files dropped on the surrounding chat panel, while mounted. */
-export function useChatDropTarget(handler: DropHandler) {
+/**
+ * Take the files dropped on the surrounding chat panel while mounted and
+ * `isActive` — pass a check that the composer's own element is in the page.
+ */
+export function useChatDropTarget(handler: DropHandler, isActive: () => boolean) {
 	const zone = getContext<ChatDropZoneContext | undefined>(KEY);
 	if (!zone) return;
-	const unregister = zone.register(handler);
+	const unregister = zone.register({ handler, isActive });
 	onDestroy(unregister);
 }

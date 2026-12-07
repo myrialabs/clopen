@@ -59,6 +59,14 @@
 	/** Larger text is cut here — a preview, not an editor. */
 	const MAX_TEXT_PREVIEW_BYTES = 1024 * 1024;
 
+	// What the file is, as values rather than the props' getters. A prop passed
+	// as `fileName={item.name}` reaches here as a getter on `item`, so every new
+	// `item` object — a chat rebuilds its attachments on each streamed token —
+	// re-ran the load for the same file and the preview flickered.
+	const sourceName = $derived(fileName);
+	const sourcePath = $derived(filePath);
+	const sourceReload = $derived(reloadToken);
+
 	const kind = $derived(previewKind(fileName, mediaType));
 	const textKind = $derived(textPreviewKind(fileName));
 
@@ -79,7 +87,7 @@
 	let notSqlite = $state(false);
 	const serverDatabase = $derived(kind === 'database' && !loadBlob && !notSqlite);
 	$effect.pre(() => {
-		void filePath;
+		void sourcePath;
 		notSqlite = false;
 	});
 
@@ -155,12 +163,12 @@
 	}
 
 	$effect(() => {
-		const name = fileName;
-		const path = filePath;
+		const name = sourceName;
+		const path = sourcePath;
 		const currentKind = kind;
 		const readOnServer = serverDatabase;
 		// Track reloadToken so an in-place edit re-fetches the same path.
-		void reloadToken;
+		void sourceReload;
 		untrack(() => {
 			cleanup();
 			if (name && path && !readOnServer) void load(path, currentKind);

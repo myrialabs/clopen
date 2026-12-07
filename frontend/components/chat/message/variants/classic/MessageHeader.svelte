@@ -38,7 +38,7 @@
 		roleConfig: { gradient: string; icon: IconName; name: string };
 		roleCategory: 'user' | 'assistant' | 'agent' | string;
 		agentStatus: ToolStatus | null;
-		/** How long the message's tool calls took, once all have answered. */
+		/** How long the message's tool calls took — counting up while they run. */
 		agentDurationMs?: number;
 		formatTime: (timestamp?: string) => string;
 		onCopy: () => void;

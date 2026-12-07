@@ -61,6 +61,17 @@ describe('durations', () => {
 		expect(assistant.content.map((block) => block.durationMs)).toEqual([undefined, undefined]);
 	});
 
+	test('a call still running carries when it started, so it can count up', () => {
+		const messages = [
+			{ ...message('assistant', null, { content: [toolUse('read-1', 'Read')] }), createdAt: at(4) },
+		] as FrontendMessage[];
+
+		const { groups, toolUseMap, subAgentMap, skillPromptMap } = groupMessages(messages);
+		const [assistant] = embedToolResults(groups, toolUseMap, subAgentMap, skillPromptMap) as Array<{ content: Array<{ startedAt?: string; durationMs?: number }> }>;
+		expect(assistant.content[0]).toMatchObject({ startedAt: at(4) });
+		expect(assistant.content[0].durationMs).toBeUndefined();
+	});
+
 	test('reasoning lasts from the message before it, ignoring sub-agents running alongside', () => {
 		const prompt = { ...message('user', null, { content: [{ type: 'text', text: 'go' }] }), createdAt: at(0) };
 		const child = { ...message('reasoning', 'agent-1', { text: 'child' }), createdAt: at(9) };

@@ -438,9 +438,14 @@
 		const observer = new ResizeObserver(() => keepAnchor());
 		observer.observe(list);
 		observer.observe(el);
-		// The reader taking over cancels a pending pin to the bottom.
-		const takeOver = () => {
+		// The reader taking over cancels a pending pin to the bottom, and the
+		// lock that hides scroll events while output streams in: that lock is
+		// renewed on every streamed token, so a reader scrolling up mid-stream
+		// was never seen leaving the bottom and kept being pulled back to it.
+		const takeOver = (event: Event) => {
 			pinIntentUntil = 0;
+			if (event.type === 'wheel' && (event as WheelEvent).deltaY >= 0) return;
+			scrollLockUntil = 0;
 		};
 		for (const type of ['wheel', 'touchstart', 'keydown'] as const) {
 			el.addEventListener(type, takeOver, { passive: true });
@@ -549,6 +554,9 @@
 		}
 	}
 
+	/** scrollTop at the last scroll event, to tell which way the reader went. */
+	let lastScrollTop = 0;
+
 	// Scroll detection with bottom position tracking + load more triggers
 	function handleMessagesScroll() {
 		const el = getScrollEl();
@@ -561,12 +569,18 @@
 		// isUserAtBottom untouched — but DO schedule a settle-capture so a real
 		// user scroll during the lock still updates the saved position.
 		if (Date.now() < scrollLockUntil) {
+			lastScrollTop = el.scrollTop;
 			scheduleReadingPositionSave();
 			checkEdges();
 			return;
 		}
 
-		isUserAtBottom = isAtBottom(el);
+		// Moving up is the reader leaving the bottom: only right at the end does
+		// it still count as there. The wide margin is for coming back down, so
+		// a reader who scrolls near the end picks the live output up again.
+		const movedUp = el.scrollTop < lastScrollTop - 1;
+		lastScrollTop = el.scrollTop;
+		isUserAtBottom = movedUp ? isAtBottom(el, 2) : isAtBottom(el);
 
 		// Remember this session's reading position (synchronous in the common,
 		// unlocked case so a project switch immediately after still flushes it).
@@ -689,7 +703,8 @@
 			!suppressAutoScroll
 		) {
 			requestAnimationFrame(() => {
-				if (editModeState.isEditing) return;
+				// The reader may have scrolled away since this was scheduled.
+				if (editModeState.isEditing || !isUserAtBottom) return;
 
 				// During streaming, scroll immediately (instant via scrollMessagesToBottom)
 				// For non-streaming changes, add a small delay for smooth UX
@@ -698,7 +713,7 @@
 				} else {
 					const delay = toolResultChanged ? 50 : 100;
 					setTimeout(() => {
-						if (!editModeState.isEditing) {
+						if (!editModeState.isEditing && isUserAtBottom) {
 							scrollMessagesToBottom(true);
 						}
 					}, delay);
@@ -1168,7 +1183,7 @@
 	<!-- Messages container -->
 	<div
 		bind:this={messagesScrollEl}
-		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-14 lg:pb-16 px-3 lg:px-4 {isContentReady ? '' : 'invisible'}"
+		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-14 lg:pb-16 px-4 lg:px-5 {isContentReady ? '' : 'invisible'}"
 		style="{!isContentReady ? 'scroll-behavior: auto' : ''}">
 
 		<!-- One render path for every state. Rendering through two branches (no

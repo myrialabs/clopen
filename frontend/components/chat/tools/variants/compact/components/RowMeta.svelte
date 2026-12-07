@@ -1,5 +1,6 @@
 <!--
-	Sits right after a tool row's label: how long the call took.
+	Sits right after a tool row's label: how long the call took, counting up
+	while it runs.
 -->
 <script lang="ts">
 	import { formatDuration } from '$frontend/utils/format';

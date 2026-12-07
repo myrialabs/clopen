@@ -59,13 +59,14 @@ export function formatRelativeTime(iso: string, now: number = Date.now()): strin
 }
 
 /**
- * How long something took, as short as stays readable: tenths of a second
- * while those matter, then whole seconds, then minutes and hours.
+ * How long something took, as short as stays readable: tenths under a second
+ * (never a zero), then whole seconds — a counter ticking up while something
+ * runs reads cleanly without them — then minutes and hours.
  */
 export function formatDuration(ms: number): string {
 	if (!Number.isFinite(ms) || ms < 0) return '';
 	const tenths = Math.round(ms / 100);
-	if (tenths < 100) return `${(Math.max(1, tenths) / 10).toFixed(1)}s`;
+	if (tenths < 10) return `${(Math.max(1, tenths) / 10).toFixed(1)}s`;
 	const seconds = Math.round(ms / 1000);
 	if (seconds < 60) return `${seconds}s`;
 	const minutes = Math.floor(seconds / 60);

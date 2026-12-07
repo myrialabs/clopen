@@ -54,7 +54,7 @@
 			<div class="flex items-center gap-2.5 px-4 py-2 bg-amber-50 dark:bg-amber-950 rounded-full border border-amber-200 dark:border-amber-900 shadow-sm">
 				<Icon name="lucide:message-circle-question-mark" class="w-4 h-4 text-amber-600 dark:text-amber-400" />
 				<span class="text-sm font-medium text-amber-700 dark:text-amber-300">
-					Waiting for your input...
+					Waiting for your input
 				</span>
 			</div>
 		{:else if backgroundWait > 0}
@@ -62,7 +62,7 @@
 			<div class="flex items-center gap-2.5 px-4 py-2 bg-slate-100 dark:bg-slate-800 rounded-full border border-slate-300 dark:border-slate-600 shadow-sm">
 				<Icon name="lucide:hourglass" class="w-4 h-4 text-slate-600 dark:text-slate-400" />
 				<span class="text-sm font-medium text-slate-700 dark:text-slate-300">
-					Waiting for {backgroundWait === 1 ? 'a background task' : `${backgroundWait} background tasks`}...
+					Waiting for {backgroundWait === 1 ? 'a background task' : `${backgroundWait} background tasks`}
 				</span>
 			</div>
 		{:else if engineStatus}

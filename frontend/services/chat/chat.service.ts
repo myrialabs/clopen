@@ -79,68 +79,48 @@ class ChatService {
   /** Streamed blocks a saved message has already replaced, per process (see stream-placeholders.ts). */
   private settledBlocks: SettledMap = new Map();
 
-  static loadingTexts: string[] = [
-    'Thinking', 'Processing', 'Analyzing', 'Calculating', 'Computing',
-    'Strategizing', 'Learning patterns', 'Adapting models', 'Evaluating options',
-    'Executing plans', 'Simulating scenarios', 'Predicting outcomes', 'Planning actions',
-    'Processing inputs', 'Optimizing', 'Generating responses', 'Refining logic',
-    'Validating outputs', 'Modulating response', 'Updating memory', 'Recognizing patterns',
-    'Switching context', 'Allocating resources', 'Prioritizing tasks',
-    'Developing awareness', 'Building strategies', 'Assessing scenarios',
-    'Booting reasoning', 'Triggering action', 'Deploying logic', 'Synthesizing information',
-    'Maintaining state', 'Updating', 'Reflecting', 'Syncing logic',
-    'Connecting dots', 'Compiling ideas', 'Brainstorming', 'Scheduling tasks'
-  ].map(text => text + '...');
+  // Shown while a response runs: one word where one will do, two at most.
+  // Written with a space so the list reads easily; shown joined ("Connect dots"
+  // → "Connectdots...") — see loadingTexts.
+  private static loadingWords: string[] = [
+    'Thinking', 'Working', 'Pondering', 'Reasoning', 'Digging', 'Tracing',
+    'Mulling', 'Weighing', 'Sorting', 'Checking', 'Planning', 'Exploring',
+    'Connect dots', 'Piece together', 'Think through', 'Look closer'
+  ];
 
+  static loadingTexts: string[] = ChatService.loadingWords.map(
+    text => text.replace(/\s+/g, '') + '...'
+  );
+
+  // Examples in the empty composer: the kind of thing people ask about a
+  // project they have open, short enough to read before the next one types in.
   static placeholderTexts: string[] = [
-    // Creating new projects
-    'Create a full-stack e-commerce platform with Next.js, Stripe, and PostgreSQL',
-    'Build a real-time chat application using Socket.io with room support and typing indicators',
-    'Create a SaaS dashboard with user management, billing, and analytics',
-    'Build a REST API with authentication, rate limiting, and Swagger documentation',
-    'Create a CLI tool in TypeScript that scaffolds new projects with custom templates',
-    // Debugging & fixing
-    'Debug a memory leak in a Node.js service causing it to crash every 24 hours',
-    'Fix race conditions in a concurrent queue processor causing duplicate jobs',
-    'Fix a CORS issue blocking requests between a frontend and backend on different origins',
-    'Fix broken JWT refresh logic that logs users out unexpectedly',
-    'Fix flaky tests that pass locally but fail randomly in CI',
-    // Code review & refactoring
-    'Refactor a 1000-line monolithic function into clean, testable modules',
-    'Convert a class-based React codebase to functional components with hooks',
-    'Migrate a JavaScript project to TypeScript with strict mode enabled',
-    'Refactor database queries to use an ORM with proper migrations',
-    'Clean up and standardize error handling across an entire Express application',
-    // Writing tests
-    'Write unit tests for a payment processing module with 100% coverage',
-    'Add end-to-end tests using Playwright for a multi-step checkout flow',
-    'Set up integration tests for a REST API using a real test database',
-    'Write property-based tests to find edge cases in a data validation library',
-    'Set up test coverage reporting and enforce a minimum threshold in CI',
-    // Performance & optimization
-    'Optimize a slow PostgreSQL query that runs 10 seconds on a 5M-row table',
-    'Implement Redis caching to reduce database load by 80%',
-    'Reduce bundle size of a React app from 4MB to under 500KB',
-    'Profile and optimize a Python data pipeline processing 1M records per hour',
-    'Add lazy loading and virtualization to a list rendering 10,000 items',
-    // Architecture & design
-    'Design a scalable event-driven architecture using Kafka for a high-traffic app',
-    'Plan a migration from a monolith to microservices without downtime',
-    'Design a multi-tenant SaaS architecture with data isolation per customer',
-    'Create an authentication system supporting SSO, OAuth, and MFA',
-    'Architect a real-time notification system using WebSockets and a message queue',
-    // DevOps & infrastructure
-    'Write a Dockerfile and docker-compose setup for a full-stack app with hot reload',
-    'Set up a GitHub Actions CI/CD pipeline with testing, linting, and auto-deploy',
-    'Configure Nginx as a reverse proxy with SSL termination and load balancing',
-    'Create Terraform scripts to provision a production-ready AWS infrastructure',
-    'Set up monitoring and alerting using Prometheus and Grafana',
-    // AI & data
-    'Build a RAG pipeline using LangChain, embeddings, and a vector database',
-    'Create a sentiment analysis API using a fine-tuned transformer model',
-    'Build a data scraper that extracts and structures product data at scale',
-    'Implement a recommendation engine using collaborative filtering',
-    'Create a real-time data dashboard ingesting from multiple streaming sources',
+    // Understanding
+    'Explain how this project is structured',
+    'Walk me through what happens when a user signs in',
+    'Where is the payment logic, and how does it work?',
+    'Summarize what changed in the last few commits',
+    // Building
+    'Add a dark mode toggle that remembers the choice',
+    'Build a settings page with profile and password forms',
+    'Add pagination and search to the users table',
+    'Create a REST endpoint for uploading avatars',
+    'Turn this landing page into a responsive layout',
+    // Fixing
+    'Find out why the build fails and fix it',
+    'Fix the tests that fail in CI but pass locally',
+    'The form submits twice on a slow network, fix it',
+    'Track down the memory leak in the background worker',
+    // Improving
+    'Refactor this module into smaller, testable pieces',
+    'Write tests for the checkout flow',
+    'Find the slowest queries and make them faster',
+    'Review my changes before I open a pull request',
+    'Migrate this file to TypeScript with strict types',
+    // Shipping
+    'Write a Dockerfile for this app',
+    'Set up a CI pipeline that runs lint and tests',
+    'Write a README that explains how to run this project',
   ];
 
   constructor() {
