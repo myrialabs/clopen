@@ -1,4 +1,5 @@
-import { onDestroy } from 'svelte';
+import { onDestroy, untrack } from 'svelte';
+import { createShuffleBag } from '$frontend/utils/shuffle-bag';
 
 /**
  * Composable for managing placeholder and loading text animations
@@ -6,14 +7,29 @@ import { onDestroy } from 'svelte';
  *
  * Both animations use a `destroyed` flag to prevent interval callbacks
  * from mutating state after the owning component is torn down (HMR / navigation).
+ *
+ * Lines are drawn from a shuffle bag shared by every composer showing the same
+ * list, so neither a new turn nor the welcome ↔ chat swap starts over on a line
+ * that was just on screen.
  */
+
+const bags = new WeakMap<readonly string[], () => string>();
+
+function bagFor(texts: readonly string[]): () => string {
+	let draw = bags.get(texts);
+	if (!draw) {
+		draw = createShuffleBag(texts);
+		bags.set(texts, draw);
+	}
+	return draw;
+}
 
 // ============================================================================
 // PLACEHOLDER ANIMATION
 // ============================================================================
 
-export function usePlaceholderAnimation(placeholderTexts: string[]) {
-	let currentPlaceholderIndex = $state(0);
+export function usePlaceholderAnimation(placeholderTexts: readonly string[]) {
+	const nextPlaceholder = bagFor(placeholderTexts);
 	let placeholderText = $state('');
 	// The text being typed out, whole. Sizing the box from it (not from each
 	// animation frame) keeps the height still while the placeholder animates.
@@ -47,7 +63,7 @@ export function usePlaceholderAnimation(placeholderTexts: string[]) {
 	}
 
 	function updatePlaceholder() {
-		const fullText = placeholderTexts[currentPlaceholderIndex];
+		const fullText = nextPlaceholder();
 
 		if (deleteTimeout) clearTimeout(deleteTimeout);
 		if (deleteInterval) clearInterval(deleteInterval);
@@ -72,17 +88,19 @@ export function usePlaceholderAnimation(placeholderTexts: string[]) {
 	}
 
 	function startPlaceholderAnimation() {
-		stopPlaceholderAnimation();
-		destroyed = false;
+		// Called from an effect: reading the state it writes would make that
+		// effect restart the animation on every frame of it.
+		untrack(() => {
+			stopPlaceholderAnimation();
+			destroyed = false;
 
-		currentPlaceholderIndex = Math.floor(Math.random() * placeholderTexts.length);
-		typewritePlaceholder(placeholderTexts[currentPlaceholderIndex]);
+			typewritePlaceholder(nextPlaceholder());
 
-		rotationInterval = window.setInterval(() => {
-			if (destroyed) { clearInterval(rotationInterval!); rotationInterval = null; return; }
-			currentPlaceholderIndex = (currentPlaceholderIndex + 1) % placeholderTexts.length;
-			updatePlaceholder();
-		}, 7000);
+			rotationInterval = window.setInterval(() => {
+				if (destroyed) { clearInterval(rotationInterval!); rotationInterval = null; return; }
+				updatePlaceholder();
+			}, 7000);
+		});
 	}
 
 	function stopPlaceholderAnimation() {
@@ -116,9 +134,9 @@ export function usePlaceholderAnimation(placeholderTexts: string[]) {
 // LOADING TEXT ANIMATION
 // ============================================================================
 
-export function useLoadingTextAnimation(loadingTexts: string[]) {
+export function useLoadingTextAnimation(loadingTexts: readonly string[]) {
+	const nextLoadingText = bagFor(loadingTexts);
 	let visibleLoadingText = $state('');
-	let currentFullText = '';
 	let destroyed = false;
 
 	let typewriterInterval: number | null = null;
@@ -172,17 +190,8 @@ export function useLoadingTextAnimation(loadingTexts: string[]) {
 		}, 40);
 	}
 
-	function pickNextText(): string {
-		let next = currentFullText;
-		while (next === currentFullText && loadingTexts.length > 1) {
-			next = loadingTexts[Math.floor(Math.random() * loadingTexts.length)];
-		}
-		return next;
-	}
-
 	/** Delete current text, then type new text */
 	function transitionTo(newText: string) {
-		currentFullText = newText;
 		deleteText(() => {
 			if (destroyed) return;
 			typeText(newText);
@@ -190,18 +199,19 @@ export function useLoadingTextAnimation(loadingTexts: string[]) {
 	}
 
 	function startLoadingAnimation() {
-		stopLoadingAnimation();
-		destroyed = false;
+		untrack(() => {
+			stopLoadingAnimation();
+			destroyed = false;
 
-		// Type the initial text character-by-character
-		currentFullText = loadingTexts[Math.floor(Math.random() * loadingTexts.length)];
-		typeText(currentFullText);
+			// Type the initial text character-by-character
+			typeText(nextLoadingText());
 
-		// Rotate to a new random text periodically
-		rotationInterval = window.setInterval(() => {
-			if (destroyed) { clearInterval(rotationInterval!); rotationInterval = null; return; }
-			transitionTo(pickNextText());
-		}, 15000);
+			// Rotate to the next text periodically
+			rotationInterval = window.setInterval(() => {
+				if (destroyed) { clearInterval(rotationInterval!); rotationInterval = null; return; }
+				transitionTo(nextLoadingText());
+			}, 15000);
+		});
 	}
 
 	function stopLoadingAnimation() {

@@ -20,8 +20,7 @@
 	const summary = $derived({
 		files: aiChangesState.net.filesChanged,
 		insertions: aiChangesState.net.insertions,
-		deletions: aiChangesState.net.deletions,
-		running: aiChangesState.turns.some((turn) => turn.checkpointMessageId === null)
+		deletions: aiChangesState.net.deletions
 	});
 </script>
 
@@ -32,12 +31,7 @@
 		onclick={() => openAiChanges()}
 		title="Review every file this chat changed"
 	>
-		<Icon
-			name="lucide:sparkles"
-			class="w-3.5 h-3.5 shrink-0 text-violet-500 dark:text-violet-400 {summary.running
-				? 'animate-pulse'
-				: ''}"
-		/>
+		<Icon name="lucide:sparkles" class="w-3.5 h-3.5 shrink-0 text-violet-500 dark:text-violet-400" />
 		<span class="text-xs font-medium text-slate-600 dark:text-slate-300">
 			{summary.files}
 			{summary.files === 1 ? 'file' : 'files'} changed

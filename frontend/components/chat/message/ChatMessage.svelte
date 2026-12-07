@@ -176,15 +176,31 @@
 		);
 	});
 
+	// While the calls run, the header counts up from when they were made.
+	let now = $state(Date.now());
+	$effect(() => {
+		if (agentStatus !== 'processing') return;
+		now = Date.now();
+		const timer = setInterval(() => { now = Date.now(); }, 1000);
+		return () => clearInterval(timer);
+	});
+
 	// How long the message's calls took: they run side by side, so the longest.
-	// Unknown until every call has answered.
+	// A call still running counts as long as it has run so far; otherwise the
+	// time is unknown until every call has answered.
 	const agentDurationMs = $derived.by((): number | undefined => {
 		if (roleCategory !== 'agent' || message.type !== 'assistant' || !('content' in message)) return undefined;
+		const running = agentStatus === 'processing';
 		const durations = message.content
 			.filter((c): c is ToolUseBlock => c.type === 'tool_use')
-			.map((tool) => tool.durationMs);
+			.map((tool) => {
+				if (tool.durationMs !== undefined || !running || !tool.startedAt) return tool.durationMs;
+				const elapsed = now - Date.parse(tool.startedAt);
+				return Number.isFinite(elapsed) ? elapsed : undefined;
+			});
 		if (durations.length === 0 || durations.some((d) => d === undefined)) return undefined;
-		return Math.max(...(durations as number[]));
+		const longest = Math.max(...(durations as number[]));
+		return running && longest < 1000 ? undefined : longest;
 	});
 
 	const roleConfig = $derived.by((): { gradient: string; icon: IconName; name: string } => {

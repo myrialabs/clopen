@@ -33,10 +33,12 @@ describe('formatRelativeTime', () => {
 });
 
 describe('formatDuration', () => {
-	it('keeps tenths below ten seconds and never shows a zero duration', () => {
+	it('shows tenths under a second, never a zero, then whole seconds', () => {
 		expect(formatDuration(30)).toBe('0.1s');
-		expect(formatDuration(2_340)).toBe('2.3s');
-		expect(formatDuration(9_940)).toBe('9.9s');
+		expect(formatDuration(440)).toBe('0.4s');
+		expect(formatDuration(940)).toBe('0.9s');
+		expect(formatDuration(950)).toBe('1s');
+		expect(formatDuration(2_340)).toBe('2s');
 		expect(formatDuration(9_960)).toBe('10s');
 	});
 

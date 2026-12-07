@@ -45,11 +45,24 @@
 	const item = $derived(items[Math.min(Math.max(index, 0), Math.max(items.length - 1, 0))] as ViewerItem | undefined);
 	const hasMany = $derived(items.length > 1);
 
+	/**
+	 * What a file is, independent of the object describing it. The chat
+	 * rebuilds its items whenever its messages change — on every streamed token
+	 * while a response runs — so keying the preview (and the read cache) on the
+	 * object remounted the file each time and the viewer flickered.
+	 */
+	function identityOf(target: ViewerItem): string {
+		return [target.path ?? '', target.name, target.mediaType, target.size ?? '', target.number ?? '', target.base64?.length ?? ''].join('\u0000');
+	}
+
+	const itemKey = $derived(item ? identityOf(item) : '');
+
 	// Each file is read once, however often it is shown or downloaded.
-	const loads = new WeakMap<ViewerItem, Promise<Blob | null>>();
+	const loads = new Map<string, Promise<Blob | null>>();
 
 	function blobOf(target: ViewerItem): Promise<Blob | null> {
-		let load = loads.get(target);
+		const key = identityOf(target);
+		let load = loads.get(key);
 		if (!load) {
 			load = (async () => {
 				if (target.base64 !== undefined) return base64ToBlob(target.base64, target.mediaType);
@@ -61,10 +74,10 @@
 				return null;
 			})().catch((error) => {
 				debug.warn('chat', `Could not read ${target.name}:`, error);
-				loads.delete(target);
+				loads.delete(key);
 				return null;
 			});
-			loads.set(target, load);
+			loads.set(key, load);
 		}
 		return load;
 	}
@@ -207,7 +220,7 @@
 			role="presentation"
 		>
 			<div class="h-full w-full overflow-hidden sm:rounded-xl bg-white dark:bg-slate-900">
-				{#key item}
+				{#key itemKey}
 					{@const shown = item}
 					<MediaPreview
 						fileName={shown.name}

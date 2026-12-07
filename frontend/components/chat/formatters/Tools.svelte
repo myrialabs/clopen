@@ -43,9 +43,26 @@
 	const hasDetails = $derived(views.length > 0 || failure !== null);
 	let expanded = $state(false);
 
+	// A call still running counts up from when it was made, instead of showing
+	// nothing until it answers.
+	let now = $state(Date.now());
+	const isRunning = $derived(status === 'processing' && toolInput.startedAt !== undefined);
+	$effect(() => {
+		if (!isRunning) return;
+		now = Date.now();
+		const timer = setInterval(() => { now = Date.now(); }, 1000);
+		return () => clearInterval(timer);
+	});
+	const durationMs = $derived.by(() => {
+		if (toolInput.durationMs !== undefined) return toolInput.durationMs;
+		if (!isRunning) return undefined;
+		const elapsed = now - Date.parse(toolInput.startedAt!);
+		return Number.isFinite(elapsed) && elapsed >= 1000 ? elapsed : undefined;
+	});
+
 	setCompactToolContext({
 		get status() { return status; },
-		get durationMs() { return toolInput.durationMs; },
+		get durationMs() { return durationMs; },
 		get hasDetails() { return hasDetails; },
 		get expanded() { return expanded; },
 		toggle() { expanded = !expanded; }

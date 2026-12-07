@@ -736,10 +736,13 @@
 	};
 
 	// Files dropped anywhere on the chat panel land here.
-	useChatDropTarget((files) => {
-		if (!hasActiveProject) return;
-		void addFilesWithMentions(fileHandling.processFiles(files));
-	});
+	useChatDropTarget(
+		(files) => {
+			if (!hasActiveProject) return;
+			void addFilesWithMentions(fileHandling.processFiles(files));
+		},
+		() => textareaElement?.isConnected === true
+	);
 
 	/** Put text in the box as if typed: saved, and the box re-fitted. */
 	function replaceTextKeepingDraft(text: string) {

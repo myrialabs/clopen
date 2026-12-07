@@ -23,11 +23,15 @@ export function useTextareaResize() {
 	 * Fit the box to its content — or, when empty, to its placeholder, which a
 	 * native textarea never measures.
 	 *
-	 * The placeholder is measured on `mirror`: a hidden twin rendered next to
-	 * the textarea with the same classes, so it has the same width and the same
-	 * wrapping by construction. Writing the placeholder into the real textarea
-	 * instead (the old way) ran a layout pass on every animation frame and
-	 * could clobber text an IME was still composing.
+	 * Both are measured on `mirror`: a hidden twin rendered next to the
+	 * textarea with the same classes, so it has the same width and the same
+	 * wrapping by construction. Measuring on the real textarea meant collapsing
+	 * it to one row first, on every keystroke: the chat above grew for that
+	 * instant, the browser clamped its scroll position to the new end, and a
+	 * reader who had scrolled up was pulled to the bottom of the conversation.
+	 * Writing the placeholder into the real textarea (older still) also ran a
+	 * layout pass on every animation frame and could clobber text an IME was
+	 * still composing.
 	 */
 	function adjustTextareaHeight(
 		textareaElement: HTMLTextAreaElement | undefined,
@@ -38,33 +42,23 @@ export function useTextareaResize() {
 		if (!textareaElement) return;
 
 		const maxHeight = maxHeightFor(textareaElement);
+		const isEmpty = !messageText || !messageText.trim();
 
-		// Hide overflow during measurement to prevent scrollbar from affecting width
-		textareaElement.style.overflowY = 'hidden';
-
-		// Empty: fit the placeholder
-		if (!messageText || !messageText.trim()) {
-			if (mirror) {
-				mirror.value = placeholderForSizing;
-				textareaElement.style.height = Math.min(mirror.scrollHeight, maxHeight) + 'px';
-			} else {
-				textareaElement.style.height = 'auto';
-			}
+		if (!mirror) {
+			// No twin to measure on (not mounted yet): the old in-place measure.
+			textareaElement.style.overflowY = 'hidden';
+			textareaElement.style.height = 'auto';
+			if (!isEmpty) textareaElement.style.height = Math.min(textareaElement.scrollHeight, maxHeight) + 'px';
 			return;
 		}
 
-		// Reset height to auto to get accurate scrollHeight
-		textareaElement.style.height = 'auto';
-
-		// Measure content height and cap at max
-		const scrollHeight = textareaElement.scrollHeight;
-		const newHeight = Math.min(scrollHeight, maxHeight);
-		textareaElement.style.height = newHeight + 'px';
-
-		// Check actual overflow AFTER setting height to handle edge cases
-		// where collapsed measurement differs from rendered content height
-		textareaElement.style.overflowY =
-			textareaElement.scrollHeight > textareaElement.clientHeight ? 'auto' : 'hidden';
+		mirror.value = isEmpty ? placeholderForSizing : messageText;
+		const contentHeight = mirror.scrollHeight;
+		const newHeight = Math.min(contentHeight, maxHeight);
+		const height = newHeight + 'px';
+		if (textareaElement.style.height !== height) textareaElement.style.height = height;
+		// Scroll inside the box only once the content is taller than it may grow.
+		textareaElement.style.overflowY = !isEmpty && contentHeight > maxHeight ? 'auto' : 'hidden';
 	}
 
 	/**

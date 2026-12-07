@@ -81,24 +81,7 @@
 
 	const compactTrigger = $derived(message.type === 'compact_boundary' ? message.trigger : null);
 
-	$effect(() => {
-		if (roleCategory !== 'assistant') return;
-		if (message.type !== 'stream_event') return;
-		const _track = message.text;
-		void _track;
-	});
-
 	const isThinkingInProgress = $derived(message.type === 'stream_event');
-
-	let thinkingDotCount = $state(1);
-	$effect(() => {
-		if (!isThinkingInProgress) return;
-		const interval = setInterval(() => {
-			thinkingDotCount = (thinkingDotCount % 8) + 1;
-		}, 400);
-		return () => clearInterval(interval);
-	});
-	const thinkingDots = $derived('.'.repeat(thinkingDotCount));
 
 	// How long the model has been, or was, thinking — beside the label, like a tool's duration.
 	let now = $state(Date.now());
@@ -318,10 +301,10 @@
 			>
 				<span class="relative shrink-0 w-[14px] mt-[1px] flex items-center justify-center z-10 {isThinkingInProgress ? 'text-violet-500 dark:text-violet-400' : 'text-slate-500 dark:text-slate-400'}">
 					<span class="absolute inset-0 -m-[3px] rounded bg-slate-50 dark:bg-slate-900"></span>
-					<Icon name="lucide:sparkles" class="relative w-[13px] h-[13px] {isThinkingInProgress ? 'animate-pulse' : ''}" />
+					<Icon name="lucide:sparkles" class="relative w-[13px] h-[13px]" />
 				</span>
 				<span class="text-[12px] text-slate-500 dark:text-slate-400">
-					{#if isThinkingInProgress}Thinking{thinkingDots}{:else if reasoningDuration}Thought for {reasoningDuration}{:else}Thought for a moment{/if}
+					{#if isThinkingInProgress}Thinking...{:else if reasoningDuration}Thought for {reasoningDuration}{:else}Thought for a moment{/if}
 				</span>
 				{#if isThinkingInProgress && reasoningDuration}
 					<span class="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0 mt-[2px]">{reasoningDuration}</span>

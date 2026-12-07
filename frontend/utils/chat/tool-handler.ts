@@ -39,17 +39,20 @@ export function processToolMessage(
   };
 }
 
-// How long the call took: from the message that made it to the one that
-// answered it. A background launch answers at once, so it has none.
+// When the call was made — a running call counts up from it — and how long it
+// took: from the message that made it to the one that answered it. A
+// background launch answers at once, so it has no duration.
 function withDuration(block: ToolUseBlock, toolUseMap: Map<string, ToolGroup>): ToolUseBlock {
   if (block.durationMs !== undefined) return block;
-  const input = block.input as { runInBackground?: boolean } | undefined;
-  if (input?.runInBackground) return block;
   const group = toolUseMap.get(block.id);
-  if (!group?.toolResultMessage) return block;
+  if (!group) return block;
+  const startedAt = block.startedAt ?? group.toolUseMessage.createdAt;
+  const timed = startedAt ? ({ ...block, startedAt } as ToolUseBlock) : block;
+  const input = block.input as { runInBackground?: boolean } | undefined;
+  if (input?.runInBackground || !group.toolResultMessage) return timed;
   const durationMs = Date.parse(group.toolResultMessage.createdAt) - Date.parse(group.toolUseMessage.createdAt);
-  if (!Number.isFinite(durationMs) || durationMs < 0) return block;
-  return { ...block, durationMs } as ToolUseBlock;
+  if (!Number.isFinite(durationMs) || durationMs < 0) return timed;
+  return { ...timed, durationMs } as ToolUseBlock;
 }
 
 // Process individual tool_use block
