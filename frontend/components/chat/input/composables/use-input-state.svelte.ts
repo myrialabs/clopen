@@ -6,7 +6,8 @@ import { projectState } from '$frontend/stores/core/projects.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { debug } from '$shared/utils/logger';
 import ws, { onWsReconnect } from '$frontend/utils/ws';
-import { attachmentFromBase64, type FileAttachment } from './use-file-handling.svelte';
+import { attachmentFromSource, attachmentToSource, type FileAttachment } from './use-file-handling.svelte';
+import type { ContextSource } from '$shared/types/mentions';
 
 /**
  * Composable for the composer's persistence: the user's own draft per chat
@@ -29,18 +30,37 @@ interface InputStateParams {
 /** Typing settles for this long before the draft is saved. */
 const TEXT_SAVE_DELAY_MS = 400;
 
-type SyncAttachment = ReturnType<typeof serializeAttachments>[number];
+/** A file in a draft: an uploaded one by its stored id, a snapshot by its bytes. */
+interface SyncAttachment {
+	id: string;
+	fileName: string;
+	type: string;
+	mediaType: string;
+	size?: number;
+	base64?: string;
+	blob?: string;
+	context?: ContextSource;
+}
 
-function serializeAttachments(files: FileAttachment[]) {
-	return files
-		.filter((f) => f.base64)
-		.map((f) => ({
+/**
+ * The draft's files: uploaded ones by their stored id, snapshots by their
+ * bytes. A file still uploading is left out until it is stored — saved again
+ * then (useFileHandling's onUploaded).
+ */
+function serializeAttachments(files: FileAttachment[]): SyncAttachment[] {
+	return files.flatMap((f): SyncAttachment[] => {
+		const source = attachmentToSource(f);
+		if (!source) return [];
+		return [{
 			id: f.id,
-			fileName: f.file.name,
+			fileName: source.fileName,
 			type: f.type,
-			mediaType: f.file.type,
-			base64: f.base64!
-		}));
+			mediaType: source.mediaType,
+			size: source.size,
+			...(source.blob ? { blob: source.blob } : { base64: source.data! }),
+			...(f.context && { context: f.context })
+		}];
+	});
 }
 
 // ============================================================================
@@ -70,9 +90,10 @@ const localWrites = new Map<
 >();
 
 /**
- * Attachments whose bytes the server already holds, per session. A save
- * names those by id and sends only the bytes of new files — re-sending every
- * file on every change made adding the tenth file upload all ten again.
+ * Snapshots whose bytes the server already holds, per session. A save names
+ * those by id and sends only the bytes of new ones — re-sending every file on
+ * every change made adding the tenth file upload all ten again. (Uploaded
+ * files are named by their stored id and never carry bytes here.)
  */
 const bytesOnServer = new Map<string, Set<string>>();
 
@@ -86,11 +107,11 @@ function writeDraft(chatSessionId: string, revision: number, text?: string, atta
 	if (attachments !== undefined) local.attachments = { value: attachments, revision };
 	localWrites.set(chatSessionId, local);
 
-	let wire: Array<Omit<SyncAttachment, 'base64'> & { base64?: string }> | undefined;
+	let wire: SyncAttachment[] | undefined;
 	if (attachments !== undefined) {
 		const sent = bytesOnServer.get(chatSessionId) ?? new Set<string>();
 		wire = attachments.map((attachment) => {
-			if (!sent.has(attachment.id)) return attachment;
+			if (attachment.base64 === undefined || !sent.has(attachment.id)) return attachment;
 			const { base64: _bytes, ...named } = attachment;
 			return named;
 		});
@@ -208,7 +229,7 @@ export function useInputState(params: InputStateParams) {
 			params.setMessageText(text);
 			params.replaceAttachments(
 				attachments
-					.map((a) => attachmentFromBase64(a))
+					.map((a) => attachmentFromSource({ ...a, data: a.base64 }))
 					.filter((a): a is FileAttachment => a !== null)
 			);
 			restored = true;
@@ -251,7 +272,7 @@ export function useInputState(params: InputStateParams) {
 			untrack(() => {
 				params.replaceAttachments(
 					incoming
-						.map((a) => attachmentFromBase64({ fileName: a.fileName, mediaType: a.mediaType, base64: a.data }))
+						.map((a) => attachmentFromSource(a))
 						.filter((a): a is FileAttachment => a !== null)
 				);
 				editModeState.attachments = [];

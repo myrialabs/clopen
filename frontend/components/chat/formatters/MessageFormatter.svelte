@@ -10,6 +10,7 @@
 	import { contextNoun, describeContext, readContextHeaderFromBase64 } from '$shared/utils/context-document';
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
 	import type { ContextSource } from '$shared/types/mentions';
+	import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 
 	import type { FrontendMessage } from '$frontend/stores/core/sessions.svelte';
 	import { getCompactSummary } from '$frontend/utils/chat/message-grouper';
@@ -31,6 +32,8 @@
 		data?: string;
 		/** Where the file was saved, for one the model was given by path. */
 		path?: string;
+		/** The stored original, unchanged whatever the agent did to the chat's copy. */
+		blob?: string;
 		/** What an `@` mention attached. */
 		context?: ContextSource;
 	}
@@ -45,7 +48,7 @@
 			const number = block.index ?? list.length + 1;
 			const fallbackName = `${block.type === 'image' ? 'image' : 'document'}-${number}.${block.mediaType.split('/')[1] || 'bin'}`;
 			if (block.type === 'file') {
-				list.push({ number, kind: 'file', name: block.title || fallbackName, mediaType: block.mediaType, size: block.size, path: block.path, context: block.source });
+				list.push({ number, kind: 'file', name: block.title || fallbackName, mediaType: block.mediaType, size: block.size, path: block.path || undefined, blob: block.blob, context: block.source });
 			} else {
 				list.push({
 					number,
@@ -62,6 +65,12 @@
 		return list;
 	});
 
+	/** Something to show: bytes, the stored original or the saved copy. A folder shows its files, read from the stored folder. */
+	function isViewable(attachment: Attachment): boolean {
+		if (attachment.mediaType === FOLDER_MEDIA_TYPE) return !!attachment.blob;
+		return !!attachment.data || !!attachment.blob || !!attachment.path;
+	}
+
 	let viewerOpen = $state(false);
 	let viewerIndex = $state(0);
 	const viewerItems = $derived<ViewerItem[]>(
@@ -71,13 +80,14 @@
 			size: attachment.size,
 			number: attachment.number,
 			base64: attachment.data,
+			blob: attachment.blob,
 			path: attachment.path
 		}))
 	);
 
 	function openAttachment(number: number) {
 		const index = attachments.findIndex((attachment) => attachment.number === number);
-		if (index === -1 || (!attachments[index].data && !attachments[index].path)) return;
+		if (index === -1 || !isViewable(attachments[index])) return;
 		viewerIndex = index;
 		viewerOpen = true;
 	}
@@ -221,7 +231,7 @@
 </script>
 
 {#snippet attachmentCard(attachment: Attachment)}
-	{@const viewable = !!attachment.data || !!attachment.path}
+	{@const viewable = isViewable(attachment)}
 	<button
 		type="button"
 		onclick={() => openAttachment(attachment.number)}

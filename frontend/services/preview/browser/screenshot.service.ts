@@ -14,7 +14,6 @@
 import ws from '$frontend/utils/ws';
 import { addToComposer } from '$frontend/stores/ui/chat-input.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
-import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
 import type { DeviceSize } from '$frontend/utils/preview-constants';
 import type { ScreenshotMeta } from '$frontend/components/preview/browser/core/screenshot-naming';
 

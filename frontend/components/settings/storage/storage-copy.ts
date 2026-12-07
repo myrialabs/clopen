@@ -10,6 +10,7 @@ export const CATEGORY_COPY: Record<StorageCategoryId, { label: string; hint: str
 	'engine-transcripts': { label: 'Engine transcripts', hint: 'Each engine’s own copy of every session, used to resume', color: 'bg-blue-500' },
 	'engine-caches': { label: 'Engine caches & config', hint: 'Tool caches, logs, plugins and sign-ins in each engine’s home', color: 'bg-cyan-500' },
 	snapshots: { label: 'Checkpoints', hint: 'File contents saved so a chat can restore them', color: 'bg-amber-500' },
+	attachments: { label: 'Chat attachments', hint: 'Files attached to chats, each kept once however often it is attached', color: 'bg-orange-500' },
 	worktrees: { label: 'Worktrees', hint: 'Isolated copies of projects', color: 'bg-emerald-500' },
 	'preview-profiles': { label: 'Preview browser', hint: 'Cookies, storage and cache of every workspace’s browser', color: 'bg-pink-500' },
 	stack: { label: 'Stack', hint: 'Installed engines and runtimes', color: 'bg-slate-500' },
@@ -31,6 +32,11 @@ export const ACTION_COPY: Record<CleanupActionId, { label: string; description: 
 		label: 'Unused checkpoint files',
 		description: 'Saved file contents that no checkpoint refers to.',
 		icon: 'lucide:history'
+	},
+	'orphan-attachments': {
+		label: 'Unused attachments',
+		description: 'Attached files no chat uses any more — left by deleted chats, or uploaded and never sent. Files still waiting in a message box are kept.',
+		icon: 'lucide:paperclip'
 	},
 	'orphan-profiles': {
 		label: 'Leftover preview profiles',

@@ -3,6 +3,8 @@
  * Manages the chat input text and focus state
  */
 
+import type { ContextSource } from '$shared/types/mentions';
+
 /**
  * Text and attachments on their way into a session's message box: a message
  * that never reached the server, or something sent over from elsewhere in the
@@ -11,7 +13,8 @@
 export interface ComposerAddition {
 	chatSessionId: string;
 	text: string;
-	attachments: { fileName: string; mediaType: string; data: string }[];
+	/** By the stored id when uploaded, else by their bytes (base64 `data`). */
+	attachments: { fileName: string; mediaType: string; data?: string; blob?: string; size?: number; context?: ContextSource }[];
 	/**
 	 * Sent over as a mention (an editor selection, a page element): its `@N`
 	 * is written into the text, the way picking it from `@` would.

@@ -9,11 +9,14 @@ import { editModeState, cancelEdit, finishEdit } from '$frontend/stores/ui/edit-
 import { clearInput } from '$frontend/stores/ui/chat-input.svelte';
 import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
-import type { FileAttachment } from './use-file-handling.svelte';
+import { attachmentToSource, type FileAttachment } from './use-file-handling.svelte';
+import type { WireAttachment } from '$frontend/services/chat/chat.service';
 
 interface ChatActionsParams {
 	getAttachedFiles: () => FileAttachment[];
 	isProcessingFiles: () => boolean;
+	/** Uploads not finished (or failed): the message can't name those files yet. */
+	hasPendingUploads: () => boolean;
 	clearAllAttachments: () => void;
 	takeAttachments: () => FileAttachment[];
 	restoreAttachments: (files: FileAttachment[]) => void;
@@ -32,15 +35,11 @@ interface PendingEdit {
 	files: FileAttachment[];
 }
 
-function toWireAttachments(files: FileAttachment[]) {
-	return files
-		.filter((f) => f.base64)
-		.map((f) => ({
-			type: f.type,
-			data: f.base64!,
-			mediaType: f.file.type,
-			fileName: f.file.name
-		}));
+function toWireAttachments(files: FileAttachment[]): WireAttachment[] {
+	return files.flatMap((file) => {
+		const source = attachmentToSource(file);
+		return source ? [{ type: file.type, ...source }] : [];
+	});
 }
 
 /**
@@ -188,8 +187,8 @@ export function useChatActions(params: ChatActionsParams) {
 		const text = messageText.trim();
 		const files = [...params.getAttachedFiles()];
 		if (!text && files.length === 0) return;
-		// Attachments still being read would be left out of the message.
-		if (params.isProcessingFiles()) return;
+		// Attachments still being read or uploaded would be left out of the message.
+		if (params.isProcessingFiles() || params.hasPendingUploads()) return;
 		// The turn is blocked on the question above; a message can't follow it.
 		if (appState.isWaitingInput || appState.isCancelling) return;
 

@@ -72,7 +72,6 @@ const defaultSystemSettings: SystemSettings = {
 	allowedBasePaths: [],
 	autoUpdate: false,
 	sessionLifetimeDays: 30,
-	maxFileSizeMB: 500,
 	publicBaseUrl: '',
 	lastSeenReleaseNotesVersion: ''
 };

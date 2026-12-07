@@ -154,11 +154,11 @@ export function resolveBranchEngine(chatSessionId: string): EngineType | null {
  * history: Codex, Cursor, Pi and Cline have no document path at all, and Qwen
  * none for anything.
  */
-function attachmentRoute(engine: EngineType, modelId: string, root: string): AttachmentRoute {
+function attachmentRoute(engine: EngineType, modelId: string, root: string, chatSessionId: string): AttachmentRoute {
 	const model = getModelsByEngine(engine).find(m => m.engine.model.id === modelId);
 	return (attachment) => goesInline(engine, modelId, model, attachment.mediaType, base64Size(attachment.data))
 		? { inline: true }
-		: { inline: false, file: savedCopy(root, attachment) };
+		: { inline: false, file: savedCopy(root, chatSessionId, attachment) };
 }
 
 // ============================================================================
@@ -395,8 +395,8 @@ export function renderHandoff(
  * over (empty session, unreadable chain).
  *
  * `targetEngine` / `targetModelId` describe the engine the user just switched
- * TO — they decide which attachments can ride along; the rest are saved under
- * `root`, the session's working folder.
+ * TO — they decide which attachments can ride along; the rest are copied into
+ * the chat's own folder under `root`, its working folder.
  *
  * `excludeMessageId` is the turn's own user message. By the time this runs it
  * has already been saved and IS the branch head, so without excluding it the
@@ -426,7 +426,7 @@ export function buildEngineHandoff(
 	}
 	if (!messages.length) return null;
 
-	return renderHandoff(messages, attachmentRoute(targetEngine, targetModelId, root), previousEngine);
+	return renderHandoff(messages, attachmentRoute(targetEngine, targetModelId, root, chatSessionId), previousEngine);
 }
 
 /**

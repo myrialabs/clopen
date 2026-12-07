@@ -4,7 +4,7 @@ import { debug } from '$shared/utils/logger';
 import { join, extname, basename, relative } from 'path';
 import { readdir } from 'fs/promises';
 import { requireWorkspaceRoot } from './path-access';
-import { validateFileSize } from '../../files/file-size-limit';
+import { ensureDiskSpace } from '../../files/disk-space';
 
 // Heuristic patterns that indicate potential ReDoS risk:
 // 1. Nested quantifiers: (a+)+, (.*)+, (a*)*,  (x{1,5})+
@@ -371,8 +371,8 @@ async function replaceInFiles(
 			if (matchCount > 0) {
 				const newContent = content.replace(pattern, replaceWith);
 				// Replacements can balloon a file's size (e.g. short pattern → long
-				// replacement). Validate post-expansion size before writing.
-				validateFileSize(Buffer.byteLength(newContent, 'utf8'));
+				// replacement). Make sure the disk can take it before writing.
+				ensureDiskSpace(fullPath, Buffer.byteLength(newContent, 'utf8'));
 				await Bun.write(fullPath, newContent);
 
 				results.push({

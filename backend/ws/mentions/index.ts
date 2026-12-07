@@ -82,7 +82,10 @@ export const mentionsRouter = createRouter()
 			attachments: t.Array(t.Object({
 				fileName: t.String(),
 				mediaType: t.String(),
-				data: t.String()
+				data: t.Optional(t.String()),
+				blob: t.Optional(t.String()),
+				size: t.Optional(t.Number()),
+				context: t.Optional(t.Any())
 			}))
 		})
 	}, async ({ data, conn }) => {

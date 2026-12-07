@@ -90,10 +90,19 @@ export interface MentionCandidate {
 	browse?: string;
 }
 
-/** A file a capture produced: a context document, or an image beside it. */
+/**
+ * A file a capture produced: a context document, or an image beside it. The
+ * server keeps what it captures in the attachment store and hands back its
+ * id; what the browser builds itself travels as bytes until it is uploaded.
+ */
 export interface CapturedAttachment {
 	fileName: string;
 	mediaType: string;
-	/** Base64 bytes. */
-	data: string;
+	/** Base64 bytes, for one built in the browser. */
+	data?: string;
+	/** The stored file (backend/chat/attachment-store.ts), for one the server captured. */
+	blob?: string;
+	size?: number;
+	/** What the snapshot is, read from its header. */
+	context?: ContextSource;
 }

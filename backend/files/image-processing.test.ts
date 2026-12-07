@@ -16,11 +16,6 @@ await mock.module('sharp', () => ({
 	}),
 }));
 
-// Stub file-size-limit so the database is never touched.
-await mock.module('./file-size-limit', () => ({
-	validateFileSize: () => {},
-}));
-
 const { processImageEdit } = await import('./image-processing');
 
 const RECIPE = { output: { format: 'gif' as const } };

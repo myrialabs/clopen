@@ -32,7 +32,17 @@ interface ChatServiceOptions {
   onStreamStart?: (processId: string) => void;
   onStreamEnd?: () => void;
   onError?: (error: Error) => void;
-  attachedFiles?: { type: string; data: string; mediaType: string; fileName: string }[];
+  attachedFiles?: WireAttachment[];
+}
+
+/** A file going out with a message: uploaded ones by their stored id, snapshots by their bytes. */
+export interface WireAttachment {
+  type: string;
+  mediaType: string;
+  fileName: string;
+  size?: number;
+  blob?: string;
+  data?: string;
 }
 import ws from '$frontend/utils/ws';
 
@@ -572,7 +582,16 @@ class ChatService {
     // Build message content (text + optional file attachments)
     const contentBlocks: any[] = [];
     for (const file of attachedFiles ?? []) {
-      if (file.type === 'image') {
+      if (file.blob) {
+        // Already on the server: the message names it, the server delivers it.
+        contentBlocks.push({
+          type: 'file',
+          mediaType: file.mediaType,
+          title: file.fileName,
+          size: file.size ?? 0,
+          blob: file.blob,
+        });
+      } else if (file.type === 'image') {
         contentBlocks.push({
           type: 'image',
           mediaType: file.mediaType,

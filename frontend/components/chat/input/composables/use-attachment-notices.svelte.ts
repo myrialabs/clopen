@@ -63,7 +63,7 @@ export function useAttachmentNotices(inputs: NoticeInputs) {
 
 		const saved = attachments
 			.map((attachment, i) => ({ attachment, number: i + 1 }))
-			.filter(({ attachment }) => attachment.context || !deliversInline(engine, model, attachment.file.type, attachment.file.size));
+			.filter(({ attachment }) => attachment.context || !deliversInline(engine, model, attachment.mediaType, attachment.size));
 		if (saved.length > 0 && !canOpenFiles) {
 			const name = ENGINES.find((entry) => entry.type === engine)?.name ?? engine;
 			list.push(`${name} can't open ${tokens(saved.map(({ number }) => number))}: its file tools are blocked in Settings → Permissions.`);

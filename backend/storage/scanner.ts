@@ -31,6 +31,8 @@ import { blobOwners, blobSizes, orphanBlobs } from './snapshots';
 import { listAllTranscripts, selectOrphans, selectRedundant, type TranscriptEntry, type TranscriptUsage } from './transcripts';
 import { openCodeDatabases } from './transcripts/opencode';
 import { listWorktreeDirs, orphanWorktreeDirs } from './worktrees';
+import { unusedStoredFiles } from '$backend/chat/attachment-store';
+import { attachmentBlobsInUse } from '$backend/ws/chat/composer';
 
 const REPORT_SETTING = 'storage_last_report';
 
@@ -176,6 +178,9 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 	const owners = await blobOwners();
 	const orphanedBlobs = orphanBlobs(blobs);
 
+	setPhase('Reading attachments');
+	const unusedAttachments = unusedStoredFiles(attachmentBlobsInUse());
+
 	setPhase('Reading worktrees and previews');
 	const worktreeDirs = await listWorktreeDirs(signal);
 	const leftoverWorktrees = orphanWorktreeDirs(worktreeDirs);
@@ -239,6 +244,7 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 		{ action: 'orphan-transcripts', bytes: sumBytes(orphans.map(entry => ({ bytes: transcriptBytes(entry) }))), items: orphans.length },
 		{ action: 'dedupe-transcripts', bytes: sumBytes(redundant.map(item => item.entry)), items: redundant.length },
 		{ action: 'orphan-snapshots', bytes: orphanedBlobs.bytes, items: orphanedBlobs.hashes.length },
+		{ action: 'orphan-attachments', bytes: sumBytes(unusedAttachments), items: unusedAttachments.length },
 		{ action: 'orphan-profiles', bytes: sumBytes(leftoverProfiles), items: leftoverProfiles.length },
 		{ action: 'orphan-worktree-dirs', bytes: sumBytes(leftoverWorktrees), items: leftoverWorktrees.length },
 		{ action: 'legacy-engine-data', bytes: legacyBytes, items: legacy.length },
@@ -257,6 +263,7 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 		'engine-transcripts': [allTranscriptBytes, estimateOf('orphan-transcripts') + estimateOf('dedupe-transcripts')],
 		'engine-caches': [engineCacheBytes, estimateOf('legacy-engine-data') + estimateOf('engine-logs')],
 		snapshots: [sizeOf('snapshots'), estimateOf('orphan-snapshots')],
+		attachments: [sizeOf('attachments'), estimateOf('orphan-attachments')],
 		worktrees: [sizeOf('worktrees'), estimateOf('orphan-worktree-dirs')],
 		'preview-profiles': [sizeOf('preview'), estimateOf('orphan-profiles') + browserCacheBytes],
 		stack: [sizeOf('stack'), 0]

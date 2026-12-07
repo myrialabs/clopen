@@ -24,17 +24,29 @@ import { INITIAL_NODE_ID } from '../../snapshot/helpers';
 import { requireSessionAccess } from '../access';
 import { bridgeStreamToRoom, startChatStream } from './stream';
 import { registerComposer } from '../../chat-apps';
+import { storedContext } from '../../chat/attachments';
+import { hasBlob, isBlobId } from '../../chat/attachment-store';
+import { CONTEXT_MEDIA_TYPE } from '$shared/utils/context-document';
 
 // ============================================================================
 // State
 // ============================================================================
 
+/**
+ * A file in a draft: an uploaded one by its stored id (`blob`), a snapshot
+ * by its bytes. Only snapshots, which the browser writes itself, travel as
+ * bytes; files are uploaded over HTTP as they are attached.
+ */
 interface DraftAttachment {
 	id: string;
 	fileName: string;
 	type: string;
 	mediaType: string;
-	base64: string;
+	size?: number;
+	base64?: string;
+	blob?: string;
+	/** What a snapshot is — shown on its card without reading the file. */
+	context?: unknown;
 }
 
 /**
@@ -111,7 +123,7 @@ function promptText(prompt: any): string {
 
 function promptAttachmentCount(prompt: any): number {
 	const content = Array.isArray(prompt?.content) ? prompt.content : [];
-	return content.filter((block: any) => block?.type === 'image' || block?.type === 'document').length;
+	return content.filter((block: any) => block?.type === 'image' || block?.type === 'document' || block?.type === 'file').length;
 }
 
 function queueView(chatSessionId: string) {
@@ -249,6 +261,28 @@ streamManager.on('session:turn-started', (chatSessionId: string) => {
 	edits.delete(chatSessionId);
 });
 
+/**
+ * Stored attachments a message box or a queued message is holding — files
+ * uploaded but not sent yet, which the attachment cleanup must leave alone.
+ */
+export function attachmentBlobsInUse(): Set<string> {
+	const blobs = new Set<string>();
+	for (const draft of drafts.values()) {
+		for (const attachment of draft.attachments) if (attachment.blob) blobs.add(attachment.blob);
+	}
+	for (const queue of queues.values()) {
+		for (const item of queue) {
+			const content = (item.request.prompt as { content?: unknown })?.content;
+			if (!Array.isArray(content)) continue;
+			for (const block of content) {
+				const blob = (block as { blob?: unknown } | null)?.blob;
+				if (typeof blob === 'string') blobs.add(blob);
+			}
+		}
+	}
+	return blobs;
+}
+
 // Deleting a session drops everything its composer was holding.
 streamManager.on('session:cleanup', (chatSessionId: string) => {
 	drafts.delete(chatSessionId);
@@ -266,17 +300,17 @@ const attachmentSchema = t.Object({
 	fileName: t.String(),
 	type: t.String(),
 	mediaType: t.String(),
-	base64: t.String()
+	size: t.Optional(t.Number()),
+	base64: t.Optional(t.String()),
+	blob: t.Optional(t.String()),
+	context: t.Optional(t.Any())
 });
 
-/** An attachment in a save: its bytes the first time, its id alone after that. */
-const savedAttachmentSchema = t.Object({
-	id: t.String(),
-	fileName: t.String(),
-	type: t.String(),
-	mediaType: t.String(),
-	base64: t.Optional(t.String())
-});
+/**
+ * An attachment in a save: an uploaded file by its stored id; a snapshot by
+ * its bytes the first time and its id alone after that.
+ */
+const savedAttachmentSchema = attachmentSchema;
 
 const engineSchema = t.Object({
 	type: t.Union([t.Literal('claude-code'), t.Literal('opencode'), t.Literal('copilot'), t.Literal('codex'), t.Literal('qwen'), t.Literal('pi'), t.Literal('cline'), t.Literal('cursor')]),
@@ -335,8 +369,8 @@ export const composerHandler = createRouter()
 	})
 
 	// Save the draft. Omitted fields are left as they are, so typing
-	// sends text only and attachments travel only when they change — and then
-	// only the bytes of files the server hasn't had yet. A part is only
+	// sends text only and attachments travel only when they change — uploaded
+	// files by their stored id, snapshots by their bytes only the first time. A part is only
 	// replaced by a write newer than the one it holds.
 	.on('chat:draft-save', {
 		data: t.Object({
@@ -361,6 +395,10 @@ export const composerHandler = createRouter()
 			if (data.revision > draft.attachmentsRevision) {
 				const attachments: DraftAttachment[] = [];
 				for (const attachment of data.attachments) {
+					if (attachment.blob) {
+						attachments.push(attachment);
+						continue;
+					}
 					const base64 = attachment.base64 ?? bytes.get(attachment.id)?.base64;
 					if (base64 === undefined) {
 						debug.warn('chat', `Draft attachment ${attachment.id} was named before its bytes arrived; left out`);
@@ -487,8 +525,11 @@ export const composerHandler = createRouter()
 				attachments: t.Array(t.Object({
 					type: t.String(),
 					mediaType: t.String(),
-					data: t.String(),
-					fileName: t.String()
+					fileName: t.String(),
+					data: t.Optional(t.String()),
+					blob: t.Optional(t.String()),
+					size: t.Optional(t.Number()),
+					context: t.Optional(t.Any())
 				}))
 			}),
 			t.Null()
@@ -503,13 +544,22 @@ export const composerHandler = createRouter()
 		broadcastQueue(data.chatSessionId);
 
 		const content = Array.isArray((item.request.prompt as any)?.content) ? (item.request.prompt as any).content : [];
+		// Uploaded files come back by their stored id; snapshots by their bytes.
 		const attachments = content
-			.filter((block: any) => (block?.type === 'image' || block?.type === 'document') && typeof block.data === 'string')
+			.filter((block: any) =>
+				((block?.type === 'image' || block?.type === 'document') && typeof block.data === 'string')
+				|| (block?.type === 'file' && typeof block.blob === 'string'))
 			.map((block: any, i: number) => ({
 				type: block.type === 'image' ? 'image' : (block.mediaType === 'application/pdf' ? 'pdf' : 'document'),
 				mediaType: block.mediaType || 'application/octet-stream',
-				data: block.data as string,
-				fileName: block.title || `attachment-${i + 1}`
+				fileName: block.title || `attachment-${i + 1}`,
+				...(typeof block.data === 'string' && { data: block.data as string }),
+				...(typeof block.blob === 'string' && { blob: block.blob as string }),
+				...(typeof block.size === 'number' && { size: block.size as number }),
+				// A snapshot taken back shows on its card as what it is, as it did before.
+				...(typeof block.blob === 'string' && block.mediaType === CONTEXT_MEDIA_TYPE && isBlobId(block.blob) && hasBlob(block.blob) && {
+					context: storedContext(block.blob) ?? undefined
+				})
 			}));
 		return { text: item.text, attachments };
 	})

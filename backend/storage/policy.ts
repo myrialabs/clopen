@@ -25,7 +25,7 @@ const FIRST_TICK_MS = 10 * 60_000;
 
 /** Order a scheduled run goes in: cheap and safe first, the database last. */
 const RUN_ORDER: CleanupActionId[] = [
-	'orphan-transcripts', 'dedupe-transcripts', 'orphan-snapshots', 'orphan-profiles', 'orphan-worktree-dirs',
+	'orphan-transcripts', 'dedupe-transcripts', 'orphan-snapshots', 'orphan-attachments', 'orphan-profiles', 'orphan-worktree-dirs',
 	'legacy-engine-data', 'engine-logs', 'browser-cache', 'tool-caches', 'stale-worktrees',
 	'slim-old-chats', 'delete-old-chats', 'compact-database'
 ];
@@ -38,6 +38,7 @@ export function defaultStoragePolicy(): StoragePolicy {
 			'orphan-transcripts': { enabled: true },
 			'dedupe-transcripts': { enabled: true },
 			'orphan-snapshots': { enabled: true },
+			'orphan-attachments': { enabled: true },
 			'orphan-profiles': { enabled: true },
 			'orphan-worktree-dirs': { enabled: true },
 			'legacy-engine-data': { enabled: true },

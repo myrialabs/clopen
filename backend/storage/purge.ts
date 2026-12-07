@@ -11,7 +11,7 @@
  *   1. stop the chat's streams, so nothing writes while it is torn down
  *   2. collect the snapshot blobs and engine sessions the chat refers to
  *   3. delete the rows
- *   4. delete blobs nothing else refers to
+ *   4. delete blobs nothing else refers to, and the chats' attachment copies
  *   5. delete engine transcripts nothing else refers to — in the background,
  *      because deciding "nothing else" needs a current index of every chat,
  *      and building that the first time takes as long as reading the whole
@@ -19,7 +19,7 @@
  *      after step 4.
  */
 
-import { sessionQueries, snapshotQueries } from '$backend/database/queries';
+import { projectQueries, sessionQueries, snapshotQueries } from '$backend/database/queries';
 import { streamManager } from '$backend/chat/stream-manager';
 import { snapshotService } from '$backend/snapshot/snapshot-service';
 import { blobStore } from '$backend/snapshot/blob-store';
@@ -31,6 +31,9 @@ import { collectEngineRefs, ensureFreshSessionIndex, measureSession, type Engine
 import { listAllTranscripts, transcriptStoreFor } from './transcripts';
 import { pruneTranscriptAliases } from './transcripts/aliases';
 import { recordCleanupRun } from './history';
+import { resolveSessionRoot } from '$backend/worktrees/resolve';
+import { releaseChat, removeUnusedStoredFiles } from '$backend/chat/attachment-store';
+import { attachmentBlobsInUse } from '$backend/ws/chat/composer';
 
 export interface PurgeResult {
 	deletedIds: string[];
@@ -56,6 +59,17 @@ export async function purgeSessions(
 
 	const hashes = new Set<string>();
 	const refs: EngineRef[] = [];
+	// Where each chat's attachment copies are: its working root (a worktree,
+	// when it has one) and the project folder, read before the rows go.
+	const attachmentRoots = new Map<string, string[]>();
+	for (const id of ids) {
+		const roots = new Set<string>();
+		const own = resolveSessionRoot(id)?.path;
+		if (own) roots.add(own);
+		const projectPath = projectQueries.getById(sessionQueries.getById(id)?.project_id ?? '')?.path;
+		if (projectPath) roots.add(projectPath);
+		attachmentRoots.set(id, [...roots]);
+	}
 	for (const id of ids) {
 		for (const hash of snapshotService.getSessionBaselineHashes(id)) hashes.add(hash);
 		for (const hash of snapshotQueries.collectBlobHashes(snapshotQueries.getAllBySessionId(id))) hashes.add(hash);
@@ -74,9 +88,28 @@ export async function purgeSessions(
 		: (ids.forEach(id => sessionQueries.delete(id)), ids);
 
 	const freedBlobs = await collectOrphanBlobs(hashes);
+	releaseAttachments(attachmentRoots);
 	if (refs.length > 0) void releaseTranscripts(refs);
 
 	return { deletedIds, freedBlobs };
+}
+
+/**
+ * Deleted chats' attachment copies, and the stored originals no chat uses any
+ * more. A file still referenced by another chat, or waiting in a message box,
+ * stays.
+ */
+function releaseAttachments(roots: Map<string, string[]>): void {
+	try {
+		for (const [id, paths] of roots) {
+			if (paths.length === 0) releaseChat(id, null);
+			for (const path of paths) releaseChat(id, path);
+		}
+		const { removed } = removeUnusedStoredFiles(attachmentBlobsInUse());
+		if (removed > 0) debug.log('storage', `Removed ${removed} stored attachment(s) no chat uses`);
+	} catch (error) {
+		debug.warn('storage', 'Releasing the attachments of deleted chats failed:', error);
+	}
 }
 
 /** Delete those of `candidates` that no snapshot row and no live baseline uses. */

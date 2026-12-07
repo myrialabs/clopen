@@ -74,6 +74,8 @@ export interface ImageBlock {
 	title?: string | null;
 	/** Attachment number within its message, from 1 — what `@1` in the text names. */
 	index?: number;
+	/** The stored original (backend/chat/attachment-store.ts), when it was uploaded. */
+	blob?: string;
 }
 
 export interface DocumentBlock {
@@ -83,12 +85,15 @@ export interface DocumentBlock {
 	title: string | null;
 	/** Attachment number within its message, from 1 — what `@1` in the text names. */
 	index?: number;
+	/** The stored original (backend/chat/attachment-store.ts), when it was uploaded. */
+	blob?: string;
 }
 
 /**
- * An attachment the model does not read inline: saved into the session's
- * working tree and named in the prompt instead (see backend/chat/attachments).
- * The message keeps where it went, not its bytes.
+ * An attachment the model does not read inline: copied into the chat's own
+ * folder and named in the prompt instead (see backend/chat/attachments).
+ * The message keeps where the copy is and which stored original it came
+ * from, not its bytes. A folder is one too, with `mediaType` inode/directory.
  */
 export interface FileBlock {
 	type: 'file';
@@ -102,6 +107,11 @@ export interface FileBlock {
 	index?: number;
 	/** What an `@` mention attached: read from the document's header when it was saved. */
 	source?: ContextSource;
+	/**
+	 * The stored original (backend/chat/attachment-store.ts). `path` is this
+	 * chat's copy, which the agent may have changed; this never changes.
+	 */
+	blob?: string;
 }
 
 export type UserContentBlock =

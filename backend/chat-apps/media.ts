@@ -20,7 +20,7 @@ import { basename, extname, isAbsolute, resolve } from 'path';
 import type { MessageContent, UniversalMessage } from '@myrialabs/chatkit';
 import { isPathInside } from '$backend/worktrees';
 import { formatBytes } from '$backend/chat/attachments';
-import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { MAX_OUTBOUND_PHOTO_BYTES } from './limits';
 import { debug } from '$shared/utils/logger';
 import { channelRuntime, type ActiveChannel } from './runtime';
 import type { ChannelFile } from './platforms';
@@ -95,13 +95,9 @@ export async function collectAttachments(
 			const size = content.size_bytes ?? 0;
 			problems.push(
 				size > channel.platform.maxInboundFileBytes
-					? `${name} is ${formatBytes(size)}, and a bot can only receive files up to ${formatBytes(channel.platform.maxInboundFileBytes)}.`
+					? `${name} is ${formatBytes(size)}, and a bot can only receive files up to ${formatBytes(channel.platform.maxInboundFileBytes)}. Send it from Clopen in the browser instead — there is no size limit there.`
 					: `${name} could not be downloaded.`
 			);
-			continue;
-		}
-		if (file.data.byteLength > MAX_ATTACHMENT_BYTES) {
-			problems.push(`${name} is ${formatBytes(file.data.byteLength)}, over the limit of ${formatBytes(MAX_ATTACHMENT_BYTES)}.`);
 			continue;
 		}
 		const mediaType = content.mime || file.mime || DEFAULT_MIME[content.media_type] || 'application/octet-stream';
@@ -155,9 +151,9 @@ async function fetchImage(url: string): Promise<{ data: Uint8Array; mime: string
 	const mime = (response.headers.get('content-type') ?? '').split(';')[0].trim();
 	if (!mime.startsWith('image/')) return null;
 	const length = Number(response.headers.get('content-length') ?? 0);
-	if (length > MAX_ATTACHMENT_BYTES) return null;
+	if (length > MAX_OUTBOUND_PHOTO_BYTES) return null;
 	const data = new Uint8Array(await response.arrayBuffer());
-	return data.byteLength > MAX_ATTACHMENT_BYTES ? null : { data, mime };
+	return data.byteLength > MAX_OUTBOUND_PHOTO_BYTES ? null : { data, mime };
 }
 
 function readLocalImage(src: string, root: string): { data: Uint8Array; mime: string; name: string } | null {
@@ -173,7 +169,7 @@ function readLocalImage(src: string, root: string): { data: Uint8Array; mime: st
 	const mime = IMAGE_EXTENSIONS[extname(full).toLowerCase()];
 	if (!mime || !existsSync(full)) return null;
 	const stats = statSync(full);
-	if (!stats.isFile() || stats.size > MAX_ATTACHMENT_BYTES) return null;
+	if (!stats.isFile() || stats.size > MAX_OUTBOUND_PHOTO_BYTES) return null;
 	return { data: readFileSync(full), mime, name: basename(full) };
 }
 

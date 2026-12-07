@@ -273,9 +273,9 @@ export const settingsSections: SettingsSectionMeta[] = [
 		id: 'files',
 		label: 'Files & Folders',
 		icon: 'lucide:folder-cog',
-		description: 'Project folders and size limit',
+		description: 'Project folders Clopen may open',
 		group: 'system',
-		keywords: ['folders', 'directory', 'workspace', 'project folder', 'upload limit', 'file size', 'max size']
+		keywords: ['folders', 'directory', 'workspace', 'project folder', 'allowed paths']
 	},
 	{
 		id: 'machine',
