@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { renderHandoff, withHandoff } from './engine-handoff';
+import { renderHandoff, withHandoff, type AttachmentRoute } from './engine-handoff';
 import type {
 	AssistantMessage,
 	MessageEngine,
@@ -15,8 +15,12 @@ import type {
 // property the design depends on rather than an incidental detail of the
 // current wording.
 
-const ALL: { image: boolean; document: boolean } = { image: true, document: true };
-const TEXT_ONLY: { image: boolean; document: boolean } = { image: false, document: false };
+const ALL: AttachmentRoute = () => ({ inline: true });
+const AS_FILE: AttachmentRoute = (attachment) => ({
+	inline: false,
+	file: { type: 'file', mediaType: attachment.mediaType, title: null, size: 3, path: '/work/.clopen/attachments/shot.png' },
+});
+const UNSAVABLE: AttachmentRoute = () => ({ inline: false, file: null });
 
 function engine(type: MessageEngine['type'] = 'claude-code'): MessageEngine {
 	return { type, provider: 'anthropic', model: { id: 'm', name: 'M' }, account: { id: 0, name: '' } };
@@ -204,11 +208,19 @@ describe('renderHandoff', () => {
 			expect(result.stats.droppedAttachments).toBe(0);
 		});
 
-		test('degrades to a placeholder when the target cannot take them', () => {
-			const result = renderHandoff([withImage], TEXT_ONLY, 'codex')!;
+		test('hands one the target cannot take inline over as a saved file', () => {
+			const result = renderHandoff([withImage], AS_FILE, 'codex')!;
+			expect(result.blocks.some(b => b.type === 'image')).toBe(false);
+			expect(result.stats.savedAttachments).toBe(1);
+			expect(result.stats.droppedAttachments).toBe(0);
+			expect((result.blocks[0] as { text: string }).text).toContain('saved at /work/.clopen/attachments/shot.png');
+		});
+
+		test('names one it could not save rather than dropping it silently', () => {
+			const result = renderHandoff([withImage], UNSAVABLE, 'codex')!;
 			expect(result.blocks.some(b => b.type === 'image')).toBe(false);
 			expect(result.stats.droppedAttachments).toBe(1);
-			expect((result.blocks[0] as { text: string }).text).toContain('not supported');
+			expect((result.blocks[0] as { text: string }).text).toContain('content omitted');
 		});
 	});
 });

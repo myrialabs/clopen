@@ -9,17 +9,19 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import type { StreamRequest } from '$shared/types/unified';
 import { registerModels } from '$shared/constants/engines';
-import { base64Size, CONTEXT_NOTE, isNative, labelAttachments, mentionedSkillSlugs, normalizeAttachments } from './attachments';
+import { base64Size, CONTEXT_NOTE, inlineAsFiles, labelAttachments, mentionedSkillSlugs, normalizeAttachments, refusedInline, rememberRefused, savedCopy } from './attachments';
 import { artifactReferenceDocument, buildContextDocument, fileReferenceDocument } from '$shared/utils/context-document';
 import { getSkillDir, getSkillMdPath } from '$backend/skills/store';
-import type { FileBlock } from '$shared/types/unified';
+import type { EngineType, FileBlock, UserContentBlock } from '$shared/types/unified';
 
 const VISION = { text: true, image: true, pdf: true, audio: false, video: false };
 const TEXT_ONLY = { text: true, image: false, pdf: false, audio: false, video: false };
+const OMNI = { text: true, image: true, pdf: false, audio: true, video: true };
 
-function model(id: string, input: typeof VISION) {
+function model(id: string, input: typeof VISION, engine: EngineType = 'codex', transport?: string) {
 	return {
-		engine: { type: 'codex', provider: 'openai', model: { id, name: id }, account: { id: 0, name: '' } },
+		engine: { type: engine, provider: 'p', model: { id, name: id }, account: { id: 0, name: '' } },
+		...(transport && { transport }),
 		limit: { input: 0, output: 0 },
 		modalities: { input, output: TEXT_ONLY },
 		capabilities: { reasoning: false, tools: true, structuredOutput: false },
@@ -27,13 +29,13 @@ function model(id: string, input: typeof VISION) {
 	} as never;
 }
 
-function request(modelId: string, content: unknown[]): StreamRequest {
+function request(modelId: string, content: unknown[], engine: EngineType = 'codex'): StreamRequest {
 	return {
 		projectPath: '/',
 		projectId: 'p',
 		chatSessionId: 's',
 		prompt: { type: 'user', content } as never,
-		engine: { type: 'codex', provider: 'openai', model: { id: modelId, name: modelId }, account: { id: 0, name: '' } }
+		engine: { type: engine, provider: 'p', model: { id: modelId, name: modelId }, account: { id: 0, name: '' } }
 	};
 }
 
@@ -44,17 +46,77 @@ let root: string;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), 'clopen-attach-'));
 	registerModels('codex', [model('vision', VISION), model('text', TEXT_ONLY)]);
+	registerModels('opencode', [model('mimo', OMNI, 'opencode', '@ai-sdk/openai-compatible'), model('gemini', OMNI, 'opencode', '@ai-sdk/google')]);
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe('attachments', () => {
-	it('knows what a model reads inline', () => {
-		expect(isNative('image/png', VISION)).toBe(true);
-		expect(isNative('application/pdf', VISION)).toBe(true);
-		expect(isNative('image/png', TEXT_ONLY)).toBe(false);
-		expect(isNative('text/csv', VISION)).toBe(false);
+	it('measures base64 without decoding it', () => {
 		expect(base64Size(b64('hello'))).toBe(5);
+	});
+
+	it('saves a video the engine cannot carry, even for a model that watches video', async () => {
+		const result = await normalizeAttachments(
+			request('mimo', [
+				{ type: 'document', mediaType: 'video/mp4', data: b64('mp4'), title: 'clip.mp4' },
+				{ type: 'document', mediaType: 'audio/mpeg', data: b64('mp3'), title: 'talk.mp3' }
+			], 'opencode'),
+			root
+		);
+		const content = result.prompt.content as Array<{ type: string; mediaType: string }>;
+		expect(content.map((block) => [block.type, block.mediaType])).toEqual([['file', 'video/mp4'], ['document', 'audio/mpeg']]);
+	});
+
+	it('keeps a video inline where the engine carries it', async () => {
+		const result = await normalizeAttachments(
+			request('gemini', [{ type: 'document', mediaType: 'video/mp4', data: b64('mp4'), title: 'clip.mp4' }], 'opencode'),
+			root
+		);
+		expect((result.prompt.content as Array<{ type: string }>)[0].type).toBe('document');
+	});
+
+	it('stops sending inline what the engine refused once', async () => {
+		const modelId = `refuser-${crypto.randomUUID()}`;
+		registerModels('codex', [model(modelId, VISION)]);
+		rememberRefused('codex', modelId, ['image/png']);
+		const result = await normalizeAttachments(request(modelId, [{ type: 'image', mediaType: 'image/png', data: b64('png'), title: 'a.png' }]), root);
+		expect((result.prompt.content as Array<{ type: string }>)[0].type).toBe('file');
+	});
+
+	it('recognises an engine turning an inline file away, and nothing else', () => {
+		expect(refusedInline(new Error("'file part media type video/mp4' functionality not supported."))).toBe(true);
+		expect(refusedInline(new Error("'Only images and PDF file parts are supported' functionality not supported."))).toBe(true);
+		expect(refusedInline(new Error("'Non-image file content parts' functionality not supported."))).toBe(true);
+		expect(refusedInline(new Error('Could not process image'))).toBe(true);
+		expect(refusedInline(new Error('Invalid API key'))).toBe(false);
+		expect(refusedInline(new Error('Rate limit reached'))).toBe(false);
+	});
+
+	it('swaps inline files for saved ones and their labels when a turn is retried', () => {
+		const content = labelAttachments(
+			[
+				{ type: 'document', mediaType: 'audio/mpeg', data: b64('mp3'), title: 'talk.mp3', index: 1 },
+				{ type: 'text', text: 'what is said in @1' }
+			],
+			root
+		);
+		const { content: retried, moved } = inlineAsFiles(content, root);
+		expect(moved).toEqual(['audio/mpeg']);
+		expect(retried.map((block) => block.type)).toEqual(['text', 'text']);
+		expect((retried[0] as { text: string }).text).toMatch(/^\[Attachment @1: "talk\.mp3" \(audio\/mpeg, 3 B\), saved at \.\/\.clopen\/attachments\/[0-9a-f]{16}-talk\.mp3\]$/);
+		expect((retried[1] as { text: string }).text).toBe('what is said in @1');
+	});
+
+	it('saves the same inline file once however often it is handed over', () => {
+		const block = { type: 'image' as const, mediaType: 'image/png', data: b64('png'), title: 'shot.png', index: 2 };
+		const first = savedCopy(root, block)!;
+		const second = savedCopy(root, block)!;
+		expect(second.path).toBe(first.path);
+		expect(first.index).toBe(2);
+		expect(readFileSync(first.path, 'utf8')).toBe('png');
+		const untouched: UserContentBlock[] = [{ type: 'text', text: 'hi' }];
+		expect(inlineAsFiles(untouched, root)).toEqual({ content: untouched, moved: [] });
 	});
 
 	it('leaves a prompt without attachments alone', async () => {

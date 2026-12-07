@@ -22,9 +22,11 @@
 		onClearAll: () => void;
 		/** The `@N` the caret is on in the message: its card is marked and brought into view. */
 		highlighted?: number | null;
+		/** What the model will miss in these files, if anything. */
+		notices?: string[];
 	}
 
-	const { attachedFiles, pendingCount = 0, onRemove, onClearAll, highlighted = null }: Props = $props();
+	const { attachedFiles, pendingCount = 0, onRemove, onClearAll, highlighted = null, notices = [] }: Props = $props();
 
 	const totalSize = $derived(attachedFiles.reduce((sum, attachment) => sum + attachment.file.size, 0));
 
@@ -124,6 +126,13 @@
 				</button>
 			{/if}
 		</div>
+
+		{#each notices as notice (notice)}
+			<div class="flex items-start gap-1.5 px-3 pt-1.5 text-xs text-amber-700 dark:text-amber-400">
+				<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 mt-px shrink-0" />
+				<span class="min-w-0">{notice}</span>
+			</div>
+		{/each}
 
 		<div class="relative">
 			<div

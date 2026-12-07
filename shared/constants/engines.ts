@@ -143,28 +143,35 @@ export function toReasoningOptions(values: readonly string[]): { value: string; 
 	return values.map((value) => ({ value, label: reasoningLevelLabel(value) }));
 }
 
-/** Get human-readable tags for a model (capabilities + input modalities) */
+/**
+ * The badges a model shows: only what no tool can make up for. Every model
+ * works with any file — what it cannot read inline it opens with its tools —
+ * so PDF, Audio and Video badges promised a difference that is not there. A
+ * model without vision, though, cannot look at an image whatever reaches it.
+ */
 export function getModelTags(model: EngineModel): string[] {
 	const tags: string[] = [];
 	if (model.capabilities.reasoning) tags.push('Reasoning');
-	if (model.modalities.input.image) tags.push('Image');
-	if (model.modalities.input.pdf) tags.push('PDF');
-	if (model.modalities.input.audio) tags.push('Audio');
-	if (model.modalities.input.video) tags.push('Video');
+	if (model.modalities.input.image) tags.push('Vision');
 	return tags;
 }
 
+/** How much a model can do, for picking a default: reasoning plus every input it takes. */
+function capabilityCount(model: EngineModel): number {
+	const { image, pdf, audio, video } = model.modalities.input;
+	return [model.capabilities.reasoning, image, pdf, audio, video].filter(Boolean).length;
+}
+
 /**
- * Pick the best default model from a list: the most capable one, measured by
- * how many capability/modality badges it exposes (see getModelTags). Ties keep
- * the earlier model, preserving the provider's original ordering. Returns
- * undefined for an empty list.
+ * Pick the best default model from a list: the most capable one, counting
+ * reasoning and every input modality. Ties keep the earlier model, preserving
+ * the provider's original ordering. Returns undefined for an empty list.
  */
 export function pickDefaultModel(models: EngineModel[]): EngineModel | undefined {
 	let best: EngineModel | undefined;
 	let bestCount = -1;
 	for (const model of models) {
-		const count = getModelTags(model).length;
+		const count = capabilityCount(model);
 		if (count > bestCount) {
 			best = model;
 			bestCount = count;

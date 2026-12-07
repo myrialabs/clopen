@@ -12,7 +12,7 @@
 
 import type { EngineType } from '$shared/types/unified';
 import { ENGINES } from '$shared/constants/engines';
-import { ENGINE_BUILTIN_TOOLS, ENGINE_TOOLS_BEST_EFFORT } from '$shared/constants/engine-tools';
+import { ENGINE_BUILTIN_TOOLS, ENGINE_FILE_ACCESS_TOOLS, ENGINE_TOOLS_BEST_EFFORT } from '$shared/constants/engine-tools';
 import { permissionSetQueries, subagentQueries, type PermissionScope } from '$backend/database/queries';
 import { getEnabledExternalServers, listExternalServerTools } from '$backend/mcp';
 import { isBestEffortTarget, parseEngineMap } from '$backend/artifacts';
@@ -125,6 +125,16 @@ export const permissionService = {
 		permissionSetQueries.save(scope, projectId, profileId, engine, clean(allow), clean(deny));
 		const suffix = scope === 'project' && projectId ? `/${projectId.slice(0, 8)}` : scope === 'profile' && profileId ? `/p${profileId}` : '';
 		debug.log('permissions', `🔐 Saved permission set: ${engine}/${scope}${suffix}`);
+	},
+
+	/**
+	 * Whether an engine can open a saved attachment under the rules in force —
+	 * at least one of its file-access tools is allowed. The composer warns when
+	 * it cannot, since such a file reaches the engine only as a path.
+	 */
+	canOpenFiles(engine: EngineType, projectId?: string, profileId?: number): boolean {
+		const permissions = resolvePermissionsFromDb(engine, projectId, profileId);
+		return ENGINE_FILE_ACCESS_TOOLS[engine].some(tool => isToolAllowed(permissions, tool));
 	},
 
 	/** Tool inventory offered by the UI as allow/deny targets. */

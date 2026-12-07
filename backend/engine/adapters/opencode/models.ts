@@ -46,6 +46,8 @@ export async function fetchOpenCodeModels(client: OpencodeClient): Promise<Engin
 							name: '',
 						},
 					},
+					// Which files reach the model inline depends on this package.
+					...(model.api?.npm && { transport: model.api.npm }),
 					limit: {
 						input: model.limit.context,
 						output: model.limit.output,

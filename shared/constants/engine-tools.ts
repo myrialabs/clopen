@@ -93,3 +93,20 @@ export const ENGINE_TOOLS_BEST_EFFORT: Record<EngineType, boolean> = {
 	// tool is never offered to the model) — real, not best-effort.
 	cursor: false
 };
+
+/**
+ * The built-in tools through which each engine opens a file — reading it, or
+ * running a command on it. An attachment that does not go inline is saved and
+ * named in the prompt, so with every one of these blocked the engine is told
+ * where the file is and cannot open it.
+ */
+export const ENGINE_FILE_ACCESS_TOOLS: Record<EngineType, string[]> = {
+	'claude-code': ['Read', 'Bash'],
+	opencode: ['read', 'bash'],
+	copilot: ['read', 'shell'],
+	codex: ['read_file', 'shell'],
+	qwen: ['read_file', 'read_many_files', 'run_shell_command'],
+	pi: ['read', 'bash'],
+	cline: ['read_files', 'run_commands'],
+	cursor: ['read', 'shell']
+};

@@ -42,6 +42,13 @@ export interface ReasoningControl {
 export interface EngineModel {
 	engine: MessageEngine;
 
+	/**
+	 * The package the engine reaches this model through, when that decides
+	 * which files it can carry inline — OpenCode's AI SDK provider (see
+	 * shared/utils/attachment-delivery.ts). Absent for every other engine.
+	 */
+	transport?: string;
+
 	limit: {
 		input: number;
 		output: number;

@@ -2,12 +2,13 @@
  * Attachments — one rule for every way a file reaches a prompt.
  *
  * The web composer and the chat apps both hand the stream image and document
- * blocks. What an engine can READ natively depends on the model: images and
- * PDFs when its input modalities say so, nothing else. Everything else is
- * still worth sending — a CSV, a log, a zip, a screenshot for a text-only
- * model — so instead of refusing it, the file is written into the session's
- * working tree and the prompt names it, which every engine can act on with its
- * own file tools.
+ * blocks. What goes inline is decided by one rule for every engine — the model
+ * accepts the kind AND the engine can carry it (shared/utils/attachment-
+ * delivery.ts) — narrowed by what an engine has refused before. Everything
+ * else is still worth sending — a CSV, a log, a video, a screenshot for a
+ * text-only model — so instead of refusing it, the file is written into the
+ * session's working tree and the prompt names it, which every engine can act
+ * on with its own file tools.
  *
  * Every attachment is numbered within its message (`@1`, `@2`, …) and the
  * engine prompt labels each one with its number — see `labelAttachments`.
@@ -25,29 +26,20 @@
 
 import { mkdirSync, writeFileSync, existsSync, statSync } from 'fs';
 import { join, extname, basename, dirname, relative, isAbsolute, resolve, sep } from 'path';
-import type { EngineModel, EngineType, FileBlock, StreamRequest, UserContentBlock } from '$shared/types/unified';
+import type { DocumentBlock, EngineModel, EngineType, FileBlock, ImageBlock, StreamRequest, UserContentBlock } from '$shared/types/unified';
 import type { ContextSource } from '$shared/types/mentions';
 import { CONTEXT_MEDIA_TYPE, CONTEXT_NOUNS, isReferenceKind, readContextHeaderFromBase64 } from '$shared/utils/context-document';
 import { getModelsByEngine, registerModels } from '$shared/constants/engines';
 import { debug } from '$shared/utils/logger';
-import { MAX_ATTACHMENT_BYTES, MAX_INLINE_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { MAX_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import { deliversInline } from '$shared/utils/attachment-delivery';
 import { getSkillsRootDir } from '$backend/skills/store';
 import { getSubagentsRootDir } from '$backend/subagents/store';
 
-/** Image types every vision model takes inline. */
-export const NATIVE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] as const;
-export const PDF_TYPE = 'application/pdf';
-
-
 export const ATTACHMENTS_DIR = join('.clopen', 'attachments');
 
-type Modalities = EngineModel['modalities']['input'];
-
-/** When the model is unknown, assume what the web composer assumes. */
-const FALLBACK_MODALITIES: Modalities = { text: true, image: true, pdf: true, audio: false, video: false };
-
-/** A model's input modalities — from the registry, filling it on first use. */
-export async function inputModalities(engine: EngineType, modelId: string): Promise<Modalities> {
+/** A model's catalog entry — from the registry, filling it on first use. */
+export async function findModel(engine: EngineType, modelId: string): Promise<EngineModel | undefined> {
 	let models = getModelsByEngine(engine);
 	if (models.length === 0) {
 		try {
@@ -58,14 +50,44 @@ export async function inputModalities(engine: EngineType, modelId: string): Prom
 			debug.warn('chat', 'Could not load models to check attachment support:', error);
 		}
 	}
-	return models.find((model) => model.engine.model.id === modelId)?.modalities.input ?? FALLBACK_MODALITIES;
+	return models.find((model) => model.engine.model.id === modelId);
 }
 
-/** Can this model read a file of `mediaType` inline? */
-export function isNative(mediaType: string, modalities: Modalities): boolean {
-	if ((NATIVE_IMAGE_TYPES as readonly string[]).includes(mediaType)) return modalities.image;
-	if (mediaType === PDF_TYPE) return modalities.pdf;
-	return false;
+/**
+ * Media types an engine turned away inline for a model, learned when it did
+ * (see stream-manager). The catalogs and the measured tables can be wrong for
+ * a provider nobody measured; one refusal is enough to stop offering it.
+ */
+const refused = new Map<string, Set<string>>();
+
+function refusalKey(engine: EngineType, modelId: string): string {
+	return `${engine}\u0000${modelId}`;
+}
+
+export function rememberRefused(engine: EngineType, modelId: string, mediaTypes: Iterable<string>): void {
+	const key = refusalKey(engine, modelId);
+	const known = refused.get(key) ?? new Set<string>();
+	for (const mediaType of mediaTypes) known.add(mediaType);
+	refused.set(key, known);
+}
+
+/**
+ * Whether an engine error says it would not take an inline file, in the words
+ * the SDKs use: "'file part media type video/mp4' functionality not
+ * supported", "Only images and PDF file parts are supported", "Non-image file
+ * content parts", "Could not process image". Only asked about a turn that
+ * carried inline files and failed before answering.
+ */
+export function refusedInline(error: unknown): boolean {
+	const message = error instanceof Error ? error.message : String(error ?? '');
+	return /media type|mime|file (part|content)|image|audio|video|pdf|document|attachment|modalit/i.test(message)
+		&& /not supported|unsupported|(does not|doesn't|do not|cannot|can't|could not) (support|accept|process|read)|are supported|invalid/i.test(message);
+}
+
+/** Whether a file goes to this engine and model inline: the shared rule, minus what it refused. */
+export function goesInline(engine: EngineType, modelId: string, model: EngineModel | undefined, mediaType: string, size: number): boolean {
+	if (refused.get(refusalKey(engine, modelId))?.has(mediaType)) return false;
+	return deliversInline(engine, model, mediaType, size);
 }
 
 export function base64Size(data: string): number {
@@ -102,18 +124,76 @@ function stamp(date = new Date()): string {
 	return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-/** Write one attachment under `root` and return its path relative to `root`. */
-export function saveAttachment(root: string, input: { data: Uint8Array; mediaType: string; name?: string | null }): string {
+/**
+ * Write one attachment under `root` and return its path relative to `root`.
+ * With a `key` (a digest of the bytes) the name is fixed, so saving the same
+ * file again finds the copy already there instead of writing another.
+ */
+export function saveAttachment(root: string, input: { data: Uint8Array; mediaType: string; name?: string | null; key?: string }): string {
 	const dir = join(root, ATTACHMENTS_DIR);
 	mkdirSync(dir, { recursive: true });
 	const ignore = join(root, '.clopen', '.gitignore');
 	if (!existsSync(ignore)) writeFileSync(ignore, '*\n');
 
 	const name = safeName(input.name, input.mediaType);
+	if (input.key) {
+		const file = `${input.key}-${name}`;
+		if (!existsSync(join(dir, file))) writeFileSync(join(dir, file), input.data);
+		return join(ATTACHMENTS_DIR, file);
+	}
 	let file = `${stamp()}-${name}`;
 	for (let n = 2; existsSync(join(dir, file)); n++) file = `${stamp()}-${n}-${name}`;
 	writeFileSync(join(dir, file), input.data);
 	return join(ATTACHMENTS_DIR, file);
+}
+
+/**
+ * An inline attachment as a saved file, for when it can no longer ride inline:
+ * the engine refused it, or the engine a chat moves to cannot carry it. Keyed
+ * by its bytes, so a later handoff of the same branch reuses the copy.
+ */
+export function savedCopy(root: string, block: ImageBlock | DocumentBlock): FileBlock | null {
+	try {
+		const data = Buffer.from(block.data, 'base64');
+		const key = new Bun.CryptoHasher('sha256').update(data).digest('hex').slice(0, 16);
+		const title = block.title?.trim() || null;
+		const path = saveAttachment(root, { data, mediaType: block.mediaType, name: title, key });
+		return { type: 'file', mediaType: block.mediaType, title, size: data.byteLength, path: join(root, path), ...(block.index && { index: block.index }) };
+	} catch (error) {
+		debug.warn('chat', 'Saving an attachment failed:', error);
+		return null;
+	}
+}
+
+/**
+ * An engine prompt with every inline attachment swapped for a saved file and
+ * its label, and the media types that moved. What a turn is retried with when
+ * the engine turned an inline file away.
+ */
+export function inlineAsFiles(content: UserContentBlock[], root: string): { content: UserContentBlock[]; moved: string[] } {
+	const result: UserContentBlock[] = [];
+	const moved: string[] = [];
+	for (const block of content) {
+		if ((block.type !== 'image' && block.type !== 'document') || !block.data) {
+			result.push(block);
+			continue;
+		}
+		moved.push(block.mediaType);
+		// labelAttachments put the inline label just before it; the saved label replaces it.
+		const inlineLabel = `[${attachmentLabel({ index: block.index ?? 0, title: block.title, mediaType: block.mediaType, size: base64Size(block.data) })}]`;
+		const previous = result[result.length - 1];
+		if (block.index && previous?.type === 'text' && previous.text === inlineLabel) result.pop();
+		const file = savedCopy(root, block);
+		const name = block.title?.trim() ? `"${block.title.trim()}"` : block.mediaType;
+		if (!file) {
+			result.push({ type: 'text', text: `[Attachment ${block.index ? `@${block.index} ` : ''}${name} could not be saved.]` });
+		} else if (block.index) {
+			result.push(...labelAttachments([file], root));
+		} else {
+			result.push({ type: 'text', text: `[Attachment ${name} (${block.mediaType}, ${formatBytes(file.size)}), saved at ${displayPath(file.path, root)}]` });
+		}
+	}
+	return { content: result, moved };
 }
 
 /**
@@ -126,7 +206,8 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 	if (!Array.isArray(content)) return request;
 	if (!content.some(isAttachment)) return request;
 
-	const modalities = await inputModalities(request.engine.type, request.engine.model.id);
+	const { type: engine, model: { id: modelId } } = request.engine;
+	const model = await findModel(engine, modelId);
 	const normalized: unknown[] = [];
 	let index = 0;
 	for (const block of content) {
@@ -151,7 +232,7 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 			normalized.push(referenceBlock(root, source, index));
 			continue;
 		}
-		if (!source && isNative(mediaType, modalities) && size <= MAX_INLINE_ATTACHMENT_BYTES) {
+		if (!source && goesInline(engine, modelId, model, mediaType, size)) {
 			normalized.push({ ...block, index });
 			continue;
 		}

@@ -33,6 +33,7 @@
 
 import { messageQueries, sessionQueries } from '../database/queries';
 import { getModelsByEngine } from '$shared/constants/engines';
+import { base64Size, goesInline, savedCopy } from './attachments';
 import { CONTEXT_NOUNS } from '$shared/utils/context-document';
 import { debug } from '$shared/utils/logger';
 import type {
@@ -75,9 +76,18 @@ type Entry =
 export interface HandoffStats {
 	turns: number;
 	clearedToolResults: number;
+	/** Inline attachments the target cannot carry, handed over as saved files. */
+	savedAttachments: number;
+	/** Ones that could not even be saved, so only their names went over. */
 	droppedAttachments: number;
 	estimatedTokens: number;
 }
+
+/**
+ * Where one inline attachment of the branch goes for the engine taking over:
+ * inline again, or as a saved file (null when saving it failed).
+ */
+export type AttachmentRoute = (attachment: ImageBlock | DocumentBlock) => { inline: true } | { inline: false; file: FileBlock | null };
 
 export interface HandoffResult {
 	/** Blocks to prepend to the engine prompt. Never empty when non-null. */
@@ -137,46 +147,18 @@ export function resolveBranchEngine(chatSessionId: string): EngineType | null {
 // ============================================================================
 
 /**
- * Whether the target can actually carry an attachment kind.
- *
- * Two independent gates. The model catalog says what the MODEL accepts; this
- * table says what the ADAPTER actually forwards. They genuinely differ —
- * Codex, Cursor, Pi and Cline have no document path at all, so a PDF handed to
- * them vanishes no matter what the catalog claims. Trusting the catalog alone
- * would silently vaporise history.
+ * How the target takes each attachment: the same rule a new message gets
+ * (shared/utils/attachment-delivery.ts — the model accepts it AND the adapter
+ * carries it), and what it cannot take inline is saved under `root` so the
+ * engine can still open it. Trusting the catalog alone would silently vaporise
+ * history: Codex, Cursor, Pi and Cline have no document path at all, and Qwen
+ * none for anything.
  */
-function attachmentSupport(engine: EngineType, modelId: string): { image: boolean; document: boolean } {
-	const ADAPTER_IMAGE: Record<EngineType, boolean> = {
-		'claude-code': true,
-		opencode: true,
-		codex: true,
-		cursor: true,
-		pi: true,
-		cline: true,
-		qwen: true,
-		copilot: true,
-	};
-	const ADAPTER_DOCUMENT: Record<EngineType, boolean> = {
-		'claude-code': true,
-		opencode: true,
-		qwen: true,
-		copilot: true,
-		codex: false,
-		cursor: false,
-		pi: false,
-		cline: false,
-	};
-
+function attachmentRoute(engine: EngineType, modelId: string, root: string): AttachmentRoute {
 	const model = getModelsByEngine(engine).find(m => m.engine.model.id === modelId);
-	// Unknown model (catalog not yet populated in this process): trust the
-	// adapter gate alone rather than stripping attachments that would work.
-	const modelImage = model ? model.modalities.input.image : true;
-	const modelDocument = model ? model.modalities.input.pdf : true;
-
-	return {
-		image: ADAPTER_IMAGE[engine] && modelImage,
-		document: ADAPTER_DOCUMENT[engine] && modelDocument,
-	};
+	return (attachment) => goesInline(engine, modelId, model, attachment.mediaType, base64Size(attachment.data))
+		? { inline: true }
+		: { inline: false, file: savedCopy(root, attachment) };
 }
 
 // ============================================================================
@@ -266,13 +248,15 @@ function stringifyInput(input: unknown): string {
 	}
 }
 
-function renderEntries(entries: Entry[], clearedToolUseIds: Set<string>, support: { image: boolean; document: boolean }): {
+function renderEntries(entries: Entry[], clearedToolUseIds: Set<string>, route: AttachmentRoute): {
 	lines: string[];
 	attachments: Array<ImageBlock | DocumentBlock>;
+	savedAttachments: number;
 	droppedAttachments: number;
 } {
 	const lines: string[] = [];
 	const attachments: Array<ImageBlock | DocumentBlock> = [];
+	let savedAttachments = 0;
 	let droppedAttachments = 0;
 
 	for (const entry of entries) {
@@ -285,13 +269,16 @@ function renderEntries(entries: Entry[], clearedToolUseIds: Set<string>, support
 						lines.push(`[user attachment: ${describeAttachment(att)}, saved at ${att.path}]`);
 						continue;
 					}
-					const supported = att.type === 'image' ? support.image : support.document;
-					if (supported) {
+					const routed = route(att);
+					if (routed.inline) {
 						attachments.push(att);
 						lines.push(`[user attachment: ${describeAttachment(att)}]`);
+					} else if (routed.file) {
+						savedAttachments++;
+						lines.push(`[user attachment: ${describeAttachment(att)}, saved at ${routed.file.path}]`);
 					} else {
 						droppedAttachments++;
-						lines.push(`[user attachment: ${describeAttachment(att)} — not supported by this model, content omitted]`);
+						lines.push(`[user attachment: ${describeAttachment(att)} — could not be carried over, content omitted]`);
 					}
 				}
 				break;
@@ -321,7 +308,7 @@ function renderEntries(entries: Entry[], clearedToolUseIds: Set<string>, support
 		}
 	}
 
-	return { lines, attachments, droppedAttachments };
+	return { lines, attachments, savedAttachments, droppedAttachments };
 }
 
 /** Its number first, so `@2` in the replayed text still points at it. */
@@ -351,7 +338,7 @@ function estimateTokens(lines: string[]): number {
  */
 export function renderHandoff(
 	messages: UnifiedMessage[],
-	support: { image: boolean; document: boolean },
+	route: AttachmentRoute,
 	previousEngine: EngineType | null
 ): HandoffResult | null {
 	const entries = collect(messages);
@@ -360,7 +347,7 @@ export function renderHandoff(
 	// First pass: verbatim. Only if that exceeds the trigger do we clear, and
 	// then only the tool results outside the most recent KEEP_TOOL_USES.
 	const clearedToolUseIds = new Set<string>();
-	let render = renderEntries(entries, clearedToolUseIds, support);
+	let render = renderEntries(entries, clearedToolUseIds, route);
 
 	if (estimateTokens(render.lines) > TRIGGER_TOKENS) {
 		const toolUseIds = entries.filter((e): e is Extract<Entry, { kind: 'tool_use' }> => e.kind === 'tool_use').map(e => e.id);
@@ -368,7 +355,7 @@ export function renderHandoff(
 		for (const id of toolUseIds) {
 			if (!kept.has(id)) clearedToolUseIds.add(id);
 		}
-		render = renderEntries(entries, clearedToolUseIds, support);
+		render = renderEntries(entries, clearedToolUseIds, route);
 	}
 
 	const turns = entries.filter(e => e.kind === 'user' || e.kind === 'assistant').length;
@@ -396,6 +383,7 @@ export function renderHandoff(
 		stats: {
 			turns,
 			clearedToolResults: clearedToolUseIds.size,
+			savedAttachments: render.savedAttachments,
 			droppedAttachments: render.droppedAttachments,
 			estimatedTokens,
 		},
@@ -407,7 +395,8 @@ export function renderHandoff(
  * over (empty session, unreadable chain).
  *
  * `targetEngine` / `targetModelId` describe the engine the user just switched
- * TO — they decide which attachments can ride along.
+ * TO — they decide which attachments can ride along; the rest are saved under
+ * `root`, the session's working folder.
  *
  * `excludeMessageId` is the turn's own user message. By the time this runs it
  * has already been saved and IS the branch head, so without excluding it the
@@ -419,6 +408,7 @@ export function buildEngineHandoff(
 	targetEngine: EngineType,
 	targetModelId: string,
 	previousEngine: EngineType | null,
+	root: string,
 	excludeMessageId?: string
 ): HandoffResult | null {
 	let messages: UnifiedMessage[];
@@ -436,7 +426,7 @@ export function buildEngineHandoff(
 	}
 	if (!messages.length) return null;
 
-	return renderHandoff(messages, attachmentSupport(targetEngine, targetModelId), previousEngine);
+	return renderHandoff(messages, attachmentRoute(targetEngine, targetModelId, root), previousEngine);
 }
 
 /**
@@ -469,7 +459,7 @@ export function renderBranchTranscript(chatSessionId: string): { text: string; t
 	const entries = collect(messages);
 	if (!entries.length) return null;
 	// Attachments are named, not carried: the transcript is text.
-	const render = renderEntries(entries, new Set(), { image: true, document: true });
+	const render = renderEntries(entries, new Set(), () => ({ inline: true }));
 	const turns = entries.filter(e => e.kind === 'user' || e.kind === 'assistant').length;
 	return { text: render.lines.join('\n\n'), turns };
 }

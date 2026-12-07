@@ -55,6 +55,7 @@
 	import { useChatActions } from './composables/use-chat-actions.svelte';
 	import { useInputState } from './composables/use-input-state.svelte';
 	import { useChatDropTarget } from './composables/use-chat-drop-zone.svelte';
+	import { useAttachmentNotices } from './composables/use-attachment-notices.svelte';
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { mentionToken, removeAllMentions, removeMention, shiftMentions } from '$shared/utils/attachment-mentions';
@@ -82,6 +83,13 @@
 
 	// Initialize composables
 	const fileHandling = useFileHandling();
+	const attachmentNotices = useAttachmentNotices({
+		attachments: () => fileHandling.attachedFiles,
+		engine: () => chatModelState.engine,
+		model: () => modelStore.getForEngine(chatModelState.engine, chatModelState.modelId),
+		projectId: () => projectState.currentProject?.id,
+		profileId: () => chatModelState.profileId
+	});
 	const placeholderAnimation = usePlaceholderAnimation(ChatService.placeholderTexts);
 	const loadingTextAnimation = useLoadingTextAnimation(ChatService.loadingTexts);
 	const textareaResize = useTextareaResize();
@@ -1075,6 +1083,7 @@
 		<!-- Attached files: one sideways-scrolling row, numbered for `@N` -->
 		<FileAttachmentPreview
 			attachedFiles={fileHandling.attachedFiles}
+			notices={attachmentNotices.notices}
 			highlighted={caretAttachment}
 			pendingCount={fileHandling.pendingCount}
 			onRemove={handleRemoveAttachment}

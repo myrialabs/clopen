@@ -1395,11 +1395,18 @@ unpredictable.
   when the handoff runs. Without `excludeMessageId` the transcript ends
   with a verbatim copy of the message the engine is about to answer.
 - Attachments need **two** gates: `EngineModel.modalities.input` (what
-  the model accepts) and an adapter table (what the adapter forwards).
-  They disagree — Codex, Cursor, Pi and Cline have no document path at
-  all. Copilot forwarded text only until its `blob` attachment support
-  was wired up, silently dropping every image despite `models.ts`
-  advertising `image: !!supports?.vision`.
+  the model accepts) and what the adapter carries
+  (`shared/utils/attachment-delivery.ts`). They disagree — Codex, Cursor,
+  Pi and Cline have no document path at all, and Qwen's SDK has no image
+  or document block, so it dropped every one while the old table said it
+  carried them. Copilot forwarded text only until its `blob` attachment
+  support was wired up, silently dropping every image despite `models.ts`
+  advertising `image: !!supports?.vision`. For OpenCode the carrier is the
+  AI SDK package behind each model: `@ai-sdk/openai-compatible` throws on
+  a video part (MiMo's catalog says it takes video), and `@ai-sdk/deepseek`,
+  `@ai-sdk/cohere` and `@ai-sdk/perplexity` drop parts without a word.
+  Measure a package by pointing it at a local endpoint that records the
+  request body — the docs and the catalog are not enough.
 
 Finally: the handoff is prepended to the **engine prompt only**. The
 persisted `UserMessage` stays clean, so the transcript never reaches the
