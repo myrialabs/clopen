@@ -36,8 +36,10 @@
  *   supervisor too (launcher-protocol.ts). Supervision ends with that code,
  *   for the caller to act on.
  * - **Diagnosed.** Each unrequested exit is logged with its code or signal and
- *   the processes started shortly before it (pid, ppid, pgid, command), to the
- *   console and to `reportFile`, so the next occurrence leaves a trail. The OS
+ *   the processes started shortly before it (pid, ppid, pgid, command) to
+ *   `reportFile` — the console gets one line pointing there — so the next
+ *   occurrence leaves a trail. Without a report file, all of it goes to the
+ *   console. The OS
  *   never says who sent a signal; what was running when it arrived is the
  *   best available evidence.
  */
@@ -149,8 +151,15 @@ export function supervise(options: SupervisedProcessOptions): Supervisor {
 			while (restarts.length > 0 && now - restarts[0] > restartWindowMs) restarts.shift();
 			const description = signal ? `signal ${signal}` : `code ${code}`;
 			const report = await diagnose(options.name, description, current.pid);
-			log(report);
-			if (options.reportFile) writeReport(options.reportFile, report);
+			// The process listing is for whoever investigates, not for the
+			// terminal: on a desktop it is dozens of unrelated system services.
+			// With a report file it goes there, and the terminal gets one line.
+			if (options.reportFile) {
+				writeReport(options.reportFile, report);
+				log(`[${options.name}] exited without being asked to (${description}); details in ${options.reportFile}`);
+			} else {
+				log(report);
+			}
 
 			if (restarts.length >= maxRestarts) {
 				log(`[${options.name}] exited ${restarts.length + 1} times within ${restartWindowMs / 1000}s — not restarting.`);

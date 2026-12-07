@@ -1,6 +1,12 @@
 /**
  * Update Status Store
- * Tracks npm package update availability and auto-update state
+ *
+ * What Clopen knows about updates, for the banner, the What's new dialog and
+ * Settings → Updates. An update itself runs on the server
+ * (backend/update/run.ts) — waiting for replying chats, installing, restarting
+ * — and every tab mirrors that run (`run`), so all of them show the same thing.
+ * When it starts replacing files, every tab moves to the update page, which
+ * brings it back once the new version answers.
  */
 
 import ws, { onWsReconnect } from '$frontend/utils/ws';
@@ -8,26 +14,35 @@ import { systemSettings, updateSystemSettings } from '$frontend/stores/features/
 import { debug } from '$shared/utils/logger';
 import { compareVersions } from '$shared/utils/semver';
 import type { ReleaseNote } from '$shared/types/release-notes';
+import type { UpdateRunState } from '$backend/update/run';
+
+export type UpdateRun = UpdateRunState;
 
 export interface RestartReadiness {
 	available: boolean;
 	blocker?: 'unsupervised' | 'launcher-unknown' | 'launcher-changed' | 'bun-outdated';
 	requiredBun?: string;
 	runningBun: string;
+	/** Chats replying or with queued messages — an update waits for them. */
 	activeChats: number;
+	/** Terminals running a command — an update stops them. */
 	activeTerminals: number;
 }
 
-/**
- * How long the install request may take. `bun add -g` of the whole package
- * routinely passes the 30s default, which used to report "Update failed"
- * while the install carried on. A little over the server's own 10-minute cap,
- * so the server's answer — success or its timeout — is what the tab shows.
- */
-const INSTALL_REQUEST_TIMEOUT_MS = 11 * 60_000;
-
-/** How long a restart may take before the tab says it is taking longer than usual. */
-const RESTART_TIMEOUT_MS = 45_000;
+const IDLE_RUN: UpdateRun = {
+	phase: 'idle',
+	kind: null,
+	auto: false,
+	fromVersion: '',
+	toVersion: null,
+	activeChats: 0,
+	countdownMs: null,
+	step: null,
+	stepElapsedMs: null,
+	installMs: null,
+	restartsAfter: true,
+	error: null
+};
 
 interface UpdateState {
 	currentVersion: string;
@@ -36,12 +51,11 @@ interface UpdateState {
 	checking: boolean;
 	/** When the last check finished successfully (ms epoch). */
 	lastCheckedAt: number | null;
-	updating: boolean;
 	dismissed: boolean;
+	/** The last check or update request that failed, and which it was. */
 	error: string | null;
 	errorType: 'check' | 'update' | null;
-	updateOutput: string | null;
-	updateSuccess: boolean;
+	/** A version is installed over the running one and waits for a restart. */
 	pendingRestart: boolean;
 	pendingVersions: { from: string; to: string } | null;
 	releaseNotes: ReleaseNote[] | null;
@@ -54,26 +68,26 @@ interface UpdateState {
 	showWhatsNewModal: boolean;
 	/**
 	 * Whether the server can restart itself onto the version that matters right
-	 * now: the installed one after an update, the latest one before. Null until
-	 * asked (see refreshRestartReadiness).
+	 * now: the installed one when a restart is pending, the latest one before an
+	 * update. Null until asked (see refreshRestartReadiness).
 	 */
 	restartReadiness: RestartReadiness | null;
 	/**
-	 * Whether the server has been asked at least once since the update was
-	 * installed. Until then the dialog says it is checking, rather than flash
+	 * Whether the server has been asked at least once since a restart became
+	 * pending. Until then the dialog says it is checking, rather than flash
 	 * the manual Ctrl+C steps for the second it takes to find out.
 	 */
 	restartReadinessChecked: boolean;
-	/**
-	 * `restarting` from the request until this tab reloads; `timed-out` if it
-	 * has not come back in time.
-	 */
-	restartPhase: 'idle' | 'restarting' | 'timed-out';
-	restartError: string | null;
 	/** Why an update can't be installed from here (source checkout, read-only install, the desktop app). */
 	installBlocker: string | null;
 	/** Runs in a container: a newer Bun comes from a newer image. */
 	container: boolean;
+	/** The update in progress on the server (backend/update/run.ts). */
+	run: UpdateRun;
+	/** When the run's countdown ends, on this device's clock. */
+	countdownEndsAt: number | null;
+	/** A start/cancel request is on its way. */
+	requesting: boolean;
 }
 
 export const updateState = $state<UpdateState>({
@@ -82,12 +96,9 @@ export const updateState = $state<UpdateState>({
 	updateAvailable: false,
 	checking: false,
 	lastCheckedAt: null,
-	updating: false,
 	dismissed: false,
 	error: null,
 	errorType: null,
-	updateOutput: null,
-	updateSuccess: false,
 	pendingRestart: false,
 	pendingVersions: null,
 	releaseNotes: null,
@@ -96,23 +107,56 @@ export const updateState = $state<UpdateState>({
 	showWhatsNewModal: false,
 	restartReadiness: null,
 	restartReadinessChecked: false,
-	restartPhase: 'idle',
-	restartError: null,
 	installBlocker: null,
-	container: false
+	container: false,
+	run: IDLE_RUN,
+	countdownEndsAt: null,
+	requesting: false
 });
 
-let restartTimer: ReturnType<typeof setTimeout> | null = null;
-
 let checkInterval: ReturnType<typeof setInterval> | null = null;
+let leaving = false;
+
+/**
+ * Follow the server's run. Durations arrive relative ("ends in 23s"), so the
+ * countdown is pinned to this device's clock here, whatever that clock says.
+ */
+function applyRun(run: UpdateRun): void {
+	const before = updateState.run;
+	updateState.run = run;
+	updateState.countdownEndsAt = run.phase === 'countdown' && run.countdownMs !== null ? Date.now() + run.countdownMs : null;
+	if (run.phase === 'updating') {
+		goToUpdatePage();
+		return;
+	}
+	// Something to see or answer: an update about to start, or one that failed.
+	if ((run.phase === 'countdown' || run.phase === 'failed') && run.phase !== before.phase) {
+		updateState.dismissed = false;
+	}
+	// Waiting ended without updating (cancelled, or put off): what it showed is stale.
+	if (run.phase === 'idle' && before.phase !== 'idle') void refreshRestartReadiness();
+}
+
+/**
+ * The files are being replaced: leave for the update page, which is served
+ * from the server's memory and comes back here once the new version answers.
+ */
+function goToUpdatePage(): void {
+	if (leaving) return;
+	leaving = true;
+	const back = window.location.pathname + window.location.search + window.location.hash;
+	window.location.replace(`/api/update/page?return=${encodeURIComponent(back)}`);
+}
 
 /** Check for updates from npm registry */
 export async function checkForUpdate(): Promise<void> {
-	if (updateState.checking || updateState.updating) return;
+	if (updateState.checking) return;
 
 	updateState.checking = true;
-	updateState.error = null;
-	updateState.errorType = null;
+	if (updateState.errorType === 'check') {
+		updateState.error = null;
+		updateState.errorType = null;
+	}
 
 	try {
 		const result = await ws.http('system:check-update', {});
@@ -122,33 +166,32 @@ export async function checkForUpdate(): Promise<void> {
 		updateState.lastCheckedAt = Date.now();
 		updateState.installBlocker = result.installBlocker ?? null;
 		updateState.container = result.container;
+		applyRun(result.run);
 
-		// Restore pending restart state from backend (survives page refresh).
-		// The dialog opens the first time this tab learns of it, not on every
-		// periodic check after — the banner keeps it reachable.
+		// A version installed over this one waits for a restart. The dialog
+		// opens the first time this tab learns of it, not on every periodic
+		// check after — the banner keeps it reachable.
 		if (result.pendingRestart && result.pendingUpdate) {
 			const firstSeen = !updateState.pendingRestart;
 			updateState.pendingRestart = true;
 			updateState.pendingVersions = { from: result.pendingUpdate.fromVersion, to: result.pendingUpdate.toVersion };
-			updateState.updateSuccess = true;
 			updateState.latestVersion = result.pendingUpdate.toVersion;
-			if (firstSeen) updateState.showWhatsNewModal = true;
+			if (firstSeen && result.run.phase === 'idle') updateState.showWhatsNewModal = true;
 			fetchReleaseNotes();
 		}
 		void refreshRestartReadiness();
 
-		// Auto-update if enabled and update is available (skip if already pending restart)
-		if (result.updateAvailable && systemSettings.autoUpdate && !result.pendingRestart && !result.installBlocker) {
-			debug.log('server', 'Auto-update enabled, starting update...');
-			await runUpdate();
-		} else if (
+		// Manual-update users get a "what's new" preview before they decide to
+		// update. With auto-update on, the server installs it on its own (after
+		// any replying chats, with a countdown) and the preview would only race it.
+		const autoInstalls = systemSettings.autoUpdate && !result.installBlocker;
+		if (
 			result.updateAvailable &&
 			!result.pendingRestart &&
+			!autoInstalls &&
+			result.run.phase === 'idle' &&
 			systemSettings.lastSeenReleaseNotesVersion !== result.latestVersion
 		) {
-			// Manual-update users get a "what's new" preview before they decide to update.
-			// Auto-update users skip this (the update is about to happen anyway) and instead
-			// see the changelog folded into the post-update restart dialog.
 			await fetchReleaseNotes();
 			updateState.showWhatsNewModal = true;
 		}
@@ -161,35 +204,43 @@ export async function checkForUpdate(): Promise<void> {
 	}
 }
 
-/** Run the package update */
-export async function runUpdate(): Promise<void> {
-	if (updateState.updating) return;
-
-	updateState.updating = true;
-	updateState.error = null;
-	updateState.errorType = null;
-	updateState.updateOutput = null;
-
-	try {
-		const result = await ws.http('system:run-update', {}, INSTALL_REQUEST_TIMEOUT_MS);
-		updateState.updateOutput = result.output;
-		updateState.updateSuccess = true;
-		updateState.updateAvailable = false;
-		updateState.pendingRestart = true;
-		updateState.pendingVersions = { from: updateState.currentVersion, to: result.newVersion };
-		updateState.latestVersion = result.newVersion;
-		updateState.showWhatsNewModal = true;
-		fetchReleaseNotes();
-		await refreshRestartReadiness();
-
-		debug.log('server', 'Update completed successfully');
-	} catch (err) {
-		updateState.error = err instanceof Error ? err.message : 'Update failed';
-		updateState.errorType = 'update';
-		debug.error('server', 'Update failed:', err);
-	} finally {
-		updateState.updating = false;
+async function request(action: () => Promise<UpdateRun>): Promise<void> {
+	if (updateState.requesting) return;
+	updateState.requesting = true;
+	if (updateState.errorType === 'update') {
+		updateState.error = null;
+		updateState.errorType = null;
 	}
+	try {
+		applyRun(await action());
+	} catch (err) {
+		updateState.error = err instanceof Error ? err.message : 'The update could not start';
+		updateState.errorType = 'update';
+		debug.error('server', 'Update request failed:', err);
+		await refreshRestartReadiness();
+	} finally {
+		updateState.requesting = false;
+	}
+}
+
+/**
+ * Update Clopen: install the latest version and restart onto it, or restart
+ * onto one already installed. The server waits for replying chats first;
+ * `now` skips that wait and stops them the way the Stop button does.
+ */
+export function startUpdate(options: { now?: boolean } = {}): Promise<void> {
+	const kind = updateState.run.kind ?? (updateState.pendingRestart ? 'restart' : 'install');
+	return request(() => ws.http('system:update-start', { kind, now: options.now }));
+}
+
+/** Stop waiting or counting down. An automatic update is then left alone for an hour. */
+export function cancelUpdate(): Promise<void> {
+	return request(() => ws.http('system:update-cancel', {}));
+}
+
+/** Close the report of an update that did not finish. */
+export function dismissUpdateFailure(): Promise<void> {
+	return request(() => ws.http('system:update-dismiss', {}));
 }
 
 /**
@@ -234,9 +285,9 @@ export function openWhatsNew(): void {
 
 /**
  * Ask the server whether it can restart itself: onto the installed version
- * once an update is in, onto the latest one while an update is only on offer
- * (that is what turns "Update now" into "Update & restart"). Also refreshes
- * the count of chats and terminals a restart would stop.
+ * when a restart is pending, onto the latest one while an update is only on
+ * offer. Also refreshes the chats an update would wait for and the terminals
+ * it would stop.
  */
 export async function refreshRestartReadiness(): Promise<void> {
 	const target = updateState.pendingRestart ? 'installed' : updateState.updateAvailable ? 'latest' : null;
@@ -264,77 +315,21 @@ export function canRestartHere(readiness: RestartReadiness | null): boolean {
 	return !!readiness?.available;
 }
 
-/** What a restart would stop, for the confirmation line. Empty when nothing would. */
-export function activeWorkSummary(readiness: RestartReadiness | null): string {
-	if (!readiness) return '';
-	const parts = [
-		readiness.activeChats ? `${readiness.activeChats} ${readiness.activeChats === 1 ? 'chat is' : 'chats are'} still replying` : '',
-		readiness.activeTerminals ? `${readiness.activeTerminals} ${readiness.activeTerminals === 1 ? 'terminal is' : 'terminals are'} open` : ''
-	].filter(Boolean);
-	if (!parts.length) return '';
-	const last = parts.pop()!;
-	return parts.length ? `${parts.join(', ')} and ${last}` : last;
+/** "2 chats are replying" — what an update waits for. Empty when nothing. */
+export function chatsSummary(count: number): string {
+	if (!count) return '';
+	return count === 1 ? '1 chat is still working' : `${count} chats are still working`;
 }
 
-/**
- * Restart the server onto the installed version. This tab then waits: the
- * reconnect handler below reloads it once the server is back. If it is not
- * back in time, the dialog falls back to the manual steps.
- */
-export async function restartServer(): Promise<void> {
-	if (updateState.restartPhase === 'restarting') return;
-	updateState.restartError = null;
-	try {
-		await ws.http('system:restart', {});
-		markRestarting();
-	} catch (err) {
-		updateState.restartError = err instanceof Error ? err.message : 'Restart failed';
-		debug.error('server', 'Restart request failed:', err);
-		await refreshRestartReadiness();
-	}
+/** "1 terminal is running a command" — what an update stops. Empty when nothing. */
+export function terminalsSummary(count: number): string {
+	if (!count) return '';
+	return count === 1 ? '1 terminal is running a command' : `${count} terminals are running commands`;
 }
 
-function markRestarting(): void {
-	updateState.restartPhase = 'restarting';
-	// The reply to the request can be lost to the shutdown it caused; the
-	// broadcast is what says the restart is really happening.
-	updateState.restartError = null;
-	if (restartTimer) clearTimeout(restartTimer);
-	restartTimer = setTimeout(() => {
-		if (updateState.restartPhase === 'restarting') updateState.restartPhase = 'timed-out';
-	}, RESTART_TIMEOUT_MS);
-}
-
-/**
- * Restart from a button, after asking the server again: the counts on screen
- * can be minutes old, and a chat started since then would be cut off without
- * the warning the user agreed to. Restarts only if nothing more would stop
- * than what `accepted` (the readiness the user was shown) listed; otherwise
- * returns false, and the refreshed warning is what the user sees next.
- */
-export async function restartIfStillSafe(accepted: RestartReadiness | null): Promise<boolean> {
-	await refreshRestartReadiness();
-	const now = updateState.restartReadiness;
-	if (!now || !canRestartHere(now)) return false;
-	const noMoreThanAccepted =
-		now.activeChats <= (accepted?.activeChats ?? 0) &&
-		now.activeTerminals <= (accepted?.activeTerminals ?? 0);
-	if (!noMoreThanAccepted) return false;
-	await restartServer();
-	return true;
-}
-
-/**
- * Install the update, then restart onto it in one go — unless a restart would
- * cut off a reply or a terminal, in which case the dialog stops at "installed"
- * and lets the user pick the moment.
- */
-export async function updateAndRestart(): Promise<void> {
-	await runUpdate();
-	const readiness = updateState.restartReadiness;
-	if (!updateState.pendingRestart || !readiness || !canRestartHere(readiness)) return;
-	if (activeWorkSummary(readiness)) return;
-	await restartServer();
+/** Whether an update is waiting, counting down or replacing files right now. */
+export function updateInProgress(run: UpdateRun): boolean {
+	return run.phase === 'waiting' || run.phase === 'countdown' || run.phase === 'updating';
 }
 
 /**
@@ -354,34 +349,39 @@ export function releasesBetween(releases: ReleaseNote[], from: string, to: strin
 	return releases.filter(release => compareVersions(release.version, from) > 0 && compareVersions(release.version, to) <= 0);
 }
 
-/** Dismiss the update banner (not allowed when restart is pending) */
+
+/** Dismiss the update banner (not while a restart is pending or an update is under way) */
 export function dismissUpdate(): void {
-	if (updateState.pendingRestart) return;
+	if (updateState.pendingRestart || updateInProgress(updateState.run)) return;
 	updateState.dismissed = true;
 }
 
-// Listen for update-completed broadcast (notifies other tabs/clients)
+// A version was installed over the running server (an update that needs a
+// restart by hand, or `bun add -g` from outside): a restart is pending.
 ws.on('system:update-completed', (payload) => {
 	debug.log('server', 'Update completed broadcast received');
-	updateState.updateSuccess = true;
 	updateState.updateAvailable = false;
 	updateState.pendingRestart = true;
 	updateState.pendingVersions = { from: payload.fromVersion, to: payload.toVersion };
 	updateState.latestVersion = payload.toVersion;
 	updateState.showWhatsNewModal = true;
 	updateState.dismissed = false;
-	// A tab whose own Update was refused because another tab's install was
-	// running would otherwise keep that error after the install succeeded.
 	updateState.error = null;
 	updateState.errorType = null;
+	updateState.restartReadinessChecked = false;
 	fetchReleaseNotes();
 	void refreshRestartReadiness();
 });
 
-// Another tab (or this one) asked the server to restart: wait for it instead
-// of treating the dropped connection as an outage.
+// The update in progress changed — on this tab's request or anyone else's.
+ws.on('system:update-run', (run) => {
+	applyRun(run);
+});
+
+// A restart that did not come through a run this tab followed: wait for it
+// on the update page rather than report a lost connection.
 ws.on('system:restarting', () => {
-	markRestarting();
+	goToUpdatePage();
 });
 
 // After a WS reconnect (e.g. the server process was restarted to apply an update),
@@ -391,23 +391,26 @@ ws.on('system:restarting', () => {
 // Version numbers only change on a real update (not on `bun --watch` dev restarts),
 // so this won't fire on every backend hot-reload during development.
 onWsReconnect(() => {
-	// Back from a restart we were waiting for: load the new code, whatever the
-	// version check would say.
-	if (updateState.restartPhase !== 'idle') {
-		window.location.reload();
-		return;
-	}
 	if (!updateState.currentVersion) return;
 	ws.http('system:check-update', {})
 		.then(result => {
 			if (result.currentVersion !== updateState.currentVersion) {
 				debug.log('server', `Server version changed after reconnect (${updateState.currentVersion} -> ${result.currentVersion}), reloading`);
 				window.location.reload();
+				return;
 			}
+			applyRun(result.run);
 		})
 		.catch(err => {
 			debug.error('server', 'Version check after reconnect failed:', err);
 		});
+});
+
+// A part of the app loaded on first use failed to load: usually its file was
+// replaced by a version installed under the running server. The check finds
+// that out and shows the restart banner, wherever the failure happened.
+window.addEventListener('vite:preloadError', () => {
+	void checkForUpdate();
 });
 
 /** Start periodic update checks (every 30 minutes) */

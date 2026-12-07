@@ -1,19 +1,28 @@
 <script lang="ts">
+	/**
+	 * The strip above the app for updates. Shown on every tab and device,
+	 * because the update it describes runs on the server (backend/update/run.ts):
+	 * an update waiting for chats, counting down, or one that did not finish
+	 * looks the same wherever Clopen is open.
+	 */
 	import {
-		updateState, runUpdate, dismissUpdate, checkForUpdate, openWhatsNew, releasesBetween, restartIfStillSafe,
-		canRestartHere
+		updateState, dismissUpdate, checkForUpdate, openWhatsNew, releasesBetween, startUpdate, cancelUpdate,
+		canRestartHere, chatsSummary
 	} from '$frontend/stores/ui/update.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { slide } from 'svelte/transition';
 
+	const run = $derived(updateState.run);
+	const waiting = $derived(run.phase === 'waiting');
+	const countingDown = $derived(run.phase === 'countdown');
+	const failed = $derived(run.phase === 'failed');
+
 	const showBanner = $derived(
+		waiting ||
+		countingDown ||
+		failed ||
 		updateState.pendingRestart ||
-		(!updateState.dismissed && (
-			updateState.updateAvailable ||
-			updateState.updating ||
-			updateState.updateSuccess ||
-			updateState.error
-		))
+		(!updateState.dismissed && (updateState.updateAvailable || !!updateState.error))
 	);
 
 	const releasesBehind = $derived(
@@ -23,65 +32,94 @@
 	);
 
 	const readiness = $derived(updateState.restartReadiness);
+	const canRestart = $derived(canRestartHere(readiness));
 
-	// Straight to the restart when nothing would be cut off right now — the
-	// banner shows no warning, so "accepted" is nothing. Otherwise the dialog,
-	// which says what would stop and lets the user confirm.
-	async function finishUpdate() {
-		if (canRestartHere(readiness) && updateState.restartPhase === 'idle' && (await restartIfStillSafe(null))) return;
+	let now = $state(Date.now());
+	$effect(() => {
+		if (!updateState.countdownEndsAt) return;
+		const timer = setInterval(() => { now = Date.now(); }, 250);
+		return () => clearInterval(timer);
+	});
+	const countdownSeconds = $derived(
+		updateState.countdownEndsAt ? Math.max(0, Math.ceil((updateState.countdownEndsAt - now) / 1000)) : 0
+	);
+
+	// Straight to the update when nothing is replying or running — it would
+	// not wait, and the banner has room for no warning. Otherwise (or when the
+	// restart is left to the user) the dialog, which says what the update waits
+	// for, what it stops, and how to finish.
+	function finishUpdate() {
+		if (canRestart && !readiness?.activeChats && !readiness?.activeTerminals) {
+			void startUpdate();
+			return;
+		}
 		openWhatsNew();
 	}
+
+	const tone = $derived(
+		failed || (updateState.error && !waiting && !countingDown && !updateState.pendingRestart)
+			? 'bg-red-600'
+			: waiting || countingDown
+				? 'bg-violet-600'
+				: updateState.pendingRestart
+					? 'bg-emerald-600'
+					: 'bg-violet-600'
+	);
 </script>
+
+{#snippet action(label: string, onclick: () => void, strong = true)}
+	<button
+		type="button"
+		{onclick}
+		disabled={updateState.requesting}
+		class="shrink-0 px-2 py-0.5 text-xs font-semibold rounded transition-colors disabled:opacity-60 {strong ? 'bg-white/20 hover:bg-white/30' : 'bg-white/10 hover:bg-white/20'}"
+	>
+		{label}
+	</button>
+{/snippet}
 
 {#if showBanner}
 	<div
 		transition:slide={{ duration: 300 }}
-		class="flex items-center justify-center gap-2 px-4 py-1.5 text-sm font-medium
-			{updateState.updateSuccess || updateState.pendingRestart
-				? 'bg-emerald-600 text-white'
-				: updateState.error
-					? 'bg-red-600 text-white'
-					: updateState.updating
-						? 'bg-amber-600 text-white'
-						: 'bg-violet-600 text-white'}"
+		class="flex items-center justify-center gap-2 px-4 py-1.5 text-sm font-medium text-white {tone}"
 		role="status"
 		aria-live="polite"
 	>
-		{#if updateState.restartPhase !== 'idle'}
+		{#if failed}
+			<Icon name="lucide:package-x" class="w-4 h-4 shrink-0" />
+			<span class="truncate">The update to v{run.toVersion} didn't finish</span>
+			{@render action('Details', openWhatsNew)}
+		{:else if countingDown}
+			<Icon name="lucide:timer" class="w-4 h-4 shrink-0" />
+			<span class="truncate tabular-nums">Updating to v{run.toVersion} in {countdownSeconds}s</span>
+			{@render action('Not now', cancelUpdate, false)}
+			{@render action('Update now', () => startUpdate({ now: true }))}
+		{:else if waiting}
 			<Icon name="lucide:loader-circle" class="w-4 h-4 shrink-0 animate-spin" />
 			<span class="truncate">
-				{updateState.restartPhase === 'restarting'
-					? 'Restarting Clopen — this tab reloads in a few seconds'
-					: 'Clopen is taking longer than usual to start — this tab reloads once it answers'}
+				v{run.toVersion} is waiting
+				<span class="hidden sm:inline opacity-80 font-normal">· {chatsSummary(run.activeChats)}</span>
 			</span>
-		{:else if updateState.updateSuccess || updateState.pendingRestart}
+			{@render action('Details', openWhatsNew, false)}
+			{@render action('Update now', () => startUpdate({ now: true }))}
+		{:else if updateState.pendingRestart}
 			<Icon name="lucide:package-check" class="w-4 h-4 shrink-0" />
 			<span class="truncate">v{updateState.latestVersion} is installed — restart Clopen to finish</span>
-			<button
-				onclick={finishUpdate}
-				class="ml-1 shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
-			>
-				{canRestartHere(readiness) && updateState.restartPhase === 'idle' ? 'Restart now' : 'How to finish'}
-			</button>
+			{@render action(canRestart ? 'Restart now' : 'How to finish', finishUpdate)}
 		{:else if updateState.error}
 			<Icon name="lucide:package-x" class="w-4 h-4 shrink-0" />
-			<span class="truncate">{updateState.errorType === 'check' ? 'Unable to check for updates' : 'Update failed'}</span>
+			<span class="truncate">{updateState.errorType === 'check' ? 'Unable to check for updates' : updateState.error}</span>
+			{#if updateState.errorType === 'check'}
+				{@render action('Check again', checkForUpdate)}
+			{/if}
 			<button
-				onclick={updateState.errorType === 'check' ? checkForUpdate : runUpdate}
-				class="ml-1 shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
-			>
-				{updateState.errorType === 'check' ? 'Check again' : 'Retry'}
-			</button>
-			<button
+				type="button"
 				onclick={dismissUpdate}
 				class="ml-1 shrink-0 px-1.5 py-0.5 text-xs rounded bg-white/10 hover:bg-white/20 transition-colors"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3 h-3" />
 			</button>
-		{:else if updateState.updating}
-			<Icon name="lucide:loader-circle" class="w-4 h-4 shrink-0 animate-spin" />
-			<span class="truncate">Installing v{updateState.latestVersion}…</span>
 		{:else}
 			<Icon name="lucide:sparkles" class="w-4 h-4 shrink-0" />
 			<span class="truncate">
@@ -90,21 +128,12 @@
 					· {releasesBehind > 1 ? `${releasesBehind} releases since` : 'you have'} v{updateState.currentVersion}
 				</span>
 			</span>
-			<button
-				onclick={openWhatsNew}
-				class="ml-1 shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/10 hover:bg-white/20 transition-colors"
-			>
-				What's new
-			</button>
+			{@render action("What's new", openWhatsNew, false)}
 			{#if !updateState.installBlocker}
-				<button
-					onclick={runUpdate}
-					class="shrink-0 px-2 py-0.5 text-xs font-semibold rounded bg-white/20 hover:bg-white/30 transition-colors"
-				>
-					Update now
-				</button>
+				{@render action('Update', finishUpdate)}
 			{/if}
 			<button
+				type="button"
 				onclick={dismissUpdate}
 				class="ml-1 shrink-0 px-1.5 py-0.5 text-xs rounded bg-white/10 hover:bg-white/20 transition-colors"
 				aria-label="Dismiss"

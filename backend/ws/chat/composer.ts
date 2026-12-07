@@ -94,6 +94,20 @@ const queues = new Map<string, QueuedMessage[]>();
 /** Sessions whose next queued message is being started right now. */
 const draining = new Set<string>();
 
+/**
+ * Chat sessions with messages still to be sent: queued behind a turn, or being
+ * started right now. A restart drops the queue, so an update waits for these
+ * as it waits for running turns (backend/update/run.ts) — between one turn
+ * ending and the next queued one starting, no stream is active at all.
+ */
+export function sessionsWithQueuedMessages(): Set<string> {
+	const sessions = new Set(draining);
+	for (const [chatSessionId, items] of queues) {
+		if (items.length > 0) sessions.add(chatSessionId);
+	}
+	return sessions;
+}
+
 function isSessionBusy(chatSessionId: string, projectId: string): boolean {
 	if (draining.has(chatSessionId)) return true;
 	return streamManager.getSessionStream(chatSessionId, projectId)?.status === 'active';

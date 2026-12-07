@@ -43,6 +43,29 @@ export function collectDescendants(rootPid: number): number[] {
 	return [...found];
 }
 
+/**
+ * Which of `pids` have a child process right now — for a shell, whether it is
+ * running a command (a dev server, `ping`) rather than waiting at its prompt.
+ * One `ps` for all of them. Null where that cannot be told (Windows, or `ps`
+ * failing), so a caller can fall back to assuming they all do.
+ */
+export function pidsWithChildren(pids: number[]): Set<number> | null {
+	if (IS_WINDOWS) return null;
+	let output: string;
+	try {
+		output = new TextDecoder().decode(Bun.spawnSync(['ps', '-A', '-o', 'ppid='], { stdout: 'pipe', stderr: 'ignore' }).stdout);
+	} catch {
+		return null;
+	}
+	const wanted = new Set(pids);
+	const found = new Set<number>();
+	for (const line of output.split('\n')) {
+		const ppid = Number(line.trim());
+		if (wanted.has(ppid)) found.add(ppid);
+	}
+	return found;
+}
+
 /** Whether `pid` still exists (one we may not signal counts as existing). */
 export function isAlive(pid: number): boolean {
 	try {

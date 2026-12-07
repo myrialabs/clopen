@@ -6,7 +6,8 @@
  */
 
 import { join } from 'path';
-import { TunnelKit, TunnelStore, type ActiveTunnel, type IngressInfo, type TunnelHealthState, type TunnelType } from '@myrialabs/tunnelkit';
+import { readFileSync } from 'fs';
+import { TunnelKit, TunnelStore, type ActiveTunnel, type IngressInfo, type RunRecord, type TunnelHealthState, type TunnelType } from '@myrialabs/tunnelkit';
 import { getClopenDir } from '../utils/paths';
 import { SERVER_ENV } from '../utils/env';
 import { debug } from '$shared/utils/logger';
@@ -26,6 +27,23 @@ const TUNNEL_DIR = join(getClopenDir(), 'tunnel');
 
 export function getTunnelDir(): string {
 	return TUNNEL_DIR;
+}
+
+/**
+ * The cloudflared processes running detached for the next run to adopt — the
+ * records the persistent TunnelKit keeps in `<dataDir>/run/tunnels.json`.
+ * TunnelKit does not hand out pids, and only the server's forced exit needs
+ * them: it kills everything below it, and a restart must not take the
+ * tunnels with it, or a device reaching Clopen through one is cut off (a
+ * quick tunnel would even come back on a new address).
+ */
+export function detachedTunnelPids(): number[] {
+	try {
+		const records = JSON.parse(readFileSync(join(TUNNEL_DIR, 'run', 'tunnels.json'), 'utf-8')) as RunRecord[];
+		return Array.isArray(records) ? records.map((record) => record.pid).filter((pid) => Number.isInteger(pid) && pid > 0) : [];
+	} catch {
+		return [];
+	}
 }
 
 // --- Shared logger ---

@@ -41,6 +41,12 @@ export interface RuntimeInfo {
 	launcherFingerprint: string | null;
 	/** Started by `clopen service` (backend/deploy/service.ts runningAsService). */
 	service?: boolean;
+	/**
+	 * SIGUSR2 makes it update itself — install and restart, after its replying
+	 * chats (backend/update/run.ts) — so `clopen update` does not install under
+	 * it. Absent on servers from before, which only restart onto what is installed.
+	 */
+	selfUpdate?: boolean;
 	startedAt: string;
 }
 

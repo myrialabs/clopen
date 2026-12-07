@@ -553,6 +553,11 @@ class WSServer {
 		this.virtualIds.delete(id);
 	}
 
+	/** Browser tabs connected right now. Virtual connections (chat apps) are not sockets and are not counted. */
+	connectedClientCount(): number {
+		return this.connections.size;
+	}
+
 	isVirtual(conn: WSConnection): boolean {
 		const id = this.resolveId(conn);
 		return Boolean(id && this.virtualIds.has(id));
