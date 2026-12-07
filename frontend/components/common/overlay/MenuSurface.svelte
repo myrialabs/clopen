@@ -2,27 +2,29 @@
 	/**
 	 * One popover surface for every menu in this feature.
 	 *
-	 * It exists because the same three mistakes were being repeated per menu:
+	 * It exists because the same mistakes were being repeated per menu:
 	 *
 	 *  - APPEARING WITHOUT A TRANSITION. A panel that pops into place reads as a
 	 *    glitch rather than as a response to the click.
 	 *  - A FIXED SIDE. `right-0` is correct next to the right edge of a modal and
 	 *    wrong everywhere else; a menu anchored on the left of a wide screen ran
 	 *    off the window. The side is a measurement, not a constant.
-	 *  - BEING CUT OFF BY ITS OWN CARD. An absolutely positioned menu is clipped
-	 *    by every `overflow-hidden` ancestor, so the comment menu ended under the
-	 *    card below it — nothing was painting over it, the card it lives in was
-	 *    scissoring it.
+	 *  - BEING CUT OFF OR COVERED. An absolutely positioned menu is clipped by
+	 *    every `overflow-hidden` ancestor, and even a `fixed` one stays inside
+	 *    its panel's stacking context, so the panel beside it paints over it.
 	 *
-	 * So the surface is `position: fixed` and placed from a MEASUREMENT of the
-	 * trigger: fixed escapes ancestor clipping, and the numbers come from where
-	 * the trigger actually is rather than from where the component assumed it
-	 * would be. It stays a DOM child of the trigger's wrapper — moving it to the
-	 * body would put it outside the `use:clickOutside` node that owns it, and
-	 * every click inside the menu would then close the menu.
+	 * So the surface is portaled to the body and placed from a MEASUREMENT of
+	 * the trigger — its declared parent. The portal remembers that parent as
+	 * the menu's owner, so `use:clickOutside` on the trigger's wrapper still
+	 * treats a click inside the menu as inside.
+	 *
+	 * With `sheetOnTouch` (and an `onClose`), a touchscreen gets a bottom sheet
+	 * instead: a small popover under a fingertip is covered by that finger, and
+	 * a sheet has full-width rows where the thumb already is.
 	 */
-	import { scale } from 'svelte/transition';
+	import { fade, fly, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
+	import { portal, portalOwner } from '$frontend/utils/portal';
 
 	interface Props {
 		/** Side to prefer when there is room for either. */
@@ -30,15 +32,33 @@
 		/** Width utility class — the menu sizes itself, the caller says how wide. */
 		width?: string;
 		class?: string;
+		/** Escape (and a tap on the sheet's backdrop) closes the menu through this. */
+		onClose?: () => void;
+		/** Present as a bottom sheet on a touchscreen. Needs `onClose`. */
+		sheetOnTouch?: boolean;
+		/** Accessible name of the surface. */
+		label?: string;
 		children: import('svelte').Snippet;
 	}
 
-	const { prefer = 'end', width = 'w-48', class: extra = '', children }: Props = $props();
+	const {
+		prefer = 'end',
+		width = 'w-48',
+		class: extra = '',
+		onClose,
+		sheetOnTouch = false,
+		label,
+		children
+	}: Props = $props();
 
 	/** Space to leave between the menu and the window edge. */
 	const GUTTER = 8;
 	/** Space between the menu and the control that opened it. */
 	const OFFSET = 4;
+
+	const isTouch =
+		typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+	const asSheet = $derived(sheetOnTouch && isTouch && !!onClose);
 
 	interface Placement {
 		left: number;
@@ -60,8 +80,9 @@
 	 */
 	function place() {
 		const node = element;
-		const anchor = node?.parentElement;
-		if (!node || !anchor) return;
+		// The portal may already have moved the node to the body.
+		const anchor = node ? (portalOwner(node) ?? node.parentElement) : null;
+		if (!node || !anchor || !anchor.isConnected) return;
 
 		const trigger = anchor.getBoundingClientRect();
 		const width = node.offsetWidth;
@@ -69,28 +90,33 @@
 		// re-measured at its capped size and could never grow back when the room
 		// returns.
 		const height = Math.max(node.offsetHeight, node.scrollHeight);
-		const viewportWidth = window.innerWidth;
-		const viewportHeight = window.innerHeight;
+		// The visible region, not the layout viewport: a phone keyboard or a
+		// pinch zoom shrinks what can be seen without resizing the window.
+		const view = window.visualViewport;
+		const viewLeft = view?.offsetLeft ?? 0;
+		const viewTop = view?.offsetTop ?? 0;
+		const viewRight = viewLeft + (view?.width ?? window.innerWidth);
+		const viewBottom = viewTop + (view?.height ?? window.innerHeight);
 
 		// Horizontal: start the preferred way round, then flip only if that side
 		// overflows and the other one does not.
 		let left = prefer === 'end' ? trigger.right - width : trigger.left;
-		if (left + width > viewportWidth - GUTTER && trigger.right - width >= GUTTER) {
+		if (left + width > viewRight - GUTTER && trigger.right - width >= viewLeft + GUTTER) {
 			left = trigger.right - width;
-		} else if (left < GUTTER && trigger.left + width <= viewportWidth - GUTTER) {
+		} else if (left < viewLeft + GUTTER && trigger.left + width <= viewRight - GUTTER) {
 			left = trigger.left;
 		}
 		// A menu wider than the room on either side is clamped rather than left
 		// hanging off the window.
-		left = Math.min(Math.max(left, GUTTER), Math.max(GUTTER, viewportWidth - width - GUTTER));
+		left = Math.min(Math.max(left, viewLeft + GUTTER), Math.max(viewLeft + GUTTER, viewRight - width - GUTTER));
 
 		// Vertical: below unless below does not fit and above does.
 		const below = trigger.bottom + OFFSET;
-		const roomBelow = viewportHeight - below - GUTTER;
-		const roomAbove = trigger.top - OFFSET - GUTTER;
+		const roomBelow = viewBottom - below - GUTTER;
+		const roomAbove = trigger.top - OFFSET - GUTTER - viewTop;
 		const goAbove = height > roomBelow && roomAbove > roomBelow;
 
-		const top = goAbove ? Math.max(GUTTER, trigger.top - OFFSET - height) : below;
+		const top = goAbove ? Math.max(viewTop + GUTTER, trigger.top - OFFSET - height) : below;
 		const maxHeight = Math.max(120, goAbove ? roomAbove : roomBelow);
 
 		placement = {
@@ -102,30 +128,77 @@
 	}
 
 	$effect(() => {
+		if (asSheet) return;
 		place();
 
 		// A fixed menu does not travel with a scrolling list, so it is replaced
 		// on every scroll — capture, because the scroll that matters is usually
 		// an inner container's rather than the window's.
 		const onMove = () => place();
+		const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onMove) : null;
+		if (element) resizeObserver?.observe(element);
 		window.addEventListener('scroll', onMove, true);
 		window.addEventListener('resize', onMove);
+		window.visualViewport?.addEventListener('resize', onMove);
+		window.visualViewport?.addEventListener('scroll', onMove);
 		return () => {
+			resizeObserver?.disconnect();
 			window.removeEventListener('scroll', onMove, true);
 			window.removeEventListener('resize', onMove);
+			window.visualViewport?.removeEventListener('resize', onMove);
+			window.visualViewport?.removeEventListener('scroll', onMove);
 		};
 	});
+
+	// The menu no longer sits inside the control's DOM, so a key pressed in it
+	// would bubble to the body and reach whatever listens there — an enclosing
+	// modal would take Escape as its own.
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape') return;
+		event.preventDefault();
+		event.stopPropagation();
+		onClose?.();
+	}
 </script>
 
-<div
-	bind:this={element}
-	class="fixed z-[200] {width} bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 overflow-y-auto overflow-x-hidden {extra}"
-	style:left="{placement?.left ?? 0}px"
-	style:top="{placement?.top ?? 0}px"
-	style:max-height={placement ? `${placement.maxHeight}px` : undefined}
-	style:transform-origin={placement?.origin ?? 'left top'}
-	style:visibility={placement ? 'visible' : 'hidden'}
-	transition:scale={{ duration: 130, easing: cubicOut, start: 0.96, opacity: 0 }}
->
-	{@render children()}
-</div>
+{#if asSheet}
+	<!-- |global: the surface sits one block below the caller's {#if}, and a
+	     local transition would never play. -->
+	<div use:portal class="fixed inset-0 z-[200]" role="presentation" onkeydown={handleKeydown}>
+		<button
+			type="button"
+			class="absolute inset-0 w-full h-full bg-black/40 border-none cursor-default"
+			aria-label="Close"
+			tabindex="-1"
+			onclick={() => onClose?.()}
+			transition:fade|global={{ duration: 180, easing: cubicOut }}
+		></button>
+		<div
+			bind:this={element}
+			class="absolute inset-x-0 bottom-0 max-h-[75dvh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 shadow-2xl pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] {extra}"
+			role="dialog"
+			aria-label={label}
+			transition:fly|global={{ y: 320, duration: 240, easing: cubicOut, opacity: 1 }}
+		>
+			<div class="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden="true"></div>
+			{@render children()}
+		</div>
+	</div>
+{:else}
+	<div
+		bind:this={element}
+		use:portal
+		class="fixed z-[200] {width} max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 overflow-y-auto overflow-x-hidden {extra}"
+		style:left="{placement?.left ?? 0}px"
+		style:top="{placement?.top ?? 0}px"
+		style:max-height={placement ? `${placement.maxHeight}px` : undefined}
+		style:transform-origin={placement?.origin ?? 'left top'}
+		style:visibility={placement ? 'visible' : 'hidden'}
+		role="presentation"
+		aria-label={label}
+		onkeydown={handleKeydown}
+		transition:scale|global={{ duration: 130, easing: cubicOut, start: 0.96, opacity: 0 }}
+	>
+		{@render children()}
+	</div>
+{/if}

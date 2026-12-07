@@ -13,6 +13,8 @@
 	import { getContextUsage } from '$frontend/utils/context-manager';
 	import type { TokenUsage } from '$shared/types/unified';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { logicallyContains } from '$frontend/utils/portal';
 	import { formatTokens } from '$frontend/utils/format';
 
 	interface Props {
@@ -73,7 +75,7 @@
 	$effect(() => {
 		if (showPopover) {
 			const handleClickOutside = (e: MouseEvent) => {
-				if (containerRef && !containerRef.contains(e.target as Node)) {
+				if (containerRef && !logicallyContains(containerRef, e.target as Node)) {
 					showPopover = false;
 				}
 			};
@@ -130,8 +132,7 @@
 
 		<!-- Detail popover -->
 		{#if showPopover}
-			<div class="fixed inset-0 z-40" onclick={() => showPopover = false}></div>
-			<div class="absolute top-full right-0 mt-2 z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg min-w-60 p-3.5">
+			<MenuSurface width="w-max min-w-60" class="p-3.5" label="Context window" sheetOnTouch onClose={() => (showPopover = false)}>
 				<div class="flex items-center gap-2 mb-3">
 					<Icon name="lucide:brain" class="w-4 h-4 text-violet-500" />
 					<span class="text-xs font-semibold text-slate-900 dark:text-slate-100">Context Window</span>
@@ -216,7 +217,7 @@
 						</div>
 					</div>
 				{/if}
-			</div>
+			</MenuSurface>
 		{/if}
 	</div>
 {/if}

@@ -13,8 +13,10 @@
  * ArrowUp/ArrowDown/Home/End move focus between `[data-popover-item]`
  * elements inside the popover.
  *
- * The element should carry `position: fixed` (and its z-index) statically;
- * this action only writes top/bottom/left/max-height/transform-origin.
+ * The element should carry `position: fixed` (and its z-index) statically and
+ * be portaled to the body (`use:portal`) — inside a panel, `fixed` is still
+ * clipped by a transformed ancestor and painted over by the next panel. This
+ * action only writes top/bottom/left/max-height/transform-origin.
  */
 
 export interface AnchoredPopoverOptions {
