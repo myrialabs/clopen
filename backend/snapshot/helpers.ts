@@ -3,6 +3,7 @@ import { blobStore } from './blob-store';
 import { debug } from '$shared/utils/logger';
 import { loadMessage } from '$shared/utils/message-formatter';
 import { buildTurnFiles, summariseTurnFiles } from './turn-changes';
+import { blobFingerprints } from './blob-fingerprints';
 import { blobLineStats } from './line-stats';
 import type { DatabaseMessage, SessionScopedChanges } from '$shared/types/database/schema';
 import type { UnifiedMessage, UserMessage } from '$shared/types/unified';
@@ -349,7 +350,7 @@ export async function getCheckpointFileStats(
 		const changes = JSON.parse(snapshot.session_changes as string) as SessionScopedChanges;
 		if (Object.keys(changes).length === 0) return stored;
 
-		const files = await buildTurnFiles(changes, blobLineStats);
+		const files = await buildTurnFiles(changes, blobLineStats, blobFingerprints);
 		return files.some((file) => !file.contentAvailable) ? stored : summariseTurnFiles(files);
 	} catch {
 		return stored;

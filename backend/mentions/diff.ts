@@ -7,8 +7,11 @@ import { diffSequencesAsync, splitLines, type DiffOp } from '$shared/utils/diff-
 
 const CONTEXT = 3;
 
-/** A `diff -u` style diff of `before` → `after`, or '' when they are the same. */
-export async function unifiedDiff(path: string, before: string, after: string): Promise<string> {
+/**
+ * A `diff -u` style diff of `before` → `after`, or '' when they are the same.
+ * `oldPath` names the before side of a rename.
+ */
+export async function unifiedDiff(path: string, before: string, after: string, oldPath = path): Promise<string> {
 	if (before === after) return '';
 	const a = splitLines(before);
 	const b = splitLines(after);
@@ -25,7 +28,7 @@ export async function unifiedDiff(path: string, before: string, after: string): 
 		else lines.push({ op: 'insert', text: b[op.newIndex], oldLine, newLine: ++newLine });
 	}
 
-	const header = [`--- ${before ? `a/${path}` : '/dev/null'}`, `+++ ${after ? `b/${path}` : '/dev/null'}`];
+	const header = [`--- ${before ? `a/${oldPath}` : '/dev/null'}`, `+++ ${after ? `b/${path}` : '/dev/null'}`];
 	const hunks: string[] = [];
 	let i = 0;
 	while (i < lines.length) {

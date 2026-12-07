@@ -33,7 +33,7 @@
 	import { runDiff, isDiffAbort } from '$frontend/services/diff/diff-pool';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
 	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
-	import { aiChangesState, turnsForPath, turnId, onAiReveal, consumeAiReveal } from '$frontend/stores/features/ai-changes.svelte';
+	import { aiChangesState, aiChangesForPath, turnsForPath, turnId, onAiReveal, consumeAiReveal } from '$frontend/stores/features/ai-changes.svelte';
 	import type { TurnChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { gutterModeState, setGutterViewMode } from '$frontend/stores/ui/gutter-mode.svelte';
 	import { saveShortcut } from '$frontend/utils/save-shortcut';
@@ -648,9 +648,15 @@
 		const cached = settled ? aiPairCache.get(cacheKey) : undefined;
 		if (cached) return cached;
 
+		// A file this turn moved here reads its "before" from where it came from;
+		// otherwise the whole file would show as added.
+		const relativePath = aiChangesForPath(path)?.relativePath;
+		const oldPath = turn.files.find((entry) => entry.path === relativePath)?.oldPath;
+
 		try {
 			const response = await ws.http('snapshot:read-turn-file', {
 				filePath: path,
+				...(oldPath ? { oldPath } : {}),
 				...(turn.checkpointMessageId
 					? { messageId: turn.checkpointMessageId }
 					: { sessionId: aiChangesState.sessionId ?? '' })

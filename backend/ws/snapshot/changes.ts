@@ -20,7 +20,7 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { isAbsolute, join, relative } from 'path';
-import { readFile } from 'fs/promises';
+import { access, readFile } from 'fs/promises';
 import {
 	messageQueries,
 	sessionQueries,
@@ -30,6 +30,7 @@ import {
 import { loadMessage } from '$shared/utils/message-formatter';
 import { blobStore } from '../../snapshot/blob-store';
 import { blobLineStats } from '../../snapshot/line-stats';
+import { blobFingerprints } from '../../snapshot/blob-fingerprints';
 import { snapshotService } from '../../snapshot/snapshot-service';
 import { resolveSessionRoot } from '../../worktrees';
 import { makeScopeKey } from '$shared/utils/workspace-scope';
@@ -59,7 +60,13 @@ const PROMPT_EXCERPT_LENGTH = 400;
 
 const TURN_FILE_SCHEMA = t.Object({
 	path: t.String(),
-	status: t.Union([t.Literal('added'), t.Literal('modified'), t.Literal('deleted')]),
+	oldPath: t.Optional(t.String()),
+	status: t.Union([
+		t.Literal('added'),
+		t.Literal('modified'),
+		t.Literal('deleted'),
+		t.Literal('renamed')
+	]),
 	insertions: t.Number(),
 	deletions: t.Number(),
 	isBinary: t.Boolean(),
@@ -84,6 +91,20 @@ export async function readTextBlob(hash: string): Promise<string | null> {
 		return isBinaryBuffer(buf) ? null : buf.toString('utf8');
 	} catch {
 		return null;
+	}
+}
+
+async function pathExists(path: string): Promise<boolean> {
+	return access(path).then(() => true, () => false);
+}
+
+/** Read a file on disk as text: `text` is null when it exists but is not text. */
+async function readDiskText(path: string): Promise<{ exists: boolean; text: string | null }> {
+	try {
+		const buf = await readFile(path);
+		return { exists: true, text: isBinaryBuffer(buf) ? null : buf.toString('utf8') };
+	} catch {
+		return { exists: false, text: null };
 	}
 }
 
@@ -152,7 +173,7 @@ export const changesHandler = createRouter()
 			const snapshot = snapshotQueries.getByMessageId(checkpoint.id);
 			const changes = parseSessionChanges(snapshot?.session_changes);
 			settled.push(changes);
-			const files = await buildTurnFiles(changes, blobLineStats);
+			const files = await buildTurnFiles(changes, blobLineStats, blobFingerprints);
 
 			turns.push({
 				checkpointMessageId: checkpoint.id,
@@ -166,7 +187,7 @@ export const changesHandler = createRouter()
 			});
 		}
 
-		const net = await summariseNetChanges(settled, blobLineStats);
+		const net = await summariseNetChanges(settled, blobLineStats, blobFingerprints);
 
 		// Newest first: the turn a user wants to review is almost always the last
 		// one, and scrolling to reach it is a tax on the common case.
@@ -191,7 +212,13 @@ export const changesHandler = createRouter()
 			messageId: t.Optional(t.String({ minLength: 1 })),
 			/** Session id — for the turn currently running. */
 			sessionId: t.Optional(t.String({ minLength: 1 })),
-			filePath: t.String()
+			filePath: t.String(),
+			/**
+			 * Where the file was before, when the turn list reported it as a rename.
+			 * Its old content is the "before" — without it a moved file would read
+			 * as created from nothing.
+			 */
+			oldPath: t.Optional(t.String())
 		}),
 		response: t.Object({
 			/** Text before the turn; '' when the turn created the file. */
@@ -202,6 +229,7 @@ export const changesHandler = createRouter()
 				t.Literal('added'),
 				t.Literal('modified'),
 				t.Literal('deleted'),
+				t.Literal('renamed'),
 				t.Literal('unchanged')
 			]),
 			isBinary: t.Boolean()
@@ -220,25 +248,34 @@ export const changesHandler = createRouter()
 			|| (session ? projectQueries.getById(session.project_id)?.path : null);
 		if (!root) return unchanged;
 
-		const relativePath = (
-			isAbsolute(data.filePath) ? relative(root, data.filePath) : data.filePath
-		).replace(/\\/g, '/');
+		const toRelative = (path: string) =>
+			(isAbsolute(path) ? relative(root, path) : path).replace(/\\/g, '/');
+		const relativePath = toRelative(data.filePath);
+		const oldRelativePath = data.oldPath ? toRelative(data.oldPath) : null;
 
 		if (data.messageId) {
 			const snapshot = snapshotQueries.getByMessageId(data.messageId);
-			const change = parseSessionChanges(snapshot?.session_changes)[relativePath];
+			const changes = parseSessionChanges(snapshot?.session_changes);
+			const change = changes[relativePath];
 			if (!change) return unchanged;
 
-			const before = change.oldHash ? await readTextBlob(change.oldHash) : '';
+			// A rename pairs this path's creation with the old path's deletion; any
+			// other shape means the caller's turn list is stale, so read the path
+			// on its own rather than invent a pairing.
+			const source = oldRelativePath ? changes[oldRelativePath] : undefined;
+			const renamed = !!source && !!source.oldHash && !source.newHash && !change.oldHash;
+			const oldHash = renamed ? source.oldHash : change.oldHash;
+
+			const before = oldHash ? await readTextBlob(oldHash) : '';
 			const after = change.newHash ? await readTextBlob(change.newHash) : '';
 			// A side that exists but read back as null is binary or gone; either way
 			// there is no text to diff, and saying so beats an empty pane.
 			return {
 				before,
 				after,
-				status: statusOf(change.oldHash, change.newHash),
+				status: renamed ? 'renamed' as const : statusOf(change.oldHash, change.newHash),
 				isBinary:
-					(change.oldHash !== '' && before === null) || (change.newHash !== '' && after === null)
+					(oldHash !== '' && before === null) || (change.newHash !== '' && after === null)
 			};
 		}
 
@@ -246,15 +283,25 @@ export const changesHandler = createRouter()
 		const baseline = snapshotService.getBaselineHash(sessionId, relativePath);
 		if (!baseline.known) return unchanged;
 
-		const before = baseline.hash ? await readTextBlob(baseline.hash) : '';
-		let after: string | null = null;
-		let exists = true;
-		try {
-			const buf = await readFile(join(root, relativePath));
-			after = isBinaryBuffer(buf) ? null : buf.toString('utf8');
-		} catch {
-			exists = false;
+		// A rename in flight: the old path's baseline is what the file was.
+		if (oldRelativePath && !baseline.hash) {
+			const source = snapshotService.getBaselineHash(sessionId, oldRelativePath);
+			if (source.known && source.hash && !(await pathExists(join(root, oldRelativePath)))) {
+				const before = await readTextBlob(source.hash);
+				const current = await readDiskText(join(root, relativePath));
+				if (current.exists) {
+					return {
+						before,
+						after: current.text,
+						status: 'renamed' as const,
+						isBinary: before === null || current.text === null
+					};
+				}
+			}
 		}
+
+		const before = baseline.hash ? await readTextBlob(baseline.hash) : '';
+		const { exists, text: after } = await readDiskText(join(root, relativePath));
 
 		const status: TurnFileStatus = !baseline.hash ? 'added' : !exists ? 'deleted' : 'modified';
 		return {
@@ -300,11 +347,11 @@ export const changesHandler = createRouter()
 			);
 			if (Object.keys(changes).length === 0) return { files: [], net: null };
 
-			const files = await buildTurnFiles(changes, blobLineStats);
+			const files = await buildTurnFiles(changes, blobLineStats, blobFingerprints);
 			const settled = activeCheckpoints(data.sessionId).map((checkpoint) =>
 				parseSessionChanges(snapshotQueries.getByMessageId(checkpoint.id)?.session_changes)
 			);
-			const net = await summariseNetChanges([...settled, changes], blobLineStats);
+			const net = await summariseNetChanges([...settled, changes], blobLineStats, blobFingerprints);
 			return { files, net };
 		} catch (error) {
 			debug.warn('snapshot', 'Failed to read pending changes:', error);
