@@ -37,7 +37,13 @@
 	import type { TurnChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { gutterModeState, setGutterViewMode } from '$frontend/stores/ui/gutter-mode.svelte';
 	import { saveShortcut } from '$frontend/utils/save-shortcut';
-	import { showError } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showError } from '$frontend/stores/ui/notification.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
+	import { canFormatDocument, detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
+	import { languageOverride, setLanguageOverride } from '$frontend/components/common/editor/language-override.svelte';
+	import EditorStatusBar from '$frontend/components/common/editor/EditorStatusBar.svelte';
+	import { mentionPathsInChat } from '$frontend/services/chat/mentions';
+	import { findSecretRanges, hasPrivateKey, isSecretFile, maskSecretText } from './secret-mask';
 	import { editorFontMetrics } from '$frontend/components/common/editor/editor-options';
 	import { isMac } from '$frontend/utils/platform';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
@@ -146,8 +152,8 @@
 	let editableContent = $state('');
 	let isSaving = $state(false);
 	let hasChanges = $state(false);
-	let hideEnvValues = $state(true);
-	let revealedEnvLines = $state(new Set<number>());
+	// Secrets are covered by default, per file: opening another file covers again.
+	let hideSecrets = $state(true);
 
 	// Image editor overlay state. `imageReloadToken` is bumped after an in-place
 	// save so MediaPreview re-fetches the (now changed) file at the same path.
@@ -161,29 +167,25 @@
 	const canSave = $derived(hasChanges && !isSaving && !!file && !!onSave);
 	const saveButtonDisabled = $derived(!canSave);
 
-	const isEnvFile = $derived(!!file && /\.env(\.\w+)?$/i.test(file.name));
-	const envViewContent = $derived.by(() => {
-		if (!isEnvFile || !hideEnvValues) return editableContent;
-		return editableContent.split('\n').map((line, idx) => {
-			const lineNum = idx + 1;
-			if (revealedEnvLines.has(lineNum)) return line;
-			return line.replace(/^([\w.[\]]+\s*=\s*)(.+)$/, (_, key: string, value: string) => {
-				const trimmed = value.trim();
-				if (trimmed.length === 0) return line;
-				return key + '█'.repeat(Math.min(Math.max(trimmed.length, 8), 48));
-			});
-		}).join('\n');
-	});
+	const language = $derived(file ? detectLanguageFromFilename(file.name) : 'plaintext');
+	const pickedLanguage = $derived(file ? (languageOverride(file.path) ?? null) : null);
+	const effectiveLanguage = $derived(pickedLanguage ?? language);
+	const secretRanges = $derived(file ? findSecretRanges(file.name, editableContent) : []);
+	const hasSecrets = $derived(!!file && (isSecretFile(file.name) || secretRanges.length > 0));
 	let monacoEditorRef: MonacoEditorComponent | null = $state(null);
 
-	function toggleRevealLine(lineNumber: number) {
-		const newSet = new Set(revealedEnvLines);
-		if (newSet.has(lineNumber)) {
-			newSet.delete(lineNumber);
-		} else {
-			newSet.add(lineNumber);
-		}
-		revealedEnvLines = newSet;
+	let secretsPath: string | null = null;
+	$effect(() => {
+		const path = file?.path ?? null;
+		if (path === secretsPath) return;
+		secretsPath = path;
+		hideSecrets = true;
+	});
+
+	function toggleSecrets() {
+		hideSecrets = !hideSecrets;
+		// An open change peek holds its text as it was drawn.
+		closeDiffPeek();
 	}
 
 	// Line highlighting state. `currentDecorations` holds Monaco's decoration IDs
@@ -199,8 +201,18 @@
 	// Git gutter decorations + HEAD content cache
 	let gutterDecorations: string[] = [];
 	let aiChangeDecorations: string[] = [];
-	let envDecorations: string[] = [];
-	let envDecoEditor: editor.IStandaloneCodeEditor | null = null;
+	let secretDecorations: string[] = [];
+	let secretEditor: editor.IStandaloneCodeEditor | null = null;
+	/** The mounted editor, for the status bar — replaced on every remount. */
+	let statusEditor = $state.raw<editor.IStandaloneCodeEditor | null>(null);
+
+	/** Run one of Monaco's own commands (Find, Format…) from a button. */
+	function runEditorAction(actionId: string) {
+		const instance = monacoEditorRef?.getEditor();
+		if (!instance) return;
+		instance.focus();
+		void instance.getAction(actionId)?.run();
+	}
 	let gutterChanges: GutterChange[] = [];
 	let aiGutterChanges: GutterChange[] = [];
 	/**
@@ -957,50 +969,45 @@
 		return null;
 	}
 
-	function updateEnvDecorations() {
-		const editor = envDecoEditor;
-		if (!editor) return;
-
-		if (!isEnvFile || !hideEnvValues) {
-			envDecorations = editor.deltaDecorations(envDecorations, []);
+	/**
+	 * Cover the secrets on screen. The text underneath is the file's own, so the
+	 * buffer stays editable; a covered line opens while the cursor is in it, so
+	 * nothing is ever typed blind — a tap on a phone opens it the same way.
+	 */
+	function updateSecretDecorations() {
+		const editorInstance = secretEditor;
+		if (!editorInstance) return;
+		if (!hideSecrets || secretRanges.length === 0) {
+			secretDecorations = editorInstance.deltaDecorations(secretDecorations, []);
 			return;
 		}
 
-		const lines = editableContent.split('\n');
-		const newDecorations: {
-			range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
-			options: { linesDecorationsClassName: string };
-		}[] = [];
-
-		lines.forEach((line, idx) => {
-			if (/^[\w.[\]]+\s*=\s*\S/.test(line)) {
-				const lineNum = idx + 1;
-				newDecorations.push({
-					range: {
-						startLineNumber: lineNum,
-						startColumn: 1,
-						endLineNumber: lineNum,
-						endColumn: 1
-					},
-					options: {
-						linesDecorationsClassName: 'env-gutter-dot'
-					}
-				});
+		const open = new Set<string>();
+		if (editorInstance.hasTextFocus()) {
+			const cursorLines = new Set<number>();
+			for (const selection of editorInstance.getSelections() ?? []) {
+				for (let line = selection.startLineNumber; line <= selection.endLineNumber; line++) cursorLines.add(line);
 			}
-		});
+			for (const range of secretRanges) {
+				if (cursorLines.has(range.line)) open.add(range.id);
+			}
+		}
 
-		envDecorations = editor.deltaDecorations(envDecorations, newDecorations);
+		const decorations: editor.IModelDeltaDecoration[] = [];
+		for (const range of secretRanges) {
+			if (open.has(range.id)) continue;
+			decorations.push({
+				range: { startLineNumber: range.line, startColumn: range.startColumn, endLineNumber: range.line, endColumn: range.endColumn },
+				options: { inlineClassName: 'secret-mask' }
+			});
+		}
+		secretDecorations = editorInstance.deltaDecorations(secretDecorations, decorations);
 	}
 
 	$effect(() => {
-		if (envDecoEditor && isEnvFile && hideEnvValues) {
-			void revealedEnvLines;
-			editableContent;
-			updateEnvDecorations();
-		} else if (envDecoEditor) {
-			envDecoEditor.deltaDecorations(envDecorations, []);
-			envDecorations = [];
-		}
+		void secretRanges;
+		void hideSecrets;
+		updateSecretDecorations();
 	});
 
 	/**
@@ -1012,11 +1019,15 @@
 
 	function appendPeekRows(target: HTMLElement, lines: string[], side: 'old' | 'new') {
 		const shown = Math.min(lines.length, PEEK_MAX_ROWS);
+		// The peek is text, not the editor: cover the secrets in the text itself.
+		const shownLines = file && hideSecrets && hasSecrets
+			? maskSecretText(file.name, lines.join('\n'), hasPrivateKey(editableContent)).split('\n')
+			: lines;
 		const rows: HTMLElement[] = [];
 		for (let i = 0; i < shown; i++) {
 			const row = document.createElement('div');
 			row.className = `git-diff-peek-row git-diff-peek-row-${side}`;
-			row.textContent = lines[i].length > 0 ? lines[i] : '\u00A0';
+			row.textContent = shownLines[i].length > 0 ? shownLines[i] : '\u00A0';
 			target.appendChild(row);
 			rows.push(row);
 		}
@@ -1026,7 +1037,7 @@
 			more.textContent = `… ${lines.length - shown} more lines`;
 			target.appendChild(more);
 		}
-		colorizePeekRows(rows, lines.slice(0, shown));
+		colorizePeekRows(rows, shownLines.slice(0, shown));
 	}
 
 	/**
@@ -1569,25 +1580,19 @@
 		gutterClickDispose = () => disposable.dispose();
 	}
 
-	function attachEnvClickHandler(editorInstance: editor.IStandaloneCodeEditor) {
-		editorInstance.onMouseDown((e) => {
-			if (!isEnvFile || !hideEnvValues) return;
-			if (e.target.type !== GUTTER_LINE_DECORATIONS) return;
-			const el = e.target.element as HTMLElement | null;
-			if (!el || !el.classList.contains('env-gutter-dot')) return;
-			const line = e.target.position?.lineNumber;
-			if (!line) return;
-			const contentLine = editableContent.split('\n')[line - 1];
-			if (!contentLine || !/^[\w.[\]]+\s*=\s*\S/.test(contentLine)) return;
-			toggleRevealLine(line);
-		});
+	function attachSecretHandlers(editorInstance: editor.IStandaloneCodeEditor) {
+		// The line under the cursor opens, and closes again when it leaves.
+		editorInstance.onDidChangeCursorSelection(updateSecretDecorations);
+		editorInstance.onDidFocusEditorText(updateSecretDecorations);
+		editorInstance.onDidBlurEditorText(updateSecretDecorations);
 	}
 
 	// Called by MonacoCodeEditor once the editor instance is fully constructed.
 	// Re-runs after every theme remount, so re-attach the scroll listener and
 	// re-apply gutter decorations + pending scroll restore each time.
 	function handleEditorMount(editorInstance: editor.IStandaloneCodeEditor) {
-		envDecoEditor = editorInstance;
+		secretEditor = editorInstance;
+		statusEditor = editorInstance;
 		changeNav?.dispose();
 		changeNav = new ChangeNavigator(editorInstance, {
 			onUpdate: syncChangeState,
@@ -1631,8 +1636,9 @@
 
 		attachGutterClickHandler(editorInstance);
 
-		attachEnvClickHandler(editorInstance);
-		updateEnvDecorations();
+		secretDecorations = [];
+		attachSecretHandlers(editorInstance);
+		updateSecretDecorations();
 
 		// Markdown mode-switch scroll restore takes precedence over the
 		// tab-switch absolute scroll restore.
@@ -1835,45 +1841,6 @@
 		}
 	}
 
-	// Get detected language from filename
-	function getDetectedLanguage(): string {
-		if (!file) return 'plaintext';
-		if (/\.env(\.\w+)?$/i.test(file.name)) return 'env';
-
-		const ext = file.name.split('.').pop()?.toLowerCase();
-		if (!ext) return 'plaintext';
-
-		const languageMap: Record<string, string> = {
-			js: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript',
-			mjs: 'javascript', cjs: 'javascript',
-			html: 'html', htm: 'html', css: 'css', scss: 'scss', sass: 'sass', less: 'less',
-			py: 'python', pyx: 'python', pyi: 'python',
-			java: 'java', c: 'c', cpp: 'cpp', cxx: 'cpp', cc: 'cpp',
-			h: 'c', hpp: 'cpp', hxx: 'cpp',
-			cs: 'csharp', csx: 'csharp', go: 'go', rs: 'rust',
-			php: 'php', phtml: 'php', rb: 'ruby', rbw: 'ruby',
-			swift: 'swift', kt: 'kotlin', kts: 'kotlin',
-			scala: 'scala', sc: 'scala', r: 'r',
-			sh: 'shell', bash: 'shell', zsh: 'shell', fish: 'shell',
-			ps1: 'powershell', psm1: 'powershell', bat: 'bat', cmd: 'bat',
-			sql: 'sql', xml: 'xml', xsd: 'xml', xsl: 'xml',
-			json: 'json', jsonc: 'json', yaml: 'yaml', yml: 'yaml',
-			toml: 'toml', ini: 'ini', cfg: 'ini', conf: 'ini',
-			md: 'markdown', markdown: 'markdown',
-			dockerfile: 'dockerfile', lua: 'lua',
-			pl: 'perl', pm: 'perl', hs: 'haskell',
-			fs: 'fsharp', fsx: 'fsharp', clj: 'clojure', cljs: 'clojure',
-			erl: 'erlang', ex: 'elixir', exs: 'elixir',
-			dart: 'dart', sol: 'solidity',
-			graphql: 'graphql', gql: 'graphql',
-			svelte: 'html', vue: 'html',
-			gitignore: 'plaintext', env: 'env', txt: 'plaintext', log: 'plaintext',
-			svg: 'xml'
-		};
-
-		return languageMap[ext] || 'plaintext';
-	}
-
 	// Helper functions
 	function getDisplayIcon(fileName: string, isDirectory: boolean): IconName {
 		if (isDirectory) {
@@ -1882,9 +1849,12 @@
 		return getFileIcon(fileName);
 	}
 
-	function copyToClipboard() {
-		if (editableContent) {
-			navigator.clipboard.writeText(editableContent);
+	async function copyToClipboard() {
+		if (!editableContent) return;
+		if (await copyText(editableContent)) {
+			addNotification({ type: 'success', title: 'Copied', message: 'File content copied to clipboard' });
+		} else {
+			showError('Copy failed', 'The clipboard is not available here');
 		}
 	}
 
@@ -2019,15 +1989,19 @@
 		}
 
 		if (hasCodeEditor) {
-			if (isEnvFile) {
+			if (hasSecrets) {
 				list.push({
-					id: 'env-values',
-					label: hideEnvValues ? 'Show values' : 'Hide values',
-					icon: hideEnvValues ? 'lucide:eye-off' : 'lucide:eye',
-					active: !hideEnvValues,
-					onclick: () => { hideEnvValues = !hideEnvValues; },
+					id: 'secrets',
+					label: hideSecrets ? 'Show secrets' : 'Hide secrets',
+					icon: hideSecrets ? 'lucide:eye-off' : 'lucide:eye',
+					active: !hideSecrets,
+					onclick: toggleSecrets,
 					priority: 6
 				});
+			}
+			list.push({ id: 'find', label: `Find (${isMac() ? '⌘F' : 'Ctrl+F'})`, icon: 'lucide:search', onclick: () => runEditorAction('actions.find'), priority: 3 });
+			if (canEdit && file && canFormatDocument(file.name, effectiveLanguage)) {
+				list.push({ id: 'format', label: 'Format document', icon: 'lucide:wand-sparkles', onclick: () => runEditorAction('editor.action.formatDocument'), priority: 2 });
 			}
 			if (hasAiChanges) {
 				const aiMode = gutterMode === 'ai';
@@ -2080,6 +2054,12 @@
 			list.push({ id: 'extract', label: 'Extract here', icon: 'lucide:archive-restore', tone: 'primary', onclick: () => onExtract(archive), priority: 100 });
 		} else if (isFile && canEditImage) {
 			list.push({ id: 'edit-image', label: 'Edit image', icon: 'lucide:pencil', tone: 'primary', onclick: () => { showImageEditor = true; }, priority: 100 });
+		}
+		// A file of the open project — the chat reads it from disk by its path,
+		// so a viewer of something else (a pull request's file) leaves it out.
+		if (isFile && file && projectPath) {
+			const target = file;
+			list.push({ id: 'mention', label: 'Mention in chat', icon: 'lucide:at-sign', onclick: () => void mentionPathsInChat([{ path: target.path, folder: false }]), priority: 5 });
 		}
 		return list;
 	});
@@ -2273,41 +2253,34 @@
 				</div>
 			{:else}
 				<!-- Code content (always in edit mode) -->
-				<div class="h-full relative bg-slate-50 dark:bg-slate-950">
-					<div class="absolute inset-0">
-						{#key themeKey + (isEnvFile ? String(hideEnvValues) + '-' + revealedEnvLines.size : '')}
-						{#if hideEnvValues && isEnvFile}
-							<MonacoCodeEditor
-								bind:this={monacoEditorRef}
-								value={envViewContent}
-								language={getDetectedLanguage()}
-								path={file.path}
-								readonly={true}
-								onEditorMount={handleEditorMount}
-								options={{
-									wordWrap: wordWrap ? 'on' : 'off',
-									renderWhitespace: 'none',
-									mouseWheelZoom: false
-								}}
-							/>
-						{:else}
-							<MonacoCodeEditor
-								bind:this={monacoEditorRef}
-								bind:value={editableContent}
-								language={getDetectedLanguage()}
-								path={file.path}
-								readonly={false}
-								onChange={handleContentChange}
-								onEditorMount={handleEditorMount}
-								options={{
-									wordWrap: wordWrap ? 'on' : 'off',
-									renderWhitespace: 'none',
-									mouseWheelZoom: false
-								}}
-							/>
-						{/if}
-						{/key}
+				<div class="h-full flex flex-col bg-slate-50 dark:bg-slate-950">
+					<div class="flex-1 min-h-0 relative">
+						<div class="absolute inset-0">
+							{#key themeKey}
+								<MonacoCodeEditor
+									bind:this={monacoEditorRef}
+									bind:value={editableContent}
+									language={effectiveLanguage}
+									path={file.path}
+									readonly={false}
+									onChange={handleContentChange}
+									onEditorMount={handleEditorMount}
+									options={{
+										wordWrap: wordWrap ? 'on' : 'off',
+										renderWhitespace: 'none',
+										mouseWheelZoom: false
+									}}
+								/>
+							{/key}
+						</div>
 					</div>
+					<EditorStatusBar
+						editor={statusEditor}
+						detectedLanguage={language}
+						languageOverride={pickedLanguage}
+						onLanguage={(picked) => { if (file) setLanguageOverride(file.path, picked); }}
+						readonly={!canEdit}
+					/>
 				</div>
 			{/if}
 		</div>
@@ -2729,21 +2702,12 @@
 		}
 	}
 
-	:global(.env-gutter-dot) {
-		background: #64748b !important;
-		width: 6px !important;
-		height: 6px !important;
-		margin: 5px 0 0 5px !important;
-		border-radius: 9999px !important;
-		cursor: pointer !important;
+	:global(.secret-mask) {
+		color: transparent !important;
+		background-color: rgb(100 116 139 / 0.3);
+		border-radius: 2px;
 	}
-	:global(.env-gutter-dot:hover) {
-		background: #475569 !important;
-	}
-	:global(.monaco-editor.vs-dark .env-gutter-dot) {
-		background: #94a3b8 !important;
-	}
-	:global(.monaco-editor.vs-dark .env-gutter-dot:hover) {
-		background: #cbd5e1 !important;
+	:global(.monaco-editor.vs-dark .secret-mask) {
+		background-color: rgb(148 163 184 / 0.25);
 	}
 </style>
