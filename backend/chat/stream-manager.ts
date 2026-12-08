@@ -24,8 +24,6 @@ import type {
 	ErrorResultEvent,
 	SystemInitEvent,
 	McpServerStatus,
-	RateLimitEvent,
-	RateLimitType,
 	NotificationEvent,
 	BackgroundWorkEvent,
 	EngineStatusEvent,
@@ -299,7 +297,6 @@ export type StreamEventType =
 	| 'message'
 	| 'partial'
 	| 'notification'
-	| 'rate_limit'
 	| 'complete'
 	| 'error'
 	| 'cancelled';
@@ -316,16 +313,6 @@ export interface StreamEvent {
 // ============================================================================
 // Stream Manager
 // ============================================================================
-
-export interface RateLimitSnapshot {
-	engine: EngineType;
-	accountId: number;
-	status: 'allowed_warning' | 'rejected';
-	utilization: number;
-	resetsAt: number | null;
-	rateLimitType: RateLimitType | null;
-	receivedAt: string;
-}
 
 /**
  * How many background tasks an active stream is waiting on between turns — 0
@@ -363,44 +350,6 @@ class StreamManager extends EventEmitter {
 	private sessionStreams = new Map<string, string>(); // composite key -> streamId
 	/** Guard against duplicate lifecycle events (e.g. if both inner and outer error paths fire) */
 	private lifecycleEmitted = new Set<string>();
-	/** Latest rate-limit snapshot per `${engine}:${accountId}`. Persists across refresh so the UI banner can rehydrate on join. */
-	private activeRateLimits = new Map<string, RateLimitSnapshot>();
-
-	private getAccountKey(engine: EngineType, accountId: number): string {
-		return `${engine}:${accountId}`;
-	}
-
-	/** Return active rate limit for an account, purging it lazily if `resetsAt` has passed. */
-	getRateLimitForAccount(engine: EngineType, accountId: number): RateLimitSnapshot | null {
-		const key = this.getAccountKey(engine, accountId);
-		const snap = this.activeRateLimits.get(key);
-		if (!snap) return null;
-		if (snap.resetsAt && snap.resetsAt * 1000 < Date.now()) {
-			this.activeRateLimits.delete(key);
-			return null;
-		}
-		return snap;
-	}
-
-	/** Return every active rate-limit snapshot, lazily purging expired entries. */
-	getAllActiveRateLimits(): RateLimitSnapshot[] {
-		const now = Date.now();
-		const active: RateLimitSnapshot[] = [];
-		for (const [key, snap] of this.activeRateLimits) {
-			if (snap.resetsAt && snap.resetsAt * 1000 < now) {
-				this.activeRateLimits.delete(key);
-				continue;
-			}
-			active.push(snap);
-		}
-		return active;
-	}
-
-	/** Clear an active rate limit (called when the user dismisses the banner). */
-	dismissRateLimit(engine: EngineType, accountId: number): void {
-		this.activeRateLimits.delete(this.getAccountKey(engine, accountId));
-	}
-
 	/**
 	 * Why new turns are refused right now, or null when they are not: an
 	 * update is being installed, or the server is shutting down. Every turn —
@@ -1354,35 +1303,10 @@ class StreamManager extends EventEmitter {
 					}
 
 					// ── Rate Limit ─────────────────────────────────────────
+					// The engine says the account is near or at a limit: read its
+					// quota now so Usage limits shows it, rather than at the next poll.
 					case 'rate_limit': {
-						const rl = output as RateLimitEvent;
-						const accountId = streamState.accountId;
-						const nowIso = new Date().toISOString();
-						if (accountId) {
-							this.activeRateLimits.set(
-								this.getAccountKey(streamState.engine, accountId),
-								{
-									engine: streamState.engine,
-									accountId,
-									status: rl.status,
-									utilization: rl.utilization,
-									resetsAt: rl.resetsAt,
-									rateLimitType: rl.rateLimitType,
-									receivedAt: nowIso
-								}
-							);
-						}
-						if (accountId) usageService.noteTurnEnded(streamState.engine, accountId);
-						this.emitStreamEvent(streamState, 'rate_limit', {
-							chatSessionId: streamState.chatSessionId,
-							engine: streamState.engine,
-							accountId: accountId ?? 0,
-							status: rl.status,
-							utilization: rl.utilization,
-							resetsAt: rl.resetsAt,
-							rateLimitType: rl.rateLimitType,
-							timestamp: nowIso
-						});
+						usageService.noteTurnEnded(streamState.engine, streamState.accountId);
 						continue;
 					}
 

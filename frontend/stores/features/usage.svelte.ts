@@ -16,6 +16,7 @@ import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 import type { IconName } from '$shared/types/ui/icons';
 import { debug } from '$shared/utils/logger';
+import { accountWindows, pickAccountQuota, tightestWindow, windowUsedPercent } from '$shared/utils/quota';
 import type { EngineType } from '$shared/types/unified';
 import type { AccountQuota, QuotaWindow, UsageBudgetScope, UsageTotals } from '$shared/types/usage';
 
@@ -154,37 +155,12 @@ export function initUsage(): void {
 // Shared helpers for the chip and the dashboard
 // ============================================================================
 
+// The quota math itself lives in shared/ so chat apps read it the same way.
+export { accountWindows, budgetWindow, formatResetIn, tightestWindow, windowUsedPercent } from '$shared/utils/quota';
+
 /** The account a chat on `engine` runs on: the chosen one, or the active one. */
 export function quotaForSelection(engine: EngineType, accountId: number | null, provider: string): AccountQuota | null {
-	const candidates = usageState.quotas.filter(q => q.engine === engine);
-	if (accountId) return candidates.find(q => q.accountId === accountId) ?? null;
-	return candidates.find(q => q.isActive && q.provider === provider)
-		?? candidates.find(q => q.isActive)
-		?? candidates[0]
-		?? null;
-}
-
-/** Used percent of a window, or null when only absolute numbers are known. */
-export function windowUsedPercent(window: QuotaWindow): number | null {
-	if (window.unlimited) return 0;
-	if (window.usedPercent !== null) return window.usedPercent;
-	if (window.used !== null && window.limit) return Math.min(100, (window.used / window.limit) * 100);
-	return null;
-}
-
-/** The window closest to running out: what the chip shows first. */
-export function tightestWindow(windows: QuotaWindow[]): QuotaWindow | null {
-	let best: QuotaWindow | null = null;
-	let bestUsed = -1;
-	for (const window of windows) {
-		const used = windowUsedPercent(window);
-		if (used === null || window.unlimited) continue;
-		if (used > bestUsed) {
-			best = window;
-			bestUsed = used;
-		}
-	}
-	return best;
+	return pickAccountQuota(usageState.quotas, engine, accountId, provider);
 }
 
 export function usageTone(usedPercent: number | null): 'ok' | 'warn' | 'high' | 'full' | 'none' {
@@ -205,19 +181,6 @@ export function formatUsd(amount: number | null | undefined, opts: { precise?: b
 }
 
 /** "in 2h 14m", "in 3d", "now": the time left until an ISO time. */
-export function formatResetIn(iso: string | null, now = Date.now()): string | null {
-	if (!iso) return null;
-	const ms = Date.parse(iso) - now;
-	if (Number.isNaN(ms)) return null;
-	if (ms <= 0) return 'now';
-	const minutes = Math.round(ms / 60_000);
-	if (minutes < 60) return `in ${minutes}m`;
-	const hours = Math.floor(minutes / 60);
-	if (hours < 24) return `in ${hours}h ${minutes % 60}m`;
-	const days = Math.floor(hours / 24);
-	return `in ${days}d ${hours % 24}h`;
-}
-
 export function formatWindowAmount(window: QuotaWindow): string {
 	if (window.unlimited) return 'Unlimited';
 	if (window.used !== null && window.limit !== null) {
@@ -255,10 +218,7 @@ export function quotaHealth(quota: AccountQuota): QuotaHealth {
 	const snapshot = quota.snapshot;
 	if (!snapshot) return 'loading';
 	if (snapshot.status === 'needs_reauth' || snapshot.status === 'error' || snapshot.warning) return 'attention';
-	const windows: QuotaWindow[] = [
-		...snapshot.windows,
-		...quota.budgets.map(b => ({ id: `budget-${b.id}`, label: b.label, windowSeconds: null, usedPercent: b.usedPercent, used: b.spentUsd, limit: b.limitUsd, unit: 'usd' as const, resetsAt: b.resetsAt })),
-	];
+	const windows = accountWindows(quota);
 	if (windows.some(w => w.exhausted || (windowUsedPercent(w) ?? 0) >= 100)) return 'attention';
 	const tightest = tightestWindow(windows);
 	const used = tightest ? windowUsedPercent(tightest) : null;

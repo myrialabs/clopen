@@ -18,6 +18,7 @@
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import { formatTokens } from '$frontend/utils/format';
 	import {
+		accountWindows,
 		batteryIcon,
 		formatUsd,
 		loadSessionTotals,
@@ -44,13 +45,7 @@
 	);
 
 	/** Provider windows plus budgets, as one list for the at-a-glance pick. */
-	const allWindows = $derived([
-		...(snapshot?.windows ?? []),
-		...(quota?.budgets ?? []).map(b => ({
-			id: `budget-${b.id}`, label: `Budget: ${b.label}`, windowSeconds: null, usedPercent: Math.min(100, b.usedPercent),
-			used: b.spentUsd, limit: b.limitUsd, unit: 'usd' as const, resetsAt: b.resetsAt,
-		})),
-	]);
+	const allWindows = $derived(quota ? accountWindows(quota) : []);
 	const tightest = $derived(tightestWindow(allWindows));
 	const used = $derived(tightest ? windowUsedPercent(tightest) : null);
 	const needsAttention = $derived(snapshot?.status === 'needs_reauth' || !!snapshot?.warning);
