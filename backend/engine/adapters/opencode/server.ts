@@ -1000,6 +1000,12 @@ async function spawnServerOnce(
 			XDG_STATE_HOME: dataDir,
 			XDG_CACHE_HOME: dataDir,
 			OPENCODE_CONFIG_CONTENT: plan.configContent,
+			// Open Code reads `~/.agents/skills` and `~/.claude/skills` from the real
+			// home whatever XDG says, which loaded every skill there — switched off or
+			// outside the Profile — on top of the ones Clopen gives it in the prompt.
+			// This is its only switch for that, and it also stops the repo's
+			// `.agents/skills`/`.claude/skills`, which the project bridge delivers.
+			OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
 			// Set explicitly so an inherited value from the user's shell cannot
 			// leave us holding a password the server did not start with.
 			OPENCODE_SERVER_USERNAME: OPENCODE_AUTH_USER,

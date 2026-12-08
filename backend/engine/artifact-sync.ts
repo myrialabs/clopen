@@ -56,7 +56,7 @@ export async function syncEngineArtifacts(engine: ArtifactEngine, profileId?: nu
 export function buildArtifactsPromptContext(engine: ArtifactEngine, profileId?: number, project?: ProjectBridge): string {
 	return [
 		readsGlobalMemoryFile(engine) ? '' : buildInstructionsPromptContext(),
-		buildSkillsPromptContext(profileId),
+		buildSkillsPromptContext(engine, profileId),
 		buildSubagentsPromptContext(engine, profileId),
 		// The repository's own artifacts this engine doesn't read natively.
 		project ? buildProjectPromptContext(project) : ''

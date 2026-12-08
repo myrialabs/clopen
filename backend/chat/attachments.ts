@@ -36,7 +36,7 @@ import { debug } from '$shared/utils/logger';
 import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 import { deliversInline, INLINE_IMAGE_TYPES } from '$shared/utils/attachment-delivery';
 import { blobSize, copyForChat, hasBlob, isBlobId, putBlob, readBlob, readBlobHead, readFolder, recordUse } from './attachment-store';
-import { getSkillsRootDir } from '$backend/skills/store';
+import { allSkillDirs } from '$backend/skills/locations';
 import { getSubagentsRootDir } from '$backend/subagents/store';
 
 export { ATTACHMENTS_DIR } from './attachment-store';
@@ -250,14 +250,19 @@ function isWithin(path: string, dir: string): boolean {
 	return path === base || path.startsWith(base + sep);
 }
 
+/** Whether `path` is in one of the folders skills live in on this machine. */
+function inSkillFolder(path: string): boolean {
+	return allSkillDirs().some((dir) => isWithin(path, dir));
+}
+
 /**
  * Where a reference may point: the workspace, and for a skill or a subagent
- * also Clopen's own store of them — the same files the skills preamble and
- * `uses:` already send the engine to.
+ * also the folders they live in on this machine — the same files the skills
+ * preamble and `uses:` already send the engine to.
  */
 function referenceAllowed(absolute: string, root: string, source: ContextSource): boolean {
 	if (isWithin(absolute, root)) return true;
-	if (source.kind === 'skill') return isWithin(absolute, getSkillsRootDir());
+	if (source.kind === 'skill') return inSkillFolder(absolute);
 	if (source.kind === 'subagent') return isWithin(absolute, getSubagentsRootDir());
 	return false;
 }
@@ -291,14 +296,14 @@ function isAttachment(block: unknown): block is AttachmentLike {
 }
 
 /**
- * The installed skills a message mentions, by slug. A skill the repository
- * carries has no `uses:`, so only those in Clopen's store are named.
+ * The skills on this machine a message mentions, by slug. A skill the
+ * repository carries has no `uses:`, so only those are named.
  */
 export function mentionedSkillSlugs(content: UserContentBlock[]): string[] {
 	const slugs: string[] = [];
 	for (const block of content) {
 		if (block.type !== 'file' || block.source?.kind !== 'skill') continue;
-		if (!isWithin(block.path, getSkillsRootDir())) continue;
+		if (!inSkillFolder(block.path)) continue;
 		const slug = basename(dirname(block.path));
 		if (!slugs.includes(slug)) slugs.push(slug);
 	}

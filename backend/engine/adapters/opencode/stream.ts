@@ -294,7 +294,8 @@ export class OpenCodeEngine implements AIEngine {
 		const mcpProfileFilter = artifactFilter(profileId, 'mcp') ?? undefined;
 		const subagentFilter = artifactFilter(profileId, 'subagent') ?? undefined;
 		// Repository artifacts Open Code doesn't read natively (it reads
-		// `.opencode/*`, `.agents/skills`, `.claude/skills` and AGENTS.md itself).
+		// `.opencode/*` and AGENTS.md itself; `.agents/skills` and `.claude/skills`
+		// are off with the user's own skill folders, see server.ts).
 		// Project subagents join the inline agents (an installed one wins a slug
 		// clash); the approved `.agents/mcp.json` joins MCP via `projectId`.
 		const projectBridge = await resolveProjectBridge('opencode', resolveOsPath(projectPath), options.mcpContext?.projectId);

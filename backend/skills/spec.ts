@@ -232,6 +232,63 @@ export function validateFrontmatter(fm: SkillFrontmatter, expectedName?: string)
 	return { valid: errors.length === 0, errors };
 }
 
+/** `metadata` key holding the name people see, since the spec's `name` must equal the folder. */
+export const DISPLAY_NAME_KEY = 'display-name';
+
+/**
+ * Frontmatter key that keeps a command-only skill away from Claude's own Skill
+ * tool. Clopen never hands such a skill to an engine, but the file sits in a
+ * folder other CLIs read too. Codex ignores this key and reads
+ * `agents/openai.yaml` instead (see `./store.ts`).
+ */
+export const DISABLE_MODEL_INVOCATION_KEY = 'disable-model-invocation';
+
+/** The name to show for a skill: its display name when it has one, else `name`. */
+export function displayNameOf(fm: SkillFrontmatter, fallback: string): string {
+	return fm.metadata?.[DISPLAY_NAME_KEY]?.trim() || fm.name || fallback;
+}
+
+export interface SkillFields {
+	slug: string;
+	displayName: string;
+	description: string;
+	license?: string | null;
+	/** Comma list, already normalised. */
+	triggers: string;
+	argumentHint?: string | null;
+	uses?: string[];
+}
+
+/**
+ * Write Clopen's editable fields into a skill's frontmatter, keeping every key
+ * it doesn't edit. A skill Clopen edits may have been written by another tool,
+ * and dropping its `allowed-tools` or `compatibility` on save would quietly
+ * change how that tool runs it.
+ */
+export function applySkillFields(fm: SkillFrontmatter, fields: SkillFields): SkillFrontmatter {
+	const metadata = { ...(fm.metadata ?? {}) };
+	if (fields.displayName.trim() && fields.displayName.trim() !== fields.slug) metadata[DISPLAY_NAME_KEY] = fields.displayName.trim();
+	else delete metadata[DISPLAY_NAME_KEY];
+
+	const extra = { ...fm.extra };
+	const commandOnly = !fields.triggers.split(',').map(t => t.trim()).includes('auto');
+	if (commandOnly) extra[DISABLE_MODEL_INVOCATION_KEY] = 'true';
+	else delete extra[DISABLE_MODEL_INVOCATION_KEY];
+
+	const uses = (fields.uses ?? []).map(u => u.trim()).filter(Boolean);
+	return {
+		...fm,
+		name: fields.slug,
+		description: fields.description.trim(),
+		license: fields.license === undefined ? fm.license : (fields.license?.trim() || undefined),
+		triggers: fields.triggers,
+		argumentHint: fields.argumentHint?.trim() || undefined,
+		uses: uses.length ? uses.join(', ') : undefined,
+		extra,
+		metadata: Object.keys(metadata).length > 0 ? metadata : undefined
+	};
+}
+
 /**
  * Normalise an arbitrary string into a spec-valid skill slug: lowercase, ASCII
  * alphanumerics and single hyphens, no leading/trailing hyphen, capped at 64.

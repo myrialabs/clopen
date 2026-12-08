@@ -26,7 +26,7 @@ import { debug } from '$shared/utils/logger';
 import { getCopilotMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
 import { artifactFilter } from '$backend/profiles';
-import { syncSkills } from '$backend/skills';
+import { syncSkills, copilotSkillDirectories } from '$backend/skills';
 import { syncEngineArtifacts, buildArtifactsPromptContext } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge } from '$backend/artifacts/project';
 import { resolvePermissionsFromDb } from '$backend/permissions';
@@ -238,17 +238,16 @@ export class CopilotEngine implements AIEngine {
 		const profileId = options.mcpContext?.profileId;
 		const mcpProfileFilter = artifactFilter(profileId, 'mcp') ?? undefined;
 
-		// Mirror enabled skills into Copilot's native skills dir before the turn.
 		await syncSkills('copilot', profileId);
 		await syncEngineArtifacts('copilot', profileId);
+		// With COPILOT_HOME isolated, Copilot reads none of the user's skill
+		// folders, so the skills this session may load are handed to it per
+		// session, each read where it lives.
+		const skillDirectories = copilotSkillDirectories(profileId);
 
-		// Copilot's skills dir (`~/.copilot/skills`) is SHARED across sessions and
-		// read by a PERSISTENT runtime, and its Commands/Subagents ride a synthetic
-		// global block — none can reliably scope to THIS session's Profile. Inject
-		// the profile-scoped Skills/Commands/Subagents preamble into the prompt as
-		// the authoritative per-session signal (synthetic commands/subagents are
-		// stripped from the global file; the native skill mirror still loads the
-		// filtered folders).
+		// Its Subagents still ride a synthetic global block that can't scope to
+		// THIS session's Profile, so the profile-scoped preamble goes in the
+		// prompt as the per-session signal.
 		const resolvedProjectPath = resolveOsPath(projectPath);
 		// Copilot reads `.github/*`, `.agents/skills`, `.claude/skills` and
 		// AGENTS.md itself; the rest of the repo's artifacts join the preamble.
@@ -320,6 +319,7 @@ export class CopilotEngine implements AIEngine {
 				// Re-supplied on every resume: the runtime does not persist injected
 				// settings, and omitting them clears the layer.
 				...(managedSettings && { managedSettings }),
+				...(skillDirectories.length > 0 && { skillDirectories }),
 				onPermissionRequest: (request, invocation) =>
 					enforceCopilotPermission(permissions, request) ?? approveAll(request, invocation),
 				// Enables the agent's `ask_user` tool. Without this callback the

@@ -43,7 +43,7 @@ import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
-import { getEngineEnv } from './environment';
+import { getEngineEnv, ensureQwenSystemSettings } from './environment';
 import { handleStreamError } from './error-handler';
 import { createSdkMessageConverter, toSdkUserMessage, toQwenAnswers, readRetryInfo, type SdkMessageConverter } from './message-converter';
 import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-status';
@@ -51,7 +51,7 @@ import { fetchQwenModels } from './models';
 import { getQwenMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
 import { artifactFilter } from '$backend/profiles';
-import { syncSkills } from '$backend/skills';
+import { syncSkills, qwenSkillSettings } from '$backend/skills';
 import { syncEngineArtifacts } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge, buildProjectPromptContext } from '$backend/artifacts/project';
 import { resolvePermissionsFromDb, isToolAllowed, excludedBuiltinTools } from '$backend/permissions';
@@ -199,8 +199,10 @@ export class QwenEngine implements AIEngine {
 		// Active Profile for this stream — scopes artifacts + connectors.
 		const profileId = options.mcpContext?.profileId;
 		const mcpProfileFilter = artifactFilter(profileId, 'mcp') ?? undefined;
-		// Refresh the synthetic skills preamble in the Qwen memory file.
 		await syncSkills('qwen', profileId);
+		// Qwen reads `~/.agents/skills` and `~/.qwen/skills` on its own; its
+		// system-settings tier is where this run's skill set is laid over them.
+		env['QWEN_CODE_SYSTEM_SETTINGS_PATH'] = ensureQwenSystemSettings(qwenSkillSettings(profileId));
 		await syncEngineArtifacts('qwen', profileId);
 		const mcpConfig = getQwenMcpConfig(mcpProfileFilter, options.mcpContext);
 		// Repository artifacts Qwen doesn't read natively (it reads `.qwen/*`,

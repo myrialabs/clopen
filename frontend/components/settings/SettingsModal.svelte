@@ -42,7 +42,6 @@
 	} from './system/AboutDeviceSettings.svelte';
 	import TunnelSettings from './tunnel/TunnelSettings.svelte';
 	import ScopedSection from './project/ScopedSection.svelte';
-	import ProjectItemsPanel from './project/ProjectItemsPanel.svelte';
 	import ProjectInstructionsPanel from './project/ProjectInstructionsPanel.svelte';
 	import ProjectMcpPanel from './project/ProjectMcpPanel.svelte';
 	import ProjectPermissionsPanel from './project/ProjectPermissionsPanel.svelte';
@@ -324,23 +323,13 @@
 						</div>
 					{:else if activeSection === 'skills'}
 						<div in:fly={{ x: 20, duration: 200 }}>
-							<ScopedSection
-								title="Skills"
-								description="Reusable instructions and /commands."
-							>
-								{#snippet global()}<SkillsSettings showHeader={false} />{/snippet}
-								{#snippet project(projectId)}<ProjectItemsPanel {projectId} kind="skill" />{/snippet}
-							</ScopedSection>
+							<!-- One list: skills on this machine and the open repository's together. -->
+							<SkillsSettings />
 						</div>
 					{:else if activeSection === 'subagents'}
 						<div in:fly={{ x: 20, duration: 200 }}>
-							<ScopedSection
-								title="Subagents"
-								description="Specialized agents to delegate tasks to."
-							>
-								{#snippet global()}<SubagentsSettings showHeader={false} />{/snippet}
-								{#snippet project(projectId)}<ProjectItemsPanel {projectId} kind="subagent" />{/snippet}
-							</ScopedSection>
+							<!-- One list: installed subagents and the open repository's together. -->
+							<SubagentsSettings />
 						</div>
 					{:else if activeSection === 'instructions'}
 						<div in:fly={{ x: 20, duration: 200 }}>

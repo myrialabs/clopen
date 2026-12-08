@@ -13,7 +13,7 @@
 
 import { describe, expect, test } from 'bun:test';
 import { parseSlashInvocation, substituteArgs } from './invoke';
-import { parseTriggers, stringifyTriggers, parseUses } from '$backend/database/queries';
+import { parseTriggers, stringifyTriggers, parseStringList } from '$backend/database/queries';
 
 describe('parseSlashInvocation', () => {
 	test('recognises a bare command', () => {
@@ -106,9 +106,9 @@ describe('trigger and uses parsing', () => {
 	});
 
 	test('tolerates a corrupt uses column', () => {
-		expect(parseUses('["a","b","a"]')).toEqual(['a', 'b']);
-		expect(parseUses('not json')).toEqual([]);
-		expect(parseUses(null)).toEqual([]);
-		expect(parseUses('{"a":1}')).toEqual([]);
+		expect(parseStringList('["a","b","a"]')).toEqual(['a', 'b']);
+		expect(parseStringList('not json')).toEqual([]);
+		expect(parseStringList(null)).toEqual([]);
+		expect(parseStringList('{"a":1}')).toEqual([]);
 	});
 });

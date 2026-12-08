@@ -4,24 +4,36 @@
  * Reactive store for Settings → Skills. One feature covering both ways a
  * reusable prompt gets invoked: by the MODEL (`auto` trigger, chosen from the
  * description) and by the USER (`slash` trigger, typed as `/<slug>` in chat).
- * The separate Commands menu folded in here — see migration 079.
  *
- * Skills are SKILL.md folders in Clopen's canonical store; each engine
- * materializes the active set at stream start (native skills dir where one
- * exists, a per-turn prompt preamble otherwise), while `/slash` invocations are
- * expanded by Clopen itself so they behave identically on every engine.
+ * A skill is a SKILL.md folder on this machine — in `~/.agents/skills`, where
+ * new ones are written, or in any tool's own skills folder — and is listed
+ * wherever it lives. Clopen keeps only its settings on top (on/off, engines,
+ * which copy to use) and hands each engine its skills at stream start, while
+ * `/slash` invocations are expanded by Clopen itself so they behave
+ * identically on every engine. Skills are addressed by slug.
  */
 
 import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
 
-export type SkillSource = 'custom' | 'imported' | 'marketplace';
+export type SkillSource = 'custom' | 'imported' | 'marketplace' | 'external';
 
 /** How a skill can be invoked. */
 export type SkillTrigger = 'auto' | 'slash';
 
+/** Where a skill folder lives. */
+export type SkillLocationId = 'agents' | 'clopen' | 'claude' | 'codex' | 'opencode' | 'copilot' | 'qwen' | 'pi' | 'cursor';
+
+/** An engine as the skill settings name it. */
+export type SkillEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'cursor';
+
+export interface SkillCopy {
+	location: SkillLocationId;
+	label: string;
+	path: string;
+}
+
 export interface InstalledSkill {
-	id: number;
 	slug: string;
 	name: string;
 	description: string;
@@ -36,8 +48,15 @@ export interface InstalledSkill {
 	/** Sibling slugs force-loaded whenever this skill runs. */
 	uses: string[];
 	enabled: boolean;
-	present: boolean;
-	createdAt: string;
+	/** Engines that load it automatically; empty means all of them. */
+	engines: SkillEngine[];
+	/** The copy in use. */
+	location: SkillLocationId;
+	locationLabel: string;
+	path: string;
+	/** Every copy on disk, the one in use first. */
+	copies: SkillCopy[];
+	createdAt: string | null;
 }
 
 /** One slash-invocable skill as offered by the chat "/" picker. */
@@ -46,23 +65,8 @@ export interface AvailableSkill {
 	name: string;
 	description: string;
 	argumentHint: string | null;
-	/** Installed in Clopen, or carried by the repository. */
+	/** On this machine, or carried by the repository. */
 	scope: 'global' | 'project';
-}
-
-/** A skill discovered on disk (managed copy, or an adoptable real one). */
-export interface DetectedArtifactEntry {
-	slug: string;
-	name: string;
-	description: string;
-	path: string;
-	managed: boolean;
-	adoptable: boolean;
-}
-
-export interface DetectedGroup {
-	engine: string;
-	detected: DetectedArtifactEntry[];
 }
 
 export interface MarketplaceSkill {
@@ -101,7 +105,6 @@ export interface CreateSkillPayload {
 
 let installed = $state<InstalledSkill[]>([]);
 let installedLoaded = $state(false);
-let detected = $state<DetectedGroup[]>([]);
 let available = $state<AvailableSkill[]>([]);
 let availableScope: [profileId?: number | null, projectId?: string] = [];
 
@@ -118,7 +121,6 @@ let catalogReqId = 0;
 export const skillsStore = {
 	get installed() { return installed; },
 	get installedLoaded() { return installedLoaded; },
-	get detected() { return detected; },
 	/** Slash-invocable skills for the chat "/" picker. */
 	get available() { return available; },
 	get catalog() { return catalog; },
@@ -163,22 +165,6 @@ export const skillsStore = {
 		return available;
 	},
 
-	async refreshDetected(): Promise<void> {
-		try {
-			const result = await ws.http('skills:detect', {});
-			detected = result.groups;
-		} catch (error) {
-			debug.error('settings', 'Failed to detect skills:', error);
-			detected = [];
-		}
-	},
-
-	/** Link an adoptable on-disk skill into Clopen's isolated engine dir. */
-	async adopt(engine: string, slug: string, path: string): Promise<void> {
-		await ws.http('skills:adopt', { engine, slug, path });
-		await this.refreshDetected();
-	},
-
 	async refreshInstalled(): Promise<InstalledSkill[]> {
 		try {
 			const result = await ws.http('skills:list', {});
@@ -194,8 +180,8 @@ export const skillsStore = {
 	},
 
 	/** Fetch one skill plus its SKILL.md body (for the editor). */
-	async getDetail(id: number): Promise<{ skill: InstalledSkill; body: string }> {
-		return ws.http('skills:get', { id });
+	async getDetail(slug: string): Promise<{ skill: InstalledSkill; body: string }> {
+		return ws.http('skills:get', { slug });
 	},
 
 	async create(payload: CreateSkillPayload): Promise<InstalledSkill> {
@@ -205,8 +191,16 @@ export const skillsStore = {
 		return result.skill;
 	},
 
-	async update(id: number, payload: CreateSkillPayload): Promise<InstalledSkill> {
-		const result = await ws.http('skills:update', { id, ...payload });
+	async update(slug: string, payload: CreateSkillPayload): Promise<InstalledSkill> {
+		const result = await ws.http('skills:update', { ...payload, slug });
+		await this.refreshInstalled();
+		await this.fetchAvailable();
+		return result.skill;
+	},
+
+	/** On/off, the engines that load it, and which copy to use. */
+	async configure(slug: string, settings: { enabled?: boolean; engines?: SkillEngine[]; location?: SkillLocationId | null }): Promise<InstalledSkill> {
+		const result = await ws.http('skills:configure', { slug, ...settings });
 		await this.refreshInstalled();
 		await this.fetchAvailable();
 		return result.skill;
@@ -224,14 +218,9 @@ export const skillsStore = {
 		return result.skill;
 	},
 
-	async toggle(id: number, enabled: boolean): Promise<void> {
-		await ws.http('skills:toggle', { id, enabled });
-		await this.refreshInstalled();
-		await this.fetchAvailable();
-	},
-
-	async remove(id: number): Promise<void> {
-		await ws.http('skills:delete', { id });
+	/** Delete the copy in use, or the one at `location`. */
+	async remove(slug: string, location?: SkillLocationId): Promise<void> {
+		await ws.http('skills:delete', { slug, location });
 		await this.refreshInstalled();
 		await this.fetchAvailable();
 	},
@@ -297,7 +286,6 @@ export const skillsStore = {
 	reset() {
 		installed = [];
 		installedLoaded = false;
-		detected = [];
 		available = [];
 		catalog = [];
 		catalogCursor = null;

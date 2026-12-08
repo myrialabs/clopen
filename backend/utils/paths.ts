@@ -1,5 +1,6 @@
 import { join, resolve } from 'path';
-import { SERVER_ENV } from './env';
+import { homedir } from 'os';
+import { SERVER_ENV, isTestRun } from './env';
 
 /**
  * Returns the Clopen data directory.
@@ -30,6 +31,18 @@ export function getClopenDir(): string {
  */
 export function getEngineUserConfigDir(engine: string): string {
 	return join(getClopenDir(), 'engine', engine, 'user');
+}
+
+/**
+ * The user's home directory, where the folders shared with other tools live
+ * (`~/.agents/skills`, `~/.claude/skills`, …).
+ *
+ * A test run gets a stand-in under its own data dir instead: those folders
+ * belong to the user and every CLI on the machine, so a suite that creates,
+ * moves or deletes skills must never reach the real ones.
+ */
+export function getUserHomeDir(): string {
+	return isTestRun() ? join(getClopenDir(), 'home') : homedir();
 }
 
 /**

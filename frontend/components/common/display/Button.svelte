@@ -14,8 +14,10 @@
 	}: ButtonProps & { class?: string; children?: import('svelte').Snippet } = $props();
 
 	// Generate modern AI button classes based on props
+	// A button that is busy keeps its full colour and shows a spinner: fading it
+	// like a disabled one made "working on it" read as "unavailable".
 	const baseClasses =
-		'inline-flex items-center justify-center font-semibold transition-colors duration-200 focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed';
+		'inline-flex items-center justify-center font-semibold transition-colors duration-200 focus:outline-none';
 
 	const variantClasses = {
 		primary: 'bg-violet-600 hover:bg-violet-700 text-white',
@@ -37,7 +39,8 @@
 		lg: 'px-4 md:px-6 py-3 text-sm md:text-base rounded-lg'
 	};
 
-	const buttonClasses = $derived(`${baseClasses} ${variantClasses[variant]} ${sizeClasses[size]} ${className}`);
+	const stateClasses = $derived(loading ? 'cursor-wait' : disabled ? 'opacity-50 cursor-not-allowed' : '');
+	const buttonClasses = $derived(`${baseClasses} ${variantClasses[variant]} ${sizeClasses[size]} ${stateClasses} ${className}`);
 
 	function handleClick() {
 		if (!disabled && !loading && onclick) {
@@ -55,7 +58,7 @@
 
 <button
 	{type}
-	{disabled}
+	disabled={disabled || loading}
 	class={buttonClasses}
 	onclick={handleClick}
 	onkeydown={handleKeyPress}
@@ -64,9 +67,7 @@
 	{...props}
 >
 	{#if loading}
-		<div
-			class="animate-spin rounded-full h-4 w-4 border-2 border-current border-t-transparent mr-2"
-		></div>
+		<span class="animate-spin rounded-full h-3.5 w-3.5 shrink-0 mr-1.5 border-2 border-current border-t-transparent"></span>
 	{/if}
 
 	{#if children}

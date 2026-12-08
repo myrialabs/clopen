@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Input from '$frontend/components/common/form/Input.svelte';
@@ -7,10 +7,12 @@
 	import ArtifactGenerateBar from '$frontend/components/settings/common/ArtifactGenerateBar.svelte';
 	import ArtifactModelField from '$frontend/components/settings/common/ArtifactModelField.svelte';
 	import ArtifactToolsField from '$frontend/components/settings/common/ArtifactToolsField.svelte';
-	import {
-		subagentsStore,
-		type InstalledSubagent
-	} from '$frontend/stores/features/subagents.svelte';
+	import ItemRow from '$frontend/components/settings/common/ItemRow.svelte';
+	import MoreOptions from '$frontend/components/settings/common/MoreOptions.svelte';
+	import OptionCards from '$frontend/components/settings/common/OptionCards.svelte';
+	import { subagentsStore, type InstalledSubagent } from '$frontend/stores/features/subagents.svelte';
+	import { projectArtifactsStore, splitFrontmatter, type ProjectItem } from '$frontend/stores/features/project-artifacts.svelte';
+	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import type { EngineValueMap } from '$frontend/stores/features/artifacts';
 	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { debug } from '$shared/utils/logger';
@@ -21,69 +23,144 @@
 
 	const { showHeader = true }: Props = $props();
 
-	let installedFilter = $state('');
+	/**
+	 * One list for every subagent the agent can delegate to here: the ones
+	 * installed in Clopen and the ones the open repository carries. Same shape
+	 * as Skills — the row says what it is and whether it's on; the rest is in
+	 * its editor.
+	 */
+	type Row =
+		| { key: string; kind: 'machine'; name: string; description: string; subagent: InstalledSubagent }
+		| { key: string; kind: 'project'; name: string; description: string; item: ProjectItem };
+
+	let filter = $state('');
 	let busyId = $state<number | null>(null);
 
-	const installed = $derived(subagentsStore.installed);
-	// Only surface UNMANAGED on-disk items (the real "found, not yet adopted"
-	// candidates). Clopen-managed copies already appear in the list above, so
-	// showing them here would just look like duplicates.
-	const detected = $derived(
-		subagentsStore.detected
-			.map(g => ({ engine: g.engine, detected: g.detected.filter(d => d.adoptable && !d.managed) }))
-			.filter(g => g.detected.length > 0)
-	);
-
-	const filteredInstalled = $derived.by(() => {
-		const q = installedFilter.trim().toLowerCase();
-		if (!q) return installed;
-		return installed.filter(s => `${s.name} ${s.slug} ${s.description}`.toLowerCase().includes(q));
-	});
+	const project = $derived(projectState.currentProject);
 
 	onMount(() => {
 		void subagentsStore.refreshInstalled();
-		void subagentsStore.refreshDetected();
+		// A repository file can change behind Clopen's back; re-read on focus.
+		const onFocus = () => {
+			void subagentsStore.refreshInstalled();
+			if (project?.id) void projectArtifactsStore.refresh(project.id);
+		};
+		window.addEventListener('focus', onFocus);
+		return () => window.removeEventListener('focus', onFocus);
 	});
 
-	// --- Editor modal (create / edit) ---
+	// The repository can change under Clopen at any moment; rescan when the
+	// section opens and when the project changes.
+	$effect(() => {
+		const id = project?.id;
+		if (id) untrack(() => void projectArtifactsStore.refresh(id));
+	});
+
+	const projectItems = $derived.by(() => {
+		if (!project || projectArtifactsStore.scanProjectId !== project.id) return [];
+		return (projectArtifactsStore.scan?.subagents ?? []).filter(item => !item.shadowedBy);
+	});
+
+	const rows = $derived.by<Row[]>(() => {
+		const q = filter.trim().toLowerCase();
+		const all: Row[] = [
+			...projectItems.map((item): Row => ({ key: `project:${item.path}`, kind: 'project', name: item.name, description: item.description, item })),
+			...subagentsStore.installed.map((subagent): Row => ({ key: `machine:${subagent.id}`, kind: 'machine', name: subagent.name, description: subagent.description, subagent }))
+		];
+		return q ? all.filter(row => `${row.name} ${row.description}`.toLowerCase().includes(q)) : all;
+	});
+
+	async function onToggle(subagent: InstalledSubagent) {
+		busyId = subagent.id;
+		try {
+			await subagentsStore.toggle(subagent.id, !subagent.enabled);
+		} catch (error) {
+			debug.error('settings', 'toggle subagent failed', error);
+		} finally {
+			busyId = null;
+		}
+	}
+
+	// ------------------------------------------------------------------------
+	// Editor — one dialog for creating and editing, installed or repository.
+	// ------------------------------------------------------------------------
+
 	let editorOpen = $state(false);
 	let editorMode = $state<'create' | 'edit'>('create');
-	let editorId = $state<number | null>(null);
+	let edTarget = $state<'machine' | 'project'>('machine');
+	let editorSubagent = $state<InstalledSubagent | null>(null);
+	let editorItem = $state<ProjectItem | null>(null);
 	let edName = $state('');
 	let edDescription = $state('');
+	let edBody = $state('');
 	let edToolsByEngine = $state<EngineValueMap>({});
 	let edModelByEngine = $state<EngineValueMap>({});
-	let edBody = $state('');
+	/** A repository subagent's own `tools` / `model` lines. */
+	let edTools = $state('');
+	let edModel = $state('');
+	let showMore = $state(false);
 	let editorError = $state<string | null>(null);
 	let editorSaving = $state(false);
+	let editorLoading = $state(false);
 
-	function openCreate() {
-		editorMode = 'create';
-		editorId = null;
+	/** A repository subagent outside `.agents/agents` belongs to another tool; Clopen only reads it. */
+	const edReadOnly = $derived(edTarget === 'project' && editorItem !== null && !editorItem.editable);
+	const scopeNote = $derived(
+		edTarget === 'project'
+			? `Works only in ${project?.name ?? 'this project'}.`
+			: 'Works in every project, on every engine that can delegate.'
+	);
+
+	function resetEditor() {
 		edName = '';
 		edDescription = '';
+		edBody = '';
 		edToolsByEngine = {};
 		edModelByEngine = {};
-		edBody = '# Role\n\nDescribe the subagent\'s role and how it should behave.\n';
+		edTools = '';
+		edModel = '';
+		showMore = false;
 		editorError = null;
+		editorSubagent = null;
+		editorItem = null;
+	}
+
+	function openCreate() {
+		resetEditor();
+		editorMode = 'create';
+		edTarget = 'machine';
+		edBody = '# Role\n\nDescribe the subagent\'s role and how it should behave.\n';
 		editorOpen = true;
 	}
 
-	async function openEdit(subagent: InstalledSubagent) {
+	async function openRow(row: Row) {
+		resetEditor();
 		editorMode = 'edit';
-		editorId = subagent.id;
-		edName = subagent.name;
-		edDescription = subagent.description;
-		edToolsByEngine = { ...subagent.toolsByEngine };
-		edModelByEngine = { ...subagent.modelByEngine };
-		edBody = '';
-		editorError = null;
 		editorOpen = true;
+		editorLoading = true;
 		try {
-			const detail = await subagentsStore.getDetail(subagent.id);
-			edBody = detail.body;
+			if (row.kind === 'machine') {
+				edTarget = 'machine';
+				editorSubagent = row.subagent;
+				edName = row.subagent.name;
+				edDescription = row.subagent.description;
+				edToolsByEngine = { ...row.subagent.toolsByEngine };
+				edModelByEngine = { ...row.subagent.modelByEngine };
+				edBody = (await subagentsStore.getDetail(row.subagent.id)).body;
+			} else {
+				edTarget = 'project';
+				editorItem = row.item;
+				edName = row.item.slug;
+				edDescription = row.item.description;
+				const { frontmatter, body } = splitFrontmatter(await projectArtifactsStore.read(project!.id, row.item.path));
+				edTools = frontmatter.tools ?? '';
+				edModel = frontmatter.model ?? '';
+				edBody = body;
+			}
 		} catch (error) {
 			editorError = error instanceof Error ? error.message : 'Failed to load subagent';
+		} finally {
+			editorLoading = false;
 		}
 	}
 
@@ -98,15 +175,26 @@
 		editorSaving = true;
 		editorError = null;
 		try {
-			const payload = {
-				name: edName.trim(),
-				description: edDescription.trim(),
-				toolsByEngine: edToolsByEngine,
-				modelByEngine: edModelByEngine,
-				body: edBody
-			};
-			if (editorMode === 'create') await subagentsStore.create(payload);
-			else if (editorId != null) await subagentsStore.update(editorId, payload);
+			if (edTarget === 'project') {
+				await projectArtifactsStore.saveSubagent(project!.id, {
+					...(editorItem ? { originalSlug: editorItem.slug } : {}),
+					name: edName.trim(),
+					description: edDescription.trim(),
+					tools: edTools,
+					model: edModel,
+					body: edBody
+				});
+			} else {
+				const payload = {
+					name: edName.trim(),
+					description: edDescription.trim(),
+					toolsByEngine: edToolsByEngine,
+					modelByEngine: edModelByEngine,
+					body: edBody
+				};
+				if (editorMode === 'create') await subagentsStore.create(payload);
+				else if (editorSubagent) await subagentsStore.update(editorSubagent.id, payload);
+			}
 			closeEditor();
 		} catch (error) {
 			editorError = error instanceof Error ? error.message : 'Save failed';
@@ -115,7 +203,43 @@
 		}
 	}
 
-	// --- Import modal (paste subagent .md) ---
+	async function copyToAgents() {
+		if (!editorItem || !project) return;
+		editorSaving = true;
+		editorError = null;
+		try {
+			await projectArtifactsStore.copyToAgents(project.id, 'subagent', editorItem.path);
+			closeEditor();
+		} catch (error) {
+			editorError = error instanceof Error ? error.message : 'Copy failed';
+		} finally {
+			editorSaving = false;
+		}
+	}
+
+	// --- Delete, asked from the editor ---
+	let confirmDelete = $state(false);
+	let deleting = $state(false);
+
+	async function runDelete() {
+		deleting = true;
+		try {
+			if (edTarget === 'project' && editorItem && project) {
+				await projectArtifactsStore.deleteSubagent(project.id, editorItem.slug);
+			} else if (editorSubagent) {
+				await subagentsStore.remove(editorSubagent.id);
+			}
+			confirmDelete = false;
+			closeEditor();
+		} catch (error) {
+			editorError = error instanceof Error ? error.message : 'Delete failed';
+			confirmDelete = false;
+		} finally {
+			deleting = false;
+		}
+	}
+
+	// --- Import (paste / upload a subagent .md) ---
 	let importOpen = $state(false);
 	let importText = $state('');
 	let importSaving = $state(false);
@@ -155,196 +279,182 @@
 		input.value = '';
 	}
 
-	// --- Delete confirmation ---
-	let deleteTarget = $state<InstalledSubagent | null>(null);
-	let deleting = $state(false);
-
-	async function confirmDelete() {
-		if (!deleteTarget) return;
-		deleting = true;
-		try {
-			await subagentsStore.remove(deleteTarget.id);
-			deleteTarget = null;
-		} catch (error) {
-			debug.error('settings', 'delete subagent failed', error);
-		} finally {
-			deleting = false;
-		}
-	}
-
-	async function onToggle(subagent: InstalledSubagent) {
-		busyId = subagent.id;
-		try {
-			await subagentsStore.toggle(subagent.id, !subagent.enabled);
-		} catch (error) {
-			debug.error('settings', 'toggle subagent failed', error);
-		} finally {
-			busyId = null;
-		}
-	}
+	const targetOptions = $derived([
+		{ id: 'machine', label: 'All projects', detail: 'Installed in Clopen' },
+		{ id: 'project', label: `Only ${project?.name ?? 'this project'}`, detail: 'Saved in the repository' }
+	]);
 </script>
 
-<div class="space-y-6">
+<div class="space-y-5">
 	{#if showHeader}
 		<div>
 			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Subagents</h3>
 			<p class="text-sm text-slate-600 dark:text-slate-500">
-				Specialized agents with their own tools, model, and instructions.
+				Specialists the agent can hand tasks to.
 			</p>
 		</div>
 	{/if}
 
-	{#if installed.length === 0}
+	<div class="flex items-center gap-2">
+		<div class="relative flex-1 min-w-0">
+			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+			<input
+				type="text"
+				bind:value={filter}
+				placeholder="Search subagents…"
+				class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
+			/>
+		</div>
+		<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
+			<Icon name="lucide:upload" class="w-4 h-4" />
+			Import
+		</Button>
+		<Button variant="primary" size="sm" class="gap-1.5 shrink-0" onclick={openCreate}>
+			<Icon name="lucide:plus" class="w-4 h-4" />
+			New
+		</Button>
+	</div>
+
+	{#if rows.length === 0 && !filter.trim()}
 		<div class="flex flex-col items-center gap-2 py-10 text-center">
 			<Icon name="lucide:bot" class="w-8 h-8 text-slate-400" />
 			<p class="text-sm text-slate-500 dark:text-slate-400">No subagents yet.</p>
-			<div class="flex items-center gap-2">
-				<Button variant="primary" size="sm" class="gap-1.5" onclick={openCreate}>
-					<Icon name="lucide:plus" class="w-4 h-4" />
-					Create subagent
-				</Button>
-				<Button variant="outline" size="sm" class="gap-1.5" onclick={openImport}>
-					<Icon name="lucide:upload" class="w-4 h-4" />
-					Import
-				</Button>
-			</div>
 		</div>
+	{:else if rows.length === 0}
+		<p class="text-sm text-slate-500 dark:text-slate-400 text-center py-6">No subagent matches "{filter}".</p>
 	{:else}
-		<div class="flex items-center gap-2">
-			<div class="relative flex-1">
-				<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-					<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-					<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-				</svg>
-				<input
-					type="text"
-					bind:value={installedFilter}
-					placeholder="Filter subagents…"
-					class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-				/>
-			</div>
-			<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
-				<Icon name="lucide:upload" class="w-4 h-4" />
-				Import
-			</Button>
-			<Button variant="primary" size="sm" class="gap-1.5 shrink-0" onclick={openCreate}>
-				<Icon name="lucide:plus" class="w-4 h-4" />
-				Create
-			</Button>
-		</div>
-		{#if filteredInstalled.length === 0}
-			<p class="text-sm text-slate-500 dark:text-slate-400 text-center py-6">No subagent matches "{installedFilter}".</p>
-		{:else}
-			<div class="space-y-3">
-				{#each filteredInstalled as subagent (subagent.id)}
-					<div class="flex items-start gap-3 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
-						<Icon name="lucide:bot" class="w-5 h-5 mt-0.5 shrink-0 {subagent.enabled ? 'text-violet-600' : 'text-slate-400'}" />
-						<div class="flex-1 min-w-0">
-							<div class="flex items-center gap-2 flex-wrap">
-								<span class="font-semibold text-slate-900 dark:text-slate-100">{subagent.name}</span>
-								{#if Object.values(subagent.modelByEngine).some(Boolean)}
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">custom model</span>
-								{/if}
-								{#if Object.values(subagent.toolsByEngine).some(v => v && v.trim())}
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">scoped tools</span>
-								{/if}
-							</div>
-							{#if subagent.description}
-								<p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 line-clamp-2">{subagent.description}</p>
-							{/if}
-							{#if !subagent.present}
-								<p class="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-1.5">
-									<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5" />
-									file missing on disk
-								</p>
-							{/if}
-						</div>
-						<div class="flex items-center gap-2 shrink-0">
-							<button
-								type="button"
-								role="switch"
-								aria-checked={subagent.enabled}
-								disabled={busyId === subagent.id}
-								onclick={() => onToggle(subagent)}
-								class="relative w-10 h-6 rounded-full transition-colors disabled:opacity-50 {subagent.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-								aria-label={subagent.enabled ? 'Disable subagent' : 'Enable subagent'}
-							>
-								<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {subagent.enabled ? 'translate-x-4' : ''}"></span>
-							</button>
-							<button type="button" onclick={() => openEdit(subagent)} class="flex p-2 rounded-lg text-slate-400 hover:text-violet-600 hover:bg-violet-500/10 transition-colors" aria-label="Edit subagent" title="Edit subagent">
-								<Icon name="lucide:pencil" class="w-4 h-4" />
-							</button>
-							<button type="button" onclick={() => (deleteTarget = subagent)} class="flex p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors" aria-label="Delete subagent">
-								<Icon name="lucide:trash-2" class="w-4 h-4" />
-							</button>
-						</div>
-					</div>
-				{/each}
-			</div>
-		{/if}
-	{/if}
-
-	{#if detected.length > 0}
-		<div class="pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2">
-			<p class="text-xs font-semibold text-slate-500 dark:text-slate-400">Detected on disk</p>
-			{#each detected as group (group.engine)}
-				<div class="text-xs text-slate-500 dark:text-slate-400">
-					<span class="font-semibold capitalize">{group.engine}</span>:
-					{group.detected.map(d => d.slug).join(', ')}
-				</div>
+		<div class="divide-y divide-slate-200 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl bg-white dark:bg-slate-900 overflow-hidden">
+			{#each rows as row (row.key)}
+				{#if row.kind === 'machine'}
+					<ItemRow
+						name={row.name}
+						description={row.description}
+						enabled={row.subagent.enabled}
+						busy={busyId === row.subagent.id}
+						onToggle={() => onToggle(row.subagent)}
+						onOpen={() => openRow(row)}
+					/>
+				{:else}
+					<ItemRow
+						name={row.name}
+						description={row.description}
+						tag={project?.name ?? 'Project'}
+						tagIcon="lucide:folder-git-2"
+						tagTitle="From the {project?.name} repository — always on while you work in it"
+						onOpen={() => openRow(row)}
+					/>
+				{/if}
 			{/each}
 		</div>
 	{/if}
 </div>
 
-<!-- Editor modal (create / edit) -->
-<Modal isOpen={editorOpen} onClose={closeEditor} title={editorMode === 'create' ? 'Create subagent' : 'Edit subagent'} size="lg">
+<!-- Editor -->
+<Modal isOpen={editorOpen} onClose={closeEditor} title={editorMode === 'create' ? 'New subagent' : edReadOnly ? edName : 'Edit subagent'} size="lg">
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
-			<ArtifactGenerateBar
-				artifactType="subagent"
-				placeholder={'Describe the subagent, e.g. "reviews diffs for correctness bugs"'}
-				onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
-				onGenerated={(f) => {
-					if (typeof f.name === 'string') edName = f.name;
-					if (typeof f.description === 'string') edDescription = f.description;
-					if (typeof f.tools === 'string' && f.tools.trim()) edToolsByEngine = { ...edToolsByEngine, 'claude-code': f.tools };
-					if (typeof f.body === 'string') edBody = f.body;
-				}}
-			/>
-			<Input label="Name" required type="text" placeholder="e.g. Code Reviewer" bind:value={edName} />
-			<div class="space-y-1">
-				<Input label="Description" required type="text" placeholder="What it does and when to delegate to it" bind:value={edDescription} />
-				<p class="text-[11px] text-slate-400">Stated to the parent agent so it knows when to delegate (max 1024 chars).</p>
-			</div>
-			<ArtifactModelField value={edModelByEngine} onChange={(v) => (edModelByEngine = v)} />
-			<ArtifactToolsField value={edToolsByEngine} onChange={(v) => (edToolsByEngine = v)} />
-			<div class="space-y-1">
-				<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">System prompt</p>
-				<textarea
-					bind:value={edBody}
-					rows="12"
-					placeholder={'# Role\n\nHow this subagent should behave when invoked.'}
-					class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
-				></textarea>
-			</div>
+			{#if edReadOnly && editorItem}
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					From <code class="text-[11px]">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-[11px]">.agents/agents</code> to edit it here.
+				</p>
+				<pre class="max-h-[60vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{edBody}</pre>
+			{:else}
+				{#if editorMode === 'create' && project}
+					<div class="space-y-1.5">
+						<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Use in</p>
+						<OptionCards options={targetOptions} value={edTarget} onChange={(id) => (edTarget = id as 'machine' | 'project')} />
+					</div>
+				{/if}
+
+				<ArtifactGenerateBar
+					artifactType="subagent"
+					placeholder={'Describe the subagent, e.g. "reviews diffs for correctness bugs"'}
+					onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
+					onGenerated={(f) => {
+						if (typeof f.name === 'string') edName = f.name;
+						if (typeof f.description === 'string') edDescription = f.description;
+						if (typeof f.tools === 'string' && f.tools.trim()) {
+							edTools = f.tools;
+							edToolsByEngine = { ...edToolsByEngine, 'claude-code': f.tools };
+						}
+						if (typeof f.body === 'string') edBody = f.body;
+					}}
+				/>
+
+				<Input label="Name" required type="text" placeholder="e.g. Code Reviewer" bind:value={edName} />
+
+				<div class="space-y-1">
+					<Input label="When to hand it a task" required type="text" placeholder="e.g. Reviews a diff for bugs after a change" bind:value={edDescription} />
+					<p class="text-[11px] text-slate-400">The main agent reads this to decide when to delegate.</p>
+				</div>
+
+				<div class="space-y-1">
+					<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Instructions</p>
+					<textarea
+						bind:value={edBody}
+						rows="12"
+						disabled={editorLoading}
+						placeholder={'# Role\n\nHow this subagent should behave when it is handed a task.'}
+						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+					></textarea>
+				</div>
+
+				<p class="flex items-center gap-1.5 text-[11px] text-slate-400" title={editorItem?.path ?? ''}>
+					<Icon name="lucide:globe" class="w-3.5 h-3.5 shrink-0" />
+					{scopeNote}
+				</p>
+
+				<MoreOptions bind:open={showMore}>
+					{#if edTarget === 'machine'}
+						<ArtifactModelField value={edModelByEngine} onChange={(v) => (edModelByEngine = v)} />
+						<ArtifactToolsField value={edToolsByEngine} onChange={(v) => (edToolsByEngine = v)} />
+					{:else}
+						<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+							<Input label="Tools" type="text" placeholder="e.g. Read, Grep (empty = all)" bind:value={edTools} />
+							<Input label="Model" type="text" placeholder="e.g. sonnet (empty = same as chat)" bind:value={edModel} />
+						</div>
+					{/if}
+				</MoreOptions>
+			{/if}
+
 			{#if editorError}
 				<p class="text-xs text-red-500">{editorError}</p>
 			{/if}
 		</div>
 	{/snippet}
 	{#snippet footer()}
-		<Button variant="ghost" onclick={closeEditor}>Cancel</Button>
-		<Button variant="primary" loading={editorSaving} onclick={saveEditor}>{editorMode === 'create' ? 'Create' : 'Save'}</Button>
+		{#if editorMode === 'edit' && !edReadOnly}
+			<Button variant="ghost" class="mr-auto !text-rose-600" onclick={() => (confirmDelete = true)}>Delete</Button>
+		{/if}
+		<Button variant="ghost" onclick={closeEditor}>{edReadOnly ? 'Close' : 'Cancel'}</Button>
+		{#if edReadOnly}
+			<Button variant="primary" loading={editorSaving} onclick={copyToAgents}>Copy to edit</Button>
+		{:else}
+			<Button variant="primary" loading={editorSaving} disabled={editorLoading} onclick={saveEditor}>{editorMode === 'create' ? 'Create' : 'Save'}</Button>
+		{/if}
 	{/snippet}
 </Modal>
 
-<!-- Import modal -->
+<!-- Delete confirmation -->
+<Modal isOpen={confirmDelete} onClose={() => (confirmDelete = false)} title="Delete subagent" size="sm">
+	{#snippet children()}
+		<p class="text-sm text-slate-600 dark:text-slate-300">
+			Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{edName}</span>?
+			{edTarget === 'project' ? 'Its file is removed from the repository.' : 'It is removed from every engine.'} This can't be undone.
+		</p>
+	{/snippet}
+	{#snippet footer()}
+		<Button variant="ghost" onclick={() => (confirmDelete = false)}>Cancel</Button>
+		<Button variant="danger" loading={deleting} onclick={runDelete}>Delete</Button>
+	{/snippet}
+</Modal>
+
+<!-- Import -->
 <Modal isOpen={importOpen} onClose={closeImport} title="Import subagent" size="lg">
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
 			<div class="flex items-center justify-between gap-2">
-				<p class="text-xs text-slate-500 dark:text-slate-400">Paste a subagent Markdown file, or upload one from disk.</p>
+				<p class="text-xs text-slate-500 dark:text-slate-400">Paste a subagent Markdown file, or upload one.</p>
 				<label class="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-600 hover:text-violet-700 cursor-pointer">
 					<Icon name="lucide:upload" class="w-3.5 h-3.5" />
 					Upload file
@@ -365,21 +475,5 @@
 	{#snippet footer()}
 		<Button variant="ghost" onclick={closeImport}>Cancel</Button>
 		<Button variant="primary" loading={importSaving} disabled={!importText.trim()} onclick={commitImport}>Import</Button>
-	{/snippet}
-</Modal>
-
-<!-- Delete confirmation -->
-<Modal isOpen={deleteTarget !== null} onClose={() => (deleteTarget = null)} title="Delete subagent" size="sm">
-	{#snippet children()}
-		{#if deleteTarget}
-			<p class="text-sm text-slate-600 dark:text-slate-300">
-				Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{deleteTarget.name}</span>?
-				Its file is removed from disk and from every engine. This can't be undone.
-			</p>
-		{/if}
-	{/snippet}
-	{#snippet footer()}
-		<Button variant="ghost" onclick={() => (deleteTarget = null)}>Cancel</Button>
-		<Button variant="primary" loading={deleting} class="!bg-red-600 hover:!bg-red-700" onclick={confirmDelete}>Delete</Button>
 	{/snippet}
 </Modal>

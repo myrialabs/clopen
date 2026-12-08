@@ -1,43 +1,52 @@
 /**
- * Engine sync for Skills — a thin adapter over the shared artifact framework
- * (`backend/artifacts/`).
+ * Delivering skills to each engine — in place, never by copying.
  *
- * Materialization by engine:
- *   - NATIVE (Claude, Qwen, Copilot, Pi): mirror each enabled skill folder into
- *     the engine's skills dir.
- *   - SYNTHETIC (Codex, OpenCode, Cline, Cursor): no native skills dir, so the
- *     preamble (name + description + absolute SKILL.md path) is injected into
- *     each turn's prompt instead of a shared global memory file — a global file
- *     can't encode a per-session Profile and leaks across concurrent sessions.
+ * Every engine is handed the folders of the skills it may load on its own
+ * (`automaticSkills`: on, in the active Profile, `auto`-triggered, allowed on
+ * that engine) and is kept from loading anything else it would find by
+ * itself. Several engines read the user's shared folders on their own whatever
+ * Clopen isolates, so "deliver" also means "switch off what isn't wanted".
+ * Each mechanism below was verified against the engine itself (2026-12):
  *
- * Only `auto`-triggered skills are ADVERTISED. A `slash`-only skill is invoked
- * by the user and expanded by Clopen (see `./invoke.ts`), so listing it here
- * would just invite the model to run it unprompted.
+ *   - Claude   reads only its isolated config dir → one link per skill there.
+ *   - Codex    reads `$HOME/.agents/skills` despite `CODEX_HOME` → every other
+ *              skill there is switched off with `skills.config` (per SKILL.md
+ *              path; a folder entry does nothing), and wanted skills that live
+ *              elsewhere go in the prompt (`skills.config` cannot add a path).
+ *   - Qwen     reads `~/.agents/skills` and `~/.qwen/skills` → its
+ *              system-settings file adds the other folders (`skills.directories`,
+ *              which takes a parent folder) and hides the rest by name
+ *              (`skills.disabled`).
+ *   - Copilot  with `COPILOT_HOME` isolated reads none of the user's folders →
+ *              `skillDirectories` per session, one entry per skill folder.
+ *   - Pi       reads `~/.agents/skills` → its loader drops what isn't wanted and
+ *              takes the rest as `additionalSkillPaths`.
+ *   - OpenCode reads `~/.agents/skills` and `~/.claude/skills` →
+ *              `OPENCODE_DISABLE_EXTERNAL_SKILLS` turns that off (it also stops
+ *              the repo's `.agents/skills`/`.claude/skills`, which the project
+ *              bridge then delivers) and the skills go in the prompt, the one
+ *              channel its shared server can scope per session.
+ *   - Cline, Cursor read no skill folder as Clopen runs them → the prompt.
  *
- * Sync never throws — a stream never breaks because skills couldn't sync.
+ * Nothing here throws: a stream never fails because skills couldn't be set up.
  */
 
-import { skillQueries, parseTriggers } from '$backend/database/queries';
+import { join, dirname, resolve, sep } from 'path';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstat, mkdir, readdir, readlink, symlink, unlink } from 'node:fs/promises';
 import { debug } from '$shared/utils/logger';
-import {
-	materializeArtifacts,
-	resolveArtifact,
-	isPromptScopedEngine,
-	writeManagedBlock,
-	markersForType,
-	ARTIFACT_ENGINES,
-	type ManagedArtifact,
-	type ArtifactEngine
-} from '$backend/artifacts';
-import { artifactFilter } from '$backend/profiles';
-import { getSkillMdPath, getSkillDir } from './store';
-import { stat } from 'node:fs/promises';
+import { getEngineUserConfigDir, getUserHomeDir } from '$backend/utils/paths';
+import { resolveArtifact, materializeArtifacts, writeManagedBlock, markersForType, ARTIFACT_ENGINES, type ArtifactEngine } from '$backend/artifacts';
+import { automaticSkills, skillCatalog, type SkillEntry } from './catalog';
+import { getSharedSkillsDir } from './locations';
 
 /** Kept for backwards-compatible imports; identical to {@link ArtifactEngine}. */
 export type SkillEngine = ArtifactEngine;
 
-/** The skills preamble — exact original wording, without the markers (added by the writer). */
-function buildSkillsPreamble(items: ManagedArtifact[]): string {
+/** Engines whose skills reach the model only through the prompt preamble. */
+const PROMPT_ENGINES: readonly ArtifactEngine[] = ['opencode', 'cline', 'cursor'];
+
+function buildSkillsPreamble(items: SkillEntry[]): string {
 	if (items.length === 0) return '';
 	const lines: string[] = [
 		'# Available Skills',
@@ -50,83 +59,164 @@ function buildSkillsPreamble(items: ManagedArtifact[]): string {
 	];
 	for (const skill of items) {
 		lines.push(`- **${skill.name}** — ${skill.description}`);
-		lines.push(`  Instructions: ${getSkillMdPath(skill.slug)}`);
+		lines.push(`  Instructions: ${skill.skillMd}`);
 	}
 	return lines.join('\n');
 }
 
-async function pathExists(path: string): Promise<boolean> {
-	try { await stat(path); return true; } catch { return false; }
+function isUnder(path: string, dir: string): boolean {
+	const base = resolve(dir);
+	const target = resolve(path);
+	return target === base || target.startsWith(base + sep);
 }
 
 /**
- * The skills that apply to a stream, already narrowed by the active Profile.
- * Shared by the native file materializer ({@link syncSkills}) and the synthetic
- * per-session prompt injection ({@link buildSkillsPromptContext}) so both see an
- * identical set.
- *
- * A profile is the source of truth for what's active: an item it references is
- * included even if globally disabled, and its enable toggle is ignored. With no
- * profile filter, only the globally-enabled set applies.
- *
- * With `autoOnly`, `slash`-only skills are excluded. They exist to be invoked by
- * name, and Clopen expands them itself, so an engine must neither be told about
- * them nor be given a copy it could act on. Their content is still reachable —
- * the canonical store is what the preamble and `uses:` reference by path.
+ * The skills preamble an engine's prompt carries: everything for the engines
+ * whose only channel is the prompt, and for Codex just the wanted skills it
+ * can't read from `~/.agents/skills` itself. Empty for the engines that get
+ * their skills natively.
  */
-export function resolveEnabledSkills(profileId?: number, options?: { autoOnly?: boolean }): ManagedArtifact[] {
-	const filter = artifactFilter(profileId, 'skill');
-	const rows = (filter ? skillQueries.getAll() : skillQueries.getEnabled())
-		.filter(r => !filter || filter.has(r.slug))
-		.filter(r => !options?.autoOnly || parseTriggers(r.triggers).includes('auto'));
-	return rows.map(r => ({
-		slug: r.slug,
-		name: r.name,
-		description: r.description,
-		sourceDir: getSkillDir(r.slug)
-	}));
+export function buildSkillsPromptContext(engine: ArtifactEngine, profileId?: number): string {
+	if (PROMPT_ENGINES.includes(engine)) return buildSkillsPreamble(automaticSkills(engine, profileId));
+	if (engine === 'codex') {
+		const shared = getSharedSkillsDir();
+		return buildSkillsPreamble(automaticSkills('codex', profileId).filter(skill => !isUnder(skill.dir, shared)));
+	}
+	return '';
+}
+
+/** Skill folders directly inside `root`, by name. */
+function skillFoldersIn(root: string): { name: string; dir: string }[] {
+	let names: string[];
+	try {
+		names = readdirSync(root);
+	} catch {
+		return [];
+	}
+	return names
+		.filter(name => !name.startsWith('.'))
+		.map(name => ({ name, dir: join(root, name) }))
+		.filter(({ dir }) => {
+			try {
+				return statSync(dir).isDirectory() && existsSync(join(dir, 'SKILL.md'));
+			} catch {
+				return false;
+			}
+		});
 }
 
 /**
- * Whether skills for this engine are delivered per-session via prompt injection
- * INSTEAD of the shared global memory file — true only for a synthetic (no native
- * dir) skill target on a prompt-scoped engine. Native skill engines
- * (Claude/Qwen/Copilot/Pi) keep the folder mirror+prune.
+ * Codex `skills.config` entries switching off every skill in `~/.agents/skills`
+ * this stream must not load. Wanted skills there stay on and Codex loads them
+ * as its own.
  */
-function skillsViaPromptInjection(engine: SkillEngine): boolean {
-	const synthetic = resolveArtifact('skill', { engine, scope: 'global' }).format === 'preamble-region';
-	return synthetic && isPromptScopedEngine(engine);
+export function codexSkillOverrides(profileId?: number): { path: string; enabled: false }[] {
+	const wanted = new Set(automaticSkills('codex', profileId).map(skill => resolve(skill.dir)));
+	return skillFoldersIn(getSharedSkillsDir())
+		.filter(({ dir }) => !wanted.has(resolve(dir)))
+		.map(({ dir }) => ({ path: join(dir, 'SKILL.md'), enabled: false as const }));
+}
+
+/** Copilot `skillDirectories`: one folder per skill, read where it lives. */
+export function copilotSkillDirectories(profileId?: number): string[] {
+	return automaticSkills('copilot', profileId).map(skill => skill.dir);
 }
 
 /**
- * The profile-scoped skills preamble for PER-SESSION injection into a synthetic
- * engine's prompt (Codex/OpenCode/Copilot/Cline/Cursor). Returns '' when no skill
- * applies.
+ * Qwen's `skills` settings. Qwen loads `~/.agents/skills` and `~/.qwen/skills`
+ * itself, plus every folder in `directories` (which must be a parent folder:
+ * a single skill folder is not picked up). Whatever that brings in beyond the
+ * wanted set is hidden by name.
  */
-export function buildSkillsPromptContext(profileId?: number): string {
-	return buildSkillsPreamble(resolveEnabledSkills(profileId, { autoOnly: true }));
+export function qwenSkillSettings(profileId?: number): { directories: string[]; disabled: string[] } {
+	const home = getUserHomeDir();
+	const native = [getSharedSkillsDir(), join(home, '.qwen', 'skills')];
+	const wanted = automaticSkills('qwen', profileId);
+	const directories = [...new Set(wanted.map(skill => dirname(skill.dir)))]
+		.filter(parent => !native.some(dir => resolve(dir) === resolve(parent)));
+	const wantedSlugs = new Set(wanted.map(skill => skill.slug));
+	const loaded = [...native, ...directories].flatMap(root => skillFoldersIn(root).map(found => found.name));
+	const disabled = [...new Set(loaded.filter(name => !wantedSlugs.has(name)))].sort();
+	return { directories, disabled };
 }
 
 /**
- * Sync enabled skills for one engine. Safe to call at every stream start.
- * Never throws: failures are logged and swallowed so streaming is unaffected.
+ * Pi: the wanted SKILL.md files it would not find itself, and a filter for
+ * what its loader found in `~/.agents/skills` — kept only when it is wanted.
+ * Wanted skills already there are left to Pi; adding them again would make it
+ * load each twice and warn.
+ */
+export function piSkillPlan(profileId?: number): { paths: string[]; keep: (filePath: string) => boolean } {
+	const wanted = automaticSkills('pi', profileId);
+	const wantedDirs = new Set(wanted.map(skill => resolve(skill.dir)));
+	const shared = getSharedSkillsDir();
+	// Named both ways — through the link and where it leads — since a loader
+	// may report either for a linked skill folder.
+	const unwanted = new Set(
+		skillFoldersIn(shared)
+			.filter(({ dir }) => !wantedDirs.has(resolve(dir)))
+			.flatMap(({ dir }) => [resolve(dir, 'SKILL.md'), resolve(realpathOr(dir), 'SKILL.md')])
+	);
+	return {
+		paths: wanted.filter(skill => !isUnder(skill.dir, shared)).map(skill => skill.skillMd),
+		keep: (filePath) => !unwanted.has(resolve(filePath))
+	};
+}
+
+function realpathOr(path: string): string {
+	try {
+		return realpathSync(path);
+	} catch {
+		return path;
+	}
+}
+
+/**
+ * Claude reads skills from its isolated config dir. Each wanted skill is a link
+ * there to the folder where the skill lives; links to anything else are
+ * removed. A real folder in that dir is left alone — Claude's own skill tools
+ * write there, and it is the user's.
+ */
+async function linkClaudeSkills(profileId?: number): Promise<void> {
+	const target = join(getEngineUserConfigDir('claude'), 'skills');
+	const wanted = new Map(automaticSkills('claude', profileId).map(skill => [skill.slug, skill.dir]));
+	await mkdir(target, { recursive: true });
+
+	for (const name of await readdir(target)) {
+		const path = join(target, name);
+		const info = await lstat(path).catch(() => null);
+		if (!info?.isSymbolicLink()) continue;
+		const pointsTo = await readlink(path).catch(() => null);
+		if (wanted.get(name) !== pointsTo) await unlink(path).catch(() => {});
+	}
+
+	for (const [slug, dir] of wanted) {
+		const path = join(target, slug);
+		if (await lstat(path).catch(() => null)) continue;
+		await symlink(dir, path, 'dir').catch((error) => debug.warn('skills', `⚠️ Could not link ${slug} for Claude:`, error));
+	}
+}
+
+/**
+ * Remove the `CLOPEN:SKILLS` block older versions wrote into an engine's
+ * memory file (AGENTS.md / CLAUDE.md / QWEN.md). Skills never go there now, and
+ * a stale block would keep advertising skills that were switched off.
+ */
+async function stripLegacySkillsBlock(engine: ArtifactEngine): Promise<void> {
+	const ctx = { engine, scope: 'global' } as const;
+	const memoryFile = resolveArtifact('instruction', ctx).locateEffective(ctx);
+	if (memoryFile && existsSync(memoryFile)) await writeManagedBlock(memoryFile, '', markersForType('skill'));
+}
+
+/**
+ * Stream-start work for one engine. Most engines take their skills as per-query
+ * options (see the functions above, read by each adapter); this does the parts
+ * that live on disk. Safe to call on every turn.
  */
 export async function syncSkills(engine: SkillEngine, profileId?: number): Promise<void> {
 	try {
-		const viaPrompt = skillsViaPromptInjection(engine);
-		// Auto-only, in the native dir as well as the preamble. Mirroring a
-		// slash-only skill into e.g. Claude's `skills/` would hand it to Claude's
-		// own Skill tool, which is precisely the autonomous invocation that trigger
-		// rules out. Nothing is lost by withholding it: the canonical store is what
-		// the preamble and `uses:` point at, and Clopen expands `/slug` itself.
-		const enabled: ManagedArtifact[] = viaPrompt ? [] : resolveEnabledSkills(profileId, { autoOnly: true });
-		const managedSlugs = skillQueries.getAll().map(s => s.slug);
-		await materializeArtifacts('skill', { engine, scope: 'global' }, {
-			enabled,
-			managedSlugs,
-			buildPreamble: buildSkillsPreamble
-		});
-		debug.log('skills', `🧩 Synced ${enabled.length} skill(s) → ${engine}${viaPrompt ? ' (per-session injection)' : ''}`);
+		await stripLegacySkillsBlock(engine);
+		if (engine === 'claude') await linkClaudeSkills(profileId);
 	} catch (error) {
 		debug.warn('skills', `⚠️ Skill sync for ${engine} failed (continuing without):`, error);
 	}
@@ -141,37 +231,28 @@ export async function syncSkills(engine: SkillEngine, profileId?: number): Promi
  * reaches the engine (see `./invoke.ts`), so nothing should be written to those
  * locations any more. Without this sweep a renamed or deleted command would keep
  * being offered by Claude's or Codex's own command picker forever.
- *
- * Materializing an EMPTY set is exactly the right primitive: in an exclusive
- * (Clopen-owned, isolated) directory it prunes every entry, and for a synthetic
- * target it strips the managed block while preserving the user's own content.
  */
 export async function stripLegacyCommandArtifacts(engine: ArtifactEngine): Promise<void> {
 	try {
 		const ctx = { engine, scope: 'global' } as const;
 		const resolution = resolveArtifact('command', ctx);
-		const directoryBacked = resolution.format === 'folder-md' || resolution.format === 'single-md';
-		if (directoryBacked && !(await pathExists(resolution.locateEffective(ctx)))) {
-			// Nothing was ever written there. Don't let the generic materializer
-			// create the directory just to find it empty — but a stale managed block
-			// can still exist in the memory file from before this engine had a
-			// native command dir, so clear that unconditionally.
-			const memoryFile = resolveArtifact('instruction', ctx).locateEffective(ctx);
-			if (memoryFile) await writeManagedBlock(memoryFile, '', markersForType('command'));
-			return;
+		const memoryFile = resolveArtifact('instruction', ctx).locateEffective(ctx);
+		if (resolution.format === 'folder-md' || resolution.format === 'single-md') {
+			const dir = resolution.locateEffective(ctx);
+			if (dir && existsSync(dir)) {
+				// Clopen-owned isolated dir: everything in it was a materialized command.
+				await materializeArtifacts('command', ctx, { enabled: [], managedSlugs: [] });
+				return;
+			}
 		}
-		await materializeArtifacts('command', ctx, { enabled: [], managedSlugs: [] });
+		if (memoryFile && existsSync(memoryFile)) await writeManagedBlock(memoryFile, '', markersForType('command'));
 	} catch (error) {
 		debug.warn('skills', `⚠️ Legacy command cleanup for ${engine} failed (continuing):`, error);
 	}
 }
 
-/** Re-sync every engine — used after a mutation so changes propagate eagerly. */
+/** Re-link Claude's skills after a change, so the next turn needs no work. */
 export async function syncSkillsAllEngines(): Promise<void> {
+	skillCatalog.invalidate();
 	await Promise.all(ARTIFACT_ENGINES.map(engine => syncSkills(engine)));
-}
-
-/** Validate that a skill's SKILL.md exists on disk (used by the WS status surface). */
-export async function skillFileReady(slug: string): Promise<boolean> {
-	return pathExists(getSkillMdPath(slug));
 }

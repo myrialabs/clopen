@@ -2,8 +2,14 @@
 	import type { Snippet } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { projectArtifactsStore } from '$frontend/stores/features/project-artifacts.svelte';
 
+	/**
+	 * A Settings section with what applies everywhere first and what applies
+	 * to the open project below it, on one page. It used to be a Global /
+	 * project switch, which hid one half and left people unsure which they
+	 * were editing; now both are in view, and the project part is a fold the
+	 * user opens when they want it.
+	 */
 	interface Props {
 		title: string;
 		description: string;
@@ -14,43 +20,39 @@
 	const { title, description, global, project }: Props = $props();
 
 	const currentProject = $derived(projectState.currentProject);
-	const scope = $derived(currentProject ? projectArtifactsStore.scope : 'global');
-
-	const tabClass = (active: boolean) =>
-		`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
-			active ? 'bg-white dark:bg-slate-900 text-violet-600 dark:text-violet-400 shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-		}`;
+	let projectOpen = $state(false);
 </script>
 
 <div class="space-y-5">
-	<div class="flex flex-wrap items-start justify-between gap-3">
-		<div class="min-w-0">
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">{title}</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">{description}</p>
-		</div>
-		<div class="inline-flex shrink-0 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" role="tablist" aria-label="Scope">
-			<button type="button" role="tab" aria-selected={scope === 'global'} onclick={() => (projectArtifactsStore.scope = 'global')} class={tabClass(scope === 'global')}>
-				<Icon name="lucide:globe" class="w-3.5 h-3.5" />
-				Global
-			</button>
-			<button
-				type="button"
-				role="tab"
-				aria-selected={scope === 'project'}
-				disabled={!currentProject}
-				onclick={() => (projectArtifactsStore.scope = 'project')}
-				title={currentProject ? currentProject.path : 'Open a project first'}
-				class={tabClass(scope === 'project')}
-			>
-				<Icon name="lucide:folder-git-2" class="w-3.5 h-3.5" />
-				<span class="max-w-40 truncate">{currentProject ? currentProject.name : 'Project'}</span>
-			</button>
-		</div>
+	<div class="min-w-0">
+		<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">{title}</h3>
+		<p class="text-sm text-slate-600 dark:text-slate-500">{description}</p>
 	</div>
 
-	{#if scope === 'project' && currentProject}
-		{@render project(currentProject.id)}
-	{:else}
-		{@render global()}
+	{@render global()}
+
+	{#if currentProject}
+		<div class="border border-slate-200 dark:border-slate-800 rounded-xl">
+			<button
+				type="button"
+				class="flex items-center gap-2 w-full px-4 py-3 text-left"
+				aria-expanded={projectOpen}
+				onclick={() => (projectOpen = !projectOpen)}
+			>
+				<Icon name="lucide:folder-git-2" class="w-4 h-4 shrink-0 text-slate-400" />
+				<span class="flex-1 min-w-0">
+					<span class="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">Only in {currentProject.name}</span>
+					<span class="block text-[11px] text-slate-400">Added on top of the above while you work in this project.</span>
+				</span>
+				<Icon name={projectOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-4 h-4 shrink-0 text-slate-400" />
+			</button>
+			{#if projectOpen}
+				<div class="px-4 pb-4">
+					{#key currentProject.id}
+						{@render project(currentProject.id)}
+					{/key}
+				</div>
+			{/if}
+		</div>
 	{/if}
 </div>

@@ -35,11 +35,9 @@ import { debug } from '$shared/utils/logger';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import { subagentQueries } from '$backend/database/queries';
 import { readSubagentMd } from '$backend/subagents/store';
-import { syncSkills } from '$backend/skills';
+import { syncSkills, piSkillPlan } from '$backend/skills';
 import { syncEngineArtifacts } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge, buildProjectPromptContext } from '$backend/artifacts/project';
-import { homedir } from 'node:os';
-import { join, sep } from 'node:path';
 import { artifactFilter } from '$backend/profiles';
 import { resolvePermissionsFromDb, isToolAllowed } from '$backend/permissions';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
@@ -295,21 +293,22 @@ export class PiEngine implements AIEngine {
 			customTools.push(agentTool);
 		}
 
-		// ── Resource loader (discovers synced skills/prompts/AGENTS.md) ──
-		// Pi also scans the REAL `~/.agents/skills` (via $HOME, with no override),
-		// which leaks the user's personal CLI skills past Clopen's per-engine
-		// isolation. Drop anything loaded from there; project `.agents/skills`
-		// and Clopen's own synced dir are unaffected.
-		const userAgentsSkillsDir = join(process.env.HOME || homedir(), '.agents', 'skills') + sep;
+		// ── Resource loader (discovers skills/prompts/AGENTS.md) ──
+		// This session's skills are added where they live. Pi also scans
+		// `~/.agents/skills` on its own (via $HOME, with no override); of what it
+		// finds there, only the skills this session may load are kept. The
+		// repository's own `.agents/skills` is untouched.
+		const skillPlan = piSkillPlan(profileId);
+		const additionalSkillPaths = [...skillPlan.paths, ...projectBridge.skills.map((s) => s.skillMd)];
 		const resourceLoader = new DefaultResourceLoader({
 			cwd: resolvedProjectPath,
 			agentDir,
 			extensionFactories: [permissionBlocker, mcpExtension],
-			...(projectBridge.skills.length > 0 && { additionalSkillPaths: projectBridge.skills.map((s) => s.skillMd) }),
+			...(additionalSkillPaths.length > 0 && { additionalSkillPaths }),
 			...(projectInstructions && { appendSystemPrompt: [projectInstructions] }),
 			skillsOverride: (base) => ({
 				...base,
-				skills: base.skills.filter((skill) => !skill.filePath.startsWith(userAgentsSkillsDir)),
+				skills: base.skills.filter((skill) => skillPlan.keep(skill.filePath)),
 			}),
 		});
 		await resourceLoader.reload();

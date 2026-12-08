@@ -78,11 +78,11 @@
 					Models &rarr; Artifacts
 				{/if}
 			</p>
-			<Button variant="primary" size="sm" class="gap-1.5 shrink-0" loading={generating} disabled={generating || !purpose.trim()} onclick={run}>
+			<Button variant="primary" size="sm" class="shrink-0" loading={generating} disabled={!purpose.trim()} onclick={run}>
 				{#if !generating}
-					<Icon name="lucide:wand-sparkles" class="w-4 h-4" />
+					<Icon name="lucide:wand-sparkles" class="w-4 h-4 mr-1.5" />
 				{/if}
-				Generate
+				{generating ? 'Generating…' : 'Generate'}
 			</Button>
 		</div>
 	</div>

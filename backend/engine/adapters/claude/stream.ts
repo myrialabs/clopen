@@ -176,8 +176,9 @@ export class ClaudeCodeEngine implements AIEngine {
       const profileId = options.mcpContext?.profileId;
       const mcpProfileFilter = artifactFilter(profileId, 'mcp') ?? undefined;
 
-      // Materialize enabled skills into Claude's native skills dir before the
-      // session starts so the SDK picks them up via settingSources.
+      // Link this session's skills into Claude's isolated skills dir, where the
+      // SDK picks them up via settingSources; each link leads to the folder the
+      // skill lives in.
       await syncSkills('claude', profileId);
       // Commands, Subagents, and global Instructions share the same trigger.
       await syncEngineArtifacts('claude', profileId);

@@ -1,52 +1,30 @@
 /**
  * Skill CRUD Handlers
  *
- * Manage user Agent Skills (Settings → Skills) — one feature covering both
- * model-invoked skills (`auto`) and user-invoked `/slash` prompts:
- *   - skills:list         — installed skills (DB metadata + on-disk presence)
+ * Manage Agent Skills (Settings → Skills) — every skill on this machine, read
+ * where it lives, covering both model-invoked skills (`auto`) and user-invoked
+ * `/slash` prompts. Skills are addressed by slug (their folder name):
+ *   - skills:list         — every skill found, with its settings
  *   - skills:get          — one skill plus its SKILL.md body (for the editor)
- *   - skills:create       — author a skill from editor fields
- *   - skills:update       — edit an existing skill
+ *   - skills:create       — author a skill (written to ~/.agents/skills)
+ *   - skills:update       — edit a skill where it lives
+ *   - skills:configure    — on/off, engines, which copy to use
  *   - skills:parse-import — preview a pasted/uploaded SKILL.md before importing
  *   - skills:import       — persist a pasted/uploaded SKILL.md
- *   - skills:toggle       — enable / disable
- *   - skills:delete       — remove
- *   - skills:detect       — on-disk skills (managed + adoptable) per engine
- *   - skills:adopt        — link an adoptable on-disk skill into Clopen's engine dir
+ *   - skills:delete       — remove one copy of a skill from disk
  *   - skills:available    — slash-invocable skills for the chat "/" picker
  *
- * Changes take effect on the next chat stream, when each engine re-syncs its
- * skills.
+ * Changes take effect on the next chat stream.
  */
 
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { debug } from '$shared/utils/logger';
-import { skillService, detectSkills, syncSkillsAllEngines } from '$backend/skills';
-import { adoptArtifact, ARTIFACT_ENGINES, type ArtifactEngine } from '$backend/artifacts';
+import { skillService, syncSkillsAllEngines } from '$backend/skills';
 import { resolveActiveProfileId, artifactFilter } from '$backend/profiles';
 import type { SkillTrigger } from '$backend/database/queries';
 import { requireProjectWorkspace } from '../access';
-
-const SOURCE_SCHEMA = t.Union([t.Literal('custom'), t.Literal('imported'), t.Literal('marketplace')]);
-const TRIGGER_SCHEMA = t.Union([t.Literal('auto'), t.Literal('slash')]);
-
-const SKILL_SCHEMA = t.Object({
-	id: t.Number(),
-	slug: t.String(),
-	name: t.String(),
-	description: t.String(),
-	source: SOURCE_SCHEMA,
-	marketplaceRef: t.Union([t.String(), t.Null()]),
-	version: t.Union([t.String(), t.Null()]),
-	license: t.Union([t.String(), t.Null()]),
-	triggers: t.Array(TRIGGER_SCHEMA),
-	argumentHint: t.Union([t.String(), t.Null()]),
-	uses: t.Array(t.String()),
-	enabled: t.Boolean(),
-	present: t.Boolean(),
-	createdAt: t.String()
-});
+import { SKILL_SCHEMA, TRIGGER_SCHEMA, LOCATION_SCHEMA, ENGINE_SCHEMA } from './schema';
 
 const FIELDS_SCHEMA = {
 	name: t.String(),
@@ -57,18 +35,6 @@ const FIELDS_SCHEMA = {
 	argumentHint: t.Optional(t.Union([t.String(), t.Null()])),
 	uses: t.Optional(t.Array(t.String()))
 };
-
-const DETECTED_SCHEMA = t.Object({
-	engine: t.String(),
-	detected: t.Array(t.Object({
-		slug: t.String(),
-		name: t.String(),
-		description: t.String(),
-		path: t.String(),
-		managed: t.Boolean(),
-		adoptable: t.Boolean()
-	}))
-});
 
 /** Editor fields, with `triggers` narrowed back to the service's union type. */
 function toInput(data: {
@@ -93,20 +59,26 @@ function toInput(data: {
 	};
 }
 
+function assertFields(data: { name: string; description: string; body: string }): void {
+	if (!data.name.trim()) throw new Error('A skill name is required');
+	if (!data.description.trim()) throw new Error('A skill description is required');
+	if (!data.body.trim()) throw new Error('Instructions are required');
+}
+
 export const skillCrudHandler = createRouter()
 	.http('skills:list', {
 		data: t.Object({}),
 		response: t.Object({ skills: t.Array(SKILL_SCHEMA) })
 	}, async () => {
 		debug.log('path', 'skills:list');
-		return { skills: await skillService.list() };
+		return { skills: skillService.list() };
 	})
 	.http('skills:get', {
-		data: t.Object({ id: t.Number() }),
+		data: t.Object({ slug: t.String() }),
 		response: t.Object({ skill: SKILL_SCHEMA, body: t.String() })
 	}, async ({ data }) => {
-		debug.log('path', `skills:get ${data.id}`);
-		const result = await skillService.get(data.id);
+		debug.log('path', `skills:get ${data.slug}`);
+		const result = await skillService.get(data.slug);
 		if (!result) throw new Error('Skill not found');
 		return result;
 	})
@@ -116,22 +88,33 @@ export const skillCrudHandler = createRouter()
 		response: t.Object({ skill: SKILL_SCHEMA })
 	}, async ({ data }) => {
 		debug.log('path', `skills:create ${data.name}`);
-		if (!data.name.trim()) throw new Error('A skill name is required');
-		if (!data.description.trim()) throw new Error('A skill description is required');
-		if (!data.body.trim()) throw new Error('Instructions are required');
+		assertFields(data);
 		const skill = await skillService.create(toInput(data));
 		await syncSkillsAllEngines();
 		return { skill };
 	})
 	.http('skills:update', {
-		data: t.Object({ id: t.Number(), ...FIELDS_SCHEMA }),
+		data: t.Object({ slug: t.String(), ...FIELDS_SCHEMA }),
 		response: t.Object({ skill: SKILL_SCHEMA })
 	}, async ({ data }) => {
-		debug.log('path', `skills:update ${data.id}`);
-		if (!data.name.trim()) throw new Error('A skill name is required');
-		if (!data.description.trim()) throw new Error('A skill description is required');
-		if (!data.body.trim()) throw new Error('Instructions are required');
-		const skill = await skillService.update(data.id, toInput(data));
+		debug.log('path', `skills:update ${data.slug}`);
+		assertFields(data);
+		const skill = await skillService.update(data.slug, toInput(data));
+		await syncSkillsAllEngines();
+		return { skill };
+	})
+	.http('skills:configure', {
+		data: t.Object({
+			slug: t.String(),
+			enabled: t.Optional(t.Boolean()),
+			engines: t.Optional(t.Array(ENGINE_SCHEMA)),
+			location: t.Optional(t.Union([LOCATION_SCHEMA, t.Null()]))
+		}),
+		response: t.Object({ skill: SKILL_SCHEMA })
+	}, async ({ data }) => {
+		debug.log('path', `skills:configure ${data.slug}`);
+		const { slug, ...settings } = data;
+		const skill = skillService.configure(slug, settings);
 		await syncSkillsAllEngines();
 		return { skill };
 	})
@@ -161,50 +144,15 @@ export const skillCrudHandler = createRouter()
 		await syncSkillsAllEngines();
 		return { skill };
 	})
-	.http('skills:toggle', {
-		data: t.Object({ id: t.Number(), enabled: t.Boolean() }),
-		response: t.Object({ skill: SKILL_SCHEMA })
-	}, async ({ data }) => {
-		debug.log('path', `skills:toggle ${data.id} → ${data.enabled}`);
-		const skill = skillService.toggle(data.id, data.enabled);
-		await syncSkillsAllEngines();
-		return { skill };
-	})
 	.http('skills:delete', {
-		data: t.Object({ id: t.Number() }),
+		// Without `location`, the copy in use goes.
+		data: t.Object({ slug: t.String(), location: t.Optional(LOCATION_SCHEMA) }),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data }) => {
-		debug.log('path', `skills:delete ${data.id}`);
-		await skillService.remove(data.id);
+		debug.log('path', `skills:delete ${data.slug}${data.location ? ` (${data.location})` : ''}`);
+		await skillService.remove(data.slug, data.location);
 		await syncSkillsAllEngines();
 		return { success: true };
-	})
-	.http('skills:detect', {
-		data: t.Object({ projectPath: t.Optional(t.String()) }),
-		response: t.Object({ groups: t.Array(DETECTED_SCHEMA) })
-	}, async ({ data }) => {
-		debug.log('path', 'skills:detect');
-		return { groups: await detectSkills(data.projectPath) };
-	})
-	.http('skills:adopt', {
-		// Link a skill the user already has on disk into Clopen's isolated engine
-		// dir, so it takes effect without relocating their file. `adoptArtifact`
-		// existed since the framework landed but had no caller — "detect" could
-		// only ever report, never act.
-		data: t.Object({ engine: t.String(), slug: t.String(), path: t.String() }),
-		response: t.Object({ linkedTo: t.String() })
-	}, async ({ data }) => {
-		debug.log('path', `skills:adopt ${data.engine}/${data.slug}`);
-		if (!ARTIFACT_ENGINES.includes(data.engine as ArtifactEngine)) {
-			throw new Error(`Unknown engine "${data.engine}"`);
-		}
-		const linkedTo = await adoptArtifact(
-			'skill',
-			{ engine: data.engine as ArtifactEngine, scope: 'global' },
-			data.path,
-			data.slug
-		);
-		return { linkedTo };
 	})
 	.http('skills:available', {
 		// Slash-invocable skills for the chat "/" picker (display fields

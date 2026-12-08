@@ -1,91 +1,73 @@
 /**
- * Skill Queries
+ * Skill settings queries.
  *
- * CRUD for user-managed Agent Skills — the single artifact behind both model-
- * invoked skills and user-invoked `/slash` prompts (Settings → Skills). The
- * `skills` table holds only METADATA + the enable toggle; the actual SKILL.md
- * (and any bundled resources) live on disk in the canonical store under
- * `{clopenDir}/skills/<slug>/` (see `backend/skills/store.ts`).
+ * A skill itself is a folder on disk (`backend/skills/locations.ts`) and its
+ * SKILL.md frontmatter is the only record of its name, description, triggers,
+ * argument hint and `uses`. This table holds just what Clopen adds on top,
+ * keyed by slug (the folder name):
+ *   - `is_enabled`     : the on/off switch. A skill with no row is on.
+ *   - `engines`        : JSON array of engines that load it automatically;
+ *                        `[]` means all of them.
+ *   - `location`       : which copy to use when several folders carry the
+ *                        slug; null follows the location order.
+ *   - `source`         : how Clopen got it — 'custom', 'imported' or
+ *                        'marketplace'. Skills Clopen found on disk have no row
+ *                        until they are configured, and read as 'external'.
+ *   - `marketplace_ref`/`version` : provenance of a marketplace install.
  *
- * Conventions:
- *   - `slug`     : unique machine id, matches the on-disk folder name and the
- *                  SKILL.md `name` frontmatter. Only `[a-z0-9-]`.
- *   - `source`   : where the skill came from — 'custom' (created in-app),
- *                  'imported' (pasted/uploaded), or 'marketplace' (installed
- *                  from a provider).
- *   - `triggers` : comma list of how the skill can be invoked — `auto` (the
- *                  model decides, from the description) and/or `slash` (the user
- *                  types `/<slug>`). Migration 079 folded the old `commands`
- *                  table in as `slash`-triggered skills.
- *   - `uses`     : JSON array of sibling slugs force-loaded whenever this skill
- *                  runs, so one invocation can pull in several skills at once.
+ * Migration 095 created it from the old `skills` table.
  */
 
 import { getDatabase } from '../index';
 
-export type SkillSource = 'custom' | 'imported' | 'marketplace';
+export type SkillSource = 'custom' | 'imported' | 'marketplace' | 'external';
 
 /** How a skill can be invoked. */
 export type SkillTrigger = 'auto' | 'slash';
 
 export const SKILL_TRIGGERS: SkillTrigger[] = ['auto', 'slash'];
 
-/** Raw DB row. */
-export interface SkillRow {
-	id: number;
+export interface SkillSettingsRow {
 	slug: string;
-	name: string;
-	description: string;
+	is_enabled: number;
+	/** JSON array of engine ids; `[]` = every engine. */
+	engines: string;
+	location: string | null;
 	source: SkillSource;
-	/** Provider reference for marketplace skills (e.g. `official:pdf-processing`), or null. */
 	marketplace_ref: string | null;
 	version: string | null;
-	license: string | null;
-	is_enabled: number;
 	created_at: string;
-	/** Comma-separated {@link SkillTrigger} list; never empty (defaults to `auto`). */
-	triggers: string;
-	/** Argument hint shown beside `/slug` in the chat picker (slash skills). */
-	argument_hint: string | null;
-	/** JSON array of sibling slugs force-loaded with this skill. */
-	uses: string;
 }
 
-export interface SkillInput {
-	slug: string;
-	name: string;
-	description: string;
+export interface SkillSettingsPatch {
+	enabled?: boolean;
+	engines?: string[];
+	location?: string | null;
 	source?: SkillSource;
 	marketplaceRef?: string | null;
 	version?: string | null;
-	license?: string | null;
-	/** Comma-separated trigger list; defaults to `auto`. */
-	triggers?: string;
-	argumentHint?: string | null;
-	/** JSON string: array of slugs. */
-	uses?: string;
 }
 
-/** Parse the stored comma list into triggers, tolerating blanks/unknown values. */
+/** Parse a comma list into triggers, tolerating blanks/unknown values. */
 export function parseTriggers(raw: string | null | undefined): SkillTrigger[] {
 	const list = (raw ?? '')
 		.split(',')
 		.map(t => t.trim().toLowerCase())
 		.filter((t): t is SkillTrigger => SKILL_TRIGGERS.includes(t as SkillTrigger));
 	// A skill with no recognised trigger would be invocable by nobody — fall back
-	// to the historical default rather than silently disappearing.
+	// to the default every skill outside Clopen has.
 	return list.length > 0 ? Array.from(new Set(list)) : ['auto'];
 }
 
-/** Serialize triggers back to the stored comma list (canonical order). */
+/** Serialize triggers back to a comma list (canonical order). */
 export function stringifyTriggers(triggers: SkillTrigger[] | undefined): string {
 	const set = new Set(triggers ?? []);
 	const ordered = SKILL_TRIGGERS.filter(t => set.has(t));
 	return (ordered.length > 0 ? ordered : ['auto']).join(',');
 }
 
-/** Parse the stored `uses` JSON array, tolerating null/blank/corrupt values. */
-export function parseUses(raw: string | null | undefined): string[] {
+/** Parse a stored JSON string array, tolerating null/blank/corrupt values. */
+export function parseStringList(raw: string | null | undefined): string[] {
 	if (!raw) return [];
 	try {
 		const parsed = JSON.parse(raw);
@@ -96,88 +78,38 @@ export function parseUses(raw: string | null | undefined): string[] {
 	}
 }
 
-/** Serialize a `uses` list to its stored JSON form. */
-export function stringifyUses(uses: string[] | undefined): string {
-	return JSON.stringify(Array.from(new Set((uses ?? []).map(u => u.trim()).filter(Boolean))));
+export function stringifyStringList(list: string[] | undefined): string {
+	return JSON.stringify(Array.from(new Set((list ?? []).map(v => v.trim()).filter(Boolean))));
 }
 
-export const skillQueries = {
-	getAll(): SkillRow[] {
-		const db = getDatabase();
-		return db.prepare(`SELECT * FROM skills ORDER BY created_at ASC`).all() as SkillRow[];
+export const skillSettingsQueries = {
+	getAll(): SkillSettingsRow[] {
+		return getDatabase().prepare(`SELECT * FROM skill_settings ORDER BY created_at ASC`).all() as SkillSettingsRow[];
 	},
 
-	getEnabled(): SkillRow[] {
-		const db = getDatabase();
-		return db.prepare(`SELECT * FROM skills WHERE is_enabled = 1 ORDER BY created_at ASC`).all() as SkillRow[];
+	get(slug: string): SkillSettingsRow | null {
+		return getDatabase().prepare(`SELECT * FROM skill_settings WHERE slug = ?`).get(slug) as SkillSettingsRow | null;
 	},
 
-	getById(id: number): SkillRow | null {
+	/** Create the row with defaults when missing, then apply the fields the patch carries. */
+	upsert(slug: string, patch: SkillSettingsPatch): SkillSettingsRow {
 		const db = getDatabase();
-		return db.prepare(`SELECT * FROM skills WHERE id = ?`).get(id) as SkillRow | null;
-	},
-
-	getBySlug(slug: string): SkillRow | null {
-		const db = getDatabase();
-		return db.prepare(`SELECT * FROM skills WHERE slug = ?`).get(slug) as SkillRow | null;
-	},
-
-	insert(input: SkillInput): SkillRow {
-		const db = getDatabase();
-		const result = db.prepare(
-			`INSERT INTO skills (slug, name, description, source, marketplace_ref, version, license, triggers, argument_hint, uses)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-		).run(
-			input.slug,
-			input.name,
-			input.description,
-			input.source ?? 'custom',
-			input.marketplaceRef ?? null,
-			input.version ?? null,
-			input.license ?? null,
-			input.triggers ?? 'auto',
-			input.argumentHint ?? null,
-			input.uses ?? '[]'
-		) as { lastInsertRowid: number | bigint };
-		const id = Number(result.lastInsertRowid);
-		return this.getById(id)!;
-	},
-
-	/** Update every editable field of a skill (the SKILL.md itself is rewritten by the service). */
-	updateMeta(
-		id: number,
-		fields: {
-			name: string;
-			description: string;
-			license: string | null;
-			triggers: string;
-			argumentHint: string | null;
-			uses: string;
+		db.prepare(`INSERT OR IGNORE INTO skill_settings (slug) VALUES (?)`).run(slug);
+		const sets: string[] = [];
+		const values: (string | number | null)[] = [];
+		if (patch.enabled !== undefined) { sets.push('is_enabled = ?'); values.push(patch.enabled ? 1 : 0); }
+		if (patch.engines !== undefined) { sets.push('engines = ?'); values.push(stringifyStringList(patch.engines)); }
+		if (patch.location !== undefined) { sets.push('location = ?'); values.push(patch.location); }
+		if (patch.source !== undefined) { sets.push('source = ?'); values.push(patch.source); }
+		if (patch.marketplaceRef !== undefined) { sets.push('marketplace_ref = ?'); values.push(patch.marketplaceRef); }
+		if (patch.version !== undefined) { sets.push('version = ?'); values.push(patch.version); }
+		if (sets.length > 0) {
+			db.prepare(`UPDATE skill_settings SET ${sets.join(', ')} WHERE slug = ?`).run(...values, slug);
 		}
-	): void {
-		const db = getDatabase();
-		db.prepare(
-			`UPDATE skills
-			 SET name = ?, description = ?, license = ?, triggers = ?, argument_hint = ?, uses = ?
-			 WHERE id = ?`
-		).run(
-			fields.name,
-			fields.description,
-			fields.license,
-			fields.triggers,
-			fields.argumentHint,
-			fields.uses,
-			id
-		);
+		return this.get(slug)!;
 	},
 
-	setEnabled(id: number, enabled: boolean): void {
-		const db = getDatabase();
-		db.prepare(`UPDATE skills SET is_enabled = ? WHERE id = ?`).run(enabled ? 1 : 0, id);
-	},
-
-	remove(id: number): void {
-		const db = getDatabase();
-		db.prepare(`DELETE FROM skills WHERE id = ?`).run(id);
+	remove(slug: string): void {
+		getDatabase().prepare(`DELETE FROM skill_settings WHERE slug = ?`).run(slug);
 	}
 };
