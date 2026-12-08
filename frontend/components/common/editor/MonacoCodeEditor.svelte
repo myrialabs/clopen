@@ -67,9 +67,13 @@
 	let restoredViewState = false;
 	let resizeObserver: ResizeObserver | null = null;
 
+	/** Below this width (a phone, a squeezed panel) the gutter gives up its spare digits. */
+	const NARROW_WIDTH = 480;
+	let gutterIsNarrow: boolean | null = null;
+
 	const EDITOR_CONFIG: editor.IStandaloneEditorConstructionOptions = {
 		lineNumbers: 'on',
-		glyphMargin: true,
+		glyphMargin: false,
 		wordWrap: 'on',
 		automaticLayout: true,
 		tabSize: 2,
@@ -118,10 +122,12 @@
 			showUsers: true,
 			showWords: true,
 		},
+		// Inside prose and string literals the word list is guesswork, and on a
+		// phone the widget covers the very line being typed.
 		quickSuggestions: {
 			other: true,
-			comments: true,
-			strings: true,
+			comments: false,
+			strings: false,
 		},
 		parameterHints: { enabled: true },
 		hover: { enabled: true },
@@ -216,10 +222,22 @@
 			resizeObserver.disconnect();
 		}
 		resizeObserver = new ResizeObserver(() => {
+			fitGutter();
 			monacoEditor.layout();
 		});
+		// A fresh editor (first mount or a theme rebuild) starts at the default gutter.
+		gutterIsNarrow = null;
+		fitGutter();
 		resizeObserver.observe(container);
 	};
+
+	function fitGutter() {
+		if (!monacoEditor || !container) return;
+		const narrow = container.clientWidth > 0 && container.clientWidth < NARROW_WIDTH;
+		if (narrow === gutterIsNarrow) return;
+		gutterIsNarrow = narrow;
+		monacoEditor.updateOptions({ lineNumbersMinChars: narrow ? 3 : 5 });
+	}
 
 	$effect(() => {
 		if (monacoEditor) {

@@ -12,6 +12,7 @@
 	import type { FileNode } from '$shared/types/filesystem';
 	import { stripArchiveExtension } from '$frontend/utils/archive';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showConfirm } from '$frontend/stores/ui/dialog.svelte';
 	import { debug } from '$shared/utils/logger';
 
 	const projectPath = $derived(projectState.currentProject?.path || '');
@@ -20,6 +21,8 @@
 	let file = $state<FileNode | null>(null);
 	let content = $state('');
 	let savedContent = $state('');
+	// What the editor holds now — edits included — so closing can tell what would be lost.
+	let currentContent = $state('');
 	let isLoading = $state(false);
 	let isBinary = $state(false);
 	let mimeType = $state<string | undefined>(undefined);
@@ -37,6 +40,7 @@
 			file = null;
 			content = '';
 			savedContent = '';
+			currentContent = '';
 			isBinary = false;
 			mimeType = undefined;
 			loadError = '';
@@ -57,6 +61,7 @@
 		// text at the same time so nothing stale is ever attributed to this path.
 		content = '';
 		savedContent = '';
+		currentContent = '';
 		file = {
 			name: path.split(/[\\/]/).pop() || path,
 			path,
@@ -70,6 +75,7 @@
 			const text = data.content || '';
 			content = text;
 			savedContent = text;
+			currentContent = text;
 			isBinary = data.isBinary || false;
 			mimeType = data.mimeType;
 			savedMtime = data.modified;
@@ -107,6 +113,24 @@
 		}
 	}
 
+	/**
+	 * The peek has no tabs to keep an unsaved buffer in: closing it drops the
+	 * edits, so a dirty buffer asks first, as closing a Files tab does.
+	 */
+	async function requestClose() {
+		if (currentContent !== savedContent && file) {
+			const confirmed = await showConfirm({
+				title: 'Unsaved Changes',
+				message: `"${file.name}" has unsaved changes. Discard changes?`,
+				type: 'warning',
+				confirmText: 'Discard',
+				cancelText: 'Cancel'
+			});
+			if (!confirmed) return;
+		}
+		closeFilePeek();
+	}
+
 	async function handleSave(filePath: string, newContent: string) {
 		const res = await ws.http('files:write-file', {
 			filePath,
@@ -120,7 +144,7 @@
 
 <Modal
 	isOpen={!!filePeekState.path}
-	onClose={closeFilePeek}
+	onClose={requestClose}
 	bare
 	mobileFullscreen
 	ariaLabelledBy="file-peek-title"
@@ -149,7 +173,8 @@
 					{mimeType}
 					{projectPath}
 					{projectId}
-					onClose={closeFilePeek}
+					onContentChange={(next) => { currentContent = next; }}
+					onClose={requestClose}
 					onExtract={handleExtract}
 					titleId="file-peek-title"
 				/>

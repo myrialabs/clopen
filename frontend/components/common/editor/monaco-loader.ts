@@ -1,6 +1,7 @@
 import loader from '@monaco-editor/loader';
 import type * as Monaco from 'monaco-editor';
 import type { editor as MonacoEditor, Uri } from 'monaco-editor';
+import { registerExtraLanguages } from './extra-languages';
 
 let monacoPromise: Promise<typeof Monaco> | null = null;
 let modelCounter = 0;
@@ -27,27 +28,12 @@ export function initMonaco(): Promise<typeof Monaco> {
 		monacoPromise = loader.init().then((monaco) => {
 			configureCompilerOptions(monaco);
 			configureDiagnostics(monaco);
-			registerEnvLanguage(monaco);
+			registerExtraLanguages(monaco);
 			registerSqlAutocomplete(monaco);
 			return monaco;
 		});
 	}
 	return monacoPromise;
-}
-
-function registerEnvLanguage(monaco: typeof Monaco) {
-	monaco.languages.register({ id: 'env' });
-	monaco.languages.setMonarchTokensProvider('env', {
-		tokenizer: {
-			root: [
-				[/#.*$/, 'comment'],
-				[/'[^']*'/, 'string'],
-				[/"[^"]*"/, 'string'],
-				[/\$\{[^}]*\}/, 'variable'],
-				[/^([\w.[\]]+)\s*(=)\s*(.*)$/, ['key', 'delimiter', 'value']],
-			],
-		},
-	});
 }
 
 const DEFAULT_FILENAME_BY_LANGUAGE: Record<string, string> = {
