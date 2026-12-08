@@ -30,8 +30,9 @@ export function setModuleSkewHint(fn: SkewHint | null): void {
 }
 
 /**
- * Whether `error` is a failure to find a module. Bun's `ResolveMessage` is not
- * an `Error` (so `err.message` checks miss it); Node-style loaders set the code.
+ * Whether `error` is a failure to find a module: Bun's `ResolveMessage` — not
+ * an `Error` before Bun 1.4, so `instanceof Error` checks miss it there — or
+ * anything carrying Node's code, which Bun sets as well.
  */
 export function isModuleNotFound(error: unknown): boolean {
 	if (!error || typeof error !== 'object') return false;

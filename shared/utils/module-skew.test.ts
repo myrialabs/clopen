@@ -15,10 +15,10 @@ async function missingModuleError(): Promise<unknown> {
 afterEach(() => setModuleSkewHint(null));
 
 describe('isModuleNotFound', () => {
-	test("recognises Bun's ResolveMessage, which is not an Error", async () => {
-		const error = await missingModuleError();
-		expect(error instanceof Error).toBe(false);
-		expect(isModuleNotFound(error)).toBe(true);
+	// Not an Error before Bun 1.4, an Error subclass from 1.4 on (CI runs the
+	// latest Bun): recognised either way, never by its message text.
+	test("recognises Bun's ResolveMessage on any Bun version", async () => {
+		expect(isModuleNotFound(await missingModuleError())).toBe(true);
 	});
 
 	test('recognises the Node-style code', () => {
