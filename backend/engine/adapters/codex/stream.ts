@@ -19,7 +19,7 @@
  * `backend/ws/chat/stream.ts` to it — same pattern as Claude/OpenCode.
  */
 
-import type { Codex, Thread, ThreadOptions, Input as CodexInput } from '@openai/codex-sdk';
+import type { Codex, CodexOptions, Thread, ThreadOptions, Input as CodexInput } from '@openai/codex-sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import type { EngineOutput, EngineModel } from '$shared/types/unified';
 import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
@@ -31,7 +31,7 @@ import { getCleanSpawnEnv } from '$backend/utils/index.js';
 import { getCodexMcpConfig, getTrustedProjectServers } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
 import { artifactFilter } from '$backend/profiles';
-import { syncSkills } from '$backend/skills';
+import { syncSkills, codexSkillOverrides } from '$backend/skills';
 import { syncEngineArtifacts, buildArtifactsPromptContext } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge } from '$backend/artifacts/project';
 import { CODEX_CONTEXT_WINDOW_REQUEST, CODEX_MODELS, resolveCodexEffort } from './models';
@@ -110,6 +110,13 @@ export class CodexEngine implements AIEngine {
 	 * `null` = built without a project, which a later stream re-initialises.
 	 */
 	private currentProjectId: string | null = null;
+	/**
+	 * The options `this.codex` was built with. A turn that has to switch skills
+	 * off gets its own client from these plus its `skills.config` — see
+	 * {@link clientForTurn}.
+	 */
+	private codexOptions: CodexOptions | null = null;
+	private CodexClass: (new (options: CodexOptions) => Codex) | null = null;
 	/**
 	 * Project for the client `initialize()` is about to build. Carried in a field
 	 * rather than an argument because `initialize` is part of the `AIEngine`
@@ -195,7 +202,7 @@ export class CodexEngine implements AIEngine {
 		// pass the full clean spawn env and layer CODEX_HOME on top to redirect
 		// the subprocess's auth.json + sessions into Clopen's isolated dir.
 		const { Codex } = await loadEngineSdk<typeof import('@openai/codex-sdk')>('codex', '@openai/codex-sdk');
-		this.codex = new Codex({
+		this.codexOptions = {
 			apiKey: credential.kind === 'api_key' ? credential.apiKey : undefined,
 			...(codexCli ? { codexPathOverride: codexCli.path } : {}),
 			env: { ...getCleanSpawnEnv(), CODEX_HOME: getCodexHomeDir(), ...this.pendingGitIdentityEnv },
@@ -204,7 +211,9 @@ export class CodexEngine implements AIEngine {
 				model_context_window: CODEX_CONTEXT_WINDOW_REQUEST,
 				...(Object.keys(mcpConfig).length > 0 ? { mcp_servers: mcpConfig } : {}),
 			},
-		});
+		};
+		this.CodexClass = Codex;
+		this.codex = new Codex(this.codexOptions);
 		this.currentAccountId = account.id;
 		this.currentMcpFilterKey = mcpKey;
 		this.currentProjectId = projectId;
@@ -218,10 +227,28 @@ export class CodexEngine implements AIEngine {
 		this.codex = null;
 		this.currentAccountId = null;
 		this.currentMcpFilterKey = null;
+		this.codexOptions = null;
+		this.CodexClass = null;
 		this.currentProjectId = null;
 		this.currentGitIdentityKey = null;
 		this._isInitialized = false;
 		debug.log('engine', 'Codex engine disposed');
+	}
+
+	/**
+	 * The client for one turn. Codex reads `~/.agents/skills` on its own whatever
+	 * `CODEX_HOME` says, so every skill there this turn must not load is switched
+	 * off with `skills.config` — and that set follows the session's Profile and
+	 * the user's toggles. Building a `Codex` spawns nothing (a process starts per
+	 * run), so a turn gets its own twin of the shared client instead of
+	 * rebuilding it, which would stop another session's run mid-turn.
+	 */
+	private clientForTurn(skillOverrides: { path: string; enabled: false }[]): Codex {
+		if (skillOverrides.length === 0 || !this.codexOptions || !this.CodexClass) return this.codex!;
+		return new this.CodexClass({
+			...this.codexOptions,
+			config: { ...this.codexOptions.config, skills: { config: skillOverrides } },
+		});
 	}
 
 	async getAvailableModels(): Promise<EngineModel[]> {
@@ -239,7 +266,6 @@ export class CodexEngine implements AIEngine {
 		// Active Profile for this stream — scopes the materialized artifact set AND
 		// (below) the MCP connector set baked into the Codex client.
 		const profileId = options.mcpContext?.profileId;
-		// Refresh the synthetic skills preamble in CODEX_HOME before the turn.
 		await syncSkills('codex', profileId);
 		await syncEngineArtifacts('codex', profileId);
 
@@ -294,6 +320,7 @@ export class CodexEngine implements AIEngine {
 		const resolvedProjectPath = resolveOsPath(projectPath);
 		const state = createCodexState('', modelId);
 
+		const codex = this.clientForTurn(codexSkillOverrides(profileId));
 		const threadOptions: ThreadOptions = {
 			model: modelId,
 			workingDirectory: resolvedProjectPath,
@@ -319,14 +346,14 @@ export class CodexEngine implements AIEngine {
 					}
 				}
 				try {
-					thread = this.codex.resumeThread(resumeId, threadOptions);
+					thread = codex.resumeThread(resumeId, threadOptions);
 					debug.log('engine', `Codex resumed thread: ${resumeId}${resumeId === resume ? '' : ` (forked from ${resume})`}`);
 				} catch (error) {
 					debug.warn('engine', `Failed to resume Codex thread ${resumeId}, starting fresh:`, error);
-					thread = this.codex.startThread(threadOptions);
+					thread = codex.startThread(threadOptions);
 				}
 			} else {
-				thread = this.codex.startThread(threadOptions);
+				thread = codex.startThread(threadOptions);
 			}
 
 			run.thread = thread;

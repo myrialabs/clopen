@@ -27,7 +27,8 @@
 import { profileQueries, projectQueries, mcpServerQueries } from '$backend/database/queries';
 import type { ProfileItemType, ProfileItemInput } from '$backend/database/queries';
 import { PROFILE_ITEM_TYPES } from '$backend/database/queries';
-import { skillQueries, subagentQueries } from '$backend/database/queries';
+import { subagentQueries } from '$backend/database/queries';
+import { skillCatalog } from '$backend/skills/catalog';
 import { debug } from '$shared/utils/logger';
 
 /** A profile with its items grouped by type, for the Settings UI. */
@@ -136,7 +137,7 @@ export const profileService = {
 		const inv: ProfileInventory = { skill: [], subagent: [], mcp: [] };
 		// Skills cover both model-invoked skills and `/slash` prompts since the
 		// merge, so one entry per skill is the whole artifact surface here.
-		for (const s of skillQueries.getAll()) inv.skill.push({ slug: s.slug, name: s.name, enabled: s.is_enabled === 1 });
+		for (const s of skillCatalog.all()) inv.skill.push({ slug: s.slug, name: s.name, enabled: s.enabled });
 		for (const a of subagentQueries.getAll()) inv.subagent.push({ slug: a.slug, name: a.name, enabled: a.is_enabled === 1 });
 		// Both external AND built-in (internal) connectors are selectable — a profile
 		// can scope Clopen's own tools (e.g. browser-automation) too.

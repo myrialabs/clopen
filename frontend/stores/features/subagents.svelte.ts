@@ -2,14 +2,13 @@
  * Subagents Store
  *
  * Reactive store for Settings → Subagents. Manages user-defined specialized
- * agent definitions (Skills-shaped + tool allowlist / model override) and
- * surfaces on-disk detection. Each engine materializes the enabled set at stream
+ * agent definitions (Skills-shaped + tool allowlist / model override). Each
+ * engine materializes the enabled set at stream
  * start (native agents dir for Claude, a synthetic preamble for the rest).
  */
 
 import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
-import type { DetectedGroup } from './skills.svelte';
 import type { EngineValueMap } from '$frontend/stores/features/artifacts';
 
 export interface InstalledSubagent {
@@ -37,12 +36,10 @@ export interface SubagentPayload {
 
 let installed = $state<InstalledSubagent[]>([]);
 let installedLoaded = $state(false);
-let detected = $state<DetectedGroup[]>([]);
 
 export const subagentsStore = {
 	get installed() { return installed; },
 	get installedLoaded() { return installedLoaded; },
-	get detected() { return detected; },
 
 	async fetchInstalled(): Promise<InstalledSubagent[]> {
 		if (installedLoaded) return installed;
@@ -88,28 +85,15 @@ export const subagentsStore = {
 	async toggle(id: number, enabled: boolean): Promise<void> {
 		await ws.http('subagents:toggle', { id, enabled });
 		await this.refreshInstalled();
-		await this.refreshDetected();
 	},
 
 	async remove(id: number): Promise<void> {
 		await ws.http('subagents:delete', { id });
 		await this.refreshInstalled();
-		await this.refreshDetected();
-	},
-
-	async refreshDetected(): Promise<void> {
-		try {
-			const result = await ws.http('subagents:detect', {});
-			detected = result.groups;
-		} catch (error) {
-			debug.error('settings', 'Failed to detect subagents:', error);
-			detected = [];
-		}
 	},
 
 	reset() {
 		installed = [];
 		installedLoaded = false;
-		detected = [];
 	}
 };

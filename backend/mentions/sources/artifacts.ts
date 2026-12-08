@@ -7,8 +7,9 @@
  * mentioned in one message.
  *
  * A skill or a subagent is mentioned by reference, like a project file: the
- * engine is pointed at its instructions where they live — Clopen's store, or
- * the repository — so a skill's `scripts/` and `references/` stay beside it.
+ * engine is pointed at its instructions where they live — the skill's folder
+ * on this machine, or the repository — so a skill's `scripts/` and
+ * `references/` stay beside it.
  * Any skill the stream may use can be mentioned, whatever its triggers:
  * `auto` only decides whether the model may reach for it on its own. An MCP
  * server is a snapshot of the tools it offers.
@@ -18,10 +19,10 @@ import { existsSync } from 'fs';
 import { relative, sep } from 'path';
 import type { MentionCandidate } from '$shared/types/mentions';
 import { artifactReferenceDocument, buildContextDocument } from '$shared/utils/context-document';
-import { mcpServerQueries, skillQueries, subagentQueries } from '$backend/database/queries';
+import { mcpServerQueries, subagentQueries } from '$backend/database/queries';
 import { artifactFilter } from '$backend/profiles';
 import { scanProjectItems, type ProjectItem } from '$backend/artifacts/project';
-import { getSkillMdPath } from '$backend/skills/store';
+import { usableSkills } from '$backend/skills/catalog';
 import { getSubagentPath } from '$backend/subagents/store';
 import { getValidAccessToken, listExternalServerTools, parseToolOverrides, serverMetadata } from '$backend/mcp';
 import { isToolExposed } from '$backend/mcp/external/tools';
@@ -42,7 +43,7 @@ interface Artifact {
 	slug: string;
 	name: string;
 	description: string;
-	/** Instructions file: absolute in Clopen's store, relative to the workspace in a repository. */
+	/** Instructions file: absolute for a skill on this machine, relative to the workspace in a repository. */
 	path: string;
 }
 
@@ -71,12 +72,12 @@ function allowed<T extends { slug: string }>(profileId: number | null, type: 'sk
 }
 
 async function skills(ctx: MentionContext): Promise<Artifact[]> {
-	const installed = allowed(ctx.profileId, 'skill', () => skillQueries.getAll(), () => skillQueries.getEnabled()).map((row): Artifact => ({
+	const installed = usableSkills(ctx.profileId).map((entry): Artifact => ({
 		scope: 'global',
-		slug: row.slug,
-		name: row.name,
-		description: row.description,
-		path: getSkillMdPath(row.slug)
+		slug: entry.slug,
+		name: entry.name,
+		description: entry.description,
+		path: entry.skillMd
 	}));
 	const carried = (await projectItems(ctx.root, 'skill')).map((item): Artifact => ({
 		scope: 'project',

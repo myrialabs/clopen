@@ -49,8 +49,11 @@ describe('scanProject coverage', () => {
 		expect(skill.editable).toBe(true);
 		expect(skill.coverage.codex).toBe('native');
 		expect(skill.coverage.pi).toBe('native');
+		expect(skill.coverage.qwen).toBe('native');
 		// Claude Code does not read .agents/skills; Cursor runs with its project source off.
 		expect(skill.coverage.claude).toBe('bridged');
+		// Open Code runs with external skills off (it is the switch for ~/.agents/skills too).
+		expect(skill.coverage.opencode).toBe('bridged');
 		expect(skill.coverage.cursor).toBe('bridged');
 		expect(skill.coverage.cline).toBe('bridged');
 	});

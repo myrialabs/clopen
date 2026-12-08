@@ -6,15 +6,10 @@
  * engines read each item (natively, through Clopen, or not at all), and the
  * in-place edits Clopen makes under `.agents/` and in the managed block of
  * `AGENTS.md`.
- *
- * `scope` is shared by every Artifacts & Access section, so switching sections
- * keeps the user on the scope they picked.
  */
 
 import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
-
-export type ArtifactScope = 'global' | 'project';
 
 /** Engine keys the backend reports coverage for (config-dir slugs). */
 export type CoverageEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'cursor';
@@ -79,15 +74,12 @@ export interface AgentsMdState {
 	content: string;
 }
 
-let scope = $state<ArtifactScope>('global');
 let scan = $state<ProjectScan | null>(null);
 let scanProjectId = $state<string | null>(null);
 let loading = $state(false);
 let error = $state<string | null>(null);
 
 export const projectArtifactsStore = {
-	get scope() { return scope; },
-	set scope(value: ArtifactScope) { scope = value; },
 	get scan() { return scan; },
 	get scanProjectId() { return scanProjectId; },
 	get loading() { return loading; },

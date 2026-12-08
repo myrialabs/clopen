@@ -7,8 +7,7 @@
  * Path conventions:
  *   - Global effective paths live in the engine's ISOLATED config dir
  *     (`getEngineUserConfigDir`) so Clopen never mixes with the user's own CLI
- *     usage — except Qwen/Copilot skills, which resolve their dir from `$HOME`
- *     with no override (see the original Skills sync rationale).
+ *     usage.
  *   - Project effective paths live inside the repo (`.claude/…`, `CLAUDE.md`, …).
  *   - `locateReal` returns the user's REAL standard locations (`~/.claude/…`),
  *     scanned by "detect & link" so existing on-disk artifacts can be adopted.
@@ -58,28 +57,20 @@ function projectMemoryFile(engine: ArtifactEngine, projectPath: string): string 
  * engine has NO native location for the type (→ falls back to a synthetic
  * preamble). Each engine's directory/format differs, so this is an explicit
  * table rather than a `<subdir>` convention:
- *   - Claude: `<config>/{skills,commands,agents}` (global) or `.claude/…` (project).
+ *   - Claude: `<config>/{commands,agents}` (global) or `.claude/…` (project).
  *   - OpenCode: markdown commands in `<config>/opencode/command/` and subagents in
  *     `<config>/opencode/agent/` — https://opencode.ai/docs/commands, /docs/agents.
  *   - Codex: markdown custom prompts in `$CODEX_HOME/prompts/` (global only).
- *   - Qwen/Copilot: only skills, resolved from the real `$HOME`.
+ *
+ * Skills are not in this table: they are read in place from the folders in
+ * `backend/skills/locations.ts` and each engine is pointed at them per query
+ * (`backend/skills/sync.ts`), never copied into an engine dir.
  */
 function nativeDir(type: ArtifactType, ctx: ArtifactContext): string | null {
 	const { engine, scope, projectPath } = ctx;
 	const base = getEngineUserConfigDir(engine);
 	const proj = scope === 'project' ? projectPath : undefined;
 
-	if (type === 'skill') {
-		switch (engine) {
-			case 'claude': return scope === 'global' ? join(base, 'skills') : proj ? join(proj, '.claude', 'skills') : null;
-			case 'qwen': return scope === 'global' ? join(homedir(), '.qwen', 'skills') : null;
-			case 'copilot': return scope === 'global' ? join(homedir(), '.copilot', 'skills') : null;
-			// Pi discovers skills from `<agentDir>/skills` (global) and `.pi/skills`
-			// (project) via DefaultResourceLoader — https://pi.dev/docs/latest/skills.
-			case 'pi': return scope === 'global' ? join(base, 'skills') : proj ? join(proj, '.pi', 'skills') : null;
-			default: return null;
-		}
-	}
 	// LEGACY. Commands are no longer materialized per engine — a `/slash` skill is
 	// expanded by Clopen itself before the prompt reaches any engine (migration
 	// 079), which is what makes them behave identically on all eight engines
@@ -108,12 +99,6 @@ function nativeDir(type: ArtifactType, ctx: ArtifactContext): string | null {
 /** The user's REAL standard global locations for detect & link. */
 function realGlobalLocations(type: ArtifactType, engine: ArtifactEngine): string[] {
 	const home = homedir();
-	if (type === 'skill') {
-		if (engine === 'claude') return [join(home, '.claude', 'skills')];
-		if (engine === 'qwen') return [join(home, '.qwen', 'skills')];
-		if (engine === 'copilot') return [join(home, '.copilot', 'skills')];
-		if (engine === 'pi') return [join(home, '.pi', 'agent', 'skills')];
-	}
 	if (type === 'command') {
 		if (engine === 'claude') return [join(home, '.claude', 'commands')];
 		if (engine === 'opencode') return [join(home, '.config', 'opencode', 'command')];
@@ -128,8 +113,7 @@ function realGlobalLocations(type: ArtifactType, engine: ArtifactEngine): string
 }
 
 const FORMAT_BY_TYPE: Partial<Record<ArtifactType, ArtifactFormat>> = {
-	// Skills mirror a whole folder; commands/subagents are one file each.
-	skill: 'folder-md',
+	// Commands/subagents are one file each. Skills are handled by backend/skills.
 	command: 'single-md',
 	subagent: 'single-md'
 };
@@ -193,10 +177,8 @@ export function resolveArtifact(type: ArtifactType, ctx: ArtifactContext): Artif
 	if (nativeDir(type, ctx) !== null) {
 		// Native engines read a real artifact directory; mirror folders/files there.
 		// Exclusive when the effective dir is an ISOLATED engine config dir Clopen
-		// fully owns (global scope, non-shared-home engine). Qwen/Copilot resolve
-		// their skills dir from the real `$HOME`, so those are shared (not exclusive);
-		// project dirs live in the user's repo, also not exclusive.
-		const exclusive = scope === 'global' && engine !== 'qwen' && engine !== 'copilot';
+		// fully owns (global scope); project dirs live in the user's repo.
+		const exclusive = scope === 'global';
 		return {
 			supported: true,
 			format,

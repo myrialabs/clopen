@@ -1,7 +1,9 @@
 /**
- * Skill service — orchestrates the DB metadata table and the on-disk canonical
- * store for the Settings → Skills CRUD surface. The WS layer calls these; they
- * keep the `skills` table and `{clopenDir}/skills/<slug>/` in lockstep.
+ * Skill service — what Settings → Skills does to skills.
+ *
+ * A skill is its folder (see `./locations.ts`); this service edits SKILL.md
+ * files where they live and keeps Clopen's settings (on/off, engines, which
+ * copy wins) in `skill_settings`. New skills go to `~/.agents/skills`.
  *
  * Since migration 079 a skill covers BOTH ways of invoking a reusable prompt:
  *   - `auto`  — the model reads the description and loads the skill when it fits;
@@ -10,17 +12,14 @@
  * The two are independent switches, so one skill can be both.
  */
 
+import { existsSync } from 'node:fs';
 import {
-	skillQueries,
-	parseTriggers,
+	skillSettingsQueries,
 	stringifyTriggers,
-	parseUses,
-	stringifyUses,
-	type SkillRow,
 	type SkillSource,
 	type SkillTrigger
 } from '$backend/database/queries';
-import { uniqueSlug } from '$backend/artifacts';
+import { uniqueSlug, ARTIFACT_ENGINES, type ArtifactEngine } from '$backend/artifacts';
 import { scanProjectItems } from '$backend/artifacts/project';
 import { debug } from '$shared/utils/logger';
 import {
@@ -28,20 +27,31 @@ import {
 	serializeSkillMd,
 	validateFrontmatter,
 	slugifySkillName,
+	applySkillFields,
 	type ParsedSkill
 } from './spec';
 import {
+	newSkillDir,
+	readSkillFile,
 	writeSkillMd,
 	writeSkillResource,
-	readSkillMd,
-	deleteSkillDir,
-	skillDirExists
+	writeInvocationPolicy,
+	deleteSkillFolder
 } from './store';
+import { skillCatalog, type SkillEntry } from './catalog';
+import { skillLocation, displaySkillPath, type SkillLocationId } from './locations';
 import { fetchMarketplaceSkill } from './marketplace';
 
-/** A skill as surfaced to the Settings UI (DB metadata + on-disk presence). */
+export interface SkillCopyDTO {
+	location: SkillLocationId;
+	/** Who the folder belongs to, e.g. "~/.agents", "Claude Code". */
+	label: string;
+	/** Folder path with the home directory shown as `~`. */
+	path: string;
+}
+
+/** A skill as surfaced to the Settings UI. */
 export interface SkillDTO {
-	id: number;
 	slug: string;
 	name: string;
 	description: string;
@@ -56,9 +66,15 @@ export interface SkillDTO {
 	/** Sibling slugs force-loaded whenever this skill runs. */
 	uses: string[];
 	enabled: boolean;
-	/** False when the DB row exists but its SKILL.md is missing on disk. */
-	present: boolean;
-	createdAt: string;
+	/** Engines that load it automatically; empty means all of them. */
+	engines: ArtifactEngine[];
+	/** The copy in use. */
+	location: SkillLocationId;
+	locationLabel: string;
+	path: string;
+	/** Every copy on disk, the one in use first. */
+	copies: SkillCopyDTO[];
+	createdAt: string | null;
 }
 
 /** Editable fields shared by create / update. */
@@ -81,6 +97,14 @@ export interface SkillInputFields {
 	uses?: string[];
 }
 
+/** Settings Clopen keeps on top of a skill. */
+export interface SkillSettingsInput {
+	enabled?: boolean;
+	engines?: ArtifactEngine[];
+	/** Which copy to use; null follows the location order. */
+	location?: SkillLocationId | null;
+}
+
 /** A previewed skill parsed from pasted/imported SKILL.md text. */
 export interface ParsedSkillPreview {
 	name: string;
@@ -99,55 +123,55 @@ export interface AvailableSkill {
 	name: string;
 	description: string;
 	argumentHint: string | null;
-	/** Installed in Clopen, or carried by the repository. */
+	/** On this machine, or carried by the repository. */
 	scope: 'global' | 'project';
 }
 
-function toDTO(row: SkillRow, present: boolean): SkillDTO {
+function toDTO(entry: SkillEntry): SkillDTO {
 	return {
-		id: row.id,
-		slug: row.slug,
-		name: row.name,
-		description: row.description,
-		source: row.source,
-		marketplaceRef: row.marketplace_ref,
-		version: row.version,
-		license: row.license,
-		triggers: parseTriggers(row.triggers),
-		argumentHint: row.argument_hint,
-		uses: parseUses(row.uses),
-		enabled: row.is_enabled === 1,
-		present,
-		createdAt: row.created_at
+		slug: entry.slug,
+		name: entry.name,
+		description: entry.description,
+		source: entry.source,
+		marketplaceRef: entry.marketplaceRef,
+		version: entry.version,
+		license: entry.license,
+		triggers: entry.triggers,
+		argumentHint: entry.argumentHint,
+		uses: entry.uses,
+		enabled: entry.enabled,
+		engines: entry.engines,
+		location: entry.location,
+		locationLabel: skillLocation(entry.location).label,
+		path: displaySkillPath(entry.dir),
+		copies: entry.copies.map(copy => ({
+			location: copy.location,
+			label: skillLocation(copy.location).label,
+			path: displaySkillPath(copy.dir)
+		})),
+		createdAt: entry.createdAt
 	};
 }
 
-/** Normalise a comma list of trigger names into the validated set. */
-function triggersFromFrontmatter(raw: string | undefined): SkillTrigger[] {
-	return parseTriggers(raw);
+function requireSkill(slug: string): SkillEntry {
+	const entry = skillCatalog.get(slug);
+	if (!entry) throw new Error('Skill not found');
+	return entry;
 }
 
-/** `uses` round-trips through frontmatter as a comma list, and through the DB as JSON. */
+/** The DTO for a skill just written — the scan is dropped first so it sees the change. */
+function freshDTO(slug: string): SkillDTO {
+	skillCatalog.invalidate();
+	return toDTO(requireSkill(slug));
+}
+
+function frontmatterTriggers(raw: string | undefined): SkillTrigger[] {
+	const list = (raw ?? '').split(',').map(t => t.trim().toLowerCase()).filter((t): t is SkillTrigger => t === 'auto' || t === 'slash');
+	return list.length ? Array.from(new Set(list)) : ['auto'];
+}
+
 function usesFromFrontmatter(raw: string | undefined): string[] {
 	return (raw ?? '').split(',').map(u => u.trim()).filter(Boolean);
-}
-
-/** Build the canonical SKILL.md frontmatter for a set of editor fields. */
-function frontmatterFor(slug: string, input: SkillInputFields): ParsedSkill['frontmatter'] {
-	const triggers = input.triggers?.length ? input.triggers : (['auto'] as SkillTrigger[]);
-	const uses = (input.uses ?? []).map(u => u.trim()).filter(Boolean);
-	return {
-		name: slug,
-		description: input.description.trim(),
-		license: input.license?.trim() || undefined,
-		// `triggers` is always written, even when it is the default: an explicit
-		// value is what makes an exported SKILL.md round-trip into another Clopen
-		// with the same behaviour instead of silently reverting to `auto`.
-		triggers: stringifyTriggers(triggers),
-		argumentHint: input.argumentHint?.trim() || undefined,
-		uses: uses.length ? uses.join(', ') : undefined,
-		extra: {}
-	};
 }
 
 /** Throw a single combined error if frontmatter validation fails. */
@@ -156,9 +180,14 @@ function assertValid(skill: ParsedSkill, expectedName: string): void {
 	if (!result.valid) throw new Error(result.errors.join(' '));
 }
 
+/** Taken by a skill anywhere, or by a folder in `~/.agents/skills` that isn't one. */
+function slugTaken(slug: string): boolean {
+	return !!skillCatalog.get(slug) || existsSync(newSkillDir(slug));
+}
+
 /** Derive a slug that doesn't collide with an existing skill. */
 function nextSlug(base: string): string {
-	return uniqueSlug(slugifySkillName(base), s => !!skillQueries.getBySlug(s));
+	return uniqueSlug(slugifySkillName(base), slugTaken);
 }
 
 /**
@@ -166,24 +195,53 @@ function nextSlug(base: string): string {
  *
  * A slug the user typed is normalised but never silently de-duplicated: they
  * asked for that exact id, so a clash is reported instead of quietly becoming
- * `<slug>-2`. A derived slug keeps the old auto-suffix behaviour, because there
+ * `<slug>-2`. A derived slug keeps the auto-suffix behaviour, because there
  * the user expressed no preference.
  */
 function resolveNewSlug(input: SkillInputFields): string {
 	const requested = input.slug?.trim();
 	if (!requested) return nextSlug(input.name);
 	const slug = slugifySkillName(requested);
-	if (skillQueries.getBySlug(slug)) {
+	if (slugTaken(slug)) {
 		throw new Error(`The id "${slug}" is already used by another skill. Pick a different one.`);
 	}
 	return slug;
 }
 
+/** Write a skill document into `dir`, with the command-only markers matching its triggers. */
+async function writeSkill(dir: string, skill: ParsedSkill): Promise<void> {
+	await writeSkillMd(dir, serializeSkillMd(skill));
+	const triggers = frontmatterTriggers(skill.frontmatter.triggers);
+	writeInvocationPolicy(dir, !triggers.includes('auto'));
+	skillCatalog.invalidate();
+}
+
+/** Write a brand-new skill to `~/.agents/skills` and record how Clopen got it. */
+async function createSkill(
+	slug: string,
+	skill: ParsedSkill,
+	provenance: { source: Exclude<SkillSource, 'external'>; marketplaceRef?: string | null; version?: string | null }
+): Promise<string> {
+	const dir = newSkillDir(slug);
+	await writeSkill(dir, skill);
+	// A leftover row of an earlier skill with this slug must not carry its
+	// settings over to this one.
+	skillSettingsQueries.remove(slug);
+	skillSettingsQueries.upsert(slug, {
+		source: provenance.source,
+		marketplaceRef: provenance.marketplaceRef ?? null,
+		version: provenance.version ?? null
+	});
+	return dir;
+}
+
+function normaliseEngines(engines: string[]): ArtifactEngine[] {
+	return engines.filter((e): e is ArtifactEngine => (ARTIFACT_ENGINES as readonly string[]).includes(e));
+}
+
 export const skillService = {
-	async list(): Promise<SkillDTO[]> {
-		const rows = skillQueries.getAll();
-		const presence = await Promise.all(rows.map(r => skillDirExists(r.slug)));
-		return rows.map((row, i) => toDTO(row, presence[i]));
+	list(): SkillDTO[] {
+		return skillCatalog.all().map(toDTO);
 	},
 
 	/**
@@ -192,21 +250,21 @@ export const skillService = {
 	 *
 	 * `profileFilter` mirrors the stream-time semantics: when an active profile
 	 * references ≥1 skill, the picker shows exactly that set (even if a referenced
-	 * skill is globally disabled) instead of the enabled set. `projectRoot` adds
-	 * the repository's own skills, which have no triggers and are always
-	 * invocable (see `expandSlashInvocation`).
+	 * skill is switched off) instead of the enabled set. `projectRoot` adds the
+	 * repository's own skills, which have no triggers and are always invocable
+	 * (see `expandSlashInvocation`).
 	 */
 	async available(profileFilter?: Set<string> | null, projectRoot?: string | null): Promise<AvailableSkill[]> {
-		const rows = profileFilter
-			? skillQueries.getAll().filter(r => profileFilter.has(r.slug))
-			: skillQueries.getEnabled();
-		const global = rows
-			.filter(r => parseTriggers(r.triggers).includes('slash'))
-			.map((r): AvailableSkill => ({
-				slug: r.slug,
-				name: r.name,
-				description: r.description,
-				argumentHint: r.argument_hint,
+		const entries = profileFilter
+			? skillCatalog.all().filter(entry => profileFilter.has(entry.slug))
+			: skillCatalog.all().filter(entry => entry.enabled);
+		const global = entries
+			.filter(entry => entry.triggers.includes('slash'))
+			.map((entry): AvailableSkill => ({
+				slug: entry.slug,
+				name: entry.name,
+				description: entry.description,
+				argumentHint: entry.argumentHint,
 				scope: 'global'
 			}));
 		if (!projectRoot) return global;
@@ -217,59 +275,95 @@ export const skillService = {
 		return [...global, ...project];
 	},
 
-	async get(id: number): Promise<{ skill: SkillDTO; body: string } | null> {
-		const row = skillQueries.getById(id);
-		if (!row) return null;
-		const raw = await readSkillMd(row.slug);
-		const body = raw ? parseSkillMd(raw).body : '';
-		return { skill: toDTO(row, raw !== null), body };
+	async get(slug: string): Promise<{ skill: SkillDTO; body: string } | null> {
+		const entry = skillCatalog.get(slug);
+		if (!entry) return null;
+		const raw = await readSkillFile(entry.skillMd);
+		let body = '';
+		if (raw) {
+			try {
+				body = parseSkillMd(raw).body;
+			} catch {
+				body = raw;
+			}
+		}
+		return { skill: toDTO(entry), body };
 	},
 
-	/** Create a skill from in-app editor fields. */
+	/** Create a skill from in-app editor fields, in `~/.agents/skills`. */
 	async create(input: SkillInputFields): Promise<SkillDTO> {
 		if (!input.name.trim()) throw new Error('A skill name is required');
 		// The body IS the skill — an empty one loads nothing and runs nothing.
 		if (!input.body.trim()) throw new Error('Instructions are required');
 		const slug = resolveNewSlug(input);
-		const skill: ParsedSkill = { frontmatter: frontmatterFor(slug, input), body: input.body };
+		const triggers = stringifyTriggers(input.triggers);
+		const skill: ParsedSkill = {
+			frontmatter: applySkillFields({ name: slug, description: '', extra: {} }, {
+				slug,
+				displayName: input.name,
+				description: input.description,
+				license: input.license,
+				triggers,
+				argumentHint: input.argumentHint,
+				uses: input.uses
+			}),
+			body: input.body
+		};
 		assertValid(skill, slug);
-		await writeSkillMd(slug, serializeSkillMd(skill));
-		const row = skillQueries.insert({
-			slug,
-			name: input.name.trim(),
-			description: input.description.trim(),
-			source: 'custom',
-			license: input.license?.trim() || null,
-			triggers: stringifyTriggers(input.triggers),
-			argumentHint: input.argumentHint?.trim() || null,
-			uses: stringifyUses(input.uses)
-		});
-		debug.log('skills', `📦 Created skill: ${slug} (${stringifyTriggers(input.triggers)})`);
-		return toDTO(row, true);
+		await createSkill(slug, skill, { source: 'custom' });
+		debug.log('skills', `📦 Created skill: ${slug} (${triggers})`);
+		return freshDTO(slug);
 	},
 
-	/** Update an existing skill's editable fields and rewrite its SKILL.md. */
-	async update(id: number, input: SkillInputFields): Promise<SkillDTO> {
-		const row = skillQueries.getById(id);
-		if (!row) throw new Error('Skill not found');
+	/**
+	 * Edit a skill where it lives. Keys the editor doesn't show are kept, since
+	 * the file may belong to another tool that reads them.
+	 */
+	async update(slug: string, input: SkillInputFields): Promise<SkillDTO> {
+		const entry = requireSkill(slug);
 		if (!input.body.trim()) throw new Error('Instructions are required');
-		// The slug is frozen after creation: it is the folder on disk, the `/<slug>`
-		// typed in chat, and what `uses:` lists and Profiles reference. Only the
-		// display name, description, license, triggers, hint, `uses` and body are
-		// editable here — `input.slug` is deliberately ignored.
-		const skill: ParsedSkill = { frontmatter: frontmatterFor(row.slug, input), body: input.body };
-		assertValid(skill, row.slug);
-		await writeSkillMd(row.slug, serializeSkillMd(skill));
-		skillQueries.updateMeta(id, {
-			name: input.name.trim(),
-			description: input.description.trim(),
-			license: input.license?.trim() || null,
-			triggers: stringifyTriggers(input.triggers),
-			argumentHint: input.argumentHint?.trim() || null,
-			uses: stringifyUses(input.uses)
+		const raw = await readSkillFile(entry.skillMd);
+		let current: ParsedSkill = { frontmatter: { name: slug, description: '', extra: {} }, body: '' };
+		if (raw) {
+			try {
+				current = parseSkillMd(raw);
+			} catch {
+				// No frontmatter yet: the editor fields become it.
+			}
+		}
+		// The slug is frozen: it is the folder, the `/<slug>` typed in chat, and
+		// what `uses:` lists and Profiles reference. `input.slug` is ignored.
+		const skill: ParsedSkill = {
+			frontmatter: applySkillFields(current.frontmatter, {
+				slug,
+				displayName: input.name,
+				description: input.description,
+				license: input.license,
+				triggers: stringifyTriggers(input.triggers),
+				argumentHint: input.argumentHint,
+				uses: input.uses
+			}),
+			body: input.body
+		};
+		assertValid(skill, slug);
+		await writeSkill(entry.dir, skill);
+		debug.log('skills', `🔧 Updated skill: ${slug} (${entry.dir})`);
+		return freshDTO(slug);
+	},
+
+	/** On/off, engines, and which copy to use. */
+	configure(slug: string, settings: SkillSettingsInput): SkillDTO {
+		const entry = requireSkill(slug);
+		if (settings.location && !entry.copies.some(copy => copy.location === settings.location)) {
+			throw new Error('There is no copy of this skill there');
+		}
+		skillSettingsQueries.upsert(slug, {
+			enabled: settings.enabled,
+			engines: settings.engines ? normaliseEngines(settings.engines) : undefined,
+			location: settings.location
 		});
-		debug.log('skills', `🔧 Updated skill: ${row.slug}`);
-		return toDTO(skillQueries.getById(id)!, true);
+		debug.log('skills', `⚙️ Configured skill: ${slug}`);
+		return freshDTO(slug);
 	},
 
 	/**
@@ -283,7 +377,7 @@ export const skillService = {
 		const parsed = parseSkillMd(raw);
 		const warnings: string[] = [];
 		const triggers = parsed.frontmatter.triggers
-			? triggersFromFrontmatter(parsed.frontmatter.triggers)
+			? frontmatterTriggers(parsed.frontmatter.triggers)
 			: parsed.frontmatter.argumentHint
 				? (['slash'] as SkillTrigger[])
 				: (['auto'] as SkillTrigger[]);
@@ -312,28 +406,20 @@ export const skillService = {
 		const parsed = parseSkillMd(raw);
 		const displayName = (nameHint?.trim() || preview.name || preview.description || 'Imported skill').trim();
 		const slug = nextSlug(preview.name || displayName);
-		// Re-key the frontmatter `name` to the de-duped slug so it matches the folder.
-		parsed.frontmatter.name = slug;
-		parsed.frontmatter.triggers = stringifyTriggers(preview.triggers);
-		if (!parsed.frontmatter.description.trim()) {
+		parsed.frontmatter = applySkillFields(parsed.frontmatter, {
+			slug,
+			displayName,
 			// The spec requires a description and the "/" picker shows it; fall back
 			// to the display name rather than rejecting a valid command paste.
-			parsed.frontmatter.description = displayName;
-		}
-		assertValid(parsed, slug);
-		await writeSkillMd(slug, serializeSkillMd(parsed));
-		const row = skillQueries.insert({
-			slug,
-			name: displayName,
-			description: parsed.frontmatter.description,
-			source: 'imported',
-			license: parsed.frontmatter.license ?? null,
+			description: parsed.frontmatter.description.trim() || displayName,
 			triggers: stringifyTriggers(preview.triggers),
 			argumentHint: preview.argumentHint,
-			uses: stringifyUses(preview.uses)
+			uses: preview.uses
 		});
+		assertValid(parsed, slug);
+		await createSkill(slug, parsed, { source: 'imported' });
 		debug.log('skills', `📥 Imported skill: ${slug}`);
-		return toDTO(row, true);
+		return freshDTO(slug);
 	},
 
 	/**
@@ -352,55 +438,54 @@ export const skillService = {
 	},
 
 	/**
-	 * Install a skill from a marketplace provider: download its SKILL.md (+ any
-	 * bundled resources), validate against the spec, and persist it under a
-	 * de-duped slug with `source: 'marketplace'`. Optional `override` fields (from
-	 * the install modal) replace the fetched name/description/license/body.
+	 * Install a skill from the marketplace: download its SKILL.md (+ any bundled
+	 * resources), validate against the spec, and write it to `~/.agents/skills`
+	 * under a de-duped slug. Optional `override` fields (from the install modal)
+	 * replace the fetched name/description/license/body.
 	 */
 	async install(ref: string, override?: { name?: string; description?: string; license?: string | null; body?: string }): Promise<SkillDTO> {
 		const fetched = await fetchMarketplaceSkill(ref);
 		const parsed = parseSkillMd(fetched.skillMd);
-		if (override?.description !== undefined) parsed.frontmatter.description = override.description.trim();
-		if (override?.license !== undefined) parsed.frontmatter.license = override.license?.trim() || undefined;
 		if (override?.body !== undefined) parsed.body = override.body;
 		const displayName = override?.name?.trim() || parsed.frontmatter.name || ref.split(/[:/]/).pop() || 'Skill';
 		const slug = nextSlug(parsed.frontmatter.name || displayName);
-		parsed.frontmatter.name = slug;
-		const triggers = triggersFromFrontmatter(parsed.frontmatter.triggers);
-		parsed.frontmatter.triggers = stringifyTriggers(triggers);
-		assertValid(parsed, slug);
-		await writeSkillMd(slug, serializeSkillMd(parsed));
-		for (const resource of fetched.resources) {
-			await writeSkillResource(slug, resource.path, resource.content);
-		}
-		const row = skillQueries.insert({
+		parsed.frontmatter = applySkillFields(parsed.frontmatter, {
 			slug,
-			name: displayName,
-			description: parsed.frontmatter.description,
+			displayName,
+			description: override?.description !== undefined ? override.description : parsed.frontmatter.description,
+			license: override?.license !== undefined ? override.license : undefined,
+			triggers: stringifyTriggers(frontmatterTriggers(parsed.frontmatter.triggers)),
+			argumentHint: parsed.frontmatter.argumentHint,
+			uses: usesFromFrontmatter(parsed.frontmatter.uses)
+		});
+		assertValid(parsed, slug);
+		const dir = await createSkill(slug, parsed, {
 			source: 'marketplace',
 			marketplaceRef: ref,
-			version: parsed.frontmatter.metadata?.version ?? null,
-			license: parsed.frontmatter.license ?? null,
-			triggers: stringifyTriggers(triggers),
-			argumentHint: parsed.frontmatter.argumentHint ?? null,
-			uses: stringifyUses(usesFromFrontmatter(parsed.frontmatter.uses))
+			version: parsed.frontmatter.metadata?.version ?? null
 		});
+		for (const resource of fetched.resources) {
+			await writeSkillResource(dir, resource.path, resource.content);
+		}
 		debug.log('skills', `📥 Installed marketplace skill: ${slug} (${ref})`);
-		return toDTO(row, true);
+		return freshDTO(slug);
 	},
 
-	toggle(id: number, enabled: boolean): SkillDTO {
-		const row = skillQueries.getById(id);
-		if (!row) throw new Error('Skill not found');
-		skillQueries.setEnabled(id, enabled);
-		return toDTO(skillQueries.getById(id)!, true);
-	},
-
-	async remove(id: number): Promise<void> {
-		const row = skillQueries.getById(id);
-		if (!row) throw new Error('Skill not found');
-		await deleteSkillDir(row.slug);
-		skillQueries.remove(id);
-		debug.log('skills', `🗑️ Deleted skill: ${row.slug}`);
+	/**
+	 * Delete one copy of a skill — the one in use unless `location` names
+	 * another. When it was the last copy the skill's settings go too; otherwise
+	 * the next copy takes over.
+	 */
+	async remove(slug: string, location?: SkillLocationId): Promise<void> {
+		const entry = requireSkill(slug);
+		const copy = location ? entry.copies.find(c => c.location === location) : entry.copies[0];
+		if (!copy) throw new Error('There is no copy of this skill there');
+		await deleteSkillFolder(copy.dir);
+		skillCatalog.invalidate();
+		const remaining = entry.copies.filter(c => c !== copy);
+		if (remaining.length === 0) skillSettingsQueries.remove(slug);
+		else if (entry.pinnedLocation === copy.location) skillSettingsQueries.upsert(slug, { location: null });
+		skillCatalog.invalidate();
+		debug.log('skills', `🗑️ Deleted skill: ${slug} (${copy.dir})`);
 	}
 };

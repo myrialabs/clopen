@@ -133,9 +133,9 @@ export interface ArtifactResolution {
 	 * engine config dir the user never writes to). Such dirs can be pruned of
 	 * ANY entry not currently enabled — which is required to remove artifacts
 	 * whose DB row was deleted (their slug is gone from `managedSlugs`, so a
-	 * managed-slug-only prune would orphan the file forever). Shared dirs (e.g.
-	 * the user's real `~/.qwen/skills`) are NOT exclusive: only known managed
-	 * slugs are pruned there, never the user's own files.
+	 * managed-slug-only prune would orphan the file forever). Shared dirs (a
+	 * project's own folders) are NOT exclusive: only known managed slugs are
+	 * pruned there, never the user's own files.
 	 */
 	exclusive?: boolean;
 	/**

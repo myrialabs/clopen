@@ -24,12 +24,11 @@
 
 import { readFile } from 'node:fs/promises';
 import { dirname } from 'path';
-import { skillQueries, parseTriggers, parseUses } from '$backend/database/queries';
-import { artifactFilter } from '$backend/profiles';
 import { scanProjectItems } from '$backend/artifacts/project';
 import { debug } from '$shared/utils/logger';
 import { parseSkillMd } from './spec';
-import { getSkillMdPath, getSkillDir, readSkillMd } from './store';
+import { readSkillFile } from './store';
+import { skillCatalog, usableSkills } from './catalog';
 
 /** A `/slug args…` message, split into its parts. */
 export interface SlashInvocation {
@@ -104,9 +103,7 @@ export function substituteArgs(body: string, args: string): { text: string; cons
  * even if globally disabled).
  */
 export function invocableSlugs(profileId?: number | null): Set<string> {
-	const filter = artifactFilter(profileId ?? undefined, 'skill');
-	const rows = filter ? skillQueries.getAll().filter(r => filter.has(r.slug)) : skillQueries.getEnabled();
-	return new Set(rows.map(r => r.slug));
+	return new Set(usableSkills(profileId).map(entry => entry.slug));
 }
 
 /**
@@ -117,12 +114,12 @@ export function invocableSlugs(profileId?: number | null): Set<string> {
 function resolveUses(rootSlug: string, allowed: Set<string>): string[] {
 	const seen = new Set<string>([rootSlug]);
 	const ordered: string[] = [];
-	const queue = [...parseUses(skillQueries.getBySlug(rootSlug)?.uses)];
+	const queue = [...(skillCatalog.get(rootSlug)?.uses ?? [])];
 	while (queue.length > 0) {
 		const slug = queue.shift()!;
 		if (seen.has(slug)) continue;
 		seen.add(slug);
-		const row = skillQueries.getBySlug(slug);
+		const row = skillCatalog.get(slug);
 		if (!row) {
 			debug.warn('skills', `⚠️ Skill "${rootSlug}" uses "${slug}", which does not exist — skipping`);
 			continue;
@@ -132,7 +129,7 @@ function resolveUses(rootSlug: string, allowed: Set<string>): string[] {
 			continue;
 		}
 		ordered.push(slug);
-		queue.push(...parseUses(row.uses));
+		queue.push(...row.uses);
 	}
 	return ordered;
 }
@@ -143,7 +140,7 @@ function resolveUses(rootSlug: string, allowed: Set<string>): string[] {
  * `references/` beside each SKILL.md stay reachable, and a chain of skills
  * doesn't blow up the prompt.
  */
-function buildUsesBlock(used: { slug: string; name: string; description: string }[]): string {
+function buildUsesBlock(used: { name: string; description: string; skillMd: string }[]): string {
 	if (used.length === 0) return '';
 	const lines = [
 		'# Required skills',
@@ -155,7 +152,7 @@ function buildUsesBlock(used: { slug: string; name: string; description: string 
 	];
 	for (const skill of used) {
 		lines.push(`- **${skill.name}** — ${skill.description}`);
-		lines.push(`  Instructions: ${getSkillMdPath(skill.slug)}`);
+		lines.push(`  Instructions: ${skill.skillMd}`);
 	}
 	return lines.join('\n');
 }
@@ -169,13 +166,13 @@ export function requiredSkillsFor(mentioned: string[], profileId?: number | null
 	if (mentioned.length === 0) return '';
 	const allowed = invocableSlugs(profileId);
 	const seen = new Set(mentioned);
-	const used: { slug: string; name: string; description: string }[] = [];
+	const used: { name: string; description: string; skillMd: string }[] = [];
 	for (const slug of mentioned) {
 		for (const dependency of resolveUses(slug, allowed)) {
 			if (seen.has(dependency)) continue;
 			seen.add(dependency);
-			const row = skillQueries.getBySlug(dependency);
-			if (row) used.push({ slug: row.slug, name: row.name, description: row.description });
+			const entry = skillCatalog.get(dependency);
+			if (entry) used.push(entry);
 		}
 	}
 	return buildUsesBlock(used);
@@ -229,15 +226,15 @@ export async function expandSlashInvocation(
 	const invocation = parseSlashInvocation(text);
 	if (!invocation) return null;
 
-	const row = skillQueries.getBySlug(invocation.slug);
+	const row = skillCatalog.get(invocation.slug);
 	const allowed = invocableSlugs(context.profileId);
-	if (!row || !parseTriggers(row.triggers).includes('slash') || !allowed.has(row.slug)) {
+	if (!row || !row.triggers.includes('slash') || !allowed.has(row.slug)) {
 		return context.projectRoot ? expandProjectInvocation(invocation, context.projectRoot) : null;
 	}
 
 	let body: string;
 	try {
-		const raw = await readSkillMd(row.slug);
+		const raw = await readSkillFile(row.skillMd);
 		if (raw == null) {
 			debug.warn('skills', `⚠️ /${row.slug} invoked but SKILL.md is missing on disk — sending the message as typed`);
 			return null;
@@ -250,14 +247,13 @@ export async function expandSlashInvocation(
 
 	const usedSlugs = resolveUses(row.slug, allowed);
 	const used = usedSlugs
-		.map(slug => skillQueries.getBySlug(slug))
-		.filter((r): r is NonNullable<typeof r> => r !== null)
-		.map(r => ({ slug: r.slug, name: r.name, description: r.description }));
+		.map(slug => skillCatalog.get(slug))
+		.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
 	const sections = [buildUsesBlock(used), ...composeInvocation(body, invocation.args)];
 	// The skill's own folder is where its bundled resources live; say so once so
 	// `scripts/`-style references in the body resolve without guessing.
-	sections.push(`(Invoked as /${row.slug}. Skill files: ${getSkillDir(row.slug)})`);
+	sections.push(`(Invoked as /${row.slug}. Skill files: ${row.dir})`);
 
 	debug.log(
 		'skills',

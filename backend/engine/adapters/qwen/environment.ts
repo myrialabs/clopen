@@ -18,6 +18,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import type { EngineAccount } from '$backend/database/queries/engine-queries';
 import { getCleanSpawnEnv } from '$backend/utils/index.js';
@@ -43,18 +44,54 @@ const QWEN_SYSTEM_SETTINGS = {
 	},
 };
 
-/** Write the forced settings file (only when it changed) and return its path. */
-function ensureQwenSystemSettings(): string {
-	const file = path.join(getQwenRuntimeDir(), 'clopen-system-settings.json');
-	const content = `${JSON.stringify(QWEN_SYSTEM_SETTINGS, null, 2)}\n`;
+/** The skills one Qwen run may load — see `qwenSkillSettings` in backend/skills. */
+export interface QwenSkillSettings {
+	directories: string[];
+	disabled: string[];
+}
+
+/**
+ * Write the forced settings file (only when it changed) and return its path.
+ *
+ * With `skills`, the file also carries which skill folders to add and which
+ * skills to hide. That set depends on the session's Profile, and sessions run
+ * concurrently, so each distinct set gets its own file (named by its hash)
+ * instead of one file two runs would overwrite under each other.
+ */
+export function ensureQwenSystemSettings(skills?: QwenSkillSettings): string {
+	const settings = skills ? { ...QWEN_SYSTEM_SETTINGS, skills } : QWEN_SYSTEM_SETTINGS;
+	const content = `${JSON.stringify(settings, null, 2)}\n`;
+	const name = skills
+		? `clopen-system-settings-${createHash('sha1').update(content).digest('hex').slice(0, 12)}.json`
+		: 'clopen-system-settings.json';
+	const file = path.join(getQwenRuntimeDir(), name);
 	try {
-		if (fs.readFileSync(file, 'utf-8') === content) return file;
+		if (fs.readFileSync(file, 'utf-8') === content) {
+			// Still in use: keep it out of the prune below.
+			if (skills) fs.utimesSync(file, new Date(), new Date());
+			return file;
+		}
 	} catch {
 		/* missing — written below */
 	}
 	fs.mkdirSync(path.dirname(file), { recursive: true });
 	fs.writeFileSync(file, content);
+	if (skills) pruneSkillSettingsFiles(path.dirname(file));
 	return file;
+}
+
+/** A per-set file left by a run a day ago is not in use; drop it so they don't pile up. */
+function pruneSkillSettingsFiles(dir: string): void {
+	const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+	try {
+		for (const name of fs.readdirSync(dir)) {
+			if (!/^clopen-system-settings-[0-9a-f]+\.json$/.test(name)) continue;
+			const file = path.join(dir, name);
+			if (fs.statSync(file).mtimeMs < cutoff) fs.rmSync(file, { force: true });
+		}
+	} catch {
+		/* best effort */
+	}
 }
 
 export interface QwenEnvResolution {

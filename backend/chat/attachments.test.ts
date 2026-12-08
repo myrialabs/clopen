@@ -11,7 +11,7 @@ import type { StreamRequest } from '$shared/types/unified';
 import { registerModels } from '$shared/constants/engines';
 import { base64Size, CONTEXT_NOTE, inlineAsFiles, labelAttachments, mentionedSkillSlugs, normalizeAttachments, refusedInline, rememberRefused, savedCopy } from './attachments';
 import { artifactReferenceDocument, buildContextDocument, fileReferenceDocument } from '$shared/utils/context-document';
-import { getSkillDir, getSkillMdPath } from '$backend/skills/store';
+import { newSkillDir } from '$backend/skills/store';
 import { blobPath, putBlob } from './attachment-store';
 import type { EngineType, FileBlock, UserContentBlock } from '$shared/types/unified';
 
@@ -274,29 +274,30 @@ describe('attachments', () => {
 		}
 	});
 
-	it('points the engine at a mentioned skill in Clopen’s store and tells it to follow it', async () => {
+	it('points the engine at a mentioned skill on this machine and tells it to follow it', async () => {
 		// Unique, so it can only be this test's — and removed by it alone.
 		const slug = `mention-test-${crypto.randomUUID().slice(0, 8)}`;
-		mkdirSync(getSkillDir(slug), { recursive: true });
-		writeFileSync(getSkillMdPath(slug), '---\nname: review\n---\nReview it.\n');
+		const skillMd = join(newSkillDir(slug), 'SKILL.md');
+		mkdirSync(newSkillDir(slug), { recursive: true });
+		writeFileSync(skillMd, '---\nname: review\n---\nReview it.\n');
 		try {
-			const reference = artifactReferenceDocument({ kind: 'skill', label: 'Review', path: getSkillMdPath(slug) });
+			const reference = artifactReferenceDocument({ kind: 'skill', label: 'Review', path: skillMd });
 			const result = await normalizeAttachments(
 				request('vision', [{ type: 'document', mediaType: 'text/markdown', data: b64(reference.text), title: reference.fileName }]),
 				root
 			);
 			const [file] = result.prompt.content as FileBlock[];
-			expect(file.path).toBe(getSkillMdPath(slug));
+			expect(file.path).toBe(skillMd);
 			expect(file.source?.kind).toBe('skill');
 			expect(existsSync(join(root, '.clopen', 'attachments'))).toBe(false);
 			expect(mentionedSkillSlugs([file])).toEqual([slug]);
 
 			const [label] = labelAttachments([file], root) as Array<{ text: string }>;
 			expect(label.text).toBe(
-				`[Attachment @1: skill to follow "Review" — the user picked this skill for this request. Before doing anything else, read its instructions at ${getSkillMdPath(slug)} and follow them.]`
+				`[Attachment @1: skill to follow "Review" — the user picked this skill for this request. Before doing anything else, read its instructions at ${skillMd} and follow them.]`
 			);
 		} finally {
-			rmSync(getSkillDir(slug), { recursive: true, force: true });
+			rmSync(newSkillDir(slug), { recursive: true, force: true });
 		}
 	});
 
