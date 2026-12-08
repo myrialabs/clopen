@@ -13,8 +13,8 @@
 	import { isDarkMode } from '$frontend/utils/theme';
 	import { formatRelativeTime } from '$frontend/utils/format';
 	import { openAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
-	import { formatResetIn, formatUsd, openUsageSettings, refreshQuota, usageState } from '$frontend/stores/features/usage.svelte';
-	import type { AccountQuota, QuotaWindow } from '$shared/types/usage';
+	import { budgetWindow, formatResetIn, formatUsd, openUsageSettings, refreshQuota, usageState } from '$frontend/stores/features/usage.svelte';
+	import type { AccountQuota } from '$shared/types/usage';
 
 	interface Props {
 		quota: AccountQuota;
@@ -43,17 +43,7 @@
 		sharedWith.map(s => `${ENGINES.find(e => e.type === s.engine)?.name ?? s.engine} (${s.accountName})`).join(', ')
 	);
 
-	const budgetWindows = $derived<QuotaWindow[]>(quota.budgets.map(b => ({
-		id: `budget-${b.id}`,
-		label: `Budget: ${b.label}`,
-		windowSeconds: null,
-		usedPercent: Math.min(100, b.usedPercent),
-		used: b.spentUsd,
-		limit: b.limitUsd,
-		unit: 'usd',
-		resetsAt: b.resetsAt,
-		...(b.usedPercent >= 100 ? { exhausted: true } : {}),
-	})));
+	const budgetWindows = $derived(quota.budgets.map(budgetWindow));
 
 	const fixAction = $derived({
 		label: quota.auth === 'api_key' ? 'Update key' : 'Sign in again',

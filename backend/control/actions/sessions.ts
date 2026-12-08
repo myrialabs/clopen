@@ -8,6 +8,9 @@ import { profileQueries, projectQueries, sessionQueries } from '$backend/databas
 import type { UnifiedMessage } from '$shared/types/unified';
 import { isWaitingForInteractiveInput } from '$shared/utils/interactive-input';
 import { streamManager } from '$backend/chat/stream-manager';
+import { usageService } from '$backend/usage/service';
+import type { AccountQuota } from '$shared/types/usage';
+import { accountWindows, formatResetIn, pickAccountQuota, tightestWindow, windowUsedPercent } from '$shared/utils/quota';
 import { excerptMarkdown, lastTurnAnswer } from '$backend/chat/turn-answer';
 import { defineAction } from '../define';
 import { paged } from '../paging';
@@ -21,6 +24,29 @@ const OPEN_EXCERPT = 900;
 
 export function sessionTitle(session: { title?: string | null; head_title?: string | null }): string {
 	return session.title || session.head_title || 'Untitled session';
+}
+
+/**
+ * The account's usage limits in one line, read the way the chat-header chip
+ * reads them: its tightest window (budgets included), or what stops it from
+ * being read. Null when the provider reports nothing to show.
+ */
+export function quotaLine(quota: AccountQuota, now = Date.now()): string | null {
+	const snapshot = quota.snapshot;
+	if (!snapshot) return null;
+	const account = escapeMd(quota.accountName);
+	if (snapshot.status === 'needs_reauth') {
+		return `⚠️ ${account}: ${quota.auth === 'api_key' ? 'update the key' : 'sign in again'} to read usage limits.`;
+	}
+	if (snapshot.warning) return `⚠️ ${account}: ${escapeMd(snapshot.warning)}`;
+	const tightest = tightestWindow(accountWindows(quota));
+	const used = tightest ? windowUsedPercent(tightest) : null;
+	if (!tightest || used === null) return null;
+	const resetIn = formatResetIn(tightest.resetsAt, now);
+	const resets = resetIn ? `, resets ${resetIn}` : '';
+	const label = escapeMd(tightest.label);
+	if (tightest.exhausted || used >= 100) return `⛔ ${label}: limit reached${resets}.`;
+	return `${used >= 75 ? '⚠️' : '🔋'} ${label}: ${Math.max(0, Math.round(100 - used))}% left${resets}.`;
 }
 
 interface QueueItem {
@@ -57,11 +83,9 @@ export const sessionStatus = defineAction({
 		if (session) {
 			const { queue } = await ctx.call<{ queue: QueueItem[] }>('chat:composer-state', { chatSessionId: session.id }, { projectId: project.id });
 			if (queue.length) lines.push(`🕒 ${queue.length} message${queue.length === 1 ? '' : 's'} queued. See /queue.`);
-			const limit = model && session.account_id ? streamManager.getRateLimitForAccount(model.engine, session.account_id) : null;
-			if (limit) {
-				const resets = limit.resetsAt ? `, resets ${new Date(limit.resetsAt * 1000).toLocaleString()}` : '';
-				lines.push(limit.status === 'rejected' ? `⛔ Rate limited${resets}.` : `⚠️ ${Math.round(limit.utilization * 100)}% of the rate limit used${resets}.`);
-			}
+			const quota = model ? pickAccountQuota(await usageService.getAccountQuotas({ engine: model.engine }), model.engine, session.account_id ?? null, model.provider) : null;
+			const limits = quota ? quotaLine(quota) : null;
+			if (limits) lines.push(limits);
 		}
 		const link = session ? sessionLink(project.id, session.id) : null;
 		return { text: lines.join('\n'), ...(link ? { link: { label: 'Open in Clopen', url: link } } : {}) };

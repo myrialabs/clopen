@@ -21,6 +21,8 @@ import {
 	parseCommandArgument
 } from './index';
 import { defineAction } from './define';
+import { quotaLine } from './actions/sessions';
+import type { AccountQuota, QuotaSnapshot } from '$shared/types/usage';
 import { botCommands } from '$backend/chat-apps';
 import { CHAT_COMMANDS } from '$backend/chat-apps/messages';
 
@@ -165,5 +167,34 @@ describe('in-process route calls', () => {
 		expect(ws.getConnections().length).toBe(before);
 		ws.closeVirtualConnection(conn);
 		expect(ws.isVirtual(conn)).toBe(false);
+	});
+});
+
+describe('status: usage limits line', () => {
+	const now = Date.parse('2026-12-08T00:00:00.000Z');
+	const snapshot = (over: Partial<QuotaSnapshot> = {}): QuotaSnapshot => ({
+		identityKey: 'k', source: 'claude', sourceLabel: 'Claude', plan: null, accountLabel: null, windows: [],
+		balances: [], stats: [], warning: null, status: 'ok', message: null, fetchedAt: '', ...over
+	});
+	const quota = (over: Partial<AccountQuota> = {}): AccountQuota => ({
+		engine: 'claude-code', accountId: 1, accountName: 'Work', isActive: true, provider: 'anthropic', providerLabel: 'Anthropic',
+		billingKind: 'subscription', auth: 'oauth', identityKey: 'k', snapshot: snapshot(), budgets: [], ...over
+	});
+	const window = (usedPercent: number, extra: Record<string, unknown> = {}) => ({
+		id: 'five_hour', label: 'Session (5h)', windowSeconds: 18000, usedPercent, used: null, limit: null,
+		unit: 'percent' as const, resetsAt: '2026-12-08T02:05:00.000Z', ...extra
+	});
+
+	it('shows the tightest window with what is left and when it resets', () => {
+		expect(quotaLine(quota({ snapshot: snapshot({ windows: [window(40)] }) }), now)).toBe('🔋 Session (5h): 60% left, resets in 2h 5m.');
+		expect(quotaLine(quota({ snapshot: snapshot({ windows: [window(80)] }) }), now)).toBe('⚠️ Session (5h): 20% left, resets in 2h 5m.');
+		expect(quotaLine(quota({ snapshot: snapshot({ windows: [window(100, { exhausted: true })] }) }), now)).toBe('⛔ Session (5h): limit reached, resets in 2h 5m.');
+	});
+
+	it('says what stops the limits from being read, and stays quiet when there is nothing', () => {
+		expect(quotaLine(quota({ snapshot: snapshot({ status: 'needs_reauth' }) }), now)).toBe('⚠️ Work: sign in again to read usage limits.');
+		expect(quotaLine(quota({ auth: 'api_key', snapshot: snapshot({ status: 'needs_reauth' }) }), now)).toBe('⚠️ Work: update the key to read usage limits.');
+		expect(quotaLine(quota({ snapshot: null }), now)).toBeNull();
+		expect(quotaLine(quota({ snapshot: snapshot({ status: 'unsupported' }) }), now)).toBeNull();
 	});
 });

@@ -307,20 +307,6 @@ export function bridgeStreamToRoom(
 					});
 					break;
 
-				case 'rate_limit':
-					ws.emit.chatSession(chatSessionId, 'chat:rate_limit', {
-						chatSessionId: event.data.chatSessionId,
-						engine: event.data.engine,
-						accountId: event.data.accountId,
-						status: event.data.status,
-						utilization: event.data.utilization,
-						resetsAt: event.data.resetsAt,
-						rateLimitType: event.data.rateLimitType ?? null,
-						timestamp: event.data.timestamp,
-						seq: event.seq
-					});
-					break;
-
 				case 'complete':
 					ws.emit.chatSession(chatSessionId, 'chat:complete', {
 						chatSessionId,
@@ -447,53 +433,6 @@ export const streamHandler = createRouter()
 		broadcastPresence().catch((err) => {
 			debug.warn('chat', 'Presence broadcast error after chat join-session:', err);
 		});
-
-		// Rehydrate rate-limit banners: replay only snapshots matching the
-		// session's engine+account so banners are scoped to the active context.
-		// In-memory state takes priority (most current); DB is the fallback for
-		// sessions joined after a server restart.
-		try {
-			const userId = ws.getUserId(conn);
-			const inMemoryModel = chatSessionModelState.get(data.chatSessionId);
-			const inMemoryAccount = chatSessionAccountState.get(data.chatSessionId);
-			const sessionEngine: string | undefined =
-				inMemoryModel?.engine ?? sessionQueries.getById(data.chatSessionId)?.engine;
-			const sessionAccountId: number | null =
-				inMemoryAccount?.accountId ?? sessionQueries.getById(data.chatSessionId)?.account_id ?? null;
-
-			const snapshots = streamManager.getAllActiveRateLimits().filter(snap => {
-				if (sessionEngine && snap.engine !== sessionEngine) return false;
-				if (sessionAccountId != null && snap.accountId !== sessionAccountId) return false;
-				return true;
-			});
-
-			for (const snap of snapshots) {
-				ws.emit.user(userId, 'chat:rate_limit', {
-					chatSessionId: data.chatSessionId,
-					engine: snap.engine,
-					accountId: snap.accountId,
-					status: snap.status,
-					utilization: snap.utilization,
-					resetsAt: snap.resetsAt,
-					rateLimitType: snap.rateLimitType,
-					timestamp: snap.receivedAt
-				});
-			}
-		} catch (err) {
-			debug.warn('chat', 'Failed to rehydrate rate-limit on join-session:', err);
-		}
-	})
-
-	// Dismiss the active rate-limit snapshot for a given engine/account so the
-	// banner stops re-hydrating on subsequent join-session calls.
-	.on('chat:rate-limit-dismiss', {
-		data: t.Object({
-			engine: t.String(),
-			accountId: t.Number()
-		})
-	}, ({ data }) => {
-		if (!data.accountId) return;
-		streamManager.dismissRateLimit(data.engine as EngineType, data.accountId);
 	})
 
 	// Leave a chat session room
@@ -993,26 +932,6 @@ export const streamHandler = createRouter()
 			message: t.String(),
 			icon: t.Optional(t.String())
 		}),
-		timestamp: t.String(),
-		seq: t.Optional(t.Number())
-	}))
-
-	.emit('chat:rate_limit', t.Object({
-		chatSessionId: t.String(),
-		engine: t.String(),
-		accountId: t.Number(),
-		status: t.Union([t.Literal('allowed_warning'), t.Literal('rejected')]),
-		utilization: t.Number(),
-		resetsAt: t.Union([t.Number(), t.Null()]),
-		rateLimitType: t.Union([
-			t.Literal('five_hour'),
-			t.Literal('seven_day'),
-			t.Literal('seven_day_opus'),
-			t.Literal('seven_day_sonnet'),
-			t.Literal('overage'),
-			t.Literal('seven_day_overage_included'),
-			t.Null()
-		]),
 		timestamp: t.String(),
 		seq: t.Optional(t.Number())
 	}))

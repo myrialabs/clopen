@@ -10,6 +10,7 @@
 	import AccountQuotaCard from './AccountQuotaCard.svelte';
 	import { openAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import {
+		accountWindows,
 		batteryIcon,
 		formatResetIn,
 		formatUsd,
@@ -35,13 +36,7 @@
 	const health = $derived(quotaHealth(quota));
 	const refreshing = $derived(!!usageState.refreshing[`${quota.engine}:${quota.accountId}`]);
 
-	const windows = $derived([
-		...(snapshot?.windows ?? []),
-		...quota.budgets.map(b => ({
-			id: `budget-${b.id}`, label: `Budget: ${b.label}`, windowSeconds: null, usedPercent: Math.min(100, b.usedPercent),
-			used: b.spentUsd, limit: b.limitUsd, unit: 'usd' as const, resetsAt: b.resetsAt,
-		})),
-	]);
+	const windows = $derived(accountWindows(quota));
 	const tightest = $derived(tightestWindow(windows));
 	const used = $derived(tightest ? windowUsedPercent(tightest) : null);
 	const firstBalance = $derived(snapshot?.balances[0] ?? null);
