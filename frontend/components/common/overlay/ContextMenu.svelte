@@ -11,6 +11,11 @@
     full-width rows and sits where the thumb already is.
 
   `presentation="auto"` picks the sheet on a coarse pointer.
+
+  An item with `children` opens them in place of the list, with a row back
+  to the parent on top. A flyout beside the menu would not fit a sheet, and
+  would need the pointer to travel diagonally without leaving it; drilling in
+  works the same way under a finger, a mouse and the arrow keys.
 -->
 <script lang="ts" module>
 	import type { IconName } from '$shared/types/ui/icons';
@@ -25,6 +30,10 @@
 				/** Shown with a tick — the current choice in a set. */
 				checked?: boolean;
 				disabled?: boolean;
+				/** Secondary text on the right, in monospace — what the item will write. */
+				hint?: string;
+				/** Opens these instead of selecting the item. */
+				children?: ContextMenuEntry[];
 		  }
 		| { type: 'separator' }
 		| { type: 'label'; label: string };
@@ -33,6 +42,7 @@
 </script>
 
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
@@ -61,10 +71,23 @@
 	let menuElement = $state<HTMLDivElement>();
 	let highlightedId = $state<string | null>(null);
 	let placement = $state<{ left: number; top: number; maxHeight: number; origin: string } | null>(null);
+	/** The submenus drilled into, outermost first; empty at the top level. */
+	let trail = $state<ContextMenuItem[]>([]);
 
-	const selectable = $derived(
-		items.filter((entry): entry is ContextMenuItem => 'id' in entry && !entry.disabled)
-	);
+	const parent = $derived(trail.length > 0 ? trail[trail.length - 1] : null);
+	const visible = $derived(parent?.children ?? items);
+	const BACK_ID = '\u0000back';
+
+	// A new list (the menu reopened on another row) starts at its top level.
+	$effect(() => {
+		void items;
+		trail = [];
+	});
+
+	const selectable = $derived([
+		...(parent ? [{ id: BACK_ID, label: parent.label } satisfies ContextMenuItem] : []),
+		...visible.filter((entry): entry is ContextMenuItem => 'id' in entry && !entry.disabled)
+	]);
 
 	/**
 	 * Place the popover at the point, flipping each axis that would overflow.
@@ -96,8 +119,40 @@
 
 	function choose(item: ContextMenuItem) {
 		if (item.disabled) return;
+		if (item.id === BACK_ID) {
+			back();
+			return;
+		}
+		if (item.children) {
+			enter(item);
+			return;
+		}
 		onSelect(item.id);
 		onClose();
+	}
+
+	/** Re-fit the popover and put the keyboard on the first row of the new list. */
+	function afterDrill(focusId: string | null) {
+		void tick().then(() => {
+			if (!asSheet) place();
+			highlightedId = focusId;
+			const target = focusId
+				? menuElement?.querySelector<HTMLElement>(`[data-item-id="${CSS.escape(focusId)}"]`)
+				: null;
+			(target ?? menuElement)?.focus({ preventScroll: true });
+		});
+	}
+
+	function enter(item: ContextMenuItem) {
+		trail = [...trail, item];
+		const first = item.children?.find((entry): entry is ContextMenuItem => 'id' in entry && !entry.disabled);
+		afterDrill(first?.id ?? null);
+	}
+
+	function back() {
+		const left = trail[trail.length - 1];
+		trail = trail.slice(0, -1);
+		afterDrill(left?.id ?? null);
 	}
 
 	function move(step: 1 | -1 | 'first' | 'last') {
@@ -140,6 +195,21 @@
 				if (item) choose(item);
 				break;
 			}
+			case 'ArrowRight': {
+				const item = selectable.find((entry) => entry.id === highlightedId);
+				if (item?.children) {
+					event.preventDefault();
+					enter(item);
+				}
+				break;
+			}
+			case 'ArrowLeft':
+			case 'Backspace':
+				if (parent) {
+					event.preventDefault();
+					back();
+				}
+				break;
 			case 'Escape':
 			case 'Tab':
 				event.preventDefault();
@@ -201,7 +271,27 @@
 </script>
 
 {#snippet entries(rowClass: string)}
-	{#each items as entry, index (('id' in entry ? entry.id : `${entry.type}-${index}`))}
+	{#if parent}
+		<button
+			type="button"
+			data-item-id={BACK_ID}
+			role="menuitem"
+			tabindex="-1"
+			class="flex items-center gap-2.5 w-full text-left px-3 {rowClass} border-none cursor-pointer outline-none transition-colors duration-100 font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700/60 focus-visible:bg-slate-100 dark:focus-visible:bg-slate-700/60 {highlightedId === BACK_ID ? 'bg-slate-100 dark:bg-slate-700/60' : 'bg-transparent'}"
+			onclick={back}
+			onpointerenter={(event) => {
+				if (event.pointerType === 'mouse') highlightedId = BACK_ID;
+			}}
+			aria-label="Back to {trail.length > 1 ? trail[trail.length - 2].label : 'menu'}"
+		>
+			<span class="flex w-4 shrink-0 items-center justify-center">
+				<Icon name="lucide:chevron-left" class="w-4 h-4" />
+			</span>
+			<span class="flex-1 truncate">{parent.label}</span>
+		</button>
+		<div class="my-1 h-px bg-slate-200 dark:bg-slate-700" role="separator"></div>
+	{/if}
+	{#each visible as entry, index (('id' in entry ? entry.id : `${entry.type}-${index}`))}
 		{#if entry.type === 'separator'}
 			<div class="my-1 h-px bg-slate-200 dark:bg-slate-700" role="separator"></div>
 		{:else if entry.type === 'label'}
@@ -214,6 +304,7 @@
 				type="button"
 				data-item-id={item.id}
 				role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+				aria-haspopup={item.children ? 'menu' : undefined}
 				aria-checked={item.checked === undefined ? undefined : item.checked}
 				disabled={item.disabled}
 				tabindex="-1"
@@ -233,8 +324,14 @@
 					{/if}
 				</span>
 				<span class="flex-1 truncate">{item.label}</span>
+				{#if item.hint}
+					<span class="max-w-[45%] truncate font-mono text-2xs text-slate-400 dark:text-slate-500">{item.hint}</span>
+				{/if}
 				{#if item.checked}
 					<Icon name="lucide:check" class="w-4 h-4 shrink-0 text-violet-600 dark:text-violet-400" />
+				{/if}
+				{#if item.children}
+					<Icon name="lucide:chevron-right" class="w-4 h-4 shrink-0 text-slate-400" />
 				{/if}
 			</button>
 		{/if}

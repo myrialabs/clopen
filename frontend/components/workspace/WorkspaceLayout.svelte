@@ -20,6 +20,8 @@
 	import SettingsModal from '$frontend/components/settings/SettingsModal.svelte';
 	import HostConnectModal from '$frontend/components/settings/integrations/hosting/HostConnectModal.svelte';
 	import FilePeekModal from '$frontend/components/files/FilePeekModal.svelte';
+	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
+	import GitRowMenu from '$frontend/components/git/GitRowMenu.svelte';
 	import AiChangesModal from '$frontend/components/ai-changes/AiChangesModal.svelte';
 	import NotificationToast from '$frontend/components/common/feedback/NotificationToast.svelte';
 
@@ -213,6 +215,12 @@
 
 <!-- File peek modal (opened when a file link fires while the Files panel is hidden) -->
 <FilePeekModal />
+
+<!-- One file's history, opened from the Git panel and the editor's blame -->
+<FileHistoryModal />
+
+<!-- Git row actions: the Git panel's rows and the Files panel's ignore choices -->
+<GitRowMenu />
 
 <!-- AI Changes Modal -->
 <AiChangesModal />

@@ -5,7 +5,6 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import RowActions from '$frontend/components/git/RowActions.svelte';
-	import GitRowMenu from '$frontend/components/git/GitRowMenu.svelte';
 	import PathLabel from '$frontend/components/git/PathLabel.svelte';
 	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
@@ -2148,18 +2147,10 @@
 		}
 	}
 
-	/** Add an untracked file to the `.gitignore` of the repository that owns it. */
-	async function ignorePath(path: string) {
-		if (!projectId) return;
-		try {
-			const { added } = await ws.http('git:ignore-path', { projectId, filePath: path });
-			await loadStatus();
-			await migrateActiveTabAfterStatusChange(path);
-			if (!added) showInfo('Already Ignored', `"${path}" is already listed in .gitignore.`);
-		} catch (err) {
-			debug.error('git', 'Failed to ignore path:', err);
-			showError('Ignore Failed', err instanceof Error ? err.message : 'Unknown error');
-		}
+	/** A row was ignored or untracked from its menu (see services/git/path-actions). */
+	async function handlePathIgnored(path: string) {
+		await loadStatus();
+		await migrateActiveTabAfterStatusChange(path);
 	}
 
 	async function handleRemoveRemote(name: string) {
@@ -5819,6 +5810,7 @@
 						activeSection={activeTab?.section ?? null}
 						onUnstage={(path) => unstageFile(path)}
 						onUnstageAll={() => unstageAll(nested.path)}
+						onIgnored={(path) => void handlePathIgnored(path)}
 						onStash={() => openStashPrompt('staged', nested.path)}
 						onViewDiff={(file, sec) => viewDiff(file, sec)}
 						busy={getGitOps(watchScope, nested.path).isStaging}
@@ -5834,7 +5826,7 @@
 						onStage={(path) => stageFile(path)}
 						onStageAll={() => stageAll(nested.path)}
 						onDiscard={(path) => discardFile(path)}
-						onIgnore={(path) => void ignorePath(path)}
+						onIgnored={(path) => void handlePathIgnored(path)}
 						onDiscardAll={() => discardAll(nested.path)}
 						onViewDiff={(file, sec) => viewDiff(file, sec)}
 						busy={getGitOps(watchScope, nested.path).isStaging}
@@ -6859,6 +6851,7 @@
 				activeSection={activeTab?.section ?? null}
 				onUnstage={unstageFile}
 				onUnstageAll={unstageAll}
+				onIgnored={(path) => void handlePathIgnored(path)}
 				onStash={() => openStashPrompt('staged')}
 				onViewDiff={viewDiff}
 				busy={ops.isStaging}
@@ -6885,7 +6878,7 @@
 				onStageAll={stageAll}
 				onDiscard={discardFile}
 				onDiscardAll={discardAll}
-				onIgnore={(path) => void ignorePath(path)}
+				onIgnored={(path) => void handlePathIgnored(path)}
 				onViewDiff={viewDiff}
 				busy={ops.isStaging}
 				blockedReason={busyReason('isStaging')}
@@ -7741,8 +7734,6 @@
 		</div>
 	{/if}
 
-
-	<GitRowMenu />
 
 	<PublishRepoModal
 		isOpen={showPublishModal}

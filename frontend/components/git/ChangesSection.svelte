@@ -21,7 +21,8 @@
 		onStash?: () => void;
 		onViewDiff?: (file: GitFileChange, section: string) => void;
 		onResolve?: (path: string) => void;
-		onIgnore?: (path: string) => void;
+		/** A row's path was ignored or untracked; the section's lists are stale. */
+		onIgnored?: (path: string) => void;
 		/**
 		 * A bulk action is running against this section's repo. Every header
 		 * button is disabled and the triggering ones swap to a spinner: on
@@ -44,7 +45,7 @@
 		onStage, onUnstage, onDiscard,
 		onStageAll, onUnstageAll, onDiscardAll,
 		onStash,
-		onViewDiff, onResolve, onIgnore,
+		onViewDiff, onResolve, onIgnored,
 		busy = false,
 		blockedReason = null
 	}: Props = $props();
@@ -234,7 +235,7 @@
 									{onDiscard}
 									{onViewDiff}
 									{onResolve}
-									{onIgnore}
+									{onIgnored}
 								/>
 							</div>
 						{/each}
@@ -252,7 +253,7 @@
 							{onDiscard}
 							{onViewDiff}
 							{onResolve}
-							{onIgnore}
+							{onIgnored}
 						/>
 					{/each}
 				</div>

@@ -17,6 +17,9 @@ import {
 	parseConflictMarkers,
 	parseReflog,
 	parseUnmergedStages,
+	parsePathLog,
+	parseBlamePorcelain,
+	PATH_LOG_FORMAT,
 	hasConflictMarkers
 } from './git-parser';
 import type {
@@ -26,6 +29,8 @@ import type {
 	GitFileDiff,
 	GitCommitDiff,
 	GitLogResult,
+	GitPathCommit,
+	GitBlame,
 	GitRemote,
 	GitStashEntry,
 	GitPushTarget,
@@ -320,7 +325,19 @@ export class GitService {
 		return parseDiff(result.stdout);
 	}
 
-	async getDiffCommit(cwd: string, commitHash: string): Promise<GitCommitDiff> {
+	/**
+	 * Everything not yet committed in one path — staged and unstaged together,
+	 * against HEAD. Before the first commit there is no HEAD, so the index is
+	 * the only baseline left.
+	 */
+	async getDiffWorking(cwd: string, filePath: string): Promise<GitFileDiff[]> {
+		assertSafeGitPathOperand(filePath, 'diff path');
+		if (!(await this.hasCommits(cwd))) return this.getDiffStaged(cwd, filePath);
+		const result = await execGit(['diff', 'HEAD', '-M', '--', filePath], cwd);
+		return parseDiff(result.stdout);
+	}
+
+	async getDiffCommit(cwd: string, commitHash: string, paths: string[] = []): Promise<GitCommitDiff> {
 		assertSafeGitRevish(commitHash, 'commit hash');
 		// Root commits have no parent, so `<hash>^` can't resolve and `git diff`
 		// fails silently (empty stdout) — which previously surfaced as "No files
@@ -328,13 +345,17 @@ export class GitService {
 		// `diff-tree --root` so the initial commit's files show up as additions.
 		// Commits with a parent (including merges) keep the original behaviour.
 		const hasParent = await this.hasParent(cwd, commitHash);
+		// Narrowed to some paths (one file's history): both sides of a rename are
+		// passed, and -M pairs them up instead of showing a delete and an add.
+		for (const filePath of paths) assertSafeGitPathOperand(filePath, 'diff path');
+		const pathspec = paths.length > 0 ? ['-M', '--', ...paths] : [];
 		// Fetch the full commit message alongside the diff so the detail view can
 		// render the body. `%s\0%b` splits cleanly on NUL since a subject never
 		// contains one; the body is kept verbatim (it may span many lines).
 		const [result, messageResult] = await Promise.all([
 			hasParent
-				? execGit(['diff', `${commitHash}^`, commitHash], cwd)
-				: execGit(['diff-tree', '-p', '--root', '--no-commit-id', commitHash], cwd),
+				? execGit(['diff', `${commitHash}^`, commitHash, ...pathspec], cwd)
+				: execGit(['diff-tree', '-p', '--root', '--no-commit-id', commitHash, ...pathspec], cwd),
 			execGit(['log', '-1', '--format=%s%x00%b', commitHash], cwd)
 		]);
 
@@ -641,6 +662,76 @@ export class GitService {
 		const total = parseInt(countResult.stdout.trim()) || commits.length;
 
 		return { commits, total, hasMore };
+	}
+
+	/**
+	 * The commits that changed one path, newest first. A file is followed
+	 * across renames; `--follow` takes a single file only, so a folder's
+	 * history stops at its current name.
+	 */
+	async getPathHistory(
+		cwd: string,
+		filePath: string,
+		isDirectory: boolean,
+		limit = 50,
+		skip = 0
+	): Promise<{ commits: GitPathCommit[]; hasMore: boolean }> {
+		assertSafeGitPathOperand(filePath, 'history path');
+		const args = [
+			'log',
+			`--format=${PATH_LOG_FORMAT}`,
+			'--name-status',
+			'-z',
+			`--max-count=${limit + 1}`,
+			`--skip=${skip}`
+		];
+		if (!isDirectory) args.push('--follow');
+		args.push('--', filePath || '.');
+
+		const result = await execGit(args, cwd);
+		if (result.exitCode !== 0) {
+			if (!(await this.hasCommits(cwd))) return { commits: [], hasMore: false };
+			throw new Error(`git log failed: ${result.stderr}`);
+		}
+		const commits = parsePathLog(result.stdout);
+		const hasMore = commits.length > limit;
+		if (hasMore) commits.pop();
+		return { commits, hasMore };
+	}
+
+	/**
+	 * Who last changed each line of a file. With `contents`, the text blamed is
+	 * that one (an editor's unsaved buffer) rather than the file on disk, so the
+	 * lines line up with what is on screen; lines that are in no commit come
+	 * back as uncommitted.
+	 *
+	 * Returns null when the file has no history to blame: untracked, or a repo
+	 * without commits.
+	 */
+	async blame(cwd: string, filePath: string, contents?: string): Promise<GitBlame | null> {
+		assertSafeGitPathOperand(filePath, 'blame path');
+		const args = ['blame', '--porcelain'];
+		if (contents !== undefined) args.push('--contents', '-');
+		args.push('--', filePath);
+		const result = await execGit(args, cwd, { timeout: 20_000, stdin: contents, okExitCodes: [128] });
+		if (result.exitCode !== 0) return null;
+		return parseBlamePorcelain(result.stdout);
+	}
+
+	/** Whether the index holds the path, or (for a folder) anything under it. */
+	async isTracked(cwd: string, filePath: string): Promise<boolean> {
+		assertSafeGitPathOperand(filePath, 'path');
+		const result = await execGit(['ls-files', '-z', '--', filePath], cwd, 10_000);
+		return result.exitCode === 0 && result.stdout.length > 0;
+	}
+
+	/** Remove a path from the index only — the files stay on disk. */
+	async untrackPath(cwd: string, filePath: string): Promise<void> {
+		assertSafeGitPathOperand(filePath, 'path');
+		const result = await execGit(['rm', '-r', '--cached', '--quiet', '--', filePath], cwd);
+		if (result.exitCode !== 0) {
+			throw new Error(result.stderr.trim().replace(/^(fatal|error): /, '') || 'git rm --cached failed');
+		}
 	}
 
 	// ============================================

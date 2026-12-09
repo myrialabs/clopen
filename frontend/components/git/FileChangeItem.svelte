@@ -15,6 +15,7 @@
 	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { blameAction, historyAction, ignoreMenuAction } from '$frontend/services/git/path-actions';
 
 	interface Props {
 		file: GitFileChange;
@@ -25,11 +26,11 @@
 		onDiscard?: (path: string) => void;
 		onViewDiff?: (file: GitFileChange, section: string) => void;
 		onResolve?: (path: string) => void;
-		/** Add an untracked path to `.gitignore`. */
-		onIgnore?: (path: string) => void;
+		/** The path was ignored or untracked from the row's menu. */
+		onIgnored?: (path: string) => void;
 	}
 
-	const { file, section, isActive = false, onStage, onUnstage, onDiscard, onViewDiff, onResolve, onIgnore }: Props = $props();
+	const { file, section, isActive = false, onStage, onUnstage, onDiscard, onViewDiff, onResolve, onIgnored }: Props = $props();
 
 	const statusCode = $derived(section === 'staged' ? file.indexStatus : file.workingStatus);
 	const statusLabel = $derived(getGitStatusLabel(statusCode));
@@ -75,8 +76,24 @@
 			list.push({ id: 'copy-path', label: 'Copy path', icon: 'lucide:copy', run: () => void copyPath(absolutePath), menuOnly: true });
 		}
 		list.push({ id: 'copy-relative-path', label: 'Copy relative path', icon: 'lucide:copy', run: () => void copyPath(file.path), menuOnly: true });
-		if (statusCode === '?' && onIgnore) {
-			list.push({ id: 'ignore', label: 'Add to .gitignore', icon: 'lucide:eye-off', run: () => onIgnore(file.path), menuOnly: true });
+		const projectId = projectState.currentProject?.id;
+		// Not on a deletion: a staged `D` is a path already out of the index —
+		// "Stop tracking & ignore" itself leaves one — and an unstaged `D` is
+		// gone from disk, so there is nothing left to ignore or untrack.
+		if (projectId && onIgnored && section !== 'conflicted' && statusCode !== 'D') {
+			// Anything but a new file is in the index, and a rule alone would
+			// not stop git from tracking it.
+			const target = { projectId, path: file.path, isDirectory: false };
+			list.push(ignoreMenuAction(
+				{ ...target, tracked: statusCode !== '?' },
+				{ onDone: () => onIgnored(file.path), withParentFolder: statusCode === '?' }
+			));
+		}
+		// A file that is new in this change has no history yet.
+		if (projectId && statusCode !== '?' && statusCode !== 'A' && section !== 'conflicted') {
+			const target = { projectId, path: file.path, isDirectory: false };
+			list.push(historyAction(target));
+			if (statusCode !== 'D') list.push(blameAction(target));
 		}
 		if (section === 'staged') {
 			list.push({ id: 'unstage', label: 'Unstage', icon: 'lucide:minus', tone: 'red', primary: true, run: () => onUnstage?.(file.path) });

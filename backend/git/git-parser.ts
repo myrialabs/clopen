@@ -15,7 +15,10 @@ import type {
 	GitRemote,
 	GitStashEntry,
 	GitConflictMarker,
-	GitReflogEntry
+	GitReflogEntry,
+	GitPathCommit,
+	GitBlame,
+	GitBlameCommit
 } from '$shared/types/git';
 
 /**
@@ -544,4 +547,99 @@ export function parseUnmergedStages(output: string): Map<string, Set<number>> {
 	}
 
 	return stages;
+}
+
+/** Field and record separators for `parsePathLog`'s format. */
+export const PATH_LOG_FORMAT = '%x1e%H%x1f%h%x1f%an%x1f%ae%x1f%aI%x1f%P%x1f%s';
+
+/**
+ * Parse `git log --format=PATH_LOG_FORMAT --name-status -z -- <path>`.
+ *
+ * Each record is the header, a NUL, then the name-status entries as
+ * NUL-separated fields: a status, then one path — or two for a rename or a
+ * copy, which is how `--follow` shows where the file came from.
+ */
+export function parsePathLog(output: string): GitPathCommit[] {
+	const commits: GitPathCommit[] = [];
+	for (const record of output.split('\x1e')) {
+		if (!record.trim()) continue;
+		const headerEnd = record.indexOf('\0');
+		const header = headerEnd >= 0 ? record.slice(0, headerEnd) : record;
+		const parts = header.split('\x1f');
+		if (parts.length < 7) continue;
+
+		const fields = (headerEnd >= 0 ? record.slice(headerEnd + 1) : '').replace(/^\n/, '').split('\0');
+		const paths: string[] = [];
+		for (let i = 0; i < fields.length; ) {
+			const status = fields[i];
+			if (!status) { i++; continue; }
+			const pathCount = /^[RC]/.test(status) ? 2 : 1;
+			for (const path of fields.slice(i + 1, i + 1 + pathCount)) {
+				if (path && !paths.includes(path)) paths.push(path);
+			}
+			i += 1 + pathCount;
+		}
+
+		commits.push({
+			hash: parts[0],
+			hashShort: parts[1],
+			author: parts[2],
+			authorEmail: parts[3],
+			date: parts[4],
+			parents: parts[5] ? parts[5].split(' ').filter(Boolean) : [],
+			message: parts.slice(6).join('\x1f'),
+			paths
+		});
+	}
+	return commits;
+}
+
+/** The hash `git blame` gives lines that are not in any commit. */
+const UNCOMMITTED_HASH = /^0+$/;
+
+/**
+ * Parse `git blame --porcelain`.
+ *
+ * Every line starts with `<hash> <orig> <final> [<count>]`; the commit's
+ * details (`author`, `summary`, …) follow only the first time that commit
+ * appears, and the line's text follows a tab.
+ */
+export function parseBlamePorcelain(output: string): GitBlame {
+	const commits: GitBlameCommit[] = [];
+	const indexOf = new Map<string, number>();
+	const lines: number[] = [];
+	let current: GitBlameCommit | null = null;
+	let finalLine = 0;
+
+	for (const row of output.split('\n')) {
+		if (row.startsWith('\t')) {
+			if (current && finalLine > 0) lines[finalLine - 1] = indexOf.get(current.hash) ?? 0;
+			continue;
+		}
+		const header = /^([0-9a-f]{40}|[0-9a-f]{64}) \d+ (\d+)/.exec(row);
+		if (header) {
+			const hash = header[1];
+			finalLine = Number(header[2]);
+			let index = indexOf.get(hash);
+			if (index === undefined) {
+				index = commits.length;
+				indexOf.set(hash, index);
+				commits.push({ hash, author: '', authorEmail: '', time: 0, summary: '', uncommitted: UNCOMMITTED_HASH.test(hash) });
+			}
+			current = commits[index];
+			continue;
+		}
+		if (!current) continue;
+		const space = row.indexOf(' ');
+		const key = space >= 0 ? row.slice(0, space) : row;
+		const value = space >= 0 ? row.slice(space + 1) : '';
+		if (key === 'author') current.author = value;
+		else if (key === 'author-mail') current.authorEmail = value.replace(/^<|>$/g, '');
+		else if (key === 'author-time') current.time = Number(value) * 1000;
+		else if (key === 'summary') current.summary = value;
+	}
+
+	// A line git did not report (it never happens, but an index must be valid).
+	for (let i = 0; i < lines.length; i++) if (lines[i] === undefined) lines[i] = 0;
+	return { commits, lines };
 }

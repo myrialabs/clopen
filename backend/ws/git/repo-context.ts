@@ -9,6 +9,7 @@ import { makeScopeKey } from '$shared/utils/workspace-scope';
 import { debug } from '$shared/utils/logger';
 import { requireProjectWorkspace } from '../access';
 import { withGitOpLock, type GitOpSpec } from '../../git/op-lock';
+import { findRepoForFile } from '../../git/nested-repos';
 
 /**
  * Resolve the working directory for a git operation. Defaults to the project
@@ -64,4 +65,46 @@ export function gitRepoContext(
 /** Run `fn` holding the repository's operation lock (see `op-lock.ts`). */
 export function withRepoLock<T>(ctx: GitRepoContext, spec: GitOpSpec, fn: () => Promise<T>): Promise<T> {
 	return withGitOpLock({ cwd: path.resolve(ctx.cwd), scope: ctx.scope, repoPath: ctx.repoPath }, spec, fn);
+}
+
+/** A path as one repository sees it: the repo's working directory, and the path inside it. */
+export interface PathInRepo {
+	/** The workspace root the request addresses. */
+	root: string;
+	/** Working directory of the repository that owns the path. */
+	cwd: string;
+	/** Repo-relative, forward slashes, no trailing slash. */
+	relativePath: string;
+}
+
+/**
+ * Which repository a workspace-relative path belongs to — a nested repo's own,
+ * when it lives in one. A nested repo's own folder is a path in the repo
+ * around it: ignoring `plugins/my-plugin` is the outer repo's business.
+ */
+export async function resolvePathInRepo(conn: WSConnection, projectId: string, filePath: string): Promise<PathInRepo> {
+	const { root } = requireProjectWorkspace(conn, projectId);
+	const normalized = filePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+	const segments = normalized.split('/');
+	if (!normalized || path.isAbsolute(filePath) || segments.includes('..')) {
+		throw new Error('The path must be inside the project');
+	}
+
+	let cwd = root;
+	let relativePath = normalized;
+	const repo = await findRepoForFile(root, normalized);
+	if (repo?.relativeFilePath) {
+		cwd = repo.repoPath;
+		relativePath = repo.relativeFilePath;
+	} else if (repo) {
+		const parent = segments.slice(0, -1).join('/');
+		const outer = parent ? await findRepoForFile(root, parent) : null;
+		if (outer) {
+			cwd = outer.repoPath;
+			relativePath = path.posix.join(outer.relativeFilePath, segments[segments.length - 1]);
+		}
+	}
+
+	if (relativePath.split('/')[0] === '.git') throw new Error('The path must be inside the repository');
+	return { root, cwd, relativePath };
 }
