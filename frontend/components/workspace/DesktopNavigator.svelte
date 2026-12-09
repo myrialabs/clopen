@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { fade } from 'svelte/transition';
+	import { fade, slide } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import HomeProjectEntry from './HomeProjectEntry.svelte';
+	import ProjectGroupHeader from './ProjectGroupHeader.svelte';
 	import {
 		projectState,
 		setCurrentProject,
@@ -51,9 +52,27 @@
 		archiveProjects,
 		restoreProjects,
 		pruneProject,
-		visibleProjects,
-		archivedProjects
+		listedProjects,
+		isProjectArchived,
+		moveProjectsToSection,
+		projectSectionId
 	} from '$frontend/stores/ui/project-selection.svelte';
+	import {
+		projectGroupsState,
+		getProjectGroup,
+		openCreateProjectGroup,
+		openProjectGroupPicker,
+		toggleProjectGroupCollapsed,
+		groupRowDuration
+	} from '$frontend/stores/ui/project-groups.svelte';
+	import {
+		ARCHIVED_ID,
+		UNGROUPED_ID,
+		groupInitials,
+		groupSections,
+		isBuiltinGroup,
+		type ProjectSection
+	} from '$frontend/utils/project-groups';
 	import ws from '$frontend/utils/ws';
 	import {
 		quickPanelsState,
@@ -97,7 +116,6 @@
 	let contextMenuX = $state(0);
 	let contextMenuY = $state(0);
 	let contextMenuArchived = $state(false);
-	let archivedExpanded = $state(false);
 	let collapsedListEl = $state<HTMLElement>();
 
 	// Derived
@@ -109,31 +127,81 @@
 	const selectionActive = $derived(projectSelectionState.active);
 	const selectionCount = $derived(projectSelectionState.selectedIds.length);
 
+	const searching = $derived(Boolean(searchQuery.trim()));
+	const hasUserGroups = $derived(projectGroupsState.groups.some((g) => !isBuiltinGroup(g.id)));
+	const dragging = $derived(draggedProjectId !== null);
+
+	// A group's name matches too, so typing "office" lists every project in it.
 	function matchesSearch(p: Project): boolean {
 		if (!searchQuery.trim()) return true;
 		const query = searchQuery.toLowerCase();
-		return p.name.toLowerCase().includes(query) || p.path.toLowerCase().includes(query);
+		return (
+			p.name.toLowerCase().includes(query) ||
+			p.path.toLowerCase().includes(query) ||
+			Boolean(getProjectGroup(p.id)?.name.toLowerCase().includes(query))
+		);
 	}
 
-	// Main list: archived projects are excluded, pinned stay on top.
+	// Every listed project (archived included), pinned on top.
 	const filteredProjects = $derived(() => {
-		return visibleProjects(projectState.projects.filter(matchesSearch));
+		return listedProjects(projectState.projects.filter(matchesSearch));
 	});
 
-	// Archived section content (same search applies).
-	const archivedList = $derived(() => {
-		return archivedProjects(projectState.projects.filter(matchesSearch));
-	});
+	/**
+	 * Whether a section shows at all. User groups always do (a fresh one must
+	 * be visible to drop into); the built-ins only when they hold something,
+	 * or while a project is dragged so they can take it. Searching hides every
+	 * section without a match.
+	 */
+	function sectionVisible(section: ProjectSection<Project>): boolean {
+		if (section.projects.length > 0) return true;
+		if (searching) return false;
+		return !isBuiltinGroup(section.group.id) || dragging;
+	}
+
+	/**
+	 * "No group" only gets a header once there is a user group to tell it
+	 * apart from; until then its projects are simply the list.
+	 */
+	function sectionHasHeader(section: ProjectSection<Project>): boolean {
+		return section.group.id !== UNGROUPED_ID || hasUserGroups;
+	}
+
+	// The list split into sections. While searching every section shows open,
+	// so no result sits in a fold.
+	const sections = $derived(
+		groupSections(filteredProjects(), projectGroupsState.groups, isProjectArchived).filter(sectionVisible)
+	);
+
+	// Same split for the icon-only sidebar, which has no search.
+	const collapsedSections = $derived(
+		groupSections(listedProjects(projectState.projects), projectGroupsState.groups, isProjectArchived).filter(
+			sectionVisible
+		)
+	);
+
+	/**
+	 * Rows a section shows. A folded section still shows the open project, so
+	 * folding never hides where the user is.
+	 */
+	function sectionRows(section: ProjectSection<Project>): Project[] {
+		if (!section.group.collapsed || searching || !sectionHasHeader(section)) return section.projects;
+		return section.projects.filter((p) => p.id === currentProjectId);
+	}
+
+	// What the selection toolbar counts and acts on: the rows on screen, so a
+	// bulk action never reaches a project folded away inside a group.
+	const shownProjects = $derived(sections.flatMap((section) => sectionRows(section)));
 
 	const allVisibleSelected = $derived(
-		filteredProjects().length > 0 && areAllSelected(filteredProjects().map((p) => p.id))
+		shownProjects.length > 0 && areAllSelected(shownProjects.map((p) => p.id))
 	);
 
 	// Searching narrows the list the toolbar counts against, so drop picks that
 	// scrolled out of reach — otherwise the counter reads "4/1" and a bulk
 	// action would hit projects the user can no longer see.
 	$effect(() => {
-		retainSelection(filteredProjects().map((p) => p.id));
+		retainSelection(shownProjects.map((p) => p.id));
 	});
 
 	let selectAllEl = $state<HTMLInputElement | undefined>();
@@ -162,11 +230,15 @@
 				]
 			: []),
 		...(contextMenuArchived
-			? [{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem]
+			? [
+					{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem,
+					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem
+				]
 			: [
 					contextMenuPinned
 						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ContextMenuItem)
 						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ContextMenuItem),
+					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem,
 					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ContextMenuItem
 				]),
 		{ id: 'info', label: 'Details', icon: 'lucide:info' },
@@ -260,14 +332,14 @@
 		showProjectInfo = false;
 	}
 
-	function openProjectContextMenu(project: Project, event: MouseEvent, archived = false) {
+	function openProjectContextMenu(project: Project, event: MouseEvent) {
 		event.preventDefault();
 		event.stopPropagation();
 		hideProjectTooltip();
 		contextMenuX = event.clientX;
 		contextMenuY = event.clientY;
 		contextMenuProject = project;
-		contextMenuArchived = archived;
+		contextMenuArchived = isProjectArchived(project.id);
 	}
 
 	function closeProjectContextMenu() {
@@ -311,6 +383,8 @@
 			openLocateProject(project);
 		} else if (action === 'pin') {
 			toggleProjectPin(project.id);
+		} else if (action === 'group') {
+			openProjectGroupPicker([project.id], contextMenuX, contextMenuY);
 		} else if (action === 'archive') {
 			archiveSingleProject(project);
 		} else if (action === 'restore') {
@@ -324,7 +398,7 @@
 	// Header checkbox toggles: select visible when partial/none, clear when all selected.
 	// Clearing stays in Selection Mode (0/N); exiting is exclusively via ✕.
 	function handleToggleSelectAll() {
-		toggleSelectAllProjects(filteredProjects().map((p) => p.id));
+		toggleSelectAllProjects(shownProjects.map((p) => p.id));
 	}
 
 	function handleBulkDeleteClick() {
@@ -395,6 +469,12 @@
 		});
 	}
 
+	function handleBulkGroup(event: MouseEvent) {
+		if (selectionCount === 0) return;
+		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		openProjectGroupPicker([...projectSelectionState.selectedIds], rect.left, rect.bottom, exitSelectionMode);
+	}
+
 	// Get project initials (max 2 characters)
 	function getProjectInitials(name: string): string {
 		const words = name.trim().split(/[\s-_]+/);
@@ -455,6 +535,21 @@
 		dragOverProjectId = null;
 		if (!sourceProjectId || sourceProjectId === targetProjectId) return;
 		reorderProjects(sourceProjectId, targetProjectId);
+		// Dropping onto a row in another section also moves the project there
+		// — into Archived archives it, out of Archived restores it.
+		const targetSectionId = projectSectionId(targetProjectId);
+		if (projectSectionId(sourceProjectId) !== targetSectionId) {
+			moveProjectsToSection([sourceProjectId], targetSectionId);
+		}
+	}
+
+	function handleGroupHeaderDrop(sectionId: string) {
+		const sourceProjectId = draggedProjectId;
+		draggedProjectId = null;
+		dragOverProjectId = null;
+		if (sourceProjectId && projectSectionId(sourceProjectId) !== sectionId) {
+			moveProjectsToSection([sourceProjectId], sectionId);
+		}
 	}
 
 	function handleProjectDragEnd() {
@@ -542,6 +637,15 @@
 							<button
 								type="button"
 								class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-600 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/20 hover:text-violet-600"
+								onclick={() => openCreateProjectGroup()}
+								aria-label="New group"
+								title="New group"
+							>
+								<Icon name="lucide:folder-tree" class="w-4 h-4" />
+							</button>
+							<button
+								type="button"
+								class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-600 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/20 hover:text-violet-600"
 								onclick={enterSelectionMode}
 								aria-label="Select projects"
 								title="Select projects"
@@ -569,7 +673,7 @@
 							bind:this={selectAllEl}
 							checked={allVisibleSelected}
 							onchange={handleToggleSelectAll}
-							disabled={filteredProjects().length === 0}
+							disabled={shownProjects.length === 0}
 							class="h-4 w-4 shrink-0 rounded accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
 							aria-label="Select all projects"
 							title="Select all / clear all"
@@ -577,9 +681,19 @@
 						<span
 							class="shrink-0 px-1 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums"
 							aria-live="polite"
-							title="{selectionCount} of {filteredProjects().length} selected"
-						>{selectionCount}/{filteredProjects().length}</span>
+							title="{selectionCount} of {shownProjects.length} selected"
+						>{selectionCount}/{shownProjects.length}</span>
 						<div class="ml-auto flex shrink-0 items-center gap-0.5">
+							<button
+								type="button"
+								class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:pointer-events-none"
+								onclick={handleBulkGroup}
+								disabled={selectionCount === 0 || bulkDeleting}
+								aria-label="Move selected projects to a group"
+								title="Move to group"
+							>
+								<Icon name="lucide:folder-input" class="w-4 h-4" />
+							</button>
 							<button
 								type="button"
 								class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 disabled:opacity-40 disabled:pointer-events-none"
@@ -613,94 +727,100 @@
 					</div>
 				{/if}
 
-				<div class="flex-1 overflow-y-auto flex flex-col" bind:this={expandedListEl}>
-					{#each filteredProjects() as project (project.id)}
-						<div
-							data-project-id={project.id}
-							class="flex items-center gap-2.5 py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-600 dark:text-slate-400 text-sm text-left cursor-pointer transition-all duration-150 relative group
-								hover:bg-violet-500/10
-								{draggedProjectId === project.id ? 'opacity-50' : ''}
-								{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60 bg-violet-500/10' : ''}
-								{!selectionActive && currentProjectId === project.id
-								? 'bg-violet-500/10 dark:bg-violet-500/20 text-slate-900 dark:text-slate-100'
-								: ''}"
-							role="button"
-							title={project.path}
-							tabindex="0"
-							draggable={canReorderProjects()}
-							ondragstart={(event) => handleProjectDragStart(event, project.id)}
-							ondragover={(event) => handleProjectDragOver(event, project.id)}
-							ondragleave={() => handleProjectDragLeave(project.id)}
-							ondrop={(event) => handleProjectDrop(event, project.id)}
-							ondragend={handleProjectDragEnd}
-							onclick={() => (selectionActive ? toggleProjectSelection(project.id) : selectProject(project))}
-							oncontextmenu={(event) => openProjectContextMenu(project, event)}
-							onkeydown={(e) => {
-								if (e.key !== 'Enter') return;
-								if (selectionActive) toggleProjectSelection(project.id);
-								else selectProject(project);
-							}}
-						>
-							{#if selectionActive}
-								<input
-									type="checkbox"
-									checked={isProjectSelected(project.id)}
-									onclick={(e) => {
-										e.stopPropagation();
-										toggleProjectSelection(project.id);
-									}}
-									class="w-4 h-4 shrink-0 accent-violet-600 cursor-pointer"
-									aria-label="Select {project.name}"
+				{#snippet projectRow(project: Project)}
+					<div
+						data-project-id={project.id}
+						class="flex items-center gap-2.5 py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-600 dark:text-slate-400 text-sm text-left cursor-pointer transition-all duration-150 relative group
+							hover:bg-violet-500/10
+							{draggedProjectId === project.id ? 'opacity-50' : ''}
+							{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60 bg-violet-500/10' : ''}
+							{!selectionActive && currentProjectId === project.id
+							? 'bg-violet-500/10 dark:bg-violet-500/20 text-slate-900 dark:text-slate-100'
+							: ''}"
+						role="button"
+						title={project.path}
+						tabindex="0"
+						draggable={canReorderProjects()}
+						ondragstart={(event) => handleProjectDragStart(event, project.id)}
+						ondragover={(event) => handleProjectDragOver(event, project.id)}
+						ondragleave={() => handleProjectDragLeave(project.id)}
+						ondrop={(event) => handleProjectDrop(event, project.id)}
+						ondragend={handleProjectDragEnd}
+						onclick={() => (selectionActive ? toggleProjectSelection(project.id) : selectProject(project))}
+						oncontextmenu={(event) => openProjectContextMenu(project, event)}
+						onkeydown={(e) => {
+							if (e.key !== 'Enter') return;
+							if (selectionActive) toggleProjectSelection(project.id);
+							else selectProject(project);
+						}}
+					>
+						{#if selectionActive}
+							<input
+								type="checkbox"
+								checked={isProjectSelected(project.id)}
+								onclick={(e) => {
+									e.stopPropagation();
+									toggleProjectSelection(project.id);
+								}}
+								class="w-4 h-4 shrink-0 accent-violet-600 cursor-pointer"
+								aria-label="Select {project.name}"
+							/>
+						{:else}
+							<div class="relative shrink-0">
+								<Icon
+									name={project.missing
+										? 'lucide:folder-x'
+										: isProjectArchived(project.id)
+											? 'lucide:archive'
+											: 'lucide:folder'}
+									class="w-4 h-4 {project.missing ? 'text-amber-500' : ''} {canReorderProjects() ? 'group-hover:hidden' : ''}"
 								/>
-							{:else}
-								<div class="relative shrink-0">
+								{#if canReorderProjects()}
 									<Icon
-										name={project.missing ? 'lucide:folder-x' : 'lucide:folder'}
-										class="w-4 h-4 {project.missing ? 'text-amber-500' : ''} {canReorderProjects() ? 'group-hover:hidden' : ''}"
+										name="lucide:grip-vertical"
+										class="hidden w-4 h-4 group-hover:block"
 									/>
-									{#if canReorderProjects()}
-										<Icon
-											name="lucide:grip-vertical"
-											class="hidden w-4 h-4 group-hover:block"
-										/>
-									{/if}
-									<span
-										class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {canReorderProjects() ? 'group-hover:hidden' : ''} {getProjectStatusColor(project.id ?? '')}"
-									></span>
-								</div>
-							{/if}
+								{/if}
+								<span
+									class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {canReorderProjects() ? 'group-hover:hidden' : ''} {getProjectStatusColor(project.id ?? '')}"
+								></span>
+							</div>
+						{/if}
 
-							<div class="flex-1 flex items-center justify-between gap-2 min-w-0">
-								<div class="flex-1 min-w-0">
-									<span class="block overflow-hidden text-ellipsis whitespace-nowrap">{project.name}</span>
-									{#if project.missing}
-										<span class="block text-3xs text-amber-600 dark:text-amber-400 overflow-hidden text-ellipsis whitespace-nowrap leading-tight">Folder not found</span>
-									{:else}
-										<span class="block text-3xs text-slate-400 dark:text-slate-500 overflow-hidden text-ellipsis whitespace-nowrap font-mono leading-tight">{project.path}</span>
+						<div class="flex-1 flex items-center justify-between gap-2 min-w-0">
+							<div class="flex-1 min-w-0">
+								<span class="block overflow-hidden text-ellipsis whitespace-nowrap">{project.name}</span>
+								{#if project.missing}
+									<span class="block text-3xs text-amber-600 dark:text-amber-400 overflow-hidden text-ellipsis whitespace-nowrap leading-tight">Folder not found</span>
+								{:else}
+									<span class="block text-3xs text-slate-400 dark:text-slate-500 overflow-hidden text-ellipsis whitespace-nowrap font-mono leading-tight">{project.path}</span>
+								{/if}
+							</div>
+							<div class="flex items-center gap-1 shrink-0">
+								<!-- Fixed-size pin slot keeps the ⋮ button position stable. -->
+								<span class="flex h-3.5 w-3.5 items-center justify-center shrink-0" aria-hidden="true">
+									{#if isProjectPinned(project.id)}
+										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500" />
 									{/if}
-								</div>
-								<div class="flex items-center gap-1 shrink-0">
-									<!-- Fixed-size pin slot keeps the ⋮ button position stable. -->
-									<span class="flex h-3.5 w-3.5 items-center justify-center shrink-0" aria-hidden="true">
-										{#if isProjectPinned(project.id)}
-											<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500" />
-										{/if}
-									</span>
-									{#if !selectionActive}
-										<button
-											type="button"
-											class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
-											onclick={(e) => openProjectContextMenu(project, e)}
-											aria-label="Project actions"
-											title="Project actions"
-										>
-											<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
-										</button>
-									{/if}
-								</div>
+								</span>
+								{#if !selectionActive}
+									<button
+										type="button"
+										class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+										onclick={(e) => openProjectContextMenu(project, e)}
+										aria-label="Project actions"
+										title="Project actions"
+									>
+										<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
+									</button>
+								{/if}
 							</div>
 						</div>
-					{:else}
+					</div>
+				{/snippet}
+
+				<div class="flex-1 overflow-y-auto flex flex-col" bind:this={expandedListEl}>
+					{#if filteredProjects().length === 0 && (!hasUserGroups || searching)}
 						<div
 							class="flex flex-col items-center gap-3 py-8 px-4 text-slate-600 dark:text-slate-500 text-sm text-center"
 						>
@@ -714,68 +834,33 @@
 								Add your first project
 							</button>
 						</div>
-					{/each}
-					{#if !selectionActive && archivedList().length > 0}
-						<div class="mt-1 border-t border-slate-200 dark:border-slate-800 pt-1">
-							<button
-								type="button"
-								class="flex items-center gap-1.5 w-full py-2 px-1 bg-transparent border-none text-xs font-semibold text-slate-600 dark:text-slate-500 uppercase tracking-wider cursor-pointer hover:text-slate-900 dark:hover:text-slate-300"
-								onclick={() => (archivedExpanded = !archivedExpanded)}
-								aria-expanded={archivedExpanded}
-								aria-label="Toggle archived projects"
-							>
-								<Icon name={archivedExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5" />
-								<span>Archived</span>
-								<span class="ml-auto text-3xs font-medium normal-case tracking-normal">({archivedList().length})</span>
-							</button>
-							{#if archivedExpanded}
-								{#each archivedList() as project (project.id)}
-									<div
-										data-project-id={project.id}
-										class="flex items-center gap-2.5 py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-600 dark:text-slate-400 text-sm text-left cursor-pointer transition-all duration-150 relative group
-											hover:bg-violet-500/10
-											{currentProjectId === project.id
-											? 'bg-violet-500/10 dark:bg-violet-500/20 text-slate-900 dark:text-slate-100'
-											: ''}"
-										role="button"
-										title={project.path}
-										tabindex="0"
-										onclick={() => selectProject(project)}
-										oncontextmenu={(event) => openProjectContextMenu(project, event, true)}
-										onkeydown={(e) => e.key === 'Enter' && selectProject(project)}
-									>
-										<div class="relative shrink-0">
-											<Icon name="lucide:archive" class="w-4 h-4" />
-											<span
-												class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {getProjectStatusColor(project.id ?? '')}"
-											></span>
-										</div>
-
-										<div class="flex-1 flex items-center justify-between gap-2 min-w-0">
-											<div class="flex-1 min-w-0">
-												<span class="block overflow-hidden text-ellipsis whitespace-nowrap">{project.name}</span>
-												{#if project.missing}
-													<span class="block text-3xs text-amber-600 dark:text-amber-400 overflow-hidden text-ellipsis whitespace-nowrap leading-tight">Folder not found</span>
-												{:else}
-													<span class="block text-3xs text-slate-400 dark:text-slate-500 overflow-hidden text-ellipsis whitespace-nowrap font-mono leading-tight">{project.path}</span>
-												{/if}
-											</div>
-											<div class="flex items-center gap-1 shrink-0">
-												<button
-													type="button"
-													class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
-													onclick={(e) => openProjectContextMenu(project, e, true)}
-													aria-label="Archived project actions"
-													title="Archived project actions"
-												>
-													<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
-												</button>
-											</div>
-										</div>
-									</div>
-								{/each}
+					{:else}
+						{#each sections as section (section.group.id)}
+							{#if sectionHasHeader(section)}
+								<ProjectGroupHeader
+									group={section.group}
+									count={section.projects.length}
+									forceOpen={searching}
+									dropEnabled={dragging}
+									onDrop={handleGroupHeaderDrop}
+								/>
 							{/if}
-						</div>
+							{#each sectionRows(section) as project (project.id)}
+								<!-- shrink-0: the slide sets overflow:hidden, which lets an
+								     overflowing flex column squash the row to 0 at once. -->
+								<div class="shrink-0" transition:slide={{ duration: groupRowDuration() }}>
+									{@render projectRow(project)}
+								</div>
+							{/each}
+							{#if section.projects.length === 0 && !section.group.collapsed && !dragging}
+								<p
+									class="shrink-0 py-1.5 pl-6 pr-2 text-3xs text-slate-400 dark:text-slate-500"
+									transition:slide={{ duration: groupRowDuration() }}
+								>
+									Drag a project here, or use “Move to group…” from its menu.
+								</p>
+							{/if}
+						{/each}
 					{/if}
 				</div>
 			</div>
@@ -813,35 +898,67 @@
 				<div class="w-6 h-px bg-violet-500/10 my-1"></div>
 			</div>
 
-			<div class="flex-1 flex flex-col items-center gap-2 px-2 pb-4 min-h-0 overflow-y-auto" bind:this={collapsedListEl}>
+			<!-- Spacing is padding on each row, not `gap`: the slide animates padding,
+			     while a gap would snap in or out when the row is added or removed. -->
+			<div class="flex-1 flex flex-col items-center px-2 pb-4 min-h-0 overflow-y-auto" bind:this={collapsedListEl}>
 				<HomeProjectEntry collapsed onSelect={selectProject} />
-				<!-- Same pinned-first order as the expanded list: width never reorders. -->
-				{#each visibleProjects(projectState.projects) as project (project.id)}
-					<button
-						type="button"
-						data-project-id={project.id}
-						class="flex items-center justify-center w-9 h-9 shrink-0 border-none rounded-lg cursor-pointer transition-all duration-150 relative font-semibold text-sm
-							{draggedProjectId === project.id ? 'opacity-50' : ''}
-							{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60' : ''}
-							{currentProjectId === project.id
-							? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300'
-							: 'bg-slate-200/50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
-						draggable={canReorderProjects()}
-						ondragstart={(event) => handleProjectDragStart(event, project.id)}
-						ondragover={(event) => handleProjectDragOver(event, project.id)}
-						ondragleave={() => handleProjectDragLeave(project.id)}
-						ondrop={(event) => handleProjectDrop(event, project.id)}
-						ondragend={handleProjectDragEnd}
-						onclick={() => selectProject(project)}
-						oncontextmenu={(event) => openProjectContextMenu(project, event)}
-						onmouseenter={(e) => showProjectTooltip(project, e)}
-						onmouseleave={hideProjectTooltip}
-					>
-						<span>{getProjectInitials(project.name)}</span>
-						<span
-							class="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {getProjectStatusColor(project.id ?? '')}"
-						></span>
-					</button>
+				<!-- Same pinned-first order and groups as the expanded list: width never reorders. -->
+				{#snippet collapsedProject(project: Project)}
+				<button
+					type="button"
+					data-project-id={project.id}
+					class="flex items-center justify-center w-9 h-9 shrink-0 border-none rounded-lg cursor-pointer transition-all duration-150 relative font-semibold text-sm
+						{draggedProjectId === project.id ? 'opacity-50' : ''}
+						{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60' : ''}
+						{currentProjectId === project.id
+						? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300'
+						: 'bg-slate-200/50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
+					draggable={canReorderProjects()}
+					ondragstart={(event) => handleProjectDragStart(event, project.id)}
+					ondragover={(event) => handleProjectDragOver(event, project.id)}
+					ondragleave={() => handleProjectDragLeave(project.id)}
+					ondrop={(event) => handleProjectDrop(event, project.id)}
+					ondragend={handleProjectDragEnd}
+					onclick={() => selectProject(project)}
+					oncontextmenu={(event) => openProjectContextMenu(project, event)}
+					onmouseenter={(e) => showProjectTooltip(project, e)}
+					onmouseleave={hideProjectTooltip}
+				>
+					<span>{getProjectInitials(project.name)}</span>
+					<span
+						class="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {getProjectStatusColor(project.id ?? '')}"
+					></span>
+				</button>
+				{/snippet}
+				{#each collapsedSections as section (section.group.id)}
+					{#if sectionHasHeader(section)}
+						{@const group = section.group}
+						<button
+							type="button"
+							class="flex items-center justify-center gap-0.5 w-9 shrink-0 mt-3 pt-1.5 border-t border-slate-200 dark:border-slate-700 bg-transparent text-3xs font-semibold tracking-wide cursor-pointer transition-colors text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200"
+							onclick={() => toggleProjectGroupCollapsed(group.id)}
+							title="{group.name} ({section.projects.length}) — {group.collapsed ? 'expand' : 'collapse'}"
+							aria-label="{group.collapsed ? 'Expand' : 'Collapse'} group {group.name}"
+							aria-expanded={!group.collapsed}
+						>
+							<Icon
+								name="lucide:chevron-right"
+								class="w-2.5 h-2.5 shrink-0 transition-transform duration-200 {group.collapsed ? '' : 'rotate-90'}"
+							/>
+							{#if group.id === ARCHIVED_ID}
+								<Icon name="lucide:archive" class="w-3 h-3 shrink-0" />
+							{:else if group.id === UNGROUPED_ID}
+								<Icon name="lucide:folder-minus" class="w-3 h-3 shrink-0" />
+							{:else}
+								<span>{groupInitials(group.name)}</span>
+							{/if}
+						</button>
+					{/if}
+					{#each sectionRows(section) as project (project.id)}
+						<div class="shrink-0 pt-2" transition:slide={{ duration: groupRowDuration() }}>
+							{@render collapsedProject(project)}
+						</div>
+					{/each}
 				{/each}
 			</div>
 
