@@ -50,7 +50,7 @@
 	import { editorFontMetrics } from '$frontend/components/common/editor/editor-options';
 	import { isMac } from '$frontend/utils/platform';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
-	import { saveAction, type HeaderAction, type HeaderChoice } from '$frontend/components/common/editor/header-actions';
+	import { saveAction, secretsAction, type HeaderAction, type HeaderChoice } from '$frontend/components/common/editor/header-actions';
 	import {
 		ChangeNavigator,
 		changeOverviewRuler,
@@ -2037,14 +2037,7 @@
 
 		if (hasCodeEditor) {
 			if (hasSecrets) {
-				list.push({
-					id: 'secrets',
-					label: hideSecrets ? 'Show secrets' : 'Hide secrets',
-					icon: hideSecrets ? 'lucide:eye-off' : 'lucide:eye',
-					active: !hideSecrets,
-					onclick: toggleSecrets,
-					priority: 6
-				});
+				list.push(secretsAction({ hidden: hideSecrets, onToggle: toggleSecrets }));
 			}
 			list.push({ id: 'find', label: `Find (${isMac() ? '⌘F' : 'Ctrl+F'})`, icon: 'lucide:search', onclick: () => runEditorAction('actions.find'), priority: 3 });
 			if (canEdit && file && canFormatDocument(file.name, effectiveLanguage)) {
@@ -2775,14 +2768,5 @@
 				box-shadow: 0 0 0 1px transparent;
 			}
 		}
-	}
-
-	:global(.secret-mask) {
-		color: transparent !important;
-		background-color: rgb(100 116 139 / 0.3);
-		border-radius: 2px;
-	}
-	:global(.monaco-editor.vs-dark .secret-mask) {
-		background-color: rgb(148 163 184 / 0.25);
 	}
 </style>

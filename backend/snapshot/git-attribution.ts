@@ -304,3 +304,48 @@ export async function attributeGitChanges(
 
 	return attribution;
 }
+
+/**
+ * Which of `paths` (project-relative) a repository in the project tracks — the
+ * files git itself could bring back. A git failure leaves a path out, so the
+ * caller errs towards treating the file as irreplaceable.
+ */
+export async function trackedPaths(root: string, paths: string[]): Promise<Set<string>> {
+	const tracked = new Set<string>();
+	if (paths.length === 0) return tracked;
+
+	const prefixes: string[] = [];
+	if (await isRepo(root)) prefixes.push('');
+	try {
+		for (const dir of await findNestedRepoPaths(root)) {
+			prefixes.push(`${path.relative(root, dir).replace(/\\/g, '/')}/`);
+		}
+	} catch (error) {
+		debug.warn('snapshot', 'Nested repo discovery failed while checking tracked files:', error);
+	}
+	// Longest prefix first, so a file inside a nested repo is asked of that repo.
+	prefixes.sort((a, b) => b.length - a.length);
+
+	const byRepo = new Map<string, string[]>();
+	for (const file of paths) {
+		const prefix = prefixes.find((p) => file.startsWith(p));
+		if (prefix === undefined) continue;
+		const list = byRepo.get(prefix) ?? [];
+		list.push(file.slice(prefix.length));
+		byRepo.set(prefix, list);
+	}
+
+	for (const [prefix, repoPaths] of byRepo) {
+		const repoDir = path.join(root, prefix);
+		for (let i = 0; i < repoPaths.length; i += PATH_BATCH) {
+			try {
+				const result = await execGit(['ls-files', '-z', '--', ...repoPaths.slice(i, i + PATH_BATCH)], repoDir, { env: LITERAL });
+				if (result.exitCode !== 0) continue;
+				for (const file of result.stdout.split('\0')) if (file) tracked.add(prefix + file);
+			} catch (error) {
+				debug.warn('snapshot', `git ls-files failed in ${repoDir}:`, error);
+			}
+		}
+	}
+	return tracked;
+}

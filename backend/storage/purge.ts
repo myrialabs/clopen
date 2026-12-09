@@ -19,7 +19,7 @@
  *      after step 4.
  */
 
-import { projectQueries, sessionQueries, snapshotQueries } from '$backend/database/queries';
+import { fileHistoryQueries, projectQueries, sessionQueries, snapshotQueries } from '$backend/database/queries';
 import { streamManager } from '$backend/chat/stream-manager';
 import { snapshotService } from '$backend/snapshot/snapshot-service';
 import { blobStore } from '$backend/snapshot/blob-store';
@@ -73,6 +73,7 @@ export async function purgeSessions(
 	for (const id of ids) {
 		for (const hash of snapshotService.getSessionBaselineHashes(id)) hashes.add(hash);
 		for (const hash of snapshotQueries.collectBlobHashes(snapshotQueries.getAllBySessionId(id))) hashes.add(hash);
+		for (const hash of fileHistoryQueries.collectSessionBlobHashes(id)) hashes.add(hash);
 		try {
 			refs.push(...measureSession(id).refs);
 		} catch (error) {

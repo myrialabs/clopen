@@ -46,7 +46,7 @@ import {
 	type ChannelMessageRow
 } from '$backend/database/queries';
 import type { AuthUser } from '$backend/auth/auth-service';
-import { checkSessionRestoreConflicts, restoreSessionTo, restoreTargetEnd } from '$backend/snapshot/restore';
+import { previewSessionRestore, restoreSessionTo, restoreTargetEnd } from '$backend/snapshot/restore';
 import { INITIAL_NODE_ID } from '$backend/snapshot/helpers';
 import { lastTurnAnswer, userMessageText } from '$backend/chat/turn-answer';
 import {
@@ -464,16 +464,29 @@ async function askRewind(
 		await replyText(conversation.channel, conversation.message, REPLIES.busyBranch);
 		return;
 	}
-	let conflicts = 0;
+	// From a phone there is no dialog to ask, so the restore takes the defaults:
+	// deleted files git cannot bring back come back, everything else changed
+	// outside the chat stays as it is. Say so before asking.
+	let broughtBack = 0;
+	let leftAlone = 0;
 	try {
-		conflicts = (await checkSessionRestoreConflicts(target.session.id, payload.restoreTo)).conflicts.length;
+		const preview = await previewSessionRestore(target.session.id, payload.restoreTo);
+		for (const count of Object.values(preview.counts)) {
+			broughtBack += count.checked;
+			leftAlone += count.total - count.checked;
+		}
 	} catch (error) {
-		debug.warn('chat-apps', 'Checking restore conflicts failed:', error);
+		debug.warn('chat-apps', 'Previewing the restore failed:', error);
 	}
 	const where = `"${target.session.title || 'this session'}" in ${projectLabel(target.project)}`;
 	const quoted = payload.text.length > 160 ? `${payload.text.slice(0, 159)}…` : payload.text;
 	const files = attachments.length ? ` (with ${attachments.length} file${attachments.length === 1 ? '' : 's'})` : '';
-	const kept = conflicts > 0 ? ` (${conflicts} file${conflicts === 1 ? '' : 's'} another session changed since will be left as they are)` : '';
+	const plural = (count: number) => `${count} file${count === 1 ? '' : 's'}`;
+	const notes = [
+		broughtBack > 0 ? `${plural(broughtBack)} deleted outside the chat will be brought back` : '',
+		leftAlone > 0 ? `${plural(leftAlone)} changed outside the chat will be left as ${leftAlone === 1 ? 'it is' : 'they are'}` : ''
+	].filter(Boolean);
+	const kept = notes.length > 0 ? ` (${notes.join('; ')})` : '';
 	const detail =
 		payload.action === 'undo'
 			? `Clopen goes back to before the last message in ${where}. Like Restore in Clopen, files it changed are restored${kept}. Nothing is sent.`
@@ -507,11 +520,8 @@ async function performRewind(conversation: Conversation, row: ChannelMessageRow,
 		return;
 	}
 	try {
-		// Never overwrite what another session changed since: from a phone there
-		// is no conflict dialog to ask, so the safe answer is the default.
-		const check = await checkSessionRestoreConflicts(target.session.id, payload.restoreTo);
-		const keep = Object.fromEntries(check.conflicts.map((conflict) => [conflict.filepath, 'keep' as const]));
-		const result = await restoreSessionTo(target.session.id, payload.restoreTo, keep);
+		// No dialog to ask from a phone: the defaults, as the question said.
+		const result = await restoreSessionTo(target.session.id, payload.restoreTo);
 		const done = payload.action === 'undo' ? REPLIES.undone(result.filesRestored) : REPLIES.branched(result.filesRestored);
 		await channelRuntime.edit(link.account_id, link.conversation_id, row.platform_message_id, textCard(done));
 	} catch (error) {

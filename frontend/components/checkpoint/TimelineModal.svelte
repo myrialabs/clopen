@@ -1,8 +1,6 @@
 <script lang="ts">
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
-	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import ConflictResolutionModal from './ConflictResolutionModal.svelte';
 	import TimelineGraph from './timeline/TimelineGraph.svelte';
 	import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
@@ -11,7 +9,8 @@
 	import { buildGraph } from './timeline/graph-builder';
 	import { startAnimation } from './timeline/animation';
 	import { snapshotService } from '$frontend/services/snapshot/snapshot.service';
-	import type { RestoreConflict, ConflictResolution } from '$frontend/services/snapshot/snapshot.service';
+	import type { RestoreChoice } from '$frontend/services/snapshot/snapshot.service';
+	import { announceRestore, reviewRestore } from '$frontend/services/snapshot/restore-flow';
 	import type { TimelineResponse, GraphNode, GraphEdge, VersionGroup, AnimationState } from './timeline/types';
 	import ws from '$frontend/utils/ws';
 
@@ -30,15 +29,6 @@
 	let timelineData = $state<TimelineResponse | null>(null);
 	let loading = $state(false);
 	let processingAction = $state(false);
-
-	// Confirmation dialog state
-	let showConfirmDialog = $state(false);
-	let pendingNode = $state<GraphNode | null>(null);
-
-	// Conflict resolution modal state
-	let showConflictModal = $state(false);
-	let conflictList = $state<RestoreConflict[]>([]);
-	let conflictCheckingNode = $state<GraphNode | null>(null);
 
 	// Graph visualization state
 	let graphNodes = $state<GraphNode[]>([]);
@@ -187,7 +177,7 @@
 		svgHeight = graphData.svgHeight;
 	}
 
-	// Handle node click - check conflicts first, then show appropriate dialog
+	// Node click: ask (the dialog lists anything changed outside the chat), then restore.
 	async function handleNodeClick(node: GraphNode) {
 		if (readonly) return;
 		if (processingAction || node.isCurrent || animationState.isAnimating || appState.isLoading) return;
@@ -195,49 +185,21 @@
 		const currentSessionId = sessionState.currentSession?.id;
 		if (!currentSessionId) return;
 
-		// Check for conflicts before showing confirmation
+		processingAction = true;
+		let choice: RestoreChoice | null = null;
 		try {
-			const conflictCheck = await snapshotService.checkConflicts(
-				node.checkpoint.messageId,
-				currentSessionId
-			);
-
-			if (conflictCheck.hasConflicts) {
-				// Show conflict resolution modal
-				conflictList = conflictCheck.conflicts;
-				conflictCheckingNode = node;
-				showConflictModal = true;
-			} else {
-				// No conflicts - show simple confirmation dialog
-				pendingNode = node;
-				showConfirmDialog = true;
-			}
-		} catch (error) {
-			debug.error('snapshot', 'Error checking conflicts:', error);
-			// Fallback to simple confirmation on error
-			pendingNode = node;
-			showConfirmDialog = true;
+			choice = await reviewRestore(currentSessionId, node.checkpoint.messageId, {
+				alwaysAsk: true,
+				quote: node.checkpoint.isInitial ? undefined : getTruncatedMessage(node.checkpoint.messageText)
+			});
+		} finally {
+			processingAction = false;
 		}
-	}
-
-	// Execute restore after conflict resolution
-	async function confirmConflictRestore(resolutions: ConflictResolution) {
-		if (!conflictCheckingNode) return;
-
-		const node = conflictCheckingNode;
-		conflictCheckingNode = null;
-
-		await executeRestore(node, resolutions);
-	}
-
-	// Execute restore after simple confirmation
-	async function confirmRestore() {
-		if (!pendingNode) return;
-		await executeRestore(pendingNode);
+		if (choice) await executeRestore(node, choice);
 	}
 
 	// Shared restore execution logic
-	async function executeRestore(node: GraphNode, resolutions?: ConflictResolution) {
+	async function executeRestore(node: GraphNode, choice: RestoreChoice) {
 		processingAction = true;
 
 		// Capture current state for animation
@@ -260,11 +222,12 @@
 				throw new Error('No active session');
 			}
 
-			await snapshotService.restore(
+			const result = await snapshotService.restore(
 				node.checkpoint.messageId,
 				sessionState.currentSession.id,
-				resolutions
+				choice
 			);
+			announceRestore(sessionState.currentSession.id, result);
 
 			// Reload messages
 			await loadMessagesForSession(sessionState.currentSession.id);
@@ -319,7 +282,6 @@
 			});
 		} finally {
 			processingAction = false;
-			pendingNode = null;
 		}
 	}
 
@@ -416,32 +378,3 @@
 		{/if}
 	{/snippet}
 </Modal>
-
-<!-- Simple Confirmation Dialog (no conflicts) -->
-<Dialog
-	bind:isOpen={showConfirmDialog}
-	type="warning"
-	title="Restore Checkpoint"
-	message={pendingNode
-		? `Are you sure you want to restore to this checkpoint?\n"${getTruncatedMessage(pendingNode.checkpoint.messageText)}"\nThis will restore your files to this point within this session.`
-		: ''}
-	confirmText="Restore"
-	cancelText="Cancel"
-	showCancel={true}
-	onConfirm={confirmRestore}
-	onClose={() => {
-		showConfirmDialog = false;
-		pendingNode = null;
-	}}
-/>
-
-<!-- Conflict Resolution Modal -->
-<ConflictResolutionModal
-	bind:isOpen={showConflictModal}
-	conflicts={conflictList}
-	onConfirm={confirmConflictRestore}
-	onClose={() => {
-		conflictCheckingNode = null;
-		conflictList = [];
-	}}
-/>

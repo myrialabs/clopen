@@ -357,4 +357,10 @@ export const changesHandler = createRouter()
 			debug.warn('snapshot', 'Failed to read pending changes:', error);
 			return { files: [], net: null };
 		}
-	});
+	})
+
+	// Ignored folders too big to keep in checkpoints, announced once per folder.
+	.emit('snapshot:folders-skipped', t.Object({
+		projectId: t.String(),
+		folders: t.Array(t.String())
+	}));

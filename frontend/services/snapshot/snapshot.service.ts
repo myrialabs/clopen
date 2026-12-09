@@ -1,43 +1,29 @@
 /**
- * Snapshot Service - WebSocket Implementation (v2 - Session-Scoped)
+ * Snapshot Service - WebSocket Implementation
  *
- * Provides snapshot/restore functionality using WebSocket.
- * v2 adds conflict detection and session-scoped restore.
+ * Timeline, restore preview, restore and its undo. The flow that ties them
+ * to the restore dialog lives in restore-flow.ts.
  */
 
 import ws from '$frontend/utils/ws';
 import type { TimelineResponse } from '$frontend/components/checkpoint/timeline/types';
+import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
 
-/**
- * Conflict information for a single file
- */
-export interface RestoreConflict {
-	filepath: string;
-	modifiedBySessionId: string;
-	modifiedBySnapshotId: string;
-	modifiedAt: string;
-	restoreContent?: string;
-	currentContent?: string;
-	/**
-	 * 'cross-session' (default): changed by another session. 'local': current
-	 * on-disk content was never checkpointed, so restoring overwrites a manual edit.
-	 */
-	reason?: 'cross-session' | 'local';
+export type { RestoreItem, RestorePreview, RestoreChoice, RestoreGroup } from '$shared/types/restore';
+
+/** What a restore did, and whether it can be taken back. */
+export interface RestoreResult extends RestoreOutcome {
+	restoredTo: { messageId: string; timestamp: string };
+	canUndo: boolean;
 }
 
-/**
- * Result of conflict detection
- */
-export interface RestoreConflictCheck {
-	hasConflicts: boolean;
-	conflicts: RestoreConflict[];
-	checkpointsToUndo: string[];
+/** One listed file then and now, for the restore dialog's comparison. */
+export interface RestoreFileCompare {
+	before: string | null;
+	after: string | null;
+	binary: boolean;
+	tooLarge: boolean;
 }
-
-/**
- * User's resolution for conflicting files
- */
-export type ConflictResolution = Record<string, 'restore' | 'keep'>;
 
 class SnapshotService {
 	/**
@@ -48,39 +34,25 @@ class SnapshotService {
 	}
 
 	/**
-	 * Check for conflicts before restoring to a checkpoint.
-	 * Should be called before restore() to detect cross-session conflicts.
+	 * The files restoring to `messageId` would ask about: everything changed
+	 * since then without this chat's AI doing it.
 	 */
-	async checkConflicts(messageId: string, sessionId: string): Promise<RestoreConflictCheck> {
-		return ws.http('snapshot:check-conflicts', { messageId, sessionId });
+	async previewRestore(messageId: string, sessionId: string): Promise<RestorePreview> {
+		return ws.http('snapshot:preview-restore', { messageId, sessionId });
 	}
 
-	/**
-	 * Restore to a checkpoint with optional conflict resolutions.
-	 */
-	async restore(
-		messageId: string,
-		sessionId: string,
-		conflictResolutions?: ConflictResolution
-	): Promise<any> {
-		return ws.http('snapshot:restore', { messageId, sessionId, conflictResolutions });
+	/** Restore to a checkpoint; `choice` picks which listed files go back (their defaults without it). */
+	async restore(messageId: string, sessionId: string, choice?: RestoreChoice): Promise<RestoreResult> {
+		return ws.http('snapshot:restore', { messageId, sessionId, choice });
 	}
 
-	/**
-	 * @deprecated Use restore() instead. Kept for backward compatibility.
-	 */
-	async undo(messageId: string, sessionId: string): Promise<any> {
-		return this.restore(messageId, sessionId);
+	/** Take the session's last restore back. */
+	async undoRestore(sessionId: string): Promise<{ filesRestored: number }> {
+		return ws.http('snapshot:undo-restore', { sessionId });
 	}
 
-	/**
-	 * @deprecated Use restore() instead. Kept for backward compatibility.
-	 */
-	async redo(branchName: string, sessionId: string, messageId?: string): Promise<any> {
-		if (messageId) {
-			return this.restore(messageId, sessionId);
-		}
-		throw new Error('messageId is required for restore operation');
+	async readRestoreFile(sessionId: string, path: string, targetHash: string): Promise<RestoreFileCompare> {
+		return ws.http('snapshot:read-restore-file', { sessionId, path, targetHash });
 	}
 }
 

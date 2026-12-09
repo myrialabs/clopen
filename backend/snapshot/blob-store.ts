@@ -44,6 +44,14 @@ class BlobStore {
 	async init(): Promise<void> {
 		if (this.initialized) return;
 		await fs.mkdir(BLOBS_DIR, { recursive: true });
+		// Checkpoints hold `.env` files and other secrets: owner-only, like
+		// ~/.ssh. Also tightens a store an older version created as 0755.
+		// Windows has no mode bits to set; its profile folder is private anyway.
+		if (process.platform !== 'win32') {
+			await fs.chmod(SNAPSHOTS_DIR, 0o700).catch((err) => {
+				debug.warn('snapshot', 'Could not restrict the snapshot store to its owner:', err);
+			});
+		}
 		this.initialized = true;
 	}
 

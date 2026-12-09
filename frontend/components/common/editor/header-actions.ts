@@ -118,3 +118,15 @@ export function layoutAction(options: { sideBySide: boolean; onToggle: () => voi
 		priority: options.priority ?? 5
 	};
 }
+
+/** Show or cover the secrets of a dotenv file or a private key — the editor's and the diffs' one switch. */
+export function secretsAction(options: { hidden: boolean; onToggle: () => void; priority?: number }): HeaderAction {
+	return {
+		id: 'secrets',
+		label: options.hidden ? 'Show secrets' : 'Hide secrets',
+		icon: options.hidden ? 'lucide:eye-off' : 'lucide:eye',
+		active: !options.hidden,
+		onclick: options.onToggle,
+		priority: options.priority ?? 6
+	};
+}

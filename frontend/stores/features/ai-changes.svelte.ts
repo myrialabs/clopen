@@ -26,6 +26,7 @@ import { getSessionProcessState } from '$frontend/stores/core/app.svelte';
 import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
 import ws, { onWsReconnect } from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
+import { showWarning } from '$frontend/stores/ui/notification.svelte';
 import {
 	indexTurnsByPath,
 	turnIdOf,
@@ -272,6 +273,19 @@ export function initAiChanges(): void {
 		const sessionId = aiChangesState.sessionId;
 		if (!sessionId || !getSessionProcessState(sessionId).isLoading) return;
 		void refreshPendingChanges(PENDING_DEBOUNCE_MS);
+	});
+
+	// A checkpoint left out an ignored folder too big to keep (uploads, a
+	// dataset). Said once, because restoring would not bring those files back.
+	ws.on('snapshot:folders-skipped', (payload: { projectId: string; folders: string[] }) => {
+		if (payload.projectId !== projectState.currentProject?.id) return;
+		const folders = payload.folders.join(', ');
+		const subject = payload.folders.length === 1 ? 'This folder holds' : 'These folders hold';
+		showWarning(
+			'Not kept in checkpoints',
+			`${subject} more than 5,000 git-ignored files: ${folders}. Restoring a checkpoint won't bring them back. Add them to .clopenignore to hide this.`,
+			12000
+		);
 	});
 
 	// Events sent while the socket was down reached nobody, so re-read rather

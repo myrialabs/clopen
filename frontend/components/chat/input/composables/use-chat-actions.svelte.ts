@@ -2,7 +2,8 @@ import { appState } from '$frontend/stores/core/app.svelte';
 import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
 import { chatService } from '$frontend/services/chat/chat.service';
 import { snapshotService } from '$frontend/services/snapshot/snapshot.service';
-import type { RestoreConflict, ConflictResolution } from '$frontend/services/snapshot/snapshot.service';
+import type { RestoreChoice } from '$frontend/services/snapshot/snapshot.service';
+import { dismissRestoreUndo, reviewRestore } from '$frontend/services/snapshot/restore-flow';
 import { soundNotification } from '$frontend/services/notification';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { editModeState, cancelEdit, finishEdit } from '$frontend/stores/ui/edit-mode.svelte';
@@ -56,10 +57,6 @@ export function useChatActions(params: ChatActionsParams) {
 	// second Enter during that wait used to restore and send twice.
 	let isSubmitting = $state(false);
 	let isInputComposing = $state(false);
-	// An edit held back until the user decides what happens to files another
-	// session changed since.
-	let pendingEdit = $state<PendingEdit | null>(null);
-	let conflicts = $state<RestoreConflict[]>([]);
 
 	function resetComposer() {
 		params.clearDraft();
@@ -80,6 +77,10 @@ export function useChatActions(params: ChatActionsParams) {
 		params.setMessageText('');
 		params.adjustTextareaHeight();
 		params.focusTextarea();
+
+		// The chat moves on: the last restore can no longer be taken back.
+		const sessionId = sessionState.currentSession?.id;
+		if (sessionId) dismissRestoreUndo(sessionId);
 
 		const attachedFiles = toWireAttachments(files);
 		let sent = false;
@@ -107,8 +108,8 @@ export function useChatActions(params: ChatActionsParams) {
 	}
 
 	/** Rewind to before the edited message, then send the new version. */
-	async function completeEdit(edit: PendingEdit, resolutions?: ConflictResolution) {
-		await snapshotService.restore(edit.targetId, edit.chatSessionId, resolutions);
+	async function completeEdit(edit: PendingEdit, choice: RestoreChoice) {
+		await snapshotService.restore(edit.targetId, edit.chatSessionId, choice);
 		// The rewind happened, so the edit is over — for its own session, even if
 		// the user has switched away while it ran.
 		finishEdit(edit.chatSessionId);
@@ -150,22 +151,12 @@ export function useChatActions(params: ChatActionsParams) {
 		}
 		const edit: PendingEdit = { chatSessionId, targetId, text, files };
 
-		// Same safeguard as Undo: files another chat changed since are not
-		// overwritten without asking.
-		let found: RestoreConflict[] = [];
-		try {
-			const check = await snapshotService.checkConflicts(targetId, chatSessionId);
-			if (check.hasConflicts) found = check.conflicts;
-		} catch (error) {
-			debug.warn('chat', 'Conflict check before edit failed; continuing without it:', error);
-		}
-
-		if (found.length > 0) {
-			pendingEdit = edit;
-			conflicts = found;
-			return;
-		}
-		await completeEdit(edit);
+		// The edit is its own confirmation: the dialog only opens when files
+		// changed outside the chat since, to ask what happens to them.
+		const choice = await reviewRestore(chatSessionId, targetId, { alwaysAsk: false });
+		// Cancelled: nothing is restored, the edit stays in the box.
+		if (!choice) return;
+		await completeEdit(edit, choice);
 	}
 
 	function reportError(error: unknown) {
@@ -210,28 +201,6 @@ export function useChatActions(params: ChatActionsParams) {
 		}
 	}
 
-	/** The user chose what to do with the conflicting files. */
-	async function resolveConflicts(resolutions: ConflictResolution) {
-		const edit = pendingEdit;
-		pendingEdit = null;
-		conflicts = [];
-		if (!edit) return;
-		isSubmitting = true;
-		try {
-			await completeEdit(edit, resolutions);
-		} catch (error) {
-			reportError(error);
-		} finally {
-			isSubmitting = false;
-		}
-	}
-
-	/** The conflict dialog was closed: nothing is restored, the edit stays. */
-	function dismissConflicts() {
-		pendingEdit = null;
-		conflicts = [];
-	}
-
 	function handleCancelEdit() {
 		cancelEdit();
 		clearInput();
@@ -256,12 +225,7 @@ export function useChatActions(params: ChatActionsParams) {
 		get isSubmitting() {
 			return isSubmitting;
 		},
-		get conflicts() {
-			return conflicts;
-		},
 		submit,
-		resolveConflicts,
-		dismissConflicts,
 		handleCancelEdit,
 		cancelRequest,
 		handleKeyDown,

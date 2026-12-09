@@ -4,6 +4,7 @@ import { loadMessage } from '$shared/utils/message-formatter';
 import { extractMessageText } from '../../snapshot/helpers';
 import { debug } from '$shared/utils/logger';
 import { removeSessionsFts } from './message-queries';
+import { fileHistoryQueries } from './file-history-queries';
 
 /** ChatSession plus an optional FTS snippet, set only for message-content matches. */
 export interface SessionSearchResult extends ChatSession {
@@ -400,6 +401,7 @@ export const sessionQueries = {
 		// Delete all related data
 		db.prepare('DELETE FROM branches WHERE session_id = ?').run(id);
 		db.prepare('DELETE FROM message_snapshots WHERE session_id = ?').run(id);
+		fileHistoryQueries.removeSession(id);
 		db.prepare('DELETE FROM session_relationships WHERE parent_session_id = ? OR child_session_id = ?').run(id, id);
 		db.prepare('DELETE FROM messages WHERE session_id = ?').run(id);
 		removeSessionsFts('?', id);
@@ -424,6 +426,7 @@ export const sessionQueries = {
 		// Delete all related data for the project's sessions
 		db.prepare('DELETE FROM branches WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 		db.prepare('DELETE FROM message_snapshots WHERE project_id = ?').run(projectId);
+		fileHistoryQueries.removeProject(projectId);
 		db.prepare(`
 			DELETE FROM session_relationships
 			WHERE parent_session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)

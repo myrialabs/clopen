@@ -3,6 +3,7 @@ import type { DatabaseMessage } from '$shared/types/database/schema';
 
 import { debug } from '$shared/utils/logger';
 import { removeSessionsFts } from './message-queries';
+import { fileHistoryQueries } from './file-history-queries';
 
 export const dbUtils = {
 	// Get dashboard statistics
@@ -53,6 +54,7 @@ export const dbUtils = {
 		
 		for (const session of oldSessions) {
 			db.prepare('DELETE FROM messages WHERE session_id = ?').run(session.id);
+			fileHistoryQueries.removeSession(session.id);
 			removeSessionsFts('?', session.id);
 			db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(session.id);
 		}
