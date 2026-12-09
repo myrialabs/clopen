@@ -12,6 +12,8 @@ interface FileState {
 	isLoading: boolean;
 	error: string | null;
 	revealRequest: string | null;
+	/** Line to put the cursor on once the revealed file is open. */
+	revealLine: number | null;
 }
 
 // File state using Svelte 5 runes
@@ -21,7 +23,8 @@ export const fileState = $state<FileState>({
 	expandedFolders: new Set<string>(),
 	isLoading: false,
 	error: null,
-	revealRequest: null
+	revealRequest: null,
+	revealLine: null
 });
 
 // ========================================
@@ -88,10 +91,12 @@ export function clearError() {
 // FILE REVEAL
 // ========================================
 
-export function requestRevealFile(filePath: string) {
+export function requestRevealFile(filePath: string, line?: number) {
+	fileState.revealLine = line ?? null;
 	fileState.revealRequest = filePath;
 }
 
 export function clearRevealRequest() {
 	fileState.revealRequest = null;
+	fileState.revealLine = null;
 }

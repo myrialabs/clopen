@@ -4294,6 +4294,7 @@
 	// Reveal and open file in editor when requested from external components (e.g. chat tools)
 	$effect(() => {
 		const revealPath = fileState.revealRequest;
+		const revealLine = fileState.revealLine;
 		const currentProjectPath = projectPath;
 		if (!revealPath || !currentProjectPath) return;
 
@@ -4336,18 +4337,19 @@
 					expandedFolders.delete(targetPath);
 					expandedFolders = new Set(expandedFolders);
 				}
-				await revealAndOpenFile(targetPath);
+				await revealAndOpenFile(targetPath, revealLine ? { line: revealLine } : undefined);
 			}
 		}
 
 		performReveal(revealPath);
 	});
 
-	async function revealAndOpenFile(filePath: string) {
+	async function revealAndOpenFile(filePath: string, target?: { line: number }) {
 		const existingTab = openTabs.find(t => t.file.path === filePath);
 		if (existingTab) {
 			// Tab already open — just activate it
 			activeTabPath = filePath;
+			displayTarget = target;
 			if (!isTwoColumnMode) viewMode = 'viewer';
 			scrollToActiveFile(filePath);
 			return;
@@ -4368,6 +4370,7 @@
 		};
 		openTabs = [...openTabs, newTab];
 		activeTabPath = filePath;
+		displayTarget = target;
 		if (!isTwoColumnMode) viewMode = 'viewer';
 
 		// Load content and verify file exists on disk

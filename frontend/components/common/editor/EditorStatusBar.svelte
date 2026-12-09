@@ -2,7 +2,8 @@
   The line under a code editor: where the cursor is, and the file's language,
   indentation and line endings — each one a button that changes it. On a
   narrow panel only the position and the language stay; the rest is rarely
-  changed and a phone needs the room.
+  changed and a phone needs the room. Where the file has git history, Blame
+  on the left shows who last changed every line.
 -->
 <script lang="ts">
 	import type { editor } from 'monaco-editor';
@@ -11,6 +12,7 @@
 	import ChoiceRows from './ChoiceRows.svelte';
 	import type { HeaderChoice } from './header-actions';
 	import { initMonaco } from './monaco-loader';
+	import Icon from '$frontend/components/common/display/Icon.svelte';
 
 	interface Props {
 		/** The editor to report on; null until it has mounted. */
@@ -21,9 +23,11 @@
 		languageOverride: string | null;
 		onLanguage: (language: string | null) => void;
 		readonly?: boolean;
+		/** The blame column switch; absent where blame does not apply. */
+		blame?: { available: boolean; on: boolean; onToggle: () => void };
 	}
 
-	const { editor: target, detectedLanguage, languageOverride, onLanguage, readonly = false }: Props = $props();
+	const { editor: target, detectedLanguage, languageOverride, onLanguage, readonly = false, blame }: Props = $props();
 
 	let line = $state(1);
 	let column = $state(1);
@@ -155,6 +159,21 @@
 
 <div class="@container shrink-0 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60">
 	<div class="flex items-center justify-end gap-1 h-6 px-2 text-2xs text-slate-500 dark:text-slate-400 tabular-nums">
+		{#if blame}
+			<button
+				type="button"
+				class="{ITEM} mr-auto gap-1 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent {blame.on && blame.available ? 'text-violet-600 dark:text-violet-400' : ''}"
+				title={blame.available
+					? (blame.on ? 'Hide who changed each line' : 'Show who changed each line')
+					: 'Git has no history of this file'}
+				aria-pressed={blame.on}
+				disabled={!blame.available}
+				onclick={blame.onToggle}
+			>
+				<Icon name="lucide:user-pen" class="w-3 h-3" />
+				Blame
+			</button>
+		{/if}
 		<button type="button" class={ITEM} title="Go to line" onclick={() => run('editor.action.gotoLine')}>
 			Ln {line}, Col {column}{selected > 0 ? ` (${selected} selected)` : ''}
 		</button>

@@ -24,7 +24,7 @@
 	} from '$frontend/utils/file-type';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { fetchFileBlob, isAbortError, saveBlob } from '$frontend/utils/file-download';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 	import type { editor } from 'monaco-editor';
 	import { debug } from '$shared/utils/logger';
@@ -32,6 +32,9 @@
 	import type { GutterChange } from '$frontend/utils/line-diff';
 	import { runDiff, isDiffAbort } from '$frontend/services/diff/diff-pool';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
+	import { blameState, setBlameFullFile } from '$frontend/stores/ui/blame.svelte';
+	import { openFileHistory } from '$frontend/stores/ui/file-history.svelte';
+	import { BlameController } from './blame-controller';
 	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
 	import { aiChangesState, aiChangesForPath, turnsForPath, turnId, onAiReveal, consumeAiReveal } from '$frontend/stores/features/ai-changes.svelte';
 	import type { TurnChanges } from '$frontend/stores/features/ai-changes.svelte';
@@ -205,6 +208,46 @@
 	let secretEditor: editor.IStandaloneCodeEditor | null = null;
 	/** The mounted editor, for the status bar — replaced on every remount. */
 	let statusEditor = $state.raw<editor.IStandaloneCodeEditor | null>(null);
+
+	// Who changed each line. Rebuilt with the editor; `blameAvailable` is false
+	// for a file git has no history of, which greys out the status bar switch.
+	let blameController: BlameController | null = null;
+	let blameAvailable = $state(false);
+
+	function attachBlame(editorInstance: editor.IStandaloneCodeEditor) {
+		blameController?.dispose();
+		blameController = null;
+		blameAvailable = false;
+		const path = displayPath.replace(/\\/g, '/');
+		if (!file || !projectId || !path || path === file.path) return;
+		void initMonaco().then((monaco) => {
+			// Remounted again (theme, file) before Monaco answered.
+			if (statusEditor !== editorInstance) return;
+			blameController = new BlameController(monaco, editorInstance, {
+				path,
+				fetch: async (contents) => {
+					if (!gitStatusState.isRepo) return null;
+					const result = await ws.http('git:blame', { projectId, filePath: path, contents });
+					return result.blame;
+				},
+				onOpenCommit: (historyPath, hash) => openFileHistory(historyPath, { commitHash: hash }),
+				onAvailability: (available) => (blameAvailable = available)
+			});
+			blameController.setFullFile(blameState.fullFile);
+			blameController.refresh();
+		});
+	}
+
+	$effect(() => {
+		const on = blameState.fullFile;
+		untrack(() => blameController?.setFullFile(on));
+	});
+
+	// A commit, a stage or a checkout can change who last touched a line.
+	$effect(() => {
+		void gitStatusState.map;
+		untrack(() => blameController?.refresh());
+	});
 
 	/** Run one of Monaco's own commands (Find, Format…) from a button. */
 	function runEditorAction(actionId: string) {
@@ -405,6 +448,8 @@
 
 	onMount(() => {
 		return () => {
+			blameController?.dispose();
+			blameController = null;
 			changeNav?.dispose();
 			changeNav = null;
 			if (gutterUpdateTimer) clearTimeout(gutterUpdateTimer);
@@ -1593,6 +1638,7 @@
 	function handleEditorMount(editorInstance: editor.IStandaloneCodeEditor) {
 		secretEditor = editorInstance;
 		statusEditor = editorInstance;
+		attachBlame(editorInstance);
 		changeNav?.dispose();
 		changeNav = new ChangeNavigator(editorInstance, {
 			onUpdate: syncChangeState,
@@ -1676,6 +1722,7 @@
 		// After the edit settles: an undo reports its content before the model
 		// has moved it onto the redo stack.
 		queueMicrotask(syncChangeState);
+		blameController?.contentChanged();
 		// User edits invalidate the captured HEAD-side hunk in the peek; close it
 		if (activeDiffZone) closeDiffPeek();
 		scheduleGutterUpdate();
@@ -2280,6 +2327,7 @@
 						languageOverride={pickedLanguage}
 						onLanguage={(picked) => { if (file) setLanguageOverride(file.path, picked); }}
 						readonly={!canEdit}
+						blame={{ available: blameAvailable, on: blameState.fullFile, onToggle: () => setBlameFullFile(!blameState.fullFile) }}
 					/>
 				</div>
 			{/if}
@@ -2302,6 +2350,33 @@
 {/if}
 
 <style>
+	/* Blame — see blame-controller.ts. Faint, so the code stays what you read. */
+	:global(.blame-inline) {
+		color: rgb(100 116 139 / 0.7);
+		font-style: italic;
+		cursor: pointer;
+	}
+	:global(.dark .blame-inline) {
+		color: rgb(148 163 184 / 0.55);
+	}
+	:global(.blame-column) {
+		color: rgb(100 116 139);
+		background-color: rgb(148 163 184 / 0.08);
+		border-right: 1px solid rgb(148 163 184 / 0.25);
+		margin-right: 0.75em;
+		cursor: pointer;
+	}
+	:global(.blame-column-head) {
+		box-shadow: inset 0 1px 0 rgb(148 163 184 / 0.25);
+	}
+	:global(.blame-column-uncommitted) {
+		color: rgb(217 119 6);
+	}
+	:global(.dark .blame-column) {
+		color: rgb(148 163 184);
+		background-color: rgb(148 163 184 / 0.06);
+	}
+
 	/* Git gutter decorations — thin colored bars in the line-numbers margin */
 	:global(.git-gutter-added),
 	:global(.git-gutter-modified),

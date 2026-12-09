@@ -17,6 +17,7 @@ import { branchNameHandler } from './branch-name';
 import { ignoredHandler } from './ignored';
 import { gitIdentityHandler } from './identity';
 import { opStateHandler } from './op-state';
+import { historyHandler } from './history';
 
 export const gitRouter = createRouter()
 	.merge(statusHandler)
@@ -31,4 +32,5 @@ export const gitRouter = createRouter()
 	.merge(branchNameHandler)
 	.merge(ignoredHandler)
 	.merge(gitIdentityHandler)
-	.merge(opStateHandler);
+	.merge(opStateHandler)
+	.merge(historyHandler);

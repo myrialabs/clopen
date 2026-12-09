@@ -157,6 +157,60 @@ export interface GitCommitDiff {
 	body: string;
 }
 
+/** A commit in one path's history, with the path(s) it had in that commit. */
+export interface GitPathCommit extends GitCommit {
+	/** Repo-relative paths the commit touched under the followed path — both sides of a rename. */
+	paths: string[];
+}
+
+export interface GitPathHistory {
+	commits: GitPathCommit[];
+	hasMore: boolean;
+	/** The nested repository that owns the path; absent for the workspace's own repo. */
+	repoPath?: string;
+}
+
+/** A commit as `git blame` reports it. */
+export interface GitBlameCommit {
+	hash: string;
+	author: string;
+	authorEmail: string;
+	/** Author time, ms since the epoch. */
+	time: number;
+	summary: string;
+	/** Lines that exist only in the working copy or the editor, not in any commit. */
+	uncommitted: boolean;
+}
+
+export interface GitBlame {
+	commits: GitBlameCommit[];
+	/** Per line of the blamed text, an index into `commits`. */
+	lines: number[];
+}
+
+/** The rule that ignores a path, as `git check-ignore -v` reports it. */
+export interface GitIgnoreRule {
+	/** Ignore file, project-relative when it lives in the project, absolute otherwise. */
+	source: string;
+	/** Absolute path of the ignore file, to open it. */
+	sourcePath: string;
+	/** 1-based line of the rule. */
+	line: number;
+	pattern: string;
+	/** Clopen can delete the rule: it is in the repo's own `.gitignore` files or `info/exclude`. */
+	removable: boolean;
+}
+
+/** What git knows about one path, for the Files and Git menus. */
+export interface GitPathInfo {
+	isRepo: boolean;
+	/** At least one file at or under the path is in the index. */
+	tracked: boolean;
+	isDirectory: boolean;
+	/** The rule ignoring the path, even when the path is tracked and so still committed. */
+	ignoredBy: GitIgnoreRule | null;
+}
+
 // ============================================
 // Conflict Types
 // ============================================

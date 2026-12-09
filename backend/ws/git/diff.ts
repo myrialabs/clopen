@@ -8,6 +8,7 @@ import { createRouter } from '$shared/utils/ws-server';
 import { gitService } from '../../git/git-service';
 import { findRepoForFile } from '../../git/nested-repos';
 import { requireProjectWorkspace } from '../access';
+import { resolvePathInRepo } from './repo-context';
 import { debug } from '$shared/utils/logger';
 
 const DiffHunkLineSchema = t.Object({
@@ -86,11 +87,26 @@ export const diffHandler = createRouter()
 		return await gitService.getDiffStaged(cwd, filePath);
 	})
 
+	// One path's uncommitted changes, staged or not, against HEAD — what a
+	// file's history shows above its newest commit.
+	.http('git:diff-working', {
+		data: t.Object({
+			projectId: t.String(),
+			filePath: t.String()
+		}),
+		response: t.Array(FileDiffSchema)
+	}, async ({ data, conn }) => {
+		const target = await resolvePathInRepo(conn, data.projectId, data.filePath);
+		return await gitService.getDiffWorking(target.cwd, target.relativePath);
+	})
+
 	.http('git:diff-commit', {
 		data: t.Object({
 			projectId: t.String(),
 			commitHash: t.String(),
-			repoPath: t.Optional(t.String())
+			repoPath: t.Optional(t.String()),
+			/** Narrow the diff to these repo-relative paths (one file's history). */
+			paths: t.Optional(t.Array(t.String()))
 		}),
 		response: t.Object({
 			files: t.Array(FileDiffSchema),
@@ -100,5 +116,5 @@ export const diffHandler = createRouter()
 	}, async ({ data, conn }) => {
 		const { root } = requireProjectWorkspace(conn, data.projectId);
 		const cwd = resolveRepoCwd(root, data.repoPath);
-		return await gitService.getDiffCommit(cwd, data.commitHash);
+		return await gitService.getDiffCommit(cwd, data.commitHash, data.paths ?? []);
 	});

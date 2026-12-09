@@ -1,12 +1,77 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
+import { ignoreEntryFor } from '$shared/utils/gitignore-pattern';
+import type { GitIgnoreRule } from '$shared/types/git';
 import { execGit } from '../../git/git-executor';
-import { withIgnoredPath } from '../../git/gitignore';
-import { findRepoForFile } from '../../git/nested-repos';
+import { gitService } from '../../git/git-service';
+import { parseCheckIgnore, withIgnoreEntry, withoutIgnoreRule } from '../../git/gitignore';
 import { requireProjectWorkspace } from '../access';
+import { gitRepoContext, resolvePathInRepo, withRepoLock, type PathInRepo } from './repo-context';
 import { existsSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'path';
+
+const UNTRACK = { category: 'staging', label: 'Stopping tracking', queue: true } as const;
+
+const IgnoreRuleSchema = t.Object({
+	source: t.String(),
+	sourcePath: t.String(),
+	line: t.Number(),
+	pattern: t.String(),
+	removable: t.Boolean()
+});
+
+async function isInsideWorkTree(cwd: string): Promise<boolean> {
+	return execGit(['rev-parse', '--is-inside-work-tree'], cwd, 5_000)
+		.then((result) => result.exitCode === 0)
+		.catch(() => false);
+}
+
+async function isDirectoryPath(target: PathInRepo): Promise<boolean> {
+	return stat(path.join(target.cwd, target.relativePath)).then((s) => s.isDirectory()).catch(() => false);
+}
+
+/** `.git/info/exclude` of the repo — the common dir's, inside a worktree. */
+async function excludeFilePath(cwd: string): Promise<string> {
+	const result = await execGit(['rev-parse', '--git-path', 'info/exclude'], cwd, 5_000);
+	if (result.exitCode !== 0) throw new Error('Not a git repository');
+	return path.resolve(cwd, result.stdout.trim());
+}
+
+/** How an ignore file reads in a message: project-relative when it is in the project. */
+function displayPath(root: string, absolute: string): string {
+	const relative = path.relative(root, absolute);
+	return !relative || relative.startsWith('..') || path.isAbsolute(relative) ? absolute : relative.replace(/\\/g, '/');
+}
+
+/**
+ * The rule ignoring a path, tracked or not. `--no-index` because a tracked
+ * file is never reported otherwise, and "it matches a rule but git still
+ * tracks it" is exactly what the user needs to hear.
+ */
+async function findIgnoreRule(target: PathInRepo, isDirectory: boolean): Promise<GitIgnoreRule | null> {
+	const query = `${target.relativePath}${isDirectory ? '/' : ''}`;
+	const result = await execGit(['check-ignore', '-v', '-z', '--no-index', '--stdin'], target.cwd, {
+		timeout: 10_000,
+		stdin: `${query}\0`,
+		okExitCodes: [1]
+	});
+	const match = parseCheckIgnore(result.stdout)[0];
+	if (!match) return null;
+
+	const sourcePath = path.resolve(target.cwd, match.source);
+	const inRepo = sourcePath.startsWith(path.resolve(target.cwd) + path.sep);
+	const removable =
+		(inRepo && path.basename(sourcePath) === '.gitignore') ||
+		sourcePath === (await excludeFilePath(target.cwd).catch(() => ''));
+	return {
+		source: displayPath(target.root, sourcePath),
+		sourcePath,
+		line: match.line,
+		pattern: match.pattern,
+		removable
+	};
+}
 
 export const ignoredHandler = createRouter()
 	.http('git:ignored-paths', {
@@ -68,29 +133,125 @@ export const ignoredHandler = createRouter()
 		return { ignored };
 	})
 
-	// Ignore one untracked path from the Git panel. The entry goes into the
-	// `.gitignore` of the repository that owns the file — a nested repo's own,
-	// not the outer one, which would not stop the inner repo from showing it.
-	.http('git:ignore-path', {
+	// What the Files and Git menus need to offer the right actions for a path:
+	// whether git tracks it, and which rule (if any) ignores it.
+	.http('git:path-info', {
 		data: t.Object({
 			projectId: t.String(),
 			filePath: t.String()
 		}),
-		response: t.Object({ added: t.Boolean() })
+		response: t.Object({
+			isRepo: t.Boolean(),
+			tracked: t.Boolean(),
+			isDirectory: t.Boolean(),
+			ignoredBy: t.Union([IgnoreRuleSchema, t.Null()])
+		})
 	}, async ({ data, conn }) => {
-		const { root } = requireProjectWorkspace(conn, data.projectId);
-		const repo = await findRepoForFile(root, data.filePath);
-		const repoRoot = repo?.repoPath ?? root;
-		const relativePath = (repo?.relativeFilePath ?? data.filePath).replace(/\\/g, '/');
+		const target = await resolvePathInRepo(conn, data.projectId, data.filePath);
+		const isDirectory = await isDirectoryPath(target);
+		if (!(await isInsideWorkTree(target.cwd))) {
+			return { isRepo: false, tracked: false, isDirectory, ignoredBy: null };
+		}
+		const [tracked, ignoredBy] = await Promise.all([
+			gitService.isTracked(target.cwd, target.relativePath),
+			findIgnoreRule(target, isDirectory)
+		]);
+		return { isRepo: true, tracked, isDirectory, ignoredBy };
+	})
 
-		const segments = relativePath.split('/');
-		if (!relativePath || path.isAbsolute(relativePath) || segments.includes('..') || segments[0] === '.git') {
-			throw new Error('The path must be inside the repository');
+	// Ignore a path. The entry goes into the ignore file of the repository that
+	// owns it — a nested repo's own, not the outer one, which would not stop
+	// the inner repo from showing it. `local` writes `.git/info/exclude`, which
+	// is never committed. `untrack` also takes the path out of the index first:
+	// an ignore rule has no effect on a file git already tracks.
+	.http('git:ignore-path', {
+		data: t.Object({
+			projectId: t.String(),
+			filePath: t.String(),
+			kind: t.Optional(t.Union([t.Literal('path'), t.Literal('name'), t.Literal('extension')])),
+			scope: t.Optional(t.Union([t.Literal('shared'), t.Literal('local')])),
+			untrack: t.Optional(t.Boolean())
+		}),
+		response: t.Object({
+			added: t.Boolean(),
+			entry: t.String(),
+			/** The ignore file written, project-relative. */
+			file: t.String(),
+			untracked: t.Boolean(),
+			/** Git still tracks the path, so the new rule does not apply to it yet. */
+			stillTracked: t.Boolean()
+		})
+	}, async ({ data, conn }) => {
+		const target = await resolvePathInRepo(conn, data.projectId, data.filePath);
+		const isDirectory = await isDirectoryPath(target);
+		const entry = ignoreEntryFor(target.relativePath, data.kind ?? 'path', isDirectory);
+		if (!entry) throw new Error('This path has no extension to ignore by');
+
+		if (data.untrack) {
+			const ctx = gitRepoContext(conn, data.projectId, undefined, target.cwd);
+			await withRepoLock(ctx, UNTRACK, () => gitService.untrackPath(target.cwd, target.relativePath));
 		}
 
-		const gitignorePath = path.join(repoRoot, '.gitignore');
-		const current = existsSync(gitignorePath) ? await readFile(gitignorePath, 'utf8') : '';
-		const next = withIgnoredPath(current, relativePath);
-		if (next !== null) await writeFile(gitignorePath, next);
-		return { added: next !== null };
+		const ignoreFile = data.scope === 'local'
+			? await excludeFilePath(target.cwd)
+			: path.join(target.cwd, '.gitignore');
+		const current = existsSync(ignoreFile) ? await readFile(ignoreFile, 'utf8') : '';
+		const next = withIgnoreEntry(current, entry);
+		if (next !== null) {
+			await mkdir(path.dirname(ignoreFile), { recursive: true });
+			await writeFile(ignoreFile, next);
+		}
+
+		const stillTracked = !data.untrack && await gitService.isTracked(target.cwd, target.relativePath).catch(() => false);
+		return {
+			added: next !== null,
+			entry,
+			file: displayPath(target.root, ignoreFile),
+			untracked: !!data.untrack,
+			stillTracked
+		};
+	})
+
+	// Take a path out of the index without touching any ignore file — for a
+	// path a rule already covers, which git keeps tracking regardless.
+	.http('git:untrack-path', {
+		data: t.Object({
+			projectId: t.String(),
+			filePath: t.String()
+		}),
+		response: t.Object({ ok: t.Boolean() })
+	}, async ({ data, conn }) => {
+		const target = await resolvePathInRepo(conn, data.projectId, data.filePath);
+		const ctx = gitRepoContext(conn, data.projectId, undefined, target.cwd);
+		await withRepoLock(ctx, UNTRACK, () => gitService.untrackPath(target.cwd, target.relativePath));
+		return { ok: true };
+	})
+
+	// Delete the rule that ignores a path. Only from the repo's own ignore
+	// files: a global excludes file belongs to the user's other repos too. The
+	// rule is re-read here rather than taken from the client, so a file edited
+	// since the menu opened never loses the wrong line.
+	.http('git:unignore-path', {
+		data: t.Object({
+			projectId: t.String(),
+			filePath: t.String()
+		}),
+		response: t.Object({
+			removed: IgnoreRuleSchema,
+			/** Another rule that still ignores the path, if any. */
+			stillIgnoredBy: t.Union([IgnoreRuleSchema, t.Null()])
+		})
+	}, async ({ data, conn }) => {
+		const target = await resolvePathInRepo(conn, data.projectId, data.filePath);
+		const isDirectory = await isDirectoryPath(target);
+		const rule = await findIgnoreRule(target, isDirectory);
+		if (!rule) throw new Error('No rule ignores this path');
+		if (!rule.removable) throw new Error(`The rule is in ${rule.source}, outside this repository`);
+
+		const current = await readFile(rule.sourcePath, 'utf8');
+		const next = withoutIgnoreRule(current, rule.line, rule.pattern);
+		if (next === null) throw new Error(`${rule.source} changed — open it and remove the rule by hand`);
+		await writeFile(rule.sourcePath, next);
+
+		return { removed: rule, stillIgnoredBy: await findIgnoreRule(target, isDirectory) };
 	});

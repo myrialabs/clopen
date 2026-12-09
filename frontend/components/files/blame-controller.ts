@@ -1,0 +1,258 @@
+/**
+ * Who last changed each line, drawn into a Monaco editor.
+ *
+ * Two views over one `git blame`:
+ * - the line under the cursor carries its author, age and commit subject
+ *   after the code, faint, the way GitLens does — always on;
+ * - "full file" puts a column before every line instead, with the author and
+ *   age on the first line of each run of lines from the same commit.
+ *
+ * Hovering either shows the commit; clicking it opens the file's history at
+ * that commit. The text blamed is the editor's own (`--contents`), so the
+ * lines match what is on screen, unsaved edits included: those come back as
+ * "not committed yet". While an edit waits for the next blame, the column
+ * moves with the text (Monaco moves decorations) and the cursor line's note
+ * is hidden, since its line number may now point at another line's author.
+ */
+
+import type * as Monaco from 'monaco-editor';
+import type { editor, IDisposable } from 'monaco-editor';
+import type { GitBlame, GitBlameCommit } from '$shared/types/git';
+import { shortRelativeTime } from '$frontend/utils/relative-time';
+import { debug } from '$shared/utils/logger';
+
+/** Width of the full-file column, in characters. */
+const COLUMN_WIDTH = 26;
+const AUTHOR_WIDTH = 16;
+/** Edits settle this long before the buffer is blamed again. */
+const EDIT_DEBOUNCE_MS = 1000;
+const OPEN_COMMIT_COMMAND = 'clopen.blame.openCommit';
+const NBSP = '\u00a0';
+
+let commandRegistered = false;
+let openCommitHandler: ((path: string, hash: string) => void) | null = null;
+
+export interface BlameControllerOptions {
+	/** Blame the given text; null when the file has no history to blame. */
+	fetch: (contents: string) => Promise<GitBlame | null>;
+	/** Workspace-relative path of the file, for opening its history. */
+	path: string;
+	onOpenCommit: (path: string, hash: string) => void;
+	/** Called whenever blame becomes available or unavailable. */
+	onAvailability?: (available: boolean) => void;
+}
+
+function escapeMarkdown(text: string): string {
+	return text.replace(/[\\`*_{}[\]()#+\-.!<>|~]/g, '\\$&');
+}
+
+function authorLabel(commit: GitBlameCommit): string {
+	return commit.uncommitted ? 'Not committed yet' : commit.author || 'Unknown';
+}
+
+function ageLabel(commit: GitBlameCommit): string {
+	return commit.uncommitted ? '' : shortRelativeTime(new Date(commit.time).toISOString());
+}
+
+function fit(text: string, width: number): string {
+	return text.length > width ? `${text.slice(0, width - 1)}…` : text.padEnd(width, ' ');
+}
+
+export class BlameController {
+	private blame: GitBlame | null = null;
+	private fullFile = false;
+	/** The buffer changed since the last blame; the cursor note waits. */
+	private stale = false;
+	private generation = 0;
+	private editTimer: ReturnType<typeof setTimeout> | null = null;
+	private lineDecorations: string[] = [];
+	private columnDecorations: string[] = [];
+	private subscriptions: IDisposable[] = [];
+	private disposed = false;
+
+	constructor(
+		private readonly monaco: typeof Monaco,
+		private readonly editor: editor.IStandaloneCodeEditor,
+		private readonly options: BlameControllerOptions
+	) {
+		// One command for every editor; the link carries the file and commit.
+		openCommitHandler = options.onOpenCommit;
+		if (!commandRegistered) {
+			commandRegistered = true;
+			monaco.editor.addCommand({
+				id: OPEN_COMMIT_COMMAND,
+				run: (_accessor, path: string, hash: string) => openCommitHandler?.(path, hash)
+			});
+		}
+
+		this.subscriptions.push(
+			editor.onDidChangeCursorPosition(() => this.paintCursorLine()),
+			editor.onDidFocusEditorText(() => this.paintCursorLine()),
+			editor.onMouseDown((event) => this.handleMouseDown(event))
+		);
+	}
+
+	setFullFile(on: boolean): void {
+		if (this.fullFile === on) return;
+		this.fullFile = on;
+		this.paintColumn();
+		this.paintCursorLine();
+	}
+
+	/** Blame the buffer now — on open, and when HEAD may have moved. */
+	refresh(): void {
+		if (this.editTimer) clearTimeout(this.editTimer);
+		this.editTimer = null;
+		void this.load();
+	}
+
+	/** The buffer was edited: blame it again once typing pauses. */
+	contentChanged(): void {
+		this.stale = true;
+		this.paintCursorLine();
+		if (this.editTimer) clearTimeout(this.editTimer);
+		this.editTimer = setTimeout(() => {
+			this.editTimer = null;
+			void this.load();
+		}, EDIT_DEBOUNCE_MS);
+	}
+
+	dispose(): void {
+		this.disposed = true;
+		if (this.editTimer) clearTimeout(this.editTimer);
+		for (const subscription of this.subscriptions) subscription.dispose();
+		this.subscriptions = [];
+		// The editor may already be gone with its decorations.
+		try {
+			this.editor.removeDecorations([...this.lineDecorations, ...this.columnDecorations]);
+		} catch {
+			// Disposed editor — nothing left to clean.
+		}
+	}
+
+	private async load(): Promise<void> {
+		const model = this.editor.getModel();
+		if (!model || this.disposed) return;
+		const generation = ++this.generation;
+		const versionId = model.getAlternativeVersionId();
+		try {
+			const blame = await this.options.fetch(model.getValue());
+			if (this.disposed || generation !== this.generation) return;
+			// Typed again while git ran: these lines are already out of date.
+			if (this.editor.getModel() !== model || model.getAlternativeVersionId() !== versionId) return;
+			this.blame = blame;
+			this.stale = false;
+			this.options.onAvailability?.(blame !== null);
+		} catch (err) {
+			if (this.disposed || generation !== this.generation) return;
+			debug.warn('git', 'Blame failed:', err);
+			this.blame = null;
+			this.options.onAvailability?.(false);
+		}
+		this.paintColumn();
+		this.paintCursorLine();
+	}
+
+	private commitAt(line: number): { commit: GitBlameCommit; index: number } | null {
+		const index = this.blame?.lines[line - 1];
+		if (index === undefined || !this.blame) return null;
+		const commit = this.blame.commits[index];
+		return commit ? { commit, index } : null;
+	}
+
+	private hover(commit: GitBlameCommit): Monaco.IMarkdownString {
+		if (commit.uncommitted) {
+			return { value: '**Not committed yet** — this line only exists in your working copy.' };
+		}
+		const when = new Date(commit.time);
+		const args = encodeURIComponent(JSON.stringify([this.options.path, commit.hash]));
+		return {
+			value: [
+				`**${escapeMarkdown(commit.author)}** ${escapeMarkdown(`<${commit.authorEmail}>`)}`,
+				`${escapeMarkdown(when.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }))} · ${escapeMarkdown(ageLabel(commit))}`,
+				'',
+				escapeMarkdown(commit.summary),
+				'',
+				`[View this change](command:${OPEN_COMMIT_COMMAND}?${args}) · \`${commit.hash.slice(0, 7)}\``
+			].join('\n\n'),
+			isTrusted: true
+		};
+	}
+
+	/** The note after the cursor's line. Not in full-file mode, which already says it. */
+	private paintCursorLine(): void {
+		if (this.disposed) return;
+		const position = this.editor.getPosition();
+		const model = this.editor.getModel();
+		const found = position && !this.stale && !this.fullFile ? this.commitAt(position.lineNumber) : null;
+		if (!found || !model || !position) {
+			this.lineDecorations = this.editor.deltaDecorations(this.lineDecorations, []);
+			return;
+		}
+		const { commit, index } = found;
+		const end = model.getLineMaxColumn(position.lineNumber);
+		const text = commit.uncommitted
+			? 'Not committed yet'
+			: `${authorLabel(commit)}, ${ageLabel(commit)} • ${commit.summary}`;
+		this.lineDecorations = this.editor.deltaDecorations(this.lineDecorations, [{
+			range: new this.monaco.Range(position.lineNumber, end, position.lineNumber, end),
+			options: {
+				hoverMessage: this.hover(commit),
+				// The range is empty; without this Monaco never shows its hover.
+				showIfCollapsed: true,
+				after: {
+					content: `${NBSP.repeat(4)}${text}`,
+					inlineClassName: `blame-inline blame-ref-${index}`,
+					cursorStops: this.monaco.editor.InjectedTextCursorStops.None
+				}
+			}
+		}]);
+	}
+
+	/** The column before every line, labelled at the start of each run from one commit. */
+	private paintColumn(): void {
+		if (this.disposed) return;
+		if (!this.fullFile || !this.blame) {
+			this.columnDecorations = this.editor.deltaDecorations(this.columnDecorations, []);
+			return;
+		}
+		const decorations: editor.IModelDeltaDecoration[] = [];
+		const lineCount = this.editor.getModel()?.getLineCount() ?? 0;
+		// One hover per commit, shared by its lines — a long file has few commits.
+		const hovers = new Map<number, Monaco.IMarkdownString>();
+		let previous = -1;
+		for (let line = 1; line <= Math.min(lineCount, this.blame.lines.length); line++) {
+			const index = this.blame.lines[line - 1];
+			const commit = this.blame.commits[index];
+			if (!commit) continue;
+			const head = index !== previous;
+			previous = index;
+			const label = head
+				? `${fit(authorLabel(commit), AUTHOR_WIDTH)} ${ageLabel(commit).padStart(COLUMN_WIDTH - AUTHOR_WIDTH - 2, ' ')} `
+				: '';
+			decorations.push({
+				range: new this.monaco.Range(line, 1, line, 1),
+				options: {
+					hoverMessage: hovers.get(index) ?? hovers.set(index, this.hover(commit)).get(index),
+					showIfCollapsed: true,
+					before: {
+						content: fit(label, COLUMN_WIDTH).replace(/ /g, NBSP),
+						inlineClassName: `blame-column ${head ? 'blame-column-head' : ''} ${commit.uncommitted ? 'blame-column-uncommitted' : ''} blame-ref-${index}`,
+						cursorStops: this.monaco.editor.InjectedTextCursorStops.None
+					}
+				}
+			});
+		}
+		this.columnDecorations = this.editor.deltaDecorations(this.columnDecorations, decorations);
+	}
+
+	private handleMouseDown(event: editor.IEditorMouseEvent): void {
+		if (!event.event.leftButton || !this.blame) return;
+		const match = String(event.target.element?.className ?? '').match(/\bblame-ref-(\d+)\b/);
+		if (!match) return;
+		const commit = this.blame.commits[Number(match[1])];
+		if (!commit || commit.uncommitted) return;
+		event.event.preventDefault();
+		this.options.onOpenCommit(this.options.path, commit.hash);
+	}
+}

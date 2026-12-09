@@ -32,10 +32,10 @@ export function closeFilePeek(): void {
  * reveal it there in place; otherwise open it in a transient peek modal so the
  * click still does something without disturbing the arranged layout.
  */
-export function revealFile(path: string): void {
+export function revealFile(path: string, line?: number): void {
 	if (!path) return;
 	if (getVisiblePanels(workspaceState.layout).includes('files')) {
-		requestRevealFile(path);
+		requestRevealFile(path, line);
 	} else {
 		openFilePeek(path);
 	}

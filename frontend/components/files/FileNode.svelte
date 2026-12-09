@@ -11,6 +11,8 @@
 	import { onMount, tick } from 'svelte';
 	import { isLocalConnection, isMac, isWindows, isLinux, getExplorerShortcutLabels } from '$frontend/utils/platform';
 	import { ignoredPathsState } from '$frontend/stores/features/ignored-paths.svelte';
+	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
+	import { openIgnoreChoices, readFilesGitInfo, stopIgnoring, stopTracking, type FilesGitInfo } from '$frontend/services/git/path-actions';
 	import { isExtractableArchive } from '$frontend/utils/archive';
 
 	// OS-aware shortcut hint (Delete on Windows/Linux, Delete/Backspace on
@@ -186,6 +188,8 @@
 		if (!isMenuOpen) {
 			const rect = menuButtonElement.getBoundingClientRect();
 			menuStyle = `left: ${rect.right}px; top: ${rect.bottom}px;`;
+			menuAnchor = { x: rect.right, y: rect.bottom, alignRight: true };
+			loadGitInfo();
 			void fitMenuToViewport(rect.right, rect.bottom, true);
 		}
 		onMenuToggle?.(file.path);
@@ -221,9 +225,53 @@
 		if (isBusy) return;
 		if (!isMenuOpen) {
 			menuStyle = `left: ${event.clientX}px; top: ${event.clientY}px;`;
+			menuAnchor = { x: event.clientX, y: event.clientY, alignRight: false };
+			loadGitInfo();
 			void fitMenuToViewport(event.clientX, event.clientY, false);
 		}
 		onMenuToggle?.(file.path);
+	}
+
+	// The ignore actions depend on what git knows about the path — tracked?
+	// ignored, and by which rule? — so they are read each time the menu opens.
+	// 'loading' holds their place meanwhile; null hides them (no repo).
+	let gitInfo = $state<FilesGitInfo | 'loading' | null>(null);
+	let gitInfoToken = 0;
+	// A path ignored by a global excludes file and not tracked has nothing to offer.
+	const showGitActions = $derived(
+		gitInfo === 'loading' || (!!gitInfo && (!gitInfo.ignoredBy || gitInfo.tracked || gitInfo.ignoredBy.removable))
+	);
+	let menuAnchor: { x: number; y: number; alignRight: boolean } | null = null;
+
+	function loadGitInfo() {
+		if (!gitStatusState.isRepo) {
+			gitInfo = null;
+			return;
+		}
+		const token = ++gitInfoToken;
+		gitInfo = 'loading';
+		void readFilesGitInfo(file).then((info) => {
+			if (token !== gitInfoToken) return;
+			gitInfo = info;
+			// The rows that replace the placeholder can make the menu taller.
+			if (menuAnchor) void fitMenuToViewport(menuAnchor.x, menuAnchor.y, menuAnchor.alignRight);
+		});
+	}
+
+	// The choices (this path, any with this name, every *.ext, local only) open
+	// as the Git panel's row menu where this menu stood, so both panels offer
+	// the same ones.
+	function openIgnoreMenu(event: Event, info: FilesGitInfo) {
+		event.stopPropagation();
+		const rect = menuElement?.getBoundingClientRect();
+		closeMenu();
+		openIgnoreChoices(info, file.name, rect?.left ?? 0, rect?.top ?? 0);
+	}
+
+	function runGitAction(event: Event, action: () => Promise<void>) {
+		event.stopPropagation();
+		closeMenu();
+		void action();
 	}
 
 	function handleAction(action: string, event: Event) {
@@ -479,6 +527,55 @@
 					{revealLabel}
 				</button>
 			{/if}
+
+				{#if gitInfo && showGitActions}
+					<div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
+
+					<!-- Ignore actions — see services/git/path-actions -->
+					{#if gitInfo === 'loading'}
+						<div class="w-full px-3 py-1.5 text-xs text-slate-400 dark:text-slate-500 flex items-center gap-2" aria-live="polite">
+							<Icon name="lucide:loader-circle" class="w-3 h-3 animate-spin" />
+							Checking git…
+						</div>
+					{:else}
+						{@const info = gitInfo}
+						{#if !info.ignoredBy}
+							<button
+								class="w-full px-3 py-1.5 text-xs text-left text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
+								onclick={(e) => openIgnoreMenu(e, info)}
+								aria-haspopup="menu"
+								title={info.tracked ? 'Git tracks this path: a rule alone would not stop that' : undefined}
+							>
+								<Icon name="lucide:eye-off" class="w-3 h-3" />
+								<span class="flex-1">{info.tracked ? 'Stop tracking & ignore' : 'Add to .gitignore'}</span>
+								<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-400" />
+							</button>
+						{:else}
+							{@const rule = info.ignoredBy}
+							{#if info.tracked}
+								<button
+									class="w-full px-3 py-1.5 text-xs text-left text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
+									onclick={(e) => runGitAction(e, () => stopTracking(info.target))}
+									title="Ignored by {rule.source}:{rule.line}, but git still tracks it"
+								>
+									<Icon name="lucide:eye-off" class="w-3 h-3" />
+									Stop tracking
+								</button>
+							{/if}
+							{#if rule.removable}
+								<button
+									class="w-full px-3 py-1.5 text-xs text-left text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 flex items-center gap-2"
+									onclick={(e) => runGitAction(e, () => stopIgnoring(info.target))}
+									title="Remove “{rule.pattern}” from {rule.source}:{rule.line} — anything else it matches is no longer ignored either"
+								>
+									<Icon name="lucide:eye" class="w-3 h-3" />
+									<span class="flex-1 truncate">Stop ignoring</span>
+									<span class="max-w-[45%] truncate font-mono text-3xs text-slate-400">{rule.pattern}</span>
+								</button>
+							{/if}
+						{/if}
+					{/if}
+				{/if}
 
 				<div class="border-t border-slate-200 dark:border-slate-700 my-1"></div>
 

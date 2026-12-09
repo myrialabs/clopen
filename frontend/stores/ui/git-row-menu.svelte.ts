@@ -5,7 +5,9 @@
  * carries one list of actions. The row shows what fits as buttons, and the
  * whole list opens as a menu from ⋯, a right-click or a long-press. Rows are
  * spread over several components and an 8000-line panel, so the menu that
- * shows the list lives here, opened by whichever row asked last.
+ * shows the list lives here, opened by whichever row asked last. The Files
+ * panel opens the same menu for its ignore choices, so it is mounted once
+ * for the whole workspace.
  */
 
 import type { IconName } from '$shared/types/ui/icons';
@@ -35,10 +37,31 @@ export interface RowAction {
 	busy?: boolean;
 	/** Icon colour that means something (a diverged push), not a hover tone. */
 	iconClass?: string;
+	/** Secondary text in the menu, in monospace — e.g. the line an ignore will write. */
+	hint?: string;
+	/**
+	 * A submenu: selecting the action opens these instead of running it. Such
+	 * an action belongs in the menu only (`menuOnly`); `run` is never called.
+	 */
+	children?: RowActionEntry[];
+}
+
+/** A menu row, or the structure around rows inside a submenu. */
+export type RowActionEntry = RowAction | { separator: true } | { heading: string };
+
+/** The action with this id, searched through every submenu. */
+export function findRowAction(entries: RowActionEntry[], id: string): RowAction | null {
+	for (const entry of entries) {
+		if (!('id' in entry)) continue;
+		if (entry.id === id) return entry;
+		const nested = entry.children ? findRowAction(entry.children, id) : null;
+		if (nested) return nested;
+	}
+	return null;
 }
 
 interface GitRowMenuState {
-	actions: RowAction[];
+	actions: RowActionEntry[];
 	title: string;
 	x: number;
 	y: number;
@@ -53,7 +76,7 @@ export const gitRowMenu = $state<GitRowMenuState>({
 	isOpen: false
 });
 
-export function openGitRowMenu(actions: RowAction[], title: string, x: number, y: number): void {
+export function openGitRowMenu(actions: RowActionEntry[], title: string, x: number, y: number): void {
 	if (actions.length === 0) return;
 	gitRowMenu.actions = actions;
 	gitRowMenu.title = title;
@@ -66,7 +89,7 @@ export function openGitRowMenu(actions: RowAction[], title: string, x: number, y
  * `oncontextmenu` for a row: right-click on a desktop, long-press where the
  * browser turns it into `contextmenu`, Shift+F10 on a focused row.
  */
-export function rowContextMenu(event: MouseEvent, actions: RowAction[], title: string): void {
+export function rowContextMenu(event: MouseEvent, actions: RowActionEntry[], title: string): void {
 	if (actions.length === 0) return;
 	event.preventDefault();
 	event.stopPropagation();
