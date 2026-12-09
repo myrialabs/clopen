@@ -10,6 +10,7 @@
 		toggleCommandPalette
 	} from '$frontend/stores/ui/command-palette.svelte';
 	import { projectState, setCurrentProject } from '$frontend/stores/core/projects.svelte';
+	import { getProjectGroup } from '$frontend/stores/ui/project-groups.svelte';
 	import { setCurrentSession } from '$frontend/stores/core/sessions.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
@@ -184,7 +185,7 @@
 			return base.slice(0, 6);
 		}
 		return projectState.projects
-			.map((p) => ({ p, match: searchScore(q, [p.name, p.path], OPTIONAL_WORDS) }))
+			.map((p) => ({ p, match: searchScore(q, [p.name, p.path, getProjectGroup(p.id)?.name ?? ''], OPTIONAL_WORDS) }))
 			.filter((x) => x.match > 0)
 			.map((x) => ({ p: x.p, score: x.match + usageBoost(`project-${x.p.id}`) }))
 			.sort((a, b) => b.score - a.score)
@@ -257,11 +258,12 @@
 		const list: PaletteItem[] = [];
 
 		for (const p of matchedProjects) {
+			const group = getProjectGroup(p.id);
 			list.push({
 				kind: 'project',
 				id: `project-${p.id}`,
 				label: p.name,
-				description: p.path,
+				description: group ? `${group.name} · ${p.path}` : p.path,
 				icon: 'lucide:folder',
 				run: () => selectProject(p)
 			});

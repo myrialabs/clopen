@@ -31,6 +31,7 @@ export interface UserServerState {
 	projectOrder: string[] | null;
 	pinnedProjectIds: string[] | null;
 	archivedProjectIds: string[] | null;
+	projectGroups: RestoredValue;
 	commandUsage: RestoredValue;
 	fileShareDefaults: RestoredValue;
 }

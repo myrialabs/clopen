@@ -9,8 +9,8 @@
  *   so Select All / individual / Delete / Archive always agree.
  * - Pin and Archive are local-only (no backend call, sessions/data untouched)
  *   and persisted server-side via `user:save-state` like the project order,
- *   so both survive a reload. Archived projects leave the main list and live
- *   in the Archived section.
+ *   so both survive a reload. Archived projects show in the built-in
+ *   "Archived" section (see project-groups).
  */
 
 import ws from '$frontend/utils/ws';
@@ -26,6 +26,13 @@ import {
 import { debug } from '$shared/utils/logger';
 import type { Project } from '$shared/types/database/schema';
 import { isHomeProject } from '$shared/utils/home-project';
+import {
+	markGroupMotion,
+	moveProjectsToGroup,
+	projectGroupsState,
+	pruneProjectFromGroups
+} from '$frontend/stores/ui/project-groups.svelte';
+import { ARCHIVED_ID, UNGROUPED_ID, sectionIdOf } from '$frontend/utils/project-groups';
 
 interface ProjectSelectionState {
 	active: boolean;
@@ -135,6 +142,7 @@ export function restoreArchivedIds(ids: unknown): void {
 export function archiveProjects(ids: (string | undefined)[]): string[] {
 	const clean = newlyArchived(projectSelectionState.archivedIds, ids);
 	if (clean.length === 0) return [];
+	markGroupMotion();
 	projectSelectionState.archivedIds = [...projectSelectionState.archivedIds, ...clean];
 	// Archived rows leave the main list, so drop them from the selection.
 	const remaining = projectSelectionState.selectedIds.filter((id) => !clean.includes(id));
@@ -149,8 +157,9 @@ export function archiveProjects(ids: (string | undefined)[]): string[] {
 
 /** Return projects from the Archived section to the main list. */
 export function restoreProjects(ids: (string | undefined)[]): string[] {
-	const clean = cleanIds(ids);
+	const clean = cleanIds(ids).filter((id) => projectSelectionState.archivedIds.includes(id));
 	if (clean.length === 0) return [];
+	markGroupMotion();
 	projectSelectionState.archivedIds = projectSelectionState.archivedIds.filter(
 		(id) => !clean.includes(id)
 	);
@@ -158,7 +167,7 @@ export function restoreProjects(ids: (string | undefined)[]): string[] {
 	return clean;
 }
 
-/** Drop every local reference (selection/pin/archive) — call after a real delete. */
+/** Drop every local reference (selection/pin/archive/group) — call after a real delete. */
 export function pruneProject(projectId: string | undefined): void {
 	if (!projectId) return;
 	const hadPinned = projectSelectionState.pinnedIds.includes(projectId);
@@ -170,24 +179,41 @@ export function pruneProject(projectId: string | undefined): void {
 	}
 	if (hadPinned) persistIds('pinnedProjectIds', projectSelectionState.pinnedIds);
 	if (hadArchived) persistArchivedIds();
+	pruneProjectFromGroups(projectId);
 	if (projectSelectionState.active && projectSelectionState.selectedIds.length === 0) {
 		exitSelectionMode();
 	}
 }
 
-/**
- * Main list: archived projects are excluded, pinned stay on top (stored order
- * kept). Home is never in it — the navigators render it on its own above the
- * list, so it cannot be selected, pinned, archived or deleted with the rest.
- */
-export function visibleProjects(projects: Project[]): Project[] {
-	return sortPinnedFirst(
-		projects.filter((p) => !isHomeProject(p) && !isProjectArchived(p.id)),
-		projectSelectionState.pinnedIds
-	);
+/** The sidebar section a project shows in: Archived, its group, or "No group". */
+export function projectSectionId(projectId: string | undefined): string {
+	return sectionIdOf(projectGroupsState.groups, projectId, isProjectArchived(projectId));
 }
 
-/** Archived section content, in stored order. */
-export function archivedProjects(projects: Project[]): Project[] {
-	return projects.filter((p) => !isHomeProject(p) && isProjectArchived(p.id));
+/**
+ * Move projects into any section, built-ins included. Archived means archive
+ * (their group is kept, so a later restore puts them back); every other
+ * section restores them first, then sets their group — "No group" clears it.
+ */
+export function moveProjectsToSection(projectIds: (string | undefined)[], sectionId: string): void {
+	const ids = cleanIds(projectIds);
+	if (ids.length === 0) return;
+	if (sectionId === ARCHIVED_ID) {
+		archiveProjects(ids);
+		return;
+	}
+	restoreProjects(ids);
+	moveProjectsToGroup(ids, sectionId === UNGROUPED_ID ? null : sectionId);
+}
+
+/**
+ * Every project the sidebar lists, archived included — each one lands in its
+ * section (a group, "No group", or "Archived"). Pinned first, stored order
+ * kept; Home is never in it.
+ */
+export function listedProjects(projects: Project[]): Project[] {
+	return sortPinnedFirst(
+		projects.filter((p) => !isHomeProject(p)),
+		projectSelectionState.pinnedIds
+	);
 }

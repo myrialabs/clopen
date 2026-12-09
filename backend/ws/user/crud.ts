@@ -56,6 +56,7 @@ export const crudHandler = createRouter()
 			projectOrder: t.Union([t.Array(t.String()), t.Null()]),
 			pinnedProjectIds: t.Union([t.Array(t.String()), t.Null()]),
 			archivedProjectIds: t.Union([t.Array(t.String()), t.Null()]),
+			projectGroups: t.Union([t.Any(), t.Null()]),
 			commandUsage: t.Union([t.Any(), t.Null()]),
 			fileShareDefaults: t.Union([t.Any(), t.Null()])
 		})
@@ -70,6 +71,7 @@ export const crudHandler = createRouter()
 		const projectOrder = getUserState(userId, 'projectOrder');
 		const pinnedProjectIds = getUserState(userId, 'pinnedProjectIds');
 		const archivedProjectIds = getUserState(userId, 'archivedProjectIds');
+		const projectGroups = getUserState(userId, 'projectGroups');
 		const commandUsage = getUserState(userId, 'commandUsage');
 		const fileShareDefaults = getUserState(userId, 'fileShareDefaults');
 
@@ -90,6 +92,7 @@ export const crudHandler = createRouter()
 			projectOrder: Array.isArray(projectOrder) ? projectOrder : null,
 			pinnedProjectIds: Array.isArray(pinnedProjectIds) ? pinnedProjectIds : null,
 			archivedProjectIds: Array.isArray(archivedProjectIds) ? archivedProjectIds : null,
+			projectGroups: Array.isArray(projectGroups) ? projectGroups : null,
 			commandUsage: commandUsage ?? null,
 			fileShareDefaults: fileShareDefaults ?? null
 		};
@@ -108,7 +111,7 @@ export const crudHandler = createRouter()
 		const userId = ws.getUserId(conn);
 
 		// Validate allowed keys to prevent arbitrary data storage
-		const allowedKeys = ['currentProjectId', 'lastView', 'settings', 'unreadSessions', 'todoPanelState', 'projectOrder', 'pinnedProjectIds', 'archivedProjectIds', 'commandUsage', 'fileShareDefaults'];
+		const allowedKeys = ['currentProjectId', 'lastView', 'settings', 'unreadSessions', 'todoPanelState', 'projectOrder', 'pinnedProjectIds', 'archivedProjectIds', 'projectGroups', 'commandUsage', 'fileShareDefaults'];
 		if (!allowedKeys.includes(data.key)) {
 			throw new Error(`Invalid state key: ${data.key}. Allowed: ${allowedKeys.join(', ')}`);
 		}
