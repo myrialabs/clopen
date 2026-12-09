@@ -21,7 +21,8 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MonacoDiffEditor from '$frontend/components/common/editor/MonacoDiffEditor.svelte';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
-	import { layoutAction, saveAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
+	import { layoutAction, saveAction, secretsAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
+	import { hasSecrets } from '$frontend/components/files/secret-mask';
 	import { HEADER_BUTTON, HEADER_ICON } from '$frontend/components/common/editor/header-styles';
 	import { NO_CHANGES, type ChangeControls, type ChangeState } from '$frontend/components/common/editor/editor-changes';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
@@ -84,6 +85,15 @@
 	let expandedFiles = $state(new Set<string>());
 	let selected = $state<{ turn: TurnChanges; file: TurnFileChange } | null>(null);
 	let diff = $state<{ before: string; after: string; isBinary: boolean } | null>(null);
+	/** Secrets stay covered until asked, again for every file opened. */
+	let hideSecrets = $state(true);
+	let secretsPath: string | null = null;
+	$effect(() => {
+		const path = selected?.file.path ?? null;
+		if (path === secretsPath) return;
+		secretsPath = path;
+		hideSecrets = true;
+	});
 	let diffLoading = $state(false);
 	let diffError = $state<string | null>(null);
 
@@ -557,6 +567,9 @@
 				onclick: () => updateSettings({ diffChangesOnly: !settings.diffChangesOnly }),
 				priority: 5
 			});
+			if (hasSecrets(selected.file.path, diff.before, diff.after)) {
+				list.push(secretsAction({ hidden: hideSecrets, onToggle: () => (hideSecrets = !hideSecrets) }));
+			}
 			if (!isNarrow) {
 				list.push(
 					layoutAction({
@@ -1006,6 +1019,7 @@
 						modified={diff.after}
 						language={selectedLanguage}
 						modifiedPath={selected.file.path}
+						{hideSecrets}
 						readonly={!editable}
 						renderSideBySide={!isNarrow && settings.gitDiffSideBySide}
 						hideUnchangedRegions={settings.diffChangesOnly}

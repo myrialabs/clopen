@@ -377,3 +377,15 @@
 [data-kbd-nav] [data-hoverable]:hover {
 	background-color: transparent;
 }
+
+/* A secret covered on screen (files/secret-mask.ts), in the editor and in
+   diffs alike. Monaco draws decorations outside any component's scope, and
+   the diff must cover a secret even when no file editor is mounted. */
+.secret-mask {
+	color: transparent !important;
+	background-color: rgb(100 116 139 / 0.3);
+	border-radius: 2px;
+}
+.monaco-editor.vs-dark .secret-mask {
+	background-color: rgb(148 163 184 / 0.25);
+}

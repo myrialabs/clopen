@@ -5,6 +5,7 @@
 
 import type { MessageSnapshot, SessionRelationship } from '$shared/types/database/schema';
 import { getDatabase } from '../index';
+import { fileHistoryQueries } from './file-history-queries';
 import type { UnifiedMessage } from '$shared/types/unified';
 
 import { debug } from '$shared/utils/logger';
@@ -467,6 +468,8 @@ export const snapshotQueries = {
 				}
 			} catch { /* skip malformed */ }
 		}
+		// What changed outside a chat's turns is restorable too.
+		fileHistoryQueries.addAllReferencedBlobHashes(hashes);
 		return hashes;
 	}
 };

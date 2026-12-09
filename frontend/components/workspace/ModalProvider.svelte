@@ -4,6 +4,7 @@
 	import CommandPalette from '$frontend/components/common/overlay/CommandPalette.svelte';
 	import ProjectMoveDialog from '$frontend/components/workspace/ProjectMoveDialog.svelte';
 	import ProjectGroupOverlays from '$frontend/components/workspace/ProjectGroupOverlays.svelte';
+	import RestoreDialog from '$frontend/components/checkpoint/RestoreDialog.svelte';
 	import { dialogStore, closeAlert, closeConfirm } from '$frontend/stores/ui/dialog.svelte';
 
 	const alertState = $derived(dialogStore.alert);
@@ -15,6 +16,8 @@
 <ProjectMoveDialog />
 
 <ProjectGroupOverlays />
+
+<RestoreDialog />
 
 <Alert
 	isOpen={alertState.isOpen}

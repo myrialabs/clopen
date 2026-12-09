@@ -29,11 +29,9 @@
 	import MessageBubbleCompact from './variants/compact/MessageBubble.svelte';
 	import { settings } from '$frontend/stores/features/settings.svelte';
 	import DebugModal from '../modal/DebugModal.svelte';
-	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
-	import ConflictResolutionModal from '$frontend/components/checkpoint/ConflictResolutionModal.svelte';
 	import { combineToolStatuses, getToolStatus, type ToolStatus } from '$frontend/utils/chat/tool-status';
 	import { snapshotService } from '$frontend/services/snapshot/snapshot.service';
-	import type { RestoreConflict, ConflictResolution } from '$frontend/services/snapshot/snapshot.service';
+	import { announceRestore, reviewRestore } from '$frontend/services/snapshot/restore-flow';
 
 	const {
 		message,
@@ -49,11 +47,6 @@
 
 	// Modal states
 	let showDebugPopup = $state(false);
-	let showRestoreConfirm = $state(false);
-
-	// Conflict resolution state
-	let showConflictModal = $state(false);
-	let conflictList = $state<RestoreConflict[]>([]);
 	let processingRestore = $state(false);
 
 	// Format timestamp
@@ -268,10 +261,10 @@
 		showDebugPopup = false;
 	}
 
-	// Handle restore button click - check conflicts first
+	// Restore: ask (the dialog lists anything changed outside the chat), then go.
 	async function handleRestore() {
 		// Not saved yet as far as this client knows — there is no checkpoint.
-		if (isUnconfirmedMessage(message) || appState.isLoading) return;
+		if (isUnconfirmedMessage(message) || appState.isLoading || processingRestore) return;
 		if (!messageId) {
 			addNotification({
 				type: 'error',
@@ -282,41 +275,16 @@
 			return;
 		}
 
-		const currentSessionId = sessionState.currentSession?.id;
-		if (!currentSessionId) return;
-
-		try {
-			const conflictCheck = await snapshotService.checkConflicts(messageId, currentSessionId);
-
-			if (conflictCheck.hasConflicts) {
-				// Show conflict resolution modal
-				conflictList = conflictCheck.conflicts;
-				showConflictModal = true;
-			} else {
-				// No conflicts - show simple confirmation
-				showRestoreConfirm = true;
-			}
-		} catch (error) {
-			debug.error('chat', 'Error checking conflicts:', error);
-			// Fallback to simple confirmation
-			showRestoreConfirm = true;
-		}
-	}
-
-	// Execute restore with optional conflict resolutions
-	async function executeRestore(resolutions?: ConflictResolution) {
-		if (!messageId || !sessionState.currentSession?.id) return;
+		const sessionId = sessionState.currentSession?.id;
+		if (!sessionId) return;
 
 		processingRestore = true;
-
 		try {
-			await snapshotService.restore(
-				messageId,
-				sessionState.currentSession.id,
-				resolutions
-			);
-
-			await loadMessagesForSession(sessionState.currentSession.id);
+			const choice = await reviewRestore(sessionId, messageId, { alwaysAsk: true, quote: message.type === 'user' ? getMessagePreview() : undefined });
+			if (!choice) return;
+			const result = await snapshotService.restore(messageId, sessionId, choice);
+			announceRestore(sessionId, result);
+			await loadMessagesForSession(sessionId);
 		} catch (error) {
 			debug.error('chat', 'Restore error:', error);
 			addNotification({
@@ -328,17 +296,6 @@
 		} finally {
 			processingRestore = false;
 		}
-	}
-
-	// Confirm simple restore (no conflicts)
-	async function confirmRestore() {
-		showRestoreConfirm = false;
-		await executeRestore();
-	}
-
-	// Confirm restore with conflict resolutions
-	async function confirmConflictRestore(resolutions: ConflictResolution) {
-		await executeRestore(resolutions);
 	}
 
 	// A user or assistant message can be attached to the one being written —
@@ -453,7 +410,7 @@
 		setInputText(messageText, true);
 	}
 
-	// Get message text preview for dialog
+	// The restored message, quoted in the restore dialog
 	function getMessagePreview(): string {
 		if (message.type === 'user' && 'content' in message) {
 			const textParts: string[] = [];
@@ -549,33 +506,6 @@
 	bind:isOpen={showDebugPopup}
 	{message}
 	onClose={closeDebugInfoModal}
-/>
-
-<!-- Undo Confirmation Dialog -->
-<Dialog
-	bind:isOpen={showRestoreConfirm}
-	type="warning"
-	title="Undo to Checkpoint"
-	message={`Are you sure you want to undo to this checkpoint?
-"${getMessagePreview()}"
-This will restore your conversation to this point.`}
-	confirmText="Undo"
-	cancelText="Cancel"
-	showCancel={true}
-	onConfirm={confirmRestore}
-	onClose={() => {
-		showRestoreConfirm = false;
-	}}
-/>
-
-<!-- Conflict Resolution Modal -->
-<ConflictResolutionModal
-	bind:isOpen={showConflictModal}
-	conflicts={conflictList}
-	onConfirm={confirmConflictRestore}
-	onClose={() => {
-		conflictList = [];
-	}}
 />
 
 <style>

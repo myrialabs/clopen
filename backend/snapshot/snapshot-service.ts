@@ -15,11 +15,15 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import { snapshotQueries, sessionQueries, messageQueries } from '../database/queries';
+import { snapshotQueries, sessionQueries, fileHistoryQueries, type SessionFileTree } from '../database/queries';
 import { getDatabase } from '../database/index';
 import { blobStore, type TreeMap } from './blob-store';
 import { scanSnapshotFiles } from './gitignore';
-import { attributeGitChanges, readRepoHeads, type RepoHeads } from './git-attribution';
+import { CheckpointRules, CLOPENIGNORE_FILE, MAX_IGNORED_FILES } from './checkpoint-rules';
+import { ws } from '$backend/utils/ws';
+import { attributeGitChanges, readRepoHeads, trackedPaths, type RepoHeads } from './git-attribution';
+import { planRestore, previewOf, isChosen, type RestorePlan } from './restore-plan';
+import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
 import { TurnActivity, type ObservedOutput } from './turn-activity';
 import { fileWatcher } from '../files/file-watcher';
 import type { MessageSnapshot, SessionScopedChanges } from '$shared/types/database/schema';
@@ -41,39 +45,24 @@ interface SnapshotMetadata {
 // Maximum file size to include (5MB)
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-/**
- * Conflict information for a single file during restore
- */
-export interface RestoreConflict {
-	filepath: string;
-	modifiedBySessionId: string;
-	modifiedBySnapshotId: string;
-	modifiedAt: string;
-	restoreContent?: string;
-	currentContent?: string;
-	/**
-	 * 'cross-session' (default): file was changed by a different session after the
-	 * reference time. 'local': the current on-disk content was never captured by
-	 * this session's snapshots, so restoring would overwrite an unrecoverable
-	 * manual edit.
-	 */
-	reason?: 'cross-session' | 'local';
+/** Where a restore goes: the checkpoint, its branch path, and when that point was. */
+export interface RestoreTarget {
+	/** Checkpoint message id; null for before the first message. */
+	checkpointId: string | null;
+	/** Checkpoint path root → target, for branch-aware restore. */
+	path?: string[];
+	/** When the target turn ended (ISO); '' for before the first message. */
+	time: string;
+	/** When the turn HEAD sits on ended (ISO); '' when HEAD is at the start. */
+	headTime: string;
 }
 
-/**
- * Result of conflict detection before restore
- */
-export interface RestoreConflictCheck {
-	hasConflicts: boolean;
-	conflicts: RestoreConflict[];
-	checkpointsToUndo: string[];
-}
-
-/**
- * User's resolution decision for each conflicting file
- */
-export interface ConflictResolution {
-	[filepath: string]: 'restore' | 'keep';
+/** What the last restore replaced, kept so it can be taken back. */
+export interface RestoreUndo {
+	/** HEAD before the restore; null when it was at the start. */
+	previousHead: string | null;
+	/** Path → content before the restore ('' = the file did not exist). */
+	files: Map<string, string>;
 }
 
 /** Files hashed at once during a scan: hides stat/read latency without exhausting handles. */
@@ -112,6 +101,29 @@ async function forEachConcurrently<T>(items: T[], limit: number, work: (item: T)
 	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
+function parseChanges(json: string | null | undefined): SessionScopedChanges {
+	if (!json) return {};
+	try {
+		return JSON.parse(json) as SessionScopedChanges;
+	} catch {
+		return {};
+	}
+}
+
+/** Remove `dir` and its parents while they are empty, never `root` itself. */
+async function removeEmptyParents(root: string, dir: string): Promise<void> {
+	let current = dir;
+	while (current.startsWith(root + path.sep) && current !== root) {
+		try {
+			if ((await fs.readdir(current)).length > 0) return;
+			await fs.rmdir(current);
+		} catch {
+			return;
+		}
+		current = path.dirname(current);
+	}
+}
+
 /** Everything that differs between two trees, as oldHash/newHash pairs. */
 function diffTrees(before: TreeMap, after: TreeMap): SessionScopedChanges {
 	const changes: SessionScopedChanges = {};
@@ -145,6 +157,12 @@ export class SnapshotService {
 	 */
 	private sessionQueues = new Map<string, Promise<void>>();
 
+	/** Ignored folders already announced as too big to keep, keyed by root + folder. */
+	private announcedSkips = new Set<string>();
+
+	/** Each session's last restore, until its next turn begins. */
+	private undoRecords = new Map<string, RestoreUndo>();
+
 	private constructor() {}
 
 	static getInstance(): SnapshotService {
@@ -177,13 +195,15 @@ export class SnapshotService {
 	 * is really gone is left out — anything else (a directory git or the OS
 	 * could not list, a permission error, a file that grew past the size cap)
 	 * used to fall out of the tree and be recorded as a deletion, which a later
-	 * restore would then carry out.
+	 * restore would then carry out. The same holds for a file the scan stopped
+	 * listing while it is still on disk: a line added to `.clopenignore`, an
+	 * ignored folder that grew past its cap.
 	 */
 	private async scanTree(
 		root: string,
 		previous: TreeMap
-	): Promise<{ tree: TreeMap }> {
-		const scan = await scanSnapshotFiles(root, { pruneGenerated: true });
+	): Promise<{ tree: TreeMap; skipped: string[] }> {
+		const scan = await scanSnapshotFiles(root, { pruneGenerated: true, checkpoint: await CheckpointRules.load(root) });
 		if (scan.incomplete.includes('')) {
 			throw new Error(`Could not list the files of ${root}`);
 		}
@@ -214,23 +234,106 @@ export class SnapshotService {
 			}
 		});
 
-		return { tree };
+		const unlisted = Object.keys(previous).filter((relativePath) => !(relativePath in tree));
+		await forEachConcurrently(unlisted, SCAN_CONCURRENCY, async (relativePath) => {
+			try {
+				const stat = await fs.stat(path.join(root, relativePath));
+				if (stat.isFile()) tree[relativePath] = previous[relativePath];
+			} catch (error) {
+				// Unreadable is not gone.
+				if (!isMissingFile(error)) tree[relativePath] = previous[relativePath];
+			}
+		});
+
+		return { tree, skipped: scan.skipped };
+	}
+
+	/** Tell the project, once per folder, that an ignored folder is too big to keep. */
+	private announceSkippedFolders(projectId: string, root: string, skipped: string[]): void {
+		const fresh = skipped.filter((folder) => {
+			const key = `${root}\0${folder}`;
+			if (this.announcedSkips.has(key)) return false;
+			this.announcedSkips.add(key);
+			return true;
+		});
+		if (fresh.length === 0) return;
+		debug.log('snapshot', `Ignored folders over ${MAX_IGNORED_FILES} files, left out of checkpoints (add to ${CLOPENIGNORE_FILE} to silence): ${fresh.join(', ')}`);
+		try {
+			ws.emit.project(projectId, 'snapshot:folders-skipped', { projectId, folders: fresh });
+		} catch (error) {
+			debug.warn('snapshot', 'Failed to announce skipped folders:', error);
+		}
 	}
 
 	// ========================================================================
 	// Session Baseline
 	// ========================================================================
 
-	/** Re-take a session's tree from disk. Not queued: callers already are. */
-	private async rescanBaseline(projectPath: string, sessionId: string): Promise<TreeMap | null> {
+	/**
+	 * Re-take a session's tree from disk and remember it, in memory and in the
+	 * database (so it survives a restart). Not queued: callers already are.
+	 *
+	 * With `recordOutside`, whatever changed since the chat last looked is
+	 * first written down as changed outside its turns — the user's edits, a
+	 * script, another chat — so a restore can offer to undo it. A restore's
+	 * own rescan passes false: its writes are not news.
+	 */
+	private async rescanBaseline(
+		projectPath: string,
+		sessionId: string,
+		recordOutside = false
+	): Promise<{ tree: TreeMap; heads: RepoHeads } | null> {
 		try {
-			const { tree } = await this.scanTree(projectPath, this.sessionBaselines.get(sessionId) ?? {});
-			this.sessionBaselines.set(sessionId, tree);
+			const known = fileHistoryQueries.getTree(sessionId);
+			const takenAt = new Date().toISOString();
+			const [heads, { tree }] = await Promise.all([
+				readRepoHeads(projectPath).catch((error) => {
+					debug.warn('snapshot', 'Could not read repository HEADs:', error);
+					return new Map() as RepoHeads;
+				}),
+				this.scanTree(projectPath, this.sessionBaselines.get(sessionId) ?? known?.tree ?? {})
+			]);
+			if (recordOutside && known) await this.recordOutsideChanges(projectPath, sessionId, known, tree);
+			this.rememberTree(sessionId, tree, heads, takenAt);
 			debug.log('snapshot', `Session baseline taken: ${Object.keys(tree).length} files for session ${sessionId}`);
-			return tree;
+			return { tree, heads };
 		} catch (error) {
 			debug.error('snapshot', 'Error taking session baseline:', error);
-			return this.sessionBaselines.get(sessionId) ?? null;
+			return null;
+		}
+	}
+
+	private rememberTree(sessionId: string, tree: TreeMap, heads: RepoHeads, takenAt: string): void {
+		this.sessionBaselines.set(sessionId, tree);
+		try {
+			fileHistoryQueries.saveTree(sessionId, { tree, heads: [...heads], takenAt });
+		} catch (error) {
+			debug.warn('snapshot', 'Could not save the session\'s view of the files:', error);
+		}
+	}
+
+	/**
+	 * Write down what changed between the chat's last view and `tree`, minus
+	 * what moving HEAD explains: a pull or a checkout is git's business, and
+	 * offering to undo it would put another branch's files back.
+	 */
+	private async recordOutsideChanges(
+		projectPath: string,
+		sessionId: string,
+		known: SessionFileTree,
+		tree: TreeMap
+	): Promise<void> {
+		const changes = diffTrees(known.tree, tree);
+		if (Object.keys(changes).length === 0) return;
+		const git = await attributeGitChanges(projectPath, new Map(known.heads), Date.parse(known.takenAt), changes);
+		for (const filepath of git.explained) delete changes[filepath];
+		for (const [filepath, oldHash] of git.rebased) {
+			if (oldHash === changes[filepath].newHash) delete changes[filepath];
+			else changes[filepath].oldHash = oldHash;
+		}
+		fileHistoryQueries.addOutsideChanges(sessionId, known.takenAt, changes);
+		if (Object.keys(changes).length > 0) {
+			debug.log('snapshot', `${Object.keys(changes).length} file(s) changed outside session ${sessionId}`);
 		}
 	}
 
@@ -240,7 +343,13 @@ export class SnapshotService {
 	): Promise<TreeMap> {
 		const baseline = this.sessionBaselines.get(sessionId);
 		if (baseline) return baseline;
-		return (await this.rescanBaseline(projectPath, sessionId)) ?? {};
+		// After a restart mid-turn the saved view is still the turn's "before".
+		const saved = fileHistoryQueries.getTree(sessionId)?.tree;
+		if (saved) {
+			this.sessionBaselines.set(sessionId, saved);
+			return saved;
+		}
+		return (await this.rescanBaseline(projectPath, sessionId))?.tree ?? {};
 	}
 
 	// ========================================================================
@@ -265,13 +374,11 @@ export class SnapshotService {
 		await this.enqueue(sessionId, async () => {
 			const worktreeId = sessionQueries.getById(sessionId)?.worktree_id ?? null;
 			const startedAt = Date.now();
-			const [heads] = await Promise.all([
-				readRepoHeads(projectPath).catch((error) => {
-					debug.warn('snapshot', 'Could not read repository HEADs:', error);
-					return new Map() as RepoHeads;
-				}),
-				this.rescanBaseline(projectPath, sessionId)
-			]);
+			// A new turn moves on from the last restore: undoing it now would
+			// throw away what this turn is about to do.
+			this.undoRecords.delete(sessionId);
+			const view = await this.rescanBaseline(projectPath, sessionId, true);
+			const heads = view?.heads ?? new Map() as RepoHeads;
 			this.activeTurns.set(sessionId, {
 				root: projectPath,
 				projectId,
@@ -469,7 +576,10 @@ export class SnapshotService {
 		const hasNewPaths = Array.from(dirty).some((relativePath) => !(relativePath in baseline));
 		if (hasNewPaths) {
 			try {
-				const { files } = await scanSnapshotFiles(projectPath, { pruneGenerated: true });
+				const { files } = await scanSnapshotFiles(projectPath, {
+					pruneGenerated: true,
+					checkpoint: await CheckpointRules.load(projectPath)
+				});
 				eligible = new Set(
 					files.map((filepath) => path.relative(projectPath, filepath).replace(/\\/g, '/'))
 				);
@@ -554,7 +664,12 @@ export class SnapshotService {
 			// closed. A gitignore-aware scan + hash diff against the baseline is
 			// always correct, and blobStore.hashFile's mtime+size cache keeps it
 			// cheap — only files that actually changed are re-read.
-			const { tree: currentTree } = await this.scanTree(projectPath, previousTree);
+			const takenAt = new Date().toISOString();
+			const [{ tree: currentTree, skipped }, headsNow] = await Promise.all([
+				this.scanTree(projectPath, previousTree),
+				readRepoHeads(projectPath).catch(() => new Map() as RepoHeads)
+			]);
+			this.announceSkippedFolders(projectId, projectPath, skipped);
 			const sessionChanges = diffTrees(previousTree, currentTree);
 
 			// A disk diff sees every writer. Take out what is not this turn's.
@@ -567,9 +682,14 @@ export class SnapshotService {
 					else sessionChanges[filepath].oldHash = oldHash;
 				}
 
+				// Another chat's work is not this turn's, but it did change the files
+				// under this chat: written down as such, a restore can offer it.
+				const foreign: SessionScopedChanges = {};
 				for (const filepath of await this.foreignChanges(sessionId, turn, sessionChanges)) {
+					foreign[filepath] = sessionChanges[filepath];
 					delete sessionChanges[filepath];
 				}
+				fileHistoryQueries.addOutsideChanges(sessionId, new Date(turn.startedAt).toISOString(), foreign);
 
 				if (git.explained.size > 0 || git.rebased.size > 0) {
 					debug.log('snapshot', `Git accounts for ${git.explained.size} file(s), ${git.rebased.size} re-based`);
@@ -577,8 +697,9 @@ export class SnapshotService {
 			}
 
 			// The next turn re-takes its own baseline; this keeps getBaselineHash
-			// honest in between, and is the tree a restore compares against.
-			this.sessionBaselines.set(sessionId, currentTree);
+			// honest in between, and is the view the next one is compared with to
+			// find what changed outside the chat meanwhile.
+			this.rememberTree(sessionId, currentTree, headsNow, takenAt);
 
 			// No changes vs the baseline → reuse the existing head snapshot.
 			if (Object.keys(sessionChanges).length === 0 && previousSnapshot) {
@@ -627,197 +748,193 @@ export class SnapshotService {
 	}
 
 	// ========================================================================
-	// Conflict Detection
+	// Restore
 	// ========================================================================
 
 	/**
-	 * Check for conflicts before restoring to a checkpoint.
-	 * Works bidirectionally (undo and redo).
-	 *
-	 * A conflict occurs when a file that would be changed by the restore
-	 * was also modified by a different session after the reference time.
-	 * Reference time = min(targetTime, currentHeadTime) to cover both directions.
+	 * What restoring to `target` would ask the user about: every file that
+	 * changed since then without this chat's AI doing it (restore-plan.ts).
+	 * Whatever changed since the chat last looked is written down first.
 	 */
-	async checkRestoreConflicts(
+	previewRestore(projectPath: string, sessionId: string, target: RestoreTarget): Promise<RestorePreview> {
+		return this.enqueue(sessionId, async () => {
+			await this.catchUpOutside(projectPath, sessionId);
+			return previewOf((await this.planFor(projectPath, sessionId, target)).items);
+		});
+	}
+
+	/**
+	 * Restore the files to `target`: the AI's changes since are undone, and of
+	 * the listed files, those `choice` picks (their defaults without one).
+	 * Returns what it did and, for an undo, what every file it touched held.
+	 */
+	restoreSessionScoped(
+		projectPath: string,
 		sessionId: string,
-		targetCheckpointMessageId: string | null,
-		projectPath?: string,
-		targetPath?: string[]
-	): Promise<RestoreConflictCheck> {
-		const sessionSnapshots = snapshotQueries.getBySessionId(sessionId);
-		const isInitialRestore = targetCheckpointMessageId === null;
-
-		// Build expected state at target (branch-aware when targetPath is provided)
-		const expectedState = this.buildExpectedState(
-			sessionSnapshots, targetCheckpointMessageId, targetPath
-		);
-
-		if (expectedState.size === 0) {
-			return { hasConflicts: false, conflicts: [], checkpointsToUndo: [] };
-		}
-
-		// Filter out files already in expected state on disk (no actual change needed),
-		// and remember the current on-disk hash of the files that WOULD change so the
-		// local-drift pass below can run without re-reading them.
-		const currentHashByFile = new Map<string, string>();
-		if (projectPath) {
-			for (const [filepath, expectedHash] of expectedState) {
-				const fullPath = path.join(projectPath, filepath);
-				let currentHash = '';
-				try {
-					const content = await fs.readFile(fullPath);
-					currentHash = blobStore.hashContent(content);
-				} catch {
-					// File doesn't exist on disk
-					currentHash = '';
-				}
-				if (currentHash === expectedHash) {
-					expectedState.delete(filepath);
-				} else {
-					currentHashByFile.set(filepath, currentHash);
-				}
-			}
-
-			if (expectedState.size === 0) {
-				return { hasConflicts: false, conflicts: [], checkpointsToUndo: [] };
-			}
-		}
-
-		// Determine reference time for cross-session conflict check
-		// Use min(targetTime, currentHeadTime) to cover both undo and redo
-		// For initial restore, use the session's created_at or the earliest snapshot time
-		const targetSnapshot = isInitialRestore
-			? null
-			: sessionSnapshots.find(s => s.message_id === targetCheckpointMessageId) || null;
-		const targetTime = targetSnapshot
-			? targetSnapshot.created_at
-			: (sessionSnapshots[0]?.created_at || new Date(0).toISOString());
-		let referenceTime = targetTime;
-
-		const currentHead = sessionQueries.getHead(sessionId);
-		if (currentHead) {
-			// Try direct match (HEAD is a checkpoint message with a snapshot)
-			const directMatch = sessionSnapshots.find(s => s.message_id === currentHead);
-			if (directMatch) {
-				if (directMatch.created_at < targetTime) {
-					referenceTime = directMatch.created_at;
-				}
-			} else {
-				// HEAD is a session end (assistant msg), find its checkpoint snapshot
-				const headMsg = messageQueries.getById(currentHead);
-				if (headMsg) {
-					for (let i = sessionSnapshots.length - 1; i >= 0; i--) {
-						if (sessionSnapshots[i].created_at <= headMsg.created_at) {
-							if (sessionSnapshots[i].created_at < targetTime) {
-								referenceTime = sessionSnapshots[i].created_at;
-							}
-							break;
-						}
-					}
-				}
-			}
-		}
-
-		// Check for cross-session conflicts
-		const conflicts: RestoreConflict[] = [];
-		const projectId = targetSnapshot
-			? targetSnapshot.project_id
-			: (sessionSnapshots[0]?.project_id || '');
-		// Only chats working on the same copy of the project can conflict: a
-		// worktree session edits its own files, however alike the paths look.
-		const worktreeId = sessionQueries.getById(sessionId)?.worktree_id ?? null;
-		const allProjectSnapshots = this.getAllProjectSnapshots(projectId, worktreeId);
-
-		for (const otherSnap of allProjectSnapshots) {
-			if (otherSnap.session_id === sessionId) continue;
-			if (otherSnap.created_at <= referenceTime) continue;
-			if (!otherSnap.session_changes) continue;
-
+		target: RestoreTarget,
+		choice?: RestoreChoice
+	): Promise<{ outcome: RestoreOutcome; previous: Map<string, string> }> {
+		// Queued with the session's captures: a restore rewrites the tree a
+		// capture still scanning would otherwise record as the turn's work.
+		return this.enqueue(sessionId, async () => {
 			try {
-				const otherChanges = JSON.parse(otherSnap.session_changes) as SessionScopedChanges;
-				for (const filepath of Object.keys(otherChanges)) {
-					if (expectedState.has(filepath)) {
-						conflicts.push({
-							filepath,
-							modifiedBySessionId: otherSnap.session_id,
-							modifiedBySnapshotId: otherSnap.id,
-							modifiedAt: otherSnap.created_at
-						});
-					}
-				}
-			} catch { /* skip malformed */ }
-		}
+				await this.catchUpOutside(projectPath, sessionId);
+				const plan = await this.planFor(projectPath, sessionId, target);
 
-		// Deduplicate by filepath (keep the most recent)
-		const conflictMap = new Map<string, RestoreConflict>();
-		for (const conflict of conflicts) {
-			const existing = conflictMap.get(conflict.filepath);
-			if (!existing || conflict.modifiedAt > existing.modifiedAt) {
-				conflictMap.set(conflict.filepath, conflict);
+				const chosenPaths = choice?.paths ? new Set(choice.paths) : null;
+				const writes = new Map(plan.apply);
+				const outcome: RestoreOutcome = { filesRestored: 0, filesSkipped: 0, broughtBack: 0, removed: 0, reverted: 0 };
+				for (const item of plan.items) {
+					if (!isChosen(item, choice, chosenPaths)) {
+						outcome.filesSkipped++;
+						continue;
+					}
+					writes.set(item.path, item.targetHash);
+					if (item.change === 'deleted') outcome.broughtBack++;
+					else if (item.change === 'added') outcome.removed++;
+					else outcome.reverted++;
+				}
+
+				const previous = new Map<string, string>();
+				for (const filepath of writes.keys()) previous.set(filepath, plan.current.get(filepath) ?? '');
+
+				const { written, failed } = await this.writeFiles(projectPath, writes);
+				outcome.filesRestored = written;
+				outcome.filesSkipped += failed;
+
+				// Re-take the baseline from actual disk state: files already at their
+				// expected state were skipped, and after a server restart there is no
+				// baseline at all. A partial one would compute oldHash='' for every
+				// file it misses, and a later restore would delete those files.
+				await this.rescanBaseline(projectPath, sessionId);
+
+				debug.log('snapshot', `Restore complete: ${written} written, ${outcome.filesSkipped} left as they are`);
+				return { outcome, previous };
+			} catch (error) {
+				debug.error('snapshot', 'Error in session-scoped restore:', error);
+				throw new Error(`Failed to restore: ${error}`);
+			}
+		});
+	}
+
+	/** Keep what a restore replaced, so the user can take the restore back. */
+	rememberUndo(sessionId: string, record: RestoreUndo): void {
+		this.undoRecords.set(sessionId, record);
+	}
+
+	/** The last restore of this session, while it can still be undone. */
+	peekUndo(sessionId: string): RestoreUndo | null {
+		return this.undoRecords.get(sessionId) ?? null;
+	}
+
+	/** Put back every file the last restore replaced. The caller moves HEAD. */
+	undoRestoreFiles(projectPath: string, sessionId: string, record: RestoreUndo): Promise<number> {
+		return this.enqueue(sessionId, async () => {
+			this.undoRecords.delete(sessionId);
+			const { written } = await this.writeFiles(projectPath, record.files);
+			await this.rescanBaseline(projectPath, sessionId);
+			return written;
+		});
+	}
+
+	/** Bring the saved view up to the disk, writing down what changed meanwhile. */
+	private async catchUpOutside(projectPath: string, sessionId: string): Promise<void> {
+		// A running turn owns what changes now; its capture sorts it out.
+		if (this.activeTurns.has(sessionId)) return;
+		await this.rescanBaseline(projectPath, sessionId, true);
+	}
+
+	private async planFor(projectPath: string, sessionId: string, target: RestoreTarget): Promise<RestorePlan & { current: Map<string, string> }> {
+		const sessionSnapshots = snapshotQueries.getBySessionId(sessionId);
+		const aiTarget = this.buildExpectedState(sessionSnapshots, target.checkpointId, target.path);
+
+		const aiContents = new Map<string, Set<string>>();
+		for (const snap of sessionSnapshots) {
+			for (const [filepath, change] of Object.entries(parseChanges(snap.session_changes))) {
+				const contents = aiContents.get(filepath) ?? new Set<string>();
+				contents.add(change.oldHash);
+				contents.add(change.newHash);
+				aiContents.set(filepath, contents);
 			}
 		}
 
-		const uniqueConflicts = Array.from(conflictMap.values());
-
-		// Local-drift detection: a file restore would overwrite/delete whose CURRENT
-		// on-disk content was never captured by this session's snapshots. Overwriting
-		// it would lose an unrecoverable manual edit, so surface it as a conflict and
-		// let the user decide. Normal undo/redo never trips this — the working tree's
-		// content there always maps to a captured oldHash/newHash.
-		if (projectPath) {
-			const sessionReferenced = snapshotQueries.collectBlobHashes(sessionSnapshots);
-			const alreadyFlagged = new Set(uniqueConflicts.map(c => c.filepath));
-			for (const [filepath] of expectedState) {
-				if (alreadyFlagged.has(filepath)) continue;
-				const currentHash = currentHashByFile.get(filepath) || '';
-				if (!currentHash) continue; // no file on disk → nothing to lose
-				if (!sessionReferenced.has(currentHash)) {
-					uniqueConflicts.push({
-						filepath,
-						modifiedBySessionId: sessionId,
-						modifiedBySnapshotId: '',
-						modifiedAt: '',
-						reason: 'local'
-					});
-				}
+		// Changes are judged from the earlier of the target and HEAD, so going
+		// forward again (redo) still notices what was done to the AI's files.
+		const reference = target.time < target.headTime ? target.time : target.headTime;
+		const outsideTarget = new Map<string, string>();
+		const touchedOutside = new Set<string>();
+		for (const row of fileHistoryQueries.getOutsideChangesFrom(sessionId, reference)) {
+			for (const [filepath, change] of Object.entries(row.changes)) {
+				touchedOutside.add(filepath);
+				// The first change from the target on says what the file was then.
+				// A view is taken after its turn's last message, so `since` equal to
+				// the target's time (same millisecond) still comes after it.
+				if (row.since >= target.time && !outsideTarget.has(filepath)) outsideTarget.set(filepath, change.oldHash);
 			}
 		}
 
-		// Populate file contents for diff display
-		if (uniqueConflicts.length > 0 && projectPath) {
-			await Promise.all(uniqueConflicts.map(async (conflict) => {
-				const restoreHash = expectedState.get(conflict.filepath);
-				if (restoreHash) {
-					try {
-						const restoreBuf = await blobStore.readBlob(restoreHash);
-						conflict.restoreContent = restoreBuf.toString('utf-8');
-					} catch {
-						conflict.restoreContent = '(binary or unavailable)';
-					}
+		const candidates = new Set([...aiTarget.keys(), ...outsideTarget.keys()]);
+		const otherChat = this.otherChatPaths(sessionId, reference, candidates);
+		const current = await this.currentHashes(projectPath, candidates);
+		const missing = [...candidates].filter((filepath) => current.get(filepath) === '');
+		const tracked = await trackedPaths(projectPath, missing);
+
+		const plan = planRestore({ aiTarget, aiContents, outsideTarget, touchedOutside, otherChat, current, tracked });
+		debug.log('snapshot', `Restore plan: ${plan.apply.size} AI change(s) to undo, ${plan.items.length} file(s) to ask about`);
+		return { ...plan, current };
+	}
+
+	/** Files another chat in the same copy of the project changed after `since`. */
+	private otherChatPaths(sessionId: string, since: string, candidates: Set<string>): Set<string> {
+		const found = new Set<string>();
+		const session = sessionQueries.getById(sessionId);
+		if (!session || candidates.size === 0) return found;
+		for (const snap of this.getAllProjectSnapshots(session.project_id, session.worktree_id ?? null)) {
+			if (snap.session_id === sessionId || snap.created_at <= since) continue;
+			for (const filepath of Object.keys(parseChanges(snap.session_changes))) {
+				if (candidates.has(filepath)) found.add(filepath);
+			}
+		}
+		return found;
+	}
+
+	/** Each file's content hash on disk now; '' when absent, left out when unreadable. */
+	private async currentHashes(projectPath: string, paths: Set<string>): Promise<Map<string, string>> {
+		const current = new Map<string, string>();
+		await forEachConcurrently([...paths], SCAN_CONCURRENCY, async (filepath) => {
+			try {
+				// Through the blob store, so the content is kept for an undo.
+				current.set(filepath, (await blobStore.hashFile(path.join(projectPath, filepath))).hash);
+			} catch (error) {
+				if (isMissingFile(error)) current.set(filepath, '');
+				else debug.warn('snapshot', `Could not read ${filepath}; leaving it as it is:`, error);
+			}
+		});
+		return current;
+	}
+
+	/** Write each file's content ('' = remove it, and any folder that leaves empty). */
+	private async writeFiles(projectPath: string, writes: Map<string, string>): Promise<{ written: number; failed: number }> {
+		let written = 0;
+		let failed = 0;
+		for (const [filepath, hash] of writes) {
+			const fullPath = path.join(projectPath, filepath);
+			try {
+				if (hash) {
+					const content = await blobStore.readBlob(hash);
+					await fs.mkdir(path.dirname(fullPath), { recursive: true });
+					await fs.writeFile(fullPath, content);
 				} else {
-					conflict.restoreContent = '(file would be deleted)';
+					await fs.rm(fullPath, { force: true });
+					await removeEmptyParents(projectPath, path.dirname(fullPath));
 				}
-
-				try {
-					const fullPath = path.join(projectPath, conflict.filepath);
-					const currentBuf = await fs.readFile(fullPath);
-					conflict.currentContent = currentBuf.toString('utf-8');
-				} catch {
-					conflict.currentContent = '(file not found on disk)';
-				}
-			}));
+				written++;
+			} catch (error) {
+				debug.warn('snapshot', `Could not restore ${filepath}:`, error);
+				failed++;
+			}
 		}
-
-		// Collect affected snapshot IDs
-		const affectedSnapshotIds = sessionSnapshots
-			.filter(s => s.session_changes)
-			.map(s => s.id);
-
-		return {
-			hasConflicts: uniqueConflicts.length > 0,
-			conflicts: uniqueConflicts,
-			checkpointsToUndo: affectedSnapshotIds
-		};
+		return { written, failed };
 	}
 
 	private getAllProjectSnapshots(projectId: string, worktreeId: string | null): MessageSnapshot[] {
@@ -831,118 +948,6 @@ export class SnapshotService {
 		`).all(projectId, worktreeId ?? '') as MessageSnapshot[];
 	}
 
-	// ========================================================================
-	// Session-Scoped Restore (Bidirectional)
-	// ========================================================================
-
-	/**
-	 * Restore to a checkpoint using session-scoped changes.
-	 * Works in both directions (forward and backward).
-	 *
-	 * When targetPath is provided, uses branch-aware algorithm:
-	 * 1. Only apply changes from snapshots on the path (root → target)
-	 * 2. Revert ALL changes from snapshots on other branches
-	 * 3. Compare expected state with disk and restore if different
-	 * 4. Update in-memory baseline to match restored state
-	 *
-	 * Falls back to linear algorithm when targetPath is not provided.
-	 */
-	restoreSessionScoped(
-		projectPath: string,
-		sessionId: string,
-		targetCheckpointMessageId: string | null,
-		conflictResolutions?: ConflictResolution,
-		targetPath?: string[]
-	): Promise<{ restoredFiles: number; skippedFiles: number }> {
-		// Queued with the session's captures: a restore rewrites the tree a
-		// capture still scanning would otherwise record as the turn's work.
-		return this.enqueue(sessionId, () => this.restoreNow(
-			projectPath, sessionId, targetCheckpointMessageId, conflictResolutions, targetPath
-		));
-	}
-
-	private async restoreNow(
-		projectPath: string,
-		sessionId: string,
-		targetCheckpointMessageId: string | null,
-		conflictResolutions?: ConflictResolution,
-		targetPath?: string[]
-	): Promise<{ restoredFiles: number; skippedFiles: number }> {
-		try {
-			const sessionSnapshots = snapshotQueries.getBySessionId(sessionId);
-
-			// Build expected file state at the target checkpoint
-			// Branch-aware when targetPath is provided
-			const expectedState = this.buildExpectedState(
-				sessionSnapshots, targetCheckpointMessageId, targetPath
-			);
-
-			debug.log('snapshot', `Restore to checkpoint: ${expectedState.size} files in expected state`);
-
-			let restoredFiles = 0;
-			let skippedFiles = 0;
-
-			for (const [filepath, expectedHash] of expectedState) {
-				// Check conflict resolution
-				if (conflictResolutions && conflictResolutions[filepath] === 'keep') {
-					debug.log('snapshot', `Skipping ${filepath} (user chose to keep)`);
-					skippedFiles++;
-					continue;
-				}
-
-				const fullPath = path.join(projectPath, filepath);
-
-				// Check current disk state
-				let currentHash = '';
-				try {
-					const content = await fs.readFile(fullPath);
-					currentHash = blobStore.hashContent(content);
-				} catch {
-					// File doesn't exist on disk
-					currentHash = '';
-				}
-
-				// Skip if already in expected state
-				if (currentHash === expectedHash) continue;
-
-				if (!expectedHash || expectedHash === '') {
-					// File should not exist at the target → delete it
-					try {
-						await fs.unlink(fullPath);
-						debug.log('snapshot', `Deleted: ${filepath}`);
-						restoredFiles++;
-					} catch {
-						debug.warn('snapshot', `Could not delete ${filepath}`);
-					}
-				} else {
-					// Restore file content from blob
-					try {
-						const content = await blobStore.readBlob(expectedHash);
-						const dir = path.dirname(fullPath);
-						await fs.mkdir(dir, { recursive: true });
-						await fs.writeFile(fullPath, content);
-						debug.log('snapshot', `Restored: ${filepath}`);
-						restoredFiles++;
-					} catch (err) {
-						debug.warn('snapshot', `Could not restore ${filepath}:`, err);
-						skippedFiles++;
-					}
-				}
-			}
-
-			// Re-take the baseline from actual disk state: files already at their
-			// expected state were skipped, and after a server restart there is no
-			// baseline at all. A partial one would compute oldHash='' for every
-			// file it misses, and a later restore would delete those files.
-			await this.rescanBaseline(projectPath, sessionId);
-
-			debug.log('snapshot', `Restore complete: ${restoredFiles} restored, ${skippedFiles} skipped`);
-			return { restoredFiles, skippedFiles };
-		} catch (error) {
-			debug.error('snapshot', 'Error in session-scoped restore:', error);
-			throw new Error(`Failed to restore: ${error}`);
-		}
-	}
 
 	// ========================================================================
 	// Helpers
@@ -1101,6 +1106,10 @@ export class SnapshotService {
 				hashes.add(hash);
 			}
 		}
+		// What an undo would put back.
+		for (const record of this.undoRecords.values()) {
+			for (const hash of record.files.values()) if (hash) hashes.add(hash);
+		}
 		return hashes;
 	}
 
@@ -1110,6 +1119,7 @@ export class SnapshotService {
 	clearSessionBaseline(sessionId: string): void {
 		this.sessionBaselines.delete(sessionId);
 		this.activeTurns.delete(sessionId);
+		this.undoRecords.delete(sessionId);
 	}
 }
 

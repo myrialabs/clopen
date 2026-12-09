@@ -6,6 +6,9 @@
  * 2. Non-git repo: Parse .gitignore files manually (fallback)
  *
  * Handles nested .gitignore files in subdirectories with proper scoping.
+ *
+ * Checkpoints pass {@link CheckpointRules} to also take the files git ignores
+ * (`.env`, local config) — see checkpoint-rules.ts for what still stays out.
  */
 
 import fs from 'fs/promises';
@@ -15,6 +18,7 @@ import { debug } from '$shared/utils/logger';
 import { execGit } from '../git/git-executor';
 import { findNestedRepoPaths } from '../git/nested-repos';
 import { hasGeneratedSignature, isIgnoredName, isMarkedOutputDir } from '../files/watch-ignore';
+import { MAX_IGNORED_FILES, type CheckpointRules } from './checkpoint-rules';
 
 /**
  * Safety-net directories to always exclude regardless of .gitignore.
@@ -39,6 +43,11 @@ const ALWAYS_EXCLUDE_DIRS = new Set([
 export interface SnapshotScan {
 	files: string[];
 	incomplete: string[];
+	/**
+	 * Ignored folders left out for holding more than MAX_IGNORED_FILES files,
+	 * project-relative with a trailing slash. Only filled for checkpoint scans.
+	 */
+	skipped: string[];
 }
 
 export interface SnapshotScanOptions {
@@ -49,6 +58,11 @@ export interface SnapshotScanOptions {
 	 * Git projects are unaffected: `.gitignore` is the authority there.
 	 */
 	pruneGenerated?: boolean;
+	/**
+	 * Scan for a checkpoint: take the files git ignores too, under these rules,
+	 * and honour `.clopenignore`. Without it the scan is what git keeps.
+	 */
+	checkpoint?: CheckpointRules;
 }
 
 /**
@@ -67,7 +81,7 @@ export async function scanSnapshotFiles(
 	options: SnapshotScanOptions = {}
 ): Promise<SnapshotScan> {
 	// Try git-based scan first (handles all .gitignore rules perfectly)
-	const gitScan = await scanWithGit(projectPath);
+	const gitScan = await scanWithGit(projectPath, options.checkpoint);
 	if (gitScan !== null) {
 		return gitScan;
 	}
@@ -80,7 +94,7 @@ export async function scanSnapshotFiles(
 // Strategy 1: Git-based scanning
 // ============================================================================
 
-async function scanWithGit(dirPath: string): Promise<SnapshotScan | null> {
+async function scanWithGit(dirPath: string, checkpoint?: CheckpointRules): Promise<SnapshotScan | null> {
 	// Check if this is a git repo
 	try {
 		await fs.access(path.join(dirPath, '.git'));
@@ -97,7 +111,13 @@ async function scanWithGit(dirPath: string): Promise<SnapshotScan | null> {
 		// differ from git's, so switching strategy mid-session would report
 		// every file the two disagree on as added or deleted.
 		debug.warn('snapshot', 'git ls-files failed for the project root:', err);
-		return { files: [], incomplete: [''] };
+		return { files: [], incomplete: [''], skipped: [] };
+	}
+
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [] };
+	if (checkpoint) {
+		files = files.filter((file) => !checkpoint.excludesKept(toRelative(dirPath, file)));
+		await addIgnoredFiles(dirPath, dirPath, checkpoint, scan);
 	}
 
 	// Find and scan nested git repos — separate repositories living inside
@@ -107,11 +127,15 @@ async function scanWithGit(dirPath: string): Promise<SnapshotScan | null> {
 	// it's listed in the parent's .gitignore). Without this step, files
 	// inside nested repos are invisible to the snapshot system, so AI
 	// changes to them never appear in the checkpoint banner.
-	const nested = await findAndScanNestedRepos(dirPath);
+	const nested = await findAndScanNestedRepos(dirPath, checkpoint);
 
-	const allFiles = [...files, ...nested.files];
-	debug.log('snapshot', `Git scan found ${allFiles.length} files (${files.length} outer, ${nested.files.length} nested)`);
-	return { files: allFiles, incomplete: nested.incomplete };
+	const allFiles = [...files, ...scan.files, ...nested.files];
+	debug.log('snapshot', `Git scan found ${allFiles.length} files (${files.length} outer, ${scan.files.length} ignored, ${nested.files.length} nested)`);
+	return {
+		files: allFiles,
+		incomplete: [...scan.incomplete, ...nested.incomplete],
+		skipped: [...scan.skipped, ...nested.skipped]
+	};
 }
 
 /**
@@ -149,8 +173,122 @@ async function scanSingleGitRepo(dirPath: string): Promise<string[]> {
 
 /** A directory as an `incomplete` entry: project-relative, trailing slash. */
 function incompleteEntry(rootPath: string, dirPath: string): string {
-	const relative = path.relative(rootPath, dirPath).replace(/\\/g, '/');
+	const relative = toRelative(rootPath, dirPath);
 	return relative ? `${relative}/` : '';
+}
+
+function toRelative(rootPath: string, fullPath: string): string {
+	return path.relative(rootPath, fullPath).replace(/\\/g, '/');
+}
+
+/**
+ * Add the files one repository ignores that a checkpoint still keeps.
+ *
+ * `--directory` names a wholly ignored folder once instead of listing every
+ * file in it, so `node_modules/` costs one line and is judged by its name.
+ * A failure leaves the ignored files unlisted rather than failing the scan:
+ * the snapshot keeps what it last saw of a file it was not shown.
+ */
+async function addIgnoredFiles(
+	projectRoot: string,
+	repoPath: string,
+	rules: CheckpointRules,
+	scan: SnapshotScan
+): Promise<void> {
+	const result = await execGit(
+		['ls-files', '-z', '-o', '-i', '--exclude-standard', '--directory', '--no-empty-directory'],
+		repoPath,
+		60_000
+	);
+	if (result.exitCode !== 0) {
+		debug.warn('snapshot', `git ls-files --ignored failed in ${repoPath}: ${result.stderr.trim()}`);
+		return;
+	}
+
+	const siblings = new Map<string, string[]>();
+	for (const entry of result.stdout.split('\0')) {
+		if (!entry) continue;
+		const isDirectory = entry.endsWith('/');
+		const fullPath = path.join(repoPath, isDirectory ? entry.slice(0, -1) : entry);
+		const relativePath = toRelative(projectRoot, fullPath);
+		if (relativePath.split('/').some((segment) => ALWAYS_EXCLUDE_DIRS.has(segment))) continue;
+
+		if (!isDirectory) {
+			if (rules.keepsIgnored(relativePath, false)) scan.files.push(fullPath);
+			continue;
+		}
+
+		const parent = path.dirname(fullPath);
+		let names = siblings.get(parent);
+		if (!names) {
+			names = await fs.readdir(parent).catch(() => []);
+			siblings.set(parent, names);
+		}
+		if (rules.keepsIgnored(relativePath, true, names)) {
+			await addIgnoredDirectory(projectRoot, fullPath, rules, scan);
+		}
+	}
+}
+
+/**
+ * Walk one ignored folder for the files a checkpoint keeps. A folder past
+ * MAX_IGNORED_FILES is left out whole and reported in `skipped` — keeping
+ * part of it would keep a different part every turn.
+ */
+async function addIgnoredDirectory(
+	projectRoot: string,
+	dirPath: string,
+	rules: CheckpointRules,
+	scan: SnapshotScan
+): Promise<void> {
+	const found: string[] = [];
+	const incomplete: string[] = [];
+	let overflow = false;
+
+	const walk = async (currentPath: string): Promise<void> => {
+		let entries: Dirent[];
+		try {
+			entries = await fs.readdir(currentPath, { withFileTypes: true });
+		} catch (err) {
+			debug.warn('snapshot', `Could not read directory ${currentPath}:`, err);
+			incomplete.push(incompleteEntry(projectRoot, currentPath));
+			return;
+		}
+
+		const names = entries.map((entry) => entry.name);
+		// A repository of its own is scanned as one (findNestedRepoPaths).
+		if (names.includes('.git')) return;
+		// A folder that declares itself generated goes, unless the user kept it.
+		const relativeDir = toRelative(projectRoot, currentPath);
+		if (hasGeneratedSignature(names) && rules.userVerdict(relativeDir, true) !== false) return;
+
+		for (const entry of entries) {
+			if (overflow) return;
+			if (ALWAYS_EXCLUDE_DIRS.has(entry.name)) continue;
+			const fullPath = path.join(currentPath, entry.name);
+			const relativePath = toRelative(projectRoot, fullPath);
+			if (entry.isDirectory()) {
+				if (rules.keepsIgnored(relativePath, true, names)) await walk(fullPath);
+			} else if (entry.isFile() && rules.keepsIgnored(relativePath, false)) {
+				found.push(fullPath);
+				if (found.length > MAX_IGNORED_FILES) {
+					overflow = true;
+					return;
+				}
+			}
+		}
+	};
+
+	await walk(dirPath);
+
+	if (overflow) {
+		const entry = incompleteEntry(projectRoot, dirPath);
+		debug.warn('snapshot', `Leaving ${entry} out of checkpoints: more than ${MAX_IGNORED_FILES} ignored files`);
+		scan.skipped.push(entry);
+		return;
+	}
+	scan.files.push(...found);
+	scan.incomplete.push(...incomplete);
 }
 
 /**
@@ -161,18 +299,24 @@ function incompleteEntry(rootPath: string, dirPath: string): string {
  * is then scanned with its own `git ls-files --exclude-standard`, which applies
  * that repo's .gitignore rules.
  */
-async function findAndScanNestedRepos(rootPath: string): Promise<SnapshotScan> {
-	const files: string[] = [];
-	const incomplete: string[] = [];
+async function findAndScanNestedRepos(rootPath: string, checkpoint?: CheckpointRules): Promise<SnapshotScan> {
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [] };
 	for (const repoPath of await findNestedRepoPaths(rootPath)) {
+		let files: string[];
 		try {
-			files.push(...await scanSingleGitRepo(repoPath));
+			files = await scanSingleGitRepo(repoPath);
 		} catch (err) {
 			debug.warn('snapshot', `git ls-files failed for nested repo ${repoPath}:`, err);
-			incomplete.push(incompleteEntry(rootPath, repoPath));
+			scan.incomplete.push(incompleteEntry(rootPath, repoPath));
+			continue;
 		}
+		if (checkpoint) {
+			files = files.filter((file) => !checkpoint.excludesKept(toRelative(rootPath, file)));
+			await addIgnoredFiles(rootPath, repoPath, checkpoint, scan);
+		}
+		scan.files.push(...files);
 	}
-	return { files, incomplete };
+	return scan;
 }
 
 // ============================================================================
@@ -311,7 +455,7 @@ function escapeRegex(str: string): string {
  * Gitignore rule collector.
  * Accumulates rules from multiple .gitignore files during directory traversal.
  */
-class GitignoreFilter {
+export class GitignoreFilter {
 	private rules: IgnoreRule[] = [];
 
 	/**
@@ -319,14 +463,22 @@ class GitignoreFilter {
 	 */
 	async loadFromFile(filepath: string, scope: string): Promise<void> {
 		try {
-			const content = await fs.readFile(filepath, 'utf-8');
-			for (const line of content.split('\n')) {
-				const rule = parseGitignoreLine(line, scope);
-				if (rule) this.rules.push(rule);
-			}
+			this.addLines(await fs.readFile(filepath, 'utf-8'), scope);
 		} catch {
 			// File doesn't exist or can't be read - no rules to add
 		}
+	}
+
+	/** Add rules from text, as if read from a .gitignore in `scope`. */
+	addLines(content: string, scope = ''): void {
+		for (const line of content.split('\n')) {
+			const rule = parseGitignoreLine(line, scope);
+			if (rule) this.rules.push(rule);
+		}
+	}
+
+	get isEmpty(): boolean {
+		return this.rules.length === 0;
 	}
 
 	/**
@@ -335,7 +487,15 @@ class GitignoreFilter {
 	 * @param isDirectory - Whether the path is a directory
 	 */
 	isIgnored(relativePath: string, isDirectory: boolean): boolean {
-		let ignored = false;
+		return this.match(relativePath, isDirectory) === true;
+	}
+
+	/**
+	 * What the last matching rule says: `true` ignored, `false` re-included by
+	 * a `!` rule, `null` when no rule speaks about the path at all.
+	 */
+	match(relativePath: string, isDirectory: boolean): boolean | null {
+		let ignored: boolean | null = null;
 
 		for (const rule of this.rules) {
 			// Skip dir-only rules for files
@@ -362,12 +522,17 @@ async function scanWithGitignoreParsing(
 	projectPath: string,
 	options: SnapshotScanOptions
 ): Promise<SnapshotScan> {
-	const files: string[] = [];
-	const incomplete: string[] = [];
+	const result: SnapshotScan = { files: [], incomplete: [], skipped: [] };
+	const { files, incomplete } = result;
+	const checkpoint = options.checkpoint;
 	const filter = new GitignoreFilter();
 
 	// Load root .gitignore
 	await filter.loadFromFile(path.join(projectPath, '.gitignore'), '');
+
+	// Generated output goes, unless .clopenignore keeps it with `!`.
+	const prunes = (relativePath: string, isDirectory: boolean) =>
+		options.pruneGenerated && checkpoint?.userVerdict(relativePath, isDirectory) !== false;
 
 	const scan = async (currentPath: string): Promise<void> => {
 		let entries: Dirent[];
@@ -379,12 +544,12 @@ async function scanWithGitignoreParsing(
 			return;
 		}
 
-		const relativeDir = path.relative(projectPath, currentPath).replace(/\\/g, '/');
+		const relativeDir = toRelative(projectPath, currentPath);
 		const names = entries.map((entry) => entry.name);
 
 		// A directory that declares itself generated (a virtualenv, a cache
 		// with CACHEDIR.TAG) is skipped whole, whatever it is called.
-		if (options.pruneGenerated && relativeDir && hasGeneratedSignature(names)) return;
+		if (relativeDir && hasGeneratedSignature(names) && prunes(relativeDir, true)) return;
 
 		// Load .gitignore in this directory (if not root - root already loaded)
 		if (relativeDir) {
@@ -393,7 +558,7 @@ async function scanWithGitignoreParsing(
 
 		for (const entry of entries) {
 			const fullPath = path.join(currentPath, entry.name);
-			const relativePath = path.relative(projectPath, fullPath).replace(/\\/g, '/');
+			const relativePath = toRelative(projectPath, fullPath);
 
 			// Always exclude certain directories
 			if (ALWAYS_EXCLUDE_DIRS.has(entry.name)) continue;
@@ -411,7 +576,12 @@ async function scanWithGitignoreParsing(
 				}
 				if (isNestedRepo) {
 					try {
-						files.push(...await scanSingleGitRepo(fullPath));
+						let repoFiles = await scanSingleGitRepo(fullPath);
+						if (checkpoint) {
+							repoFiles = repoFiles.filter((file) => !checkpoint.excludesKept(toRelative(projectPath, file)));
+							await addIgnoredFiles(projectPath, fullPath, checkpoint, result);
+						}
+						files.push(...repoFiles);
 					} catch (err) {
 						debug.warn('snapshot', `git ls-files failed for nested repo ${fullPath}:`, err);
 						incomplete.push(incompleteEntry(projectPath, fullPath));
@@ -419,16 +589,20 @@ async function scanWithGitignoreParsing(
 					continue;
 				}
 
-				if (options.pruneGenerated && (isIgnoredName(entry.name) || isMarkedOutputDir(entry.name, names))) {
+				if ((isIgnoredName(entry.name) || isMarkedOutputDir(entry.name, names)) && prunes(relativePath, true)) {
 					continue;
 				}
 
 				if (!filter.isIgnored(relativePath, true)) {
-					await scan(fullPath);
+					if (checkpoint?.userVerdict(relativePath, true) !== true) await scan(fullPath);
+				} else if (checkpoint?.keepsIgnored(relativePath, true, names)) {
+					await addIgnoredDirectory(projectPath, fullPath, checkpoint, result);
 				}
 			} else if (entry.isFile()) {
-				if (options.pruneGenerated && isIgnoredName(entry.name)) continue;
+				if (isIgnoredName(entry.name) && prunes(relativePath, false)) continue;
 				if (!filter.isIgnored(relativePath, false)) {
+					if (!checkpoint?.excludesKept(relativePath)) files.push(fullPath);
+				} else if (checkpoint?.keepsIgnored(relativePath, false)) {
 					files.push(fullPath);
 				}
 			}
@@ -437,5 +611,5 @@ async function scanWithGitignoreParsing(
 
 	await scan(projectPath);
 	debug.log('snapshot', `Manual scan found ${files.length} files`);
-	return { files, incomplete };
+	return result;
 }

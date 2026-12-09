@@ -9,6 +9,7 @@
 	import { EDITOR_CHROME, editorFontMetrics, DEFAULT_FONT_SCALE } from './editor-options';
 	import { addMentionAction } from './mention-selection';
 	import MentionSelectionButton from './MentionSelectionButton.svelte';
+	import { findSecretRanges, type SecretRange } from '$frontend/components/files/secret-mask';
 	import {
 		ChangeNavigator,
 		changeMarkerDecorations,
@@ -65,6 +66,11 @@
 		 * says how loud its code should be; the app still owns the base size.
 		 */
 		fontScale?: number;
+		/**
+		 * Cover secrets on both sides — dotenv values, private key bodies — the
+		 * way the file editor does. A covered line opens while the cursor is in it.
+		 */
+		hideSecrets?: boolean;
 	}
 
 	const {
@@ -89,6 +95,7 @@
 		width = '100%',
 		height = '100%',
 		fontScale = DEFAULT_FONT_SCALE,
+		hideSecrets = false,
 	}: Props = $props();
 
 	/** Lines of context kept visible on each side of a change when folding. */
@@ -127,6 +134,9 @@
 	let navigator: ChangeNavigator | null = null;
 	let markers: editor.IEditorDecorationsCollection | null = null;
 	let revealPending = false;
+	/** Secret covers per pane — [original, modified] — and the ranges they cover. */
+	let secretCovers: editor.IEditorDecorationsCollection[] = [];
+	let secretRanges: SecretRange[][] = [[], []];
 
 	const isDark = $derived(themeStore.isDark);
 	const currentTheme = $derived(getThemeName(isDark));
@@ -191,6 +201,47 @@
 		if (!diffEditor) return;
 		markers ??= diffEditor.getModifiedEditor().createDecorationsCollection();
 		markers.set(changeMarkerDecorations(lineChanges.map(spanOf), isDark));
+	}
+
+	function secretPanes(): Array<{ pane: editor.ICodeEditor; path: string | undefined }> {
+		if (!diffEditor) return [];
+		return [
+			{ pane: diffEditor.getOriginalEditor(), path: originalPath ?? modifiedPath },
+			{ pane: diffEditor.getModifiedEditor(), path: modifiedPath ?? originalPath }
+		];
+	}
+
+	/** Re-read where the secrets are, after a pane's text changed. */
+	function findSecrets() {
+		secretRanges = secretPanes().map(({ pane, path }) => {
+			const model = pane.getModel();
+			return hideSecrets && model && path ? findSecretRanges(path, model.getValue()) : [];
+		});
+		paintSecrets();
+	}
+
+	/** Cover the secrets, leaving open the lines a focused pane's cursor is in. */
+	function paintSecrets() {
+		secretPanes().forEach(({ pane }, side) => {
+			const cover = (secretCovers[side] ??= pane.createDecorationsCollection());
+			const ranges = secretRanges[side] ?? [];
+			const open = new Set<string>();
+			if (pane.hasTextFocus()) {
+				for (const selection of pane.getSelections() ?? []) {
+					for (const range of ranges) {
+						if (range.line >= selection.startLineNumber && range.line <= selection.endLineNumber) open.add(range.id);
+					}
+				}
+			}
+			cover.set(
+				ranges
+					.filter((range) => !open.has(range.id))
+					.map((range) => ({
+						range: { startLineNumber: range.line, startColumn: range.startColumn, endLineNumber: range.line, endColumn: range.endColumn },
+						options: { inlineClassName: 'secret-mask' }
+					}))
+			);
+		});
 	}
 
 	/**
@@ -322,6 +373,7 @@
 			editorDisposables.push(
 				modifiedModel.onDidChangeContent(() => {
 					onModifiedChange?.(modifiedModel.getValue());
+					if (hideSecrets) findSecrets();
 					// After the edit settles: an undo reports its content before the
 					// model has moved it onto the redo stack.
 					queueMicrotask(report);
@@ -333,6 +385,11 @@
 			);
 			// VS Code's own chord for walking a diff, on both panes.
 			for (const target of [modEditor, origEditor]) {
+				editorDisposables.push(
+					target.onDidChangeCursorSelection(paintSecrets),
+					target.onDidFocusEditorText(paintSecrets),
+					target.onDidBlurEditorText(paintSecrets)
+				);
 				editorDisposables.push(
 					target.addAction({
 						id: 'clopen.diff.nextChange',
@@ -348,6 +405,8 @@
 					})
 				);
 			}
+
+			findSecrets();
 
 			if (onEditorMount) {
 				onEditorMount(diffEditor);
@@ -382,6 +441,11 @@
 			monaco.editor.setTheme(currentTheme);
 			untrack(paintMarkers);
 		}
+	});
+
+	$effect(() => {
+		void hideSecrets;
+		if (diffEditor) untrack(findSecrets);
 	});
 
 	$effect(() => {
@@ -462,6 +526,8 @@
 
 	function disposeEditor() {
 		markers = null;
+		secretCovers = [];
+		secretRanges = [[], []];
 		navigator = null;
 		for (const disposable of editorDisposables) disposable.dispose();
 		editorDisposables = [];

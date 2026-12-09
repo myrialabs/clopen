@@ -23,7 +23,7 @@ export function addNotification(notification: Omit<ToastNotification, 'id'>) {
 	const newNotification: ToastNotification = {
 		id: `${Date.now()}-${++_notificationCounter}`,
 		...notification,
-		duration: notification.duration || 5000 // Default 5 seconds
+		duration: notification.duration ?? 5000 // Default 5 seconds; 0 stays until dismissed
 	};
 
 	notificationStore.notifications.push(newNotification);

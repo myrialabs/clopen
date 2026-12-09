@@ -41,7 +41,6 @@
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
 	import { describeContext } from '$shared/utils/context-document';
 	import type { MentionCandidate } from '$shared/types/mentions';
-	import ConflictResolutionModal from '$frontend/components/checkpoint/ConflictResolutionModal.svelte';
 	import { skillsStore, type AvailableSkill } from '$frontend/stores/features/skills.svelte';
 
 	// Composables
@@ -1226,11 +1225,3 @@
 		/>
 	</div>
 </div>
-
-<!-- Files another chat changed since the edited message: ask before overwriting -->
-<ConflictResolutionModal
-	isOpen={chatActions.conflicts.length > 0}
-	conflicts={chatActions.conflicts}
-	onConfirm={chatActions.resolveConflicts}
-	onClose={chatActions.dismissConflicts}
-/>

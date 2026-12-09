@@ -11,7 +11,8 @@
 
 import { messageQueries, sessionQueries, checkpointQueries } from '../database/queries';
 import { getDatabase } from '../database';
-import { snapshotService } from './snapshot-service';
+import { snapshotService, type RestoreTarget } from './snapshot-service';
+import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
 import { streamManager } from '../chat/stream-manager';
 import { debug } from '$shared/utils/logger';
 import type { UnifiedMessage } from '$shared/types/unified';
@@ -25,12 +26,10 @@ import {
 import { ws } from '$backend/utils/ws';
 import { resolveSessionRoot } from '../worktrees';
 
-export type ConflictResolutions = Record<string, 'restore' | 'keep'>;
-
-export interface RestoreResult {
+export interface RestoreResult extends RestoreOutcome {
 	restoredTo: { messageId: string; timestamp: string };
-	filesRestored: number;
-	filesSkipped: number;
+	/** The restore can be taken back until the session's next turn begins. */
+	canUndo: boolean;
 }
 
 /** The checkpoint a target resolves to, and the checkpoint path for branch-aware file work. */
@@ -42,14 +41,37 @@ function resolveCheckpoint(sessionId: string, messageId: string): { checkpointId
 	const resolvedId = checkpointIdSet.has(messageId) ? messageId : findCheckpointForHead(messageId, allMessages, checkpointIdSet);
 	return resolvedId
 		? { checkpointId: resolvedId, path: getCheckpointPathToRoot(resolvedId, parentMap) }
-		: { checkpointId: messageId, path: undefined };
+		// No checkpoint at or before it: the restore goes to before the first one.
+		: { checkpointId: null, path: undefined };
 }
 
-/** Files another session (or the user) changed that restoring to `messageId` would overwrite. */
-export async function checkSessionRestoreConflicts(sessionId: string, messageId: string) {
-	const projectPath = resolveSessionRoot(sessionId)?.path || undefined;
+/** When a message's turn ended — the moment its checkpoint describes. */
+function turnEndTime(sessionId: string, messageId: string | null): string {
+	if (!messageId || messageId === INITIAL_NODE_ID) return '';
+	const message = messageQueries.getById(messageId);
+	if (!message || message.session_id !== sessionId) return '';
+	return findSessionEnd(message, messageQueries.getAllBySessionId(sessionId)).created_at;
+}
+
+/** Where restoring to `messageId` goes, before anything moves. */
+function restoreTarget(sessionId: string, messageId: string): RestoreTarget {
 	const { checkpointId, path } = resolveCheckpoint(sessionId, messageId);
-	return snapshotService.checkRestoreConflicts(sessionId, checkpointId, projectPath, path);
+	return {
+		checkpointId,
+		path: path && path.length > 0 ? path : undefined,
+		time: turnEndTime(sessionId, messageId),
+		headTime: turnEndTime(sessionId, sessionQueries.getHead(sessionId))
+	};
+}
+
+/**
+ * What restoring to `messageId` would ask about: the files that changed
+ * since then without this chat's AI doing it, with their defaults.
+ */
+export async function previewSessionRestore(sessionId: string, messageId: string): Promise<RestorePreview> {
+	const projectPath = resolveSessionRoot(sessionId)?.path;
+	if (!projectPath) return { items: [], counts: { deleted: { total: 0, checked: 0 }, edited: { total: 0, checked: 0 }, added: { total: 0, checked: 0 }, 'other-chat': { total: 0, checked: 0 } }, tooMany: false };
+	return snapshotService.previewRestore(projectPath, sessionId, restoreTarget(sessionId, messageId));
 }
 
 /**
@@ -76,47 +98,32 @@ function broadcastRestored(sessionId: string): void {
 	}
 }
 
-/**
- * Move a session back to `messageId` (or to before its first message, with
- * `INITIAL_NODE_ID`) and restore its files to match. Refuses while the
- * session is generating: restore rewrites the working tree and resets the
- * in-memory baseline, and doing that mid-stream would corrupt the end-of-turn
- * snapshot and race the engine's own writes.
- */
-export async function restoreSessionTo(
-	sessionId: string,
-	messageId: string,
-	conflictResolutions?: ConflictResolutions
-): Promise<RestoreResult> {
+function refuseWhileGenerating(sessionId: string): ChatSessionRow {
 	const session = sessionQueries.getById(sessionId);
 	if (!session) throw new Error('Session not found');
-
 	const activeStream = streamManager.getSessionStream(sessionId, session.project_id);
 	if (activeStream?.status === 'active') {
 		throw new Error('Cannot restore while the chat is still generating. Stop the stream first, then try again.');
 	}
+	return session;
+}
 
-	const isInitialRestore = messageId === INITIAL_NODE_ID;
-	debug.log('snapshot', `RESTORE - ${isInitialRestore ? 'Restoring to initial state' : 'Moving HEAD to checkpoint'} (${messageId}) in ${sessionId}`);
+type ChatSessionRow = NonNullable<ReturnType<typeof sessionQueries.getById>>;
 
-	if (isInitialRestore) {
+/**
+ * Move the session's HEAD — and with it the engine resume id and the
+ * checkpoint tree's active path — to the end of `messageId`'s turn, or to
+ * before the first message with `INITIAL_NODE_ID`. Files are not touched.
+ */
+function moveHead(session: ChatSessionRow, messageId: string): { restoredTo: { messageId: string; timestamp: string } } {
+	const sessionId = session.id;
+	if (messageId === INITIAL_NODE_ID) {
 		sessionQueries.clearHead(sessionId);
 		sessionQueries.rederiveHeadSnapshot(sessionId);
 		// Clear head_session_id so the next chat starts fresh.
 		getDatabase().prepare(`UPDATE chat_sessions SET head_session_id = NULL WHERE id = ?`).run(sessionId);
 		checkpointQueries.deleteForSession(sessionId);
-
-		let filesRestored = 0;
-		let filesSkipped = 0;
-		const sessionRoot = resolveSessionRoot(sessionId);
-		if (sessionRoot?.path) {
-			// null = restore to initial (before all snapshots): revert ALL session changes.
-			const result = await snapshotService.restoreSessionScoped(sessionRoot.path, sessionId, null, conflictResolutions);
-			filesRestored = result.restoredFiles;
-			filesSkipped = result.skippedFiles;
-		}
-		broadcastRestored(sessionId);
-		return { restoredTo: { messageId: INITIAL_NODE_ID, timestamp: new Date().toISOString() }, filesRestored, filesSkipped };
+		return { restoredTo: { messageId: INITIAL_NODE_ID, timestamp: new Date().toISOString() } };
 	}
 
 	// 1. The target message.
@@ -224,29 +231,65 @@ export async function restoreSessionTo(
 	}
 
 	// 6. checkpoint_tree_state along the restored path.
-	let checkpointPath: string[] = [];
 	if (resolvedCheckpointId) {
-		checkpointPath = getCheckpointPathToRoot(resolvedCheckpointId, parentMap);
+		const checkpointPath = getCheckpointPathToRoot(resolvedCheckpointId, parentMap);
 		if (checkpointPath.length > 1) checkpointQueries.updateActiveChildrenAlongPath(sessionId, checkpointPath);
 	}
 
-	// 7. Files. Snapshots are keyed by checkpoint user message ids, so the
-	// resolved checkpoint is what the lookup must use.
-	let filesRestored = 0;
-	let filesSkipped = 0;
-	const sessionRoot = resolveSessionRoot(sessionId);
-	if (sessionRoot?.path) {
-		const result = await snapshotService.restoreSessionScoped(
-			sessionRoot.path,
-			sessionId,
-			resolvedCheckpointId,
-			conflictResolutions,
-			checkpointPath.length > 0 ? checkpointPath : undefined
-		);
-		filesRestored = result.restoredFiles;
-		filesSkipped = result.skippedFiles;
+	return { restoredTo: { messageId: sessionEnd.id, timestamp: sessionEnd.created_at } };
+}
+
+/**
+ * Move a session back to `messageId` (or to before its first message, with
+ * `INITIAL_NODE_ID`) and restore its files to match: the AI's changes since
+ * are undone, and of the files changed outside the chat, those `choice`
+ * picks — their defaults without one. Refuses while the session is
+ * generating: restore rewrites the working tree and resets the in-memory
+ * baseline, and doing that mid-stream would corrupt the end-of-turn snapshot
+ * and race the engine's own writes.
+ */
+export async function restoreSessionTo(
+	sessionId: string,
+	messageId: string,
+	choice?: RestoreChoice
+): Promise<RestoreResult> {
+	const session = refuseWhileGenerating(sessionId);
+	debug.log('snapshot', `RESTORE - ${messageId === INITIAL_NODE_ID ? 'Restoring to initial state' : 'Moving HEAD to checkpoint'} (${messageId}) in ${sessionId}`);
+
+	// Read before HEAD moves: the target's time and HEAD's are both "before".
+	const target = restoreTarget(sessionId, messageId);
+	const previousHead = sessionQueries.getHead(sessionId);
+	const { restoredTo } = moveHead(session, messageId);
+
+	let outcome: RestoreOutcome = { filesRestored: 0, filesSkipped: 0, broughtBack: 0, removed: 0, reverted: 0 };
+	let canUndo = false;
+	const projectPath = resolveSessionRoot(sessionId)?.path;
+	if (projectPath) {
+		const result = await snapshotService.restoreSessionScoped(projectPath, sessionId, target, choice);
+		outcome = result.outcome;
+		snapshotService.rememberUndo(sessionId, { previousHead, files: result.previous });
+		canUndo = true;
 	}
 
 	broadcastRestored(sessionId);
-	return { restoredTo: { messageId: sessionEnd.id, timestamp: sessionEnd.created_at }, filesRestored, filesSkipped };
+	return { restoredTo, canUndo, ...outcome };
+}
+
+/**
+ * Take the last restore back: HEAD returns to where it was and every file
+ * the restore touched gets the content it had before. Possible until the
+ * session's next turn begins.
+ */
+export async function undoSessionRestore(sessionId: string): Promise<{ filesRestored: number }> {
+	const session = refuseWhileGenerating(sessionId);
+	const record = snapshotService.peekUndo(sessionId);
+	if (!record) throw new Error('This restore can no longer be undone — the chat has moved on since.');
+
+	moveHead(session, record.previousHead ?? INITIAL_NODE_ID);
+	let filesRestored = 0;
+	const projectPath = resolveSessionRoot(sessionId)?.path;
+	if (projectPath) filesRestored = await snapshotService.undoRestoreFiles(projectPath, sessionId, record);
+
+	broadcastRestored(sessionId);
+	return { filesRestored };
 }

@@ -113,3 +113,8 @@ export function maskSecretText(fileName: string, text: string, fileHasKey = fals
 export function hasPrivateKey(content: string): boolean {
 	return content.includes('PRIVATE KEY') && findSecretRanges('', content).length > 0;
 }
+
+/** Any of these versions of a file has something to cover — the test for offering Show secrets. */
+export function hasSecrets(fileName: string, ...contents: string[]): boolean {
+	return isSecretFile(fileName) || contents.some(hasPrivateKey);
+}

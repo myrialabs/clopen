@@ -4,7 +4,8 @@
 	import type { editor } from 'monaco-editor';
 	import MonacoDiffEditor from '$frontend/components/common/editor/MonacoDiffEditor.svelte';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
-	import { layoutAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
+	import { layoutAction, secretsAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
+	import { hasSecrets } from '$frontend/components/files/secret-mask';
 	import { NO_CHANGES, type ChangeControls, type ChangeState } from '$frontend/components/common/editor/editor-changes';
 	import MonacoCodeEditor from '$frontend/components/common/editor/MonacoCodeEditor.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
@@ -62,6 +63,16 @@
 	const modifiedSide = $derived(activeDiff ? buildContent(activeDiff, 'new') : { text: '', lineNumbers: [] });
 	const originalContent = $derived(originalSide.text);
 	const modifiedContent = $derived(modifiedSide.text);
+
+	/** Secrets stay covered until asked, again for every file opened. */
+	let hideSecrets = $state(true);
+	let secretsPath: string | null = null;
+	$effect(() => {
+		const path = activePath;
+		if (path === secretsPath) return;
+		secretsPath = path;
+		hideSecrets = true;
+	});
 	const originalLineNumbers = $derived(originalSide.lineNumbers);
 	const modifiedLineNumbers = $derived(modifiedSide.lineNumbers);
 
@@ -122,6 +133,9 @@
 		const list: HeaderAction[] = [];
 		if (activeDiff && !activeDiff.isBinary && !inlinePreview) {
 			list.push(layoutAction({ sideBySide: renderSideBySide, onToggle: toggleRenderSideBySide }));
+			if (hasSecrets(activePath, originalContent, modifiedContent)) {
+				list.push(secretsAction({ hidden: hideSecrets, onToggle: () => (hideSecrets = !hideSecrets) }));
+			}
 		}
 		if (activeDiff && activeDiff.status !== 'D') {
 			list.push({ id: 'open-in-files', label: 'Open in Files', icon: 'lucide:file-symlink', onclick: openInFilesPanel, priority: 4 });
@@ -344,6 +358,7 @@
 						language={activeLanguage}
 						originalPath={activeDiff.oldPath}
 						modifiedPath={activeDiff.newPath}
+						{hideSecrets}
 						{renderSideBySide}
 						{scrollTop}
 						{onScroll}
