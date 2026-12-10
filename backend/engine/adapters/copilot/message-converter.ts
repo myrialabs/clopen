@@ -247,7 +247,9 @@ function normalizeBashInput(raw: RawToolArgs): BashInput {
 	if (description != null) result.description = description;
 	const timeout = optNum(raw, 'timeout', 'timeoutMs', 'timeout_ms');
 	if (timeout != null) result.timeout = timeout;
-	const runInBackground = optBool(raw, 'run_in_background', 'runInBackground', 'background');
+	// Copilot's shell tool backgrounds with `mode: "async"` (or `detach`).
+	const runInBackground = optBool(raw, 'run_in_background', 'runInBackground', 'background', 'detach')
+		|| optStr(raw, 'mode') === 'async' || undefined;
 	if (runInBackground != null) result.runInBackground = runInBackground;
 	return result;
 }

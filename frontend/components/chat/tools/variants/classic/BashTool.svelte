@@ -2,6 +2,8 @@
 	import type { ToolUseBlock, BashInput } from '$shared/types/unified';
 	import { TerminalCommand } from './components';
 	import CodeBlock from './components/CodeBlock.svelte';
+	import BackgroundBadge from '../../BackgroundBadge.svelte';
+	import { shortenDetachCommand } from '$shared/utils/detach-command';
 
 	/** Parsed background bash output (from XML-formatted BashOutput tool result) */
 	interface ParsedBashOutput {
@@ -13,7 +15,8 @@
 	const input = $derived(toolInput.input as BashInput);
 	const result = $derived(toolInput.result);
 
-	const command = $derived(input.command || '');
+	// clopen-detach is called by its full path; shown by name.
+	const command = $derived(shortenDetachCommand(input.command || ''));
 	const description = $derived(input.description);
 	const timeout = $derived(input.timeout);
 	const isBackground = $derived(input.runInBackground);
@@ -43,7 +46,11 @@
 
 </script>
 
-<TerminalCommand {command} {description} {timeout} />
+<TerminalCommand {command} {description} {timeout}>
+	{#snippet badge()}
+		<BackgroundBadge toolUseId={toolInput.id} requested={!!isBackground} />
+	{/snippet}
+</TerminalCommand>
 
 <!-- Tool Result -->
 {#if outputContent}

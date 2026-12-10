@@ -15,7 +15,9 @@
  *   item.completed (todo_list)                  → AssistantMessage(tool_use:TodoWrite) + UserMessage(tool_result)
  *   item.completed (reasoning)                  → StreamLifecycleEvent { reasoning:true, event:'stop' }
  *   item.completed (agent_message)              → AssistantMessage live
- *   item.completed (command_execution)          → AssistantMessage(tool_use:Bash) + UserMessage(tool_result)
+ *   item.started   (command_execution)          → AssistantMessage(tool_use:Bash) live
+ *   item.completed (command_execution)          → UserMessage(tool_result)
+ *   turn.completed (command still open)         → UserMessage(tool_result, error: ended with the turn)
  *   item.completed (file_change)                → split N file changes → N AssistantMessage(tool_use)
  *   item.completed (mcp_tool_call)              → AssistantMessage(tool_use) + UserMessage(tool_result)
  *   item.completed (web_search, non-empty query) → AssistantMessage(tool_use:WebSearch) + UserMessage(tool_result)
@@ -120,6 +122,13 @@ export interface CodexStreamState {
 	threadTotals: Usage | null;
 	/** The last turn alone, read from the rollout (for billing a thread older than tracking). */
 	turnOnly: { usage: Usage; calls: number } | null;
+	/**
+	 * Shell commands shown at their `item.started` and not yet answered. A
+	 * command is shown when it starts — not when it completes — so one that runs
+	 * long (a dev server Codex leaves running) is visible while it runs; one
+	 * still open when the turn ends is answered then.
+	 */
+	openCommands: Set<string>;
 }
 
 export function createCodexState(sessionId: string, modelId: string): CodexStreamState {
@@ -134,6 +143,7 @@ export function createCodexState(sessionId: string, modelId: string): CodexStrea
 		numTurns: 0,
 		threadTotals: null,
 		turnOnly: null,
+		openCommands: new Set(),
 	};
 }
 
@@ -183,6 +193,12 @@ export function convertTurnStarted(state: CodexStreamState): EngineOutput[] {
 
 export function convertItemStarted(event: { item: ThreadItem }, state: CodexStreamState): EngineOutput[] {
 	const item = event.item;
+	if (item.type === 'command_execution') {
+		const input: BashInput = { command: item.command };
+		const block = buildToolUseBlock('Bash', input as unknown as Record<string, unknown>, item.id);
+		state.openCommands.add(item.id);
+		return [createAssistantToolUseMessage(state, block, item.id)];
+	}
 	if (item.type === 'reasoning') {
 		if (!state.reasoningStreamActive) {
 			state.reasoningStreamActive = true;
@@ -299,7 +315,7 @@ export function convertTurnCompleted(event: TurnCompletedEvent, state: CodexStre
 		reasoning: false,
 	};
 
-	return [stopLifecycle];
+	return [...closeOpenCommands(state), stopLifecycle];
 }
 
 function codexEntry(model: string, usage: Usage, requests: number): UsageEntry {
@@ -506,9 +522,11 @@ function buildToolResultUserMessage(
 }
 
 function buildCommandExecutionPair(item: CommandExecutionItem, state: CodexStreamState): EngineOutput[] {
+	// Shown when it started; a completion without a start (an SDK that skipped
+	// `item.started`) still needs its call before its result.
+	const shown = state.openCommands.delete(item.id);
 	const input: BashInput = { command: item.command };
 	const block = buildToolUseBlock('Bash', input as unknown as Record<string, unknown>, item.id);
-	const assistant = createAssistantToolUseMessage(state, block, item.id);
 	const result = buildToolResultUserMessage(
 		item.id,
 		item.aggregated_output ?? '',
@@ -516,7 +534,23 @@ function buildCommandExecutionPair(item: CommandExecutionItem, state: CodexStrea
 		state,
 	);
 	state.stopReason = 'tool_use';
-	return [assistant, result];
+	return shown ? [result] : [createAssistantToolUseMessage(state, block, item.id), result];
+}
+
+/**
+ * Answer the commands the turn ends with still open. Codex ends them with the
+ * turn (a long-running command it left in its own terminal), so they are
+ * closed as interrupted rather than left looking like they still run.
+ */
+function closeOpenCommands(state: CodexStreamState): EngineOutput[] {
+	const closed = [...state.openCommands].map((id) => buildToolResultUserMessage(
+		id,
+		'The command was still running when the turn ended, and Codex stopped it with the turn.',
+		true,
+		state,
+	));
+	state.openCommands.clear();
+	return closed;
 }
 
 function buildFileChangePair(item: FileChangeItem, state: CodexStreamState): EngineOutput[] {

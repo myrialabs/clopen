@@ -16,7 +16,7 @@ import type {
 	MessageOptions,
 } from '@github/copilot-sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
-import type { EngineOutput, EngineModel } from '$shared/types/unified';
+import type { EngineOutput, EngineModel, BackgroundTaskOutput } from '$shared/types/unified';
 import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { engineQueries } from '$backend/database/queries/engine-queries';
@@ -33,6 +33,8 @@ import { resolvePermissionsFromDb } from '$backend/permissions';
 import { handleStreamError, buildSessionError } from './error-handler';
 import { fetchCopilotModels } from './models';
 import { buildCopilotManagedSettings, enforceCopilotPermission } from './permissions';
+import { copilotBackgroundWork } from './background';
+import { BackgroundTaskTracker } from '../background-tasks';
 
 // `UserInputResponse` isn't part of the SDK's public type exports
 // (see `node_modules/@github/copilot-sdk/dist/index.d.ts`), but
@@ -101,6 +103,10 @@ interface CopilotRun {
 	session: CopilotSession | null;
 	/** Correlates `onUserInputRequest` with the toolCallId seen on the event stream. */
 	pendingAskUserToolCallId: string | null;
+	/** The run's background work (see background.ts). */
+	background: BackgroundTaskTracker;
+	/** Latest shell tool call per command — Copilot's shell tasks do not name theirs. */
+	shellCalls: Map<string, string>;
 }
 
 export class CopilotEngine implements AIEngine {
@@ -231,7 +237,7 @@ export class CopilotEngine implements AIEngine {
 		}
 
 		const controller = abortController || new AbortController();
-		const run: CopilotRun = { controller, session: null, pendingAskUserToolCallId: null };
+		const run: CopilotRun = { controller, session: null, pendingAskUserToolCallId: null, background: new BackgroundTaskTracker(), shellCalls: new Map() };
 		this.runs.add(run);
 
 		// Active Profile for this stream — scopes artifacts + connectors.
@@ -526,6 +532,7 @@ export class CopilotEngine implements AIEngine {
 						if (event.data.toolName === 'ask_user') {
 							yield* flushPending(state);
 						}
+						rememberShellCall(run, event.data);
 						yield* convertToolStart(event.data, state);
 						break;
 
@@ -593,6 +600,17 @@ export class CopilotEngine implements AIEngine {
 					case 'session.error':
 						throw buildSessionError(event.data);
 
+					case 'session.background_tasks_changed': {
+						// No payload — read the list. A failed read keeps the last one.
+						try {
+							const { tasks } = await session.rpc.tasks.list();
+							yield copilotBackgroundWork(run.background, state.sessionId, tasks, run.shellCalls);
+						} catch (error) {
+							debug.warn('engine', 'Copilot tasks.list failed (non-fatal):', error);
+						}
+						break;
+					}
+
 					case 'session.idle':
 						yield* flushPending(state);
 						yield buildResultEvent(state, !!event.data?.aborted);
@@ -618,6 +636,39 @@ export class CopilotEngine implements AIEngine {
 			// still be streaming on this instance.
 			this.forgetRun(run);
 		}
+	}
+
+	/** The recent output of one background shell of a run. */
+	async readBackgroundOutput(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null> {
+		for (const run of this.runs.select(owner)) {
+			if (!run.session) continue;
+			try {
+				const progress = await run.session.rpc.tasks.getProgress({ id: taskId });
+				const shell = progress?.progress;
+				if (shell?.type !== 'shell') return null;
+				// Copilot keeps only recent lines.
+				return { output: shell.recentOutput ?? '', truncated: true };
+			} catch (error) {
+				debug.warn('engine', `Copilot tasks.getProgress(${taskId}) failed:`, error);
+				return null;
+			}
+		}
+		return null;
+	}
+
+	/** Stop one background task of a run; the run and its other tasks keep going. */
+	async stopBackgroundTask(owner: AbortController, taskId: string): Promise<boolean> {
+		for (const run of this.runs.select(owner)) {
+			if (!run.session) continue;
+			try {
+				const { cancelled } = await run.session.rpc.tasks.cancel({ id: taskId });
+				return cancelled;
+			} catch (error) {
+				debug.warn('engine', `Copilot tasks.cancel(${taskId}) failed:`, error);
+				return false;
+			}
+		}
+		return false;
 	}
 
 	/** Drop a finished run and the questions only it could answer. */
@@ -775,6 +826,13 @@ export class CopilotEngine implements AIEngine {
 // ============================================================================
 // Helpers
 // ============================================================================
+
+/** Remember a shell call's command, to name it on the background task it may become. */
+function rememberShellCall(run: CopilotRun, data: { toolCallId: string; toolName: string; arguments?: unknown }): void {
+	if (data.toolName !== 'bash' && data.toolName !== 'shell' && data.toolName !== 'powershell') return;
+	const command = (data.arguments as { command?: unknown } | undefined)?.command;
+	if (typeof command === 'string' && command) run.shellCalls.set(command, data.toolCallId);
+}
 
 function resolveCopilotAccount(accountId?: number) {
 	const account = accountId != null

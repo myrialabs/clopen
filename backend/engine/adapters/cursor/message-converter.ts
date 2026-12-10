@@ -191,7 +191,11 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>, res
 			};
 		}
 		case 'Bash':
-			return { command: String(raw.command ?? raw.cmd ?? '') };
+			// The SDK exposes no host control over background shells — the badge is all.
+			return {
+				command: String(raw.command ?? raw.cmd ?? ''),
+				...((raw.isBackground ?? raw.is_background) ? { runInBackground: true } : {}),
+			};
 		case 'Grep':
 			return {
 				pattern: String(raw.pattern ?? raw.query ?? raw.regex ?? ''),

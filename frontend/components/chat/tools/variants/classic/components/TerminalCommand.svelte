@@ -1,11 +1,15 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
+
 	interface Props {
 		command: string;
 		description?: string;
 		timeout?: number;
+		/** Extra content beside the "Command:" label (e.g. a status badge) */
+		badge?: Snippet;
 	}
 
-	const { command, description, timeout }: Props = $props();
+	const { command, description, timeout, badge }: Props = $props();
 
 	function parseCommandParts(cmd: string) {
 		const parts = cmd.split(' ');
@@ -33,6 +37,7 @@
 <div class="bg-white dark:bg-slate-800 rounded-md border border-slate-200/60 dark:border-slate-700/60 p-3">
 	<div class="flex items-center justify-between gap-2 mb-2">
 		<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Command:</span>
+		{@render badge?.()}
 		{#if timeout}
 			<div class="inline-block ml-auto text-3xs bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-2 py-0.5 rounded">
 				Timeout: {formatTimeout(timeout)}

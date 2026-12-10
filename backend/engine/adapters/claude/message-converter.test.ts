@@ -83,17 +83,40 @@ describe('Claude sub-agent scoping', () => {
 });
 
 describe('Claude background work', () => {
+	const changed = (uuid: string, tasks: unknown[]) => ({ type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', uuid, tasks }) as any;
+	const bash = { task_id: 'b1', run_id: 'r1', task_type: 'local_bash', description: 'Start dev server' };
+
 	test('reports the complete background task list, empty once everything finished', () => {
 		const convert = createSdkMessageConverter();
-		const running = [...convert({
-			type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', uuid: 'bg-1',
-			tasks: [{ task_id: 'b1', run_id: 'r1', task_type: 'local_bash', description: 'sleep 6' }],
-		} as any)];
-		const done = [...convert({
-			type: 'system', subtype: 'background_tasks_changed', session_id: 'session-1', uuid: 'bg-2', tasks: [],
-		} as any)];
+		const [running] = [...convert(changed('bg-1', [bash]))] as any[];
+		const [done] = [...convert(changed('bg-2', []))] as any[];
 
-		expect(running).toEqual([{ type: 'background_work', sessionId: 'session-1', tasks: [{ id: 'b1', description: 'sleep 6' }] }]);
-		expect(done).toEqual([{ type: 'background_work', sessionId: 'session-1', tasks: [] }]);
+		expect(running.tasks).toEqual([{ id: 'b1', kind: 'shell', title: 'Start dev server', startedAt: expect.any(String), canReadOutput: true, canStop: true }]);
+		expect(done).toEqual({ type: 'background_work', sessionId: 'session-1', tasks: [], ended: [{ id: 'b1', status: 'completed' }] });
+	});
+
+	test('leaves out ambient tasks, which are not activity', () => {
+		const convert = createSdkMessageConverter();
+		const [event] = [...convert(changed('bg-1', [{ ...bash, task_id: 'w1', ambient: true }, bash]))] as any[];
+		expect(event.tasks.map((t: { id: string }) => t.id)).toEqual(['b1']);
+	});
+
+	test('links the tool call and its command, even when the task joined the list first', () => {
+		const convert = createSdkMessageConverter();
+		[...convert({
+			type: 'assistant', session_id: 'session-1', uuid: 'a-1', parent_tool_use_id: null,
+			message: { id: 'm1', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: 'tool-1', name: 'Bash', input: { command: 'npm run dev' } }] },
+		} as any)];
+		[...convert(changed('bg-1', [bash]))];
+		const [linked] = [...convert({ type: 'system', subtype: 'task_started', session_id: 'session-1', uuid: 's-1', task_id: 'b1', tool_use_id: 'tool-1', task_type: 'local_bash', description: 'Start dev server' } as any)] as any[];
+		expect(linked.tasks[0]).toMatchObject({ id: 'b1', toolUseId: 'tool-1', command: 'npm run dev' });
+	});
+
+	test('reports how a task ended', () => {
+		const convert = createSdkMessageConverter();
+		[...convert(changed('bg-1', [bash]))];
+		[...convert({ type: 'system', subtype: 'task_notification', session_id: 'session-1', uuid: 'n-1', task_id: 'b1', status: 'stopped', output_file: '', summary: '' } as any)];
+		const [done] = [...convert(changed('bg-2', []))] as any[];
+		expect(done.ended).toEqual([{ id: 'b1', status: 'stopped' }]);
 	});
 });

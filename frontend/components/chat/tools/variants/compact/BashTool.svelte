@@ -1,15 +1,16 @@
 <script lang="ts">
 	import type { ToolUseBlock, BashInput } from '$shared/types/unified';
 	import { ToolRow } from './components';
+	import BackgroundBadge from '../../BackgroundBadge.svelte';
+	import { shortenDetachCommand } from '$shared/utils/detach-command';
 
 	const { toolInput }: { toolInput: ToolUseBlock } = $props();
 	const input = $derived(toolInput.input as BashInput);
 
-	const command = $derived(input.command || '');
+	// clopen-detach is called by its full path; shown by name.
+	const command = $derived(shortenDetachCommand(input.command || ''));
 	const description = $derived(input.description || '');
-	const isBackground = $derived(input.runInBackground);
 	const label = $derived(description || 'Ran');
-	const chips = $derived(isBackground ? ['bg'] : []);
 </script>
 
 <!-- Output opens under the row, like every other tool's details -->
@@ -17,5 +18,8 @@
 	icon="lucide:square-terminal"
 	{label}
 	inlineCode={command}
-	{chips}
-/>
+>
+	{#snippet badge()}
+		<BackgroundBadge toolUseId={toolInput.id} requested={!!input.runInBackground} />
+	{/snippet}
+</ToolRow>

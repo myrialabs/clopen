@@ -180,11 +180,12 @@ function handleBackgroundBash(
   backgroundBashMap: Map<string, BackgroundBashData>
 ): ToolUseBlock {
   const result = findToolResultFromGroup(toolUseMap, block.id);
-  if (!result?.content || typeof result.content !== 'string') return block;
+  if (!result?.content || typeof result.content !== 'string') return handleRegularTool(block, toolUseMap);
 
-  // Extract bash ID and check for BashOutput
+  // Extract bash ID and check for BashOutput. Only Claude answers a background
+  // launch this way; any other engine's result is the call's own.
   const idMatch = result.content.match(/Command running in background with ID:\s*(\w+)/);
-  if (!idMatch) return block;
+  if (!idMatch) return handleRegularTool(block, toolUseMap);
 
   const bashId = idMatch[1];
   const bashData = backgroundBashMap.get(bashId);

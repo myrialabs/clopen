@@ -62,3 +62,27 @@ describe('AskUserQuestion tool_result', () => {
 		expect(result.content).toBe(cancelled);
 	});
 });
+
+describe('Qwen background work', () => {
+	const system = (subtype: string, data: Record<string, unknown>) => ({ type: 'system', subtype, session_id: 's1', uuid: `${subtype}-1`, data }) as unknown as SDKMessage;
+
+	test('lists a background agent from its start until its notification', () => {
+		const converter = createSdkMessageConverter('m');
+		const started = [...converter.convert(system('task_started', { task_id: 't1', tool_use_id: 'call_9', description: 'Review the diff', subagent_type: 'reviewer' }))];
+		expect(started).toEqual([{
+			type: 'background_work', sessionId: 's1',
+			tasks: [{ id: 't1', kind: 'agent', title: 'Review the diff', toolUseId: 'call_9', startedAt: expect.any(String) }],
+		}]);
+
+		const ended = [...converter.convert(system('task_notification', { task_id: 't1', tool_use_id: 'call_9', status: 'failed' }))]
+			.filter((output) => output.type === 'background_work');
+		expect(ended).toEqual([{ type: 'background_work', sessionId: 's1', tasks: [], ended: [{ id: 't1', status: 'failed' }] }]);
+	});
+
+	test('a running notification keeps the task listed', () => {
+		const converter = createSdkMessageConverter('m');
+		[...converter.convert(system('task_started', { task_id: 't1', description: 'Watch logs' }))];
+		const outputs = [...converter.convert(system('task_notification', { task_id: 't1', status: 'running' }))];
+		expect(outputs.filter((output) => output.type === 'background_work')).toEqual([]);
+	});
+});

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getFolderIcon } from '$frontend/utils/folder-icon-mappings';
@@ -34,6 +35,8 @@
 		detail?: string;
 		/** Extra tag chips shown after label */
 		chips?: string[];
+		/** A badge beside the label and timing, above the content that may wrap */
+		badge?: Snippet;
 	}
 
 	const {
@@ -47,6 +50,7 @@
 		inlineCode = '',
 		detail = '',
 		chips = [],
+		badge,
 	}: Props = $props();
 
 	const displayName = $derived(fileName || (filePath ? filePath.split(/[/\\]/).pop() || filePath : ''));
@@ -100,6 +104,8 @@
 
 		<!-- How long it took — beside the label, before the content that may wrap -->
 		<RowMeta />
+
+		{@render badge?.()}
 
 		<!-- Inline highlighted code (pattern, command, query). A single logical line stays an inline
 		     pill (may wrap visually); a multi-line command becomes a per-line block on its own row. -->

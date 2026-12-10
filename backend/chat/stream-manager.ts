@@ -26,6 +26,8 @@ import type {
 	McpServerStatus,
 	NotificationEvent,
 	BackgroundWorkEvent,
+	BackgroundTaskOutput,
+	TrackedBackgroundTask,
 	EngineStatusEvent,
 	EngineActivityStatus,
 	TokenUsage,
@@ -38,6 +40,9 @@ import type { DatabaseMessage } from '$shared/types/database/schema';
 import { initializeProjectEngine, type AIEngine } from '../engine';
 import { messageQueries, projectQueries, sessionQueries } from '../database/queries';
 import { snapshotService } from '../snapshot/snapshot-service';
+import { agentProcesses } from '../agent-processes/manager';
+import { detachGuidance } from '../agent-processes/launcher';
+import { shortenDetachCommand } from '$shared/utils/detach-command';
 import { snapshotQueries } from '../database/queries/snapshot-queries';
 import { projectContextService, refreshExpiringExternalOAuth } from '../mcp';
 import { resolveActiveProfileId } from '../profiles';
@@ -91,8 +96,11 @@ export interface StreamState {
 	 */
 	partialBlock?: number;
 	reasoningBlock?: number;
-	/** Background work the engine is still running (see BackgroundWorkEvent). */
-	backgroundTasks?: Array<{ id: string; description?: string }>;
+	/**
+	 * Background work the engine started (see BackgroundWorkEvent): what still
+	 * runs, then the last few that ended, so a device can show how they ended.
+	 */
+	backgroundTasks?: TrackedBackgroundTask[];
 	/** Between an engine turn's `result` and the stream's next output. */
 	betweenTurns?: boolean;
 	/**
@@ -109,6 +117,11 @@ export interface StreamState {
 	 * not failing to answer — so silence is not reported.
 	 */
 	openToolUses: Set<string>;
+	/**
+	 * Shell commands and agents of this turn still running in the foreground —
+	 * listed with the background work, so every device sees what runs.
+	 */
+	runningTools?: Map<string, TrackedBackgroundTask>;
 	error?: string;
 	abortController?: AbortController;
 	streamPromise?: Promise<void>;
@@ -315,28 +328,66 @@ export interface StreamEvent {
 // ============================================================================
 
 /**
- * How many background tasks an active stream is waiting on between turns — 0
- * while the engine is producing output. The turn that started the work has
- * ended; the engine will start another when the work finishes. Shown as
- * "waiting for background work" instead of "generating".
+ * Prepend Clopen's note about the machine the engine works on to its prompt:
+ * how to start what must outlive the reply, then what already runs (see
+ * AgentProcessManager.promptLines).
  */
-export function waitingOnBackground(stream: Pick<StreamState, 'status' | 'betweenTurns' | 'backgroundTasks'>): number {
-	if (stream.status !== 'active' || !stream.betweenTurns) return 0;
-	return stream.backgroundTasks?.length ?? 0;
+export function withEnvironmentNote(prompt: UserMessage, processLines: string[] = []): UserMessage {
+	const body = [detachGuidance(), ...(processLines.length > 0 ? ['', ...processLines] : [])].join('\n');
+	const note: UserContentBlock = { type: 'text', text: `<clopen-environment>\n${body}\n</clopen-environment>` };
+	return { ...prompt, content: [note, ...prompt.content] };
+}
+
+/** How many ended background tasks a stream keeps listing. */
+const ENDED_BACKGROUND_TASKS_KEPT = 10;
+
+/** The background work an active stream still runs (none once it is over). */
+export function runningBackgroundTasks(stream: Pick<StreamState, 'status' | 'backgroundTasks'>): TrackedBackgroundTask[] {
+	if (stream.status !== 'active') return [];
+	return (stream.backgroundTasks ?? []).filter((task) => task.status === 'running');
+}
+
+/**
+ * Fold an engine's background list into what the stream tracks. The list is
+ * complete: a task missing from it has ended — how, when the engine says.
+ * Ended tasks stay listed (the newest few) so every device can show the
+ * outcome, and a task that shows up again is running again.
+ */
+export function mergeBackgroundTasks(
+	previous: TrackedBackgroundTask[],
+	event: Pick<BackgroundWorkEvent, 'tasks' | 'ended'>,
+	now = new Date().toISOString()
+): TrackedBackgroundTask[] {
+	const live = new Map(event.tasks.map((task) => [task.id, task]));
+	const endStatus = new Map((event.ended ?? []).map((end) => [end.id, end.status]));
+	const ended: TrackedBackgroundTask[] = [];
+	for (const task of previous) {
+		if (live.has(task.id)) continue;
+		if (task.status !== 'running') {
+			ended.push(task);
+			continue;
+		}
+		ended.push({ ...task, status: endStatus.get(task.id) ?? 'completed', endedAt: now });
+	}
+	const running = event.tasks.map((task): TrackedBackgroundTask => ({ ...task, status: 'running' }));
+	return [...running, ...ended.slice(-ENDED_BACKGROUND_TASKS_KEPT)];
 }
 
 /**
  * Whether a running turn should now be reported as silent: nothing from the
  * engine for ENGINE_SILENCE_MS. Not while it waits on a tool, the user's
- * answer, or background work — that quiet is expected — not while an announced
+ * answer, or background work (between turns, or any still running — engines
+ * that report no turn gap go quiet while they wait on it too) — that quiet is
+ * expected — not while an announced
  * retry is still counting down (the silence clock starts at its due time), and
  * not again once it already is.
  */
 export function isEngineSilent(
-	stream: Pick<StreamState, 'status' | 'betweenTurns' | 'openToolUses' | 'engineStatus' | 'lastOutputAt'>,
+	stream: Pick<StreamState, 'status' | 'betweenTurns' | 'openToolUses' | 'engineStatus' | 'lastOutputAt' | 'backgroundTasks'>,
 	now: number
 ): boolean {
 	if (stream.status !== 'active' || stream.betweenTurns || stream.openToolUses.size > 0) return false;
+	if (runningBackgroundTasks(stream).length > 0) return false;
 	const status = stream.engineStatus;
 	if (status?.kind === 'silent') return false;
 	const quietFrom = status?.kind === 'retrying'
@@ -414,6 +465,7 @@ class StreamManager extends EventEmitter {
 	private emitStreamLifecycle(streamState: StreamState, status: 'completed' | 'error' | 'cancelled', reason?: string): void {
 		if (this.lifecycleEmitted.has(streamState.streamId)) return;
 		this.lifecycleEmitted.add(streamState.streamId);
+		this.endRunningTools(streamState);
 
 		this.emit('stream:lifecycle', {
 			status,
@@ -561,30 +613,19 @@ class StreamManager extends EventEmitter {
 	}
 
 	/**
-	 * Emit a stream event to all subscribers
-	 */
-	/**
-	 * Follow whether the stream sits between turns waiting on background work,
-	 * and announce every change (presence shows it on every device). A turn's
-	 * `result` opens the gap; any output of the next turn closes it.
+	 * Follow the engine's background work and whether the stream sits between
+	 * turns, announcing every change of the list (presence shows it on every
+	 * device). A turn's `result` opens the gap; any output of the next turn
+	 * closes it.
 	 */
 	private trackTurnGap(streamState: StreamState, output: EngineOutput): void {
-		const before = waitingOnBackground(streamState);
 		if (output.type === 'background_work') {
-			streamState.backgroundTasks = (output as BackgroundWorkEvent).tasks;
+			streamState.backgroundTasks = mergeBackgroundTasks(streamState.backgroundTasks ?? [], output as BackgroundWorkEvent);
+			this.announceBackground(streamState);
 		} else if (output.type === 'result') {
 			streamState.betweenTurns = true;
 		} else if (output.type !== 'rate_limit' && output.type !== 'notification' && output.type !== 'system_init') {
 			streamState.betweenTurns = false;
-		}
-		const after = waitingOnBackground(streamState);
-		if (after !== before) {
-			this.emit('stream:background', {
-				streamId: streamState.streamId,
-				chatSessionId: streamState.chatSessionId,
-				projectId: streamState.projectId,
-				waiting: after
-			});
 		}
 	}
 
@@ -603,18 +644,82 @@ class StreamManager extends EventEmitter {
 		streamState.lastOutputAt = Date.now();
 		if (output.type === 'assistant') {
 			for (const block of output.content) {
-				if (block.type === 'tool_use') streamState.openToolUses.add(block.id);
+				if (block.type !== 'tool_use') continue;
+				streamState.openToolUses.add(block.id);
+				this.trackToolStart(streamState, block);
 			}
 		} else if (output.type === 'user') {
 			for (const block of output.content) {
-				if (block.type === 'tool_result') streamState.openToolUses.delete(block.toolUseId);
+				if (block.type !== 'tool_result') continue;
+				streamState.openToolUses.delete(block.toolUseId);
+				this.trackToolEnd(streamState, block.toolUseId);
 			}
 		} else if (output.type === 'result') {
 			// The turn is over; a call that never got a result (a server-side tool
 			// the engine resolved itself) must not mute the next turn's watchdog.
 			streamState.openToolUses.clear();
+			this.endRunningTools(streamState);
 		}
 		if (streamState.engineStatus) this.setEngineStatus(streamState, null);
+	}
+
+	/**
+	 * A shell command or agent started: list it while it runs, and let the
+	 * agent-process watcher know when a shell command runs (any engine), so it
+	 * can find what the command leaves running after it returns.
+	 */
+	private trackToolStart(streamState: StreamState, block: { id: string; name: string; input?: unknown }): void {
+		const input = (block.input ?? {}) as { command?: unknown; description?: unknown; subagentType?: unknown; runInBackground?: unknown };
+		const command = typeof input.command === 'string' ? input.command : '';
+		const shown = shortenDetachCommand(command);
+		const description = typeof input.description === 'string' ? input.description : '';
+		if (block.name === 'Bash' && command) {
+			agentProcesses.toolStarted({
+				chatSessionId: streamState.chatSessionId,
+				projectId: streamState.projectId ?? '',
+				projectPath: streamState.projectPath ?? '',
+				toolUseId: block.id,
+				command
+			});
+		}
+		// Launched to the background, the call answers at once: nothing to show.
+		if (input.runInBackground) return;
+		const kind = block.name === 'Bash' ? 'shell' : block.name === 'Agent' ? 'agent' : null;
+		if (!kind || (kind === 'shell' && !command)) return;
+		streamState.runningTools ??= new Map();
+		streamState.runningTools.set(block.id, {
+			id: `tool:${block.id}`,
+			kind,
+			origin: 'foreground',
+			title: description || (kind === 'shell' ? shown : typeof input.subagentType === 'string' ? input.subagentType : 'Agent'),
+			...(kind === 'shell' && { command: shown }),
+			toolUseId: block.id,
+			startedAt: new Date().toISOString(),
+			status: 'running'
+		});
+		this.announceBackground(streamState);
+	}
+
+	private trackToolEnd(streamState: StreamState, toolUseId: string): void {
+		agentProcesses.toolEnded(toolUseId);
+		if (streamState.runningTools?.delete(toolUseId)) this.announceBackground(streamState);
+	}
+
+	/** The turn ended (or the stream did): nothing of it runs in the foreground any more. */
+	private endRunningTools(streamState: StreamState): void {
+		agentProcesses.endSession(streamState.chatSessionId);
+		if (streamState.runningTools?.size) {
+			streamState.runningTools.clear();
+			this.announceBackground(streamState);
+		}
+	}
+
+	private announceBackground(streamState: StreamState): void {
+		this.emit('stream:background', {
+			streamId: streamState.streamId,
+			chatSessionId: streamState.chatSessionId,
+			projectId: streamState.projectId
+		});
 	}
 
 	/**
@@ -1047,6 +1152,20 @@ class StreamManager extends EventEmitter {
 			} catch (error) {
 				debug.warn('memory', 'Memory injection failed, continuing without it:', error);
 			}
+
+			// ── Environment note ──
+			// Every engine ends what its commands started when its run ends, so a
+			// dev server meant to outlive the reply needs `clopen-detach` — and an
+			// engine that does not know one already runs starts a second that
+			// fails on the same port. So every turn, to every engine alike (after
+			// an engine switch the new one has not seen earlier turns' notes), it
+			// is told how, and what already runs. Prepended after the memory so it
+			// leads the prompt instead of following a long block. Engine prompt
+			// only, like the memory.
+			enginePrompt = withEnvironmentNote(
+				enginePrompt,
+				projectId ? agentProcesses.promptLines(projectId, chatSessionId) : []
+			);
 
 			// Detect orphaned user messages and prepend context (claude-code only).
 			// Same idea as the handoff above but for the in-engine case: messages the
@@ -1739,8 +1858,36 @@ class StreamManager extends EventEmitter {
 	}
 
 	/**
-	 * Cancel an active stream
+	 * The running background task `taskId` of a session's active stream, with
+	 * the engine running it — or null when there is no such task.
 	 */
+	private findRunningBackgroundTask(chatSessionId: string, projectId: string | undefined, taskId: string) {
+		const streamState = this.getSessionStream(chatSessionId, projectId);
+		if (!streamState) return null;
+		const task = runningBackgroundTasks(streamState).find((t) => t.id === taskId);
+		const engine = streamState.engineInstance;
+		if (!task || !engine || !streamState.abortController) return null;
+		return { task, engine, owner: streamState.abortController };
+	}
+
+	/** The latest output of one background task of a session's running stream. */
+	async readBackgroundOutput(chatSessionId: string, projectId: string | undefined, taskId: string): Promise<BackgroundTaskOutput | null> {
+		const found = this.findRunningBackgroundTask(chatSessionId, projectId, taskId);
+		if (!found?.task.canReadOutput || !found.engine.readBackgroundOutput) return null;
+		return found.engine.readBackgroundOutput(found.owner, taskId);
+	}
+
+	/**
+	 * Stop one background task of a session's running stream. The engine then
+	 * reports the task gone, which updates every device.
+	 */
+	async stopBackgroundTask(chatSessionId: string, projectId: string | undefined, taskId: string): Promise<boolean> {
+		const found = this.findRunningBackgroundTask(chatSessionId, projectId, taskId);
+		if (!found?.task.canStop || !found.engine.stopBackgroundTask) return false;
+		debug.log('chat', `Stopping background task ${taskId} of session ${chatSessionId}`);
+		return found.engine.stopBackgroundTask(found.owner, taskId);
+	}
+
 	/**
 	 * Resolve a pending AskUserQuestion for an active stream.
 	 * Unblocks the engine's canUseTool callback so the SDK can continue.

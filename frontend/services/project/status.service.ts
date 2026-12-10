@@ -9,7 +9,7 @@
 
 import ws, { onWsReconnect } from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
-import type { EngineActivityStatus } from '$shared/types/unified';
+import type { EngineActivityStatus, TrackedBackgroundTask } from '$shared/types/unified';
 
 export interface ProjectStatus {
   projectId: string;
@@ -24,11 +24,13 @@ export interface ProjectStatus {
     startedAt: string;
     messagesCount: number;
     isWaitingInput?: boolean;
-    /** Background tasks the stream waits on between turns (0 while generating). */
-    waitingOnBackground?: number;
+    /** Background work the engine started: running, then the last few that ended. */
+    backgroundTasks?: TrackedBackgroundTask[];
     /** Why the running turn is stuck (retrying / silent); null while output flows. */
     engineStatus?: EngineActivityStatus | null;
   }[];
+  /** Processes AI left running in this project's chats, whether or not a turn runs. */
+  agentProcesses?: Array<TrackedBackgroundTask & { chatSessionId: string }>;
 }
 
 class ProjectStatusService {

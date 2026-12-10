@@ -7,7 +7,7 @@
  */
 
 import type { EngineType, UserMessage, EngineOutput } from '$shared/types/unified';
-import type { EngineModel } from '$shared/types/unified';
+import type { EngineModel, BackgroundTaskOutput } from '$shared/types/unified';
 
 export type { EngineType };
 
@@ -127,6 +127,19 @@ export interface AIEngine {
 	 * Unblocks the canUseTool callback so the SDK can continue.
 	 */
 	resolveUserAnswer?(toolUseId: string, answers: Record<string, string>): boolean;
+
+	/**
+	 * The latest output of one background task of ONE run (targeted like
+	 * `cancel`). Null when the task is unknown or its output cannot be read.
+	 * Only offered for tasks the adapter reported with `canReadOutput`.
+	 */
+	readBackgroundOutput?(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null>;
+
+	/**
+	 * Stop one background task of ONE run, leaving the run and its other tasks
+	 * alone. Only offered for tasks the adapter reported with `canStop`.
+	 */
+	stopBackgroundTask?(owner: AbortController, taskId: string): Promise<boolean>;
 
 	/**
 	 * One-shot structured JSON generation (no tools, no streaming).
