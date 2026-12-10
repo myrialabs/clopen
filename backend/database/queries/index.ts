@@ -6,6 +6,8 @@ export { settingsQueries } from './settings-queries';
 export { dbUtils } from './utils-queries';
 export { snapshotQueries } from './snapshot-queries';
 export { fileHistoryQueries } from './file-history-queries';
+export { agentProcessQueries } from './agent-process-queries';
+export type { AgentProcessRow } from './agent-process-queries';
 export type { SessionFileTree, OutsideChangeRow } from './file-history-queries';
 export { attachmentRefQueries } from './attachment-ref-queries';
 export { blobLineStatsQueries } from './blob-line-stats-queries';

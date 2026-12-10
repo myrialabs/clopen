@@ -21,7 +21,9 @@
  * - Without them (an older CLI), close on a `result` when the background task
  *   list is empty.
  *
- * The background list is the authoritative `background_tasks_changed` list.
+ * The background list is the authoritative `background_tasks_changed` list,
+ * less the tasks it marks `ambient`: the CLI's own watchers, which are not
+ * work the user is waiting on and would otherwise hold the run open forever.
  * `task_started` / `task_notification` are not used: foreground commands emit
  * them too (`is_backgrounded: false`), and their notification comes inside the
  * same turn.
@@ -31,7 +33,7 @@ export interface InputGateMessage {
 	type: string;
 	subtype?: string;
 	state?: string;
-	tasks?: unknown[];
+	tasks?: Array<{ task_id?: string; ambient?: boolean }>;
 }
 
 export class ClaudeInputGate {
@@ -46,7 +48,7 @@ export class ClaudeInputGate {
 		if (this.closed) return;
 
 		if (message.type === 'system' && message.subtype === 'background_tasks_changed') {
-			this.backgroundTasks = Array.isArray(message.tasks) ? message.tasks.length : 0;
+			this.backgroundTasks = Array.isArray(message.tasks) ? message.tasks.filter((task) => !task?.ambient).length : 0;
 			return;
 		}
 

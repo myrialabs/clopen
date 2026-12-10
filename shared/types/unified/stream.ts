@@ -190,16 +190,64 @@ export interface NotificationEvent {
  * Some engines start a turn on their own when such work finishes, after the
  * turn that started it already ended (Claude Code; Open Code with background
  * sub-agents enabled). Others hold their completion signal until it is done
- * (Qwen Code holds `result`, Copilot holds `session.idle`), and Codex, Cursor,
- * Pi and Cline have no such work; those never emit this. An adapter that does
+ * (Qwen Code holds `result`, Copilot holds `session.idle`). Claude Code,
+ * Copilot and Qwen Code (its agents and monitors — its background shells are
+ * not reported to an SDK host) emit this; Codex, Pi and Cline have no such
+ * work, and Cursor and Open Code do not report theirs. An adapter that emits it
  * must keep its stream — and its channel back to Clopen for tools and
- * permissions — open until the list is empty and the engine is idle. The
- * stream manager shows the gap between turns as "waiting for background work".
+ * permissions — open until the list is empty and the engine is idle. Every
+ * device lists the work above the composer while the stream runs.
+ *
+ * Tasks the engine marks as not being activity (Claude's `ambient` watchers)
+ * never appear here.
  */
 export interface BackgroundWorkEvent {
 	type: 'background_work';
 	sessionId: string;
-	tasks: Array<{ id: string; description?: string }>;
+	tasks: BackgroundTask[];
+	/** How tasks that just left the list ended, when the engine says. */
+	ended?: Array<{ id: string; status: BackgroundTaskEndStatus }>;
+}
+
+export type BackgroundTaskKind = 'shell' | 'agent' | 'workflow' | 'other';
+/**
+ * Who knows about the work: the engine reported it, the AI started it with
+ * `clopen-detach` (backend/agent-processes), or it is a tool call the turn is
+ * still waiting on.
+ */
+export type BackgroundTaskOrigin = 'engine' | 'kept' | 'foreground';
+export type BackgroundTaskEndStatus = 'completed' | 'failed' | 'stopped';
+
+/** One piece of background work, as the engine reports it. */
+export interface BackgroundTask {
+	id: string;
+	kind: BackgroundTaskKind;
+	/** Unset means 'engine'. */
+	origin?: BackgroundTaskOrigin;
+	/** What the work is, for people: the command's description, or the agent's. */
+	title: string;
+	/** The command line, for shell work. */
+	command?: string;
+	/** The tool call that started it, once known. */
+	toolUseId?: string;
+	startedAt: string;
+	/** Whether its output can be read live (see AIEngine.readBackgroundOutput). */
+	canReadOutput?: boolean;
+	/** Whether it can be stopped on its own (see AIEngine.stopBackgroundTask). */
+	canStop?: boolean;
+}
+
+/** A background task as the stream tracks it: running, or recently ended. */
+export interface TrackedBackgroundTask extends BackgroundTask {
+	status: 'running' | BackgroundTaskEndStatus;
+	endedAt?: string;
+}
+
+/** The latest output of one background task. */
+export interface BackgroundTaskOutput {
+	output: string;
+	/** True when `output` is only the end of a longer output. */
+	truncated: boolean;
 }
 
 /**

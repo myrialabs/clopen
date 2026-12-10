@@ -33,6 +33,7 @@
 	import QueuedMessages from './components/QueuedMessages.svelte';
 	import ChatInputActions from './components/ChatInputActions.svelte';
 	import LoadingIndicator from './components/LoadingIndicator.svelte';
+	import BackgroundTasksPopover from './components/BackgroundTasksPopover.svelte';
 	import MentionMenu, { type MentionItem } from './components/MentionMenu.svelte';
 	import EngineModelPicker from './components/EngineModelPicker.svelte';
 	import SlashCommandMenu from './components/SlashCommandMenu.svelte';
@@ -1223,5 +1224,8 @@
 			visibleLoadingText={loadingTextAnimation.visibleLoadingText}
 			isWelcomeState={isWelcomeState}
 		/>
+
+		<!-- What runs in the background, opened from the indicator or a tool's badge -->
+		<BackgroundTasksPopover />
 	</div>
 </div>

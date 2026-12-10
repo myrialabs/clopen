@@ -2,6 +2,9 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
+	import { sessionState } from '$frontend/stores/core/sessions.svelte';
+	import { projectState } from '$frontend/stores/core/projects.svelte';
+	import { getSessionBackgroundTasks } from '$frontend/stores/core/presence.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -43,6 +46,21 @@
 	);
 
 	const attachTitle = 'Attach files or a folder';
+
+	// Stop ends the engine's run, and with it whatever the engine runs in the
+	// background — say so, so a dev server going down is no surprise. Processes
+	// the AI detached are not the engine's and keep running.
+	const runningInBackground = $derived(
+		sessionState.currentSession?.id
+			? getSessionBackgroundTasks(sessionState.currentSession.id, projectState.currentProject?.id)
+				.filter((task) => task.status === 'running' && (task.origin ?? 'engine') === 'engine').length
+			: 0
+	);
+	const stopTitle = $derived(
+		runningInBackground === 0
+			? 'Stop'
+			: `Stop the AI and ${runningInBackground === 1 ? '1 background task' : `${runningInBackground} background tasks`}`
+	);
 
 	let attachMenuOpen = $state(false);
 	const menuRowClass =
@@ -145,8 +163,8 @@
 			type="button"
 			onclick={onCancel}
 			class="inline-flex shrink-0 w-10 h-8 pointer-coarse:h-10 bg-red-500 hover:bg-red-600 rounded-lg items-center justify-center transition-colors"
-			title="Stop"
-			aria-label="Stop response"
+			title={stopTitle}
+			aria-label={runningInBackground === 0 ? 'Stop response' : stopTitle}
 		>
 			<Icon name="lucide:circle-stop" class="text-white w-4.5 h-4.5" />
 		</button>

@@ -56,4 +56,9 @@ describe('ClaudeInputGate', () => {
 		expect(calls).toBe(1);
 		expect(gate.isClosed).toBe(true);
 	});
+
+	it('does not wait on ambient tasks, the CLI\'s own watchers', () => {
+		const ambientOnly: InputGateMessage = { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', ambient: true }] };
+		expect(run([state('running'), assistant, ambientOnly, result, state('idle')])).toEqual([4]);
+	});
 });

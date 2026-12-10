@@ -7,7 +7,9 @@
 import { createRouter } from '$shared/utils/ws-server';
 import { streamHandler } from './stream';
 import { composerHandler } from './composer';
+import { backgroundHandler } from './background';
 
 export const chatRouter = createRouter()
 	.merge(streamHandler)
-	.merge(composerHandler);
+	.merge(composerHandler)
+	.merge(backgroundHandler);

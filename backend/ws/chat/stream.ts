@@ -123,8 +123,8 @@ function handleWaitingInputChange(
 	}
 }
 
-// A stream started or stopped waiting on background work between turns: every
-// device's indicator follows presence (see waitingOnBackground).
+// The engine's background work changed: every device's list follows presence
+// (see StreamState.backgroundTasks).
 streamManager.on('stream:background', () => {
 	broadcastPresence().catch((err) => {
 		debug.warn('chat', 'Presence broadcast error on background-work change:', err);

@@ -23,6 +23,8 @@ export interface AIEngine {
   // Optional
   resolveUserAnswer?(toolUseId: string, answers: Record<string,string>): boolean;
   generateStructured?<T>(options: StructuredGenerationOptions): Promise<T>;
+  readBackgroundOutput?(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null>;
+  stopBackgroundTask?(owner: AbortController, taskId: string): Promise<boolean>;
 }
 ```
 
@@ -136,8 +138,15 @@ type EngineOutput =
 | `system_init`  | emit MCP-failure notification if any                    |
 | `rate_limit`   | rate-limit snapshot per account + `rate_limit` stream event |
 | `notification` | toast (`notification` stream event)                     |
-| `background_work` | "waiting for background work" between turns, via presence |
+| `background_work` | the run's background tasks, via presence (list above the composer, badge on the tool) |
 | `engine_status` | the turn's retry status, via presence (§2.3a)          |
+
+`background_work` carries the COMPLETE list of running tasks each time; a
+task missing from it has ended. Build it with `BackgroundTaskTracker`
+(`adapters/background-tasks.ts`) rather than by hand — it keeps start times,
+links each task to the tool call that started it, and reports how tasks
+ended. Mark a task `canReadOutput` / `canStop` only when the adapter
+implements `readBackgroundOutput` / `stopBackgroundTask` for it.
 
 > **Strict rule:** do not invent new types. If an SDK has an event that
 > needs to be propagated, **extend** the union in

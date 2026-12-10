@@ -50,77 +50,133 @@ export function isTerminalOutput(text: string): boolean {
 	return weakIndicators >= 3;
 }
 
-// ANSI color mappings to CSS classes with improved visibility for both modes
-const ansiToClass: Record<string, string> = {
-	'0': '', // reset
-	'1': 'font-bold', // bold
-	'2': 'opacity-60', // dim
-	'3': 'italic', // italic
-	'4': 'underline', // underline
-	'22': '', // normal intensity
-	'23': '', // not italic
-	'30': 'text-slate-800 dark:text-slate-200', // black - improved contrast
-	'31': 'text-red-600 dark:text-red-400', // red
-	'32': 'text-green-600 dark:text-green-400', // green
-	'33': 'text-yellow-700 dark:text-yellow-300', // yellow - better visibility
-	'34': 'text-blue-600 dark:text-blue-400', // blue
-	'35': 'text-purple-600 dark:text-purple-400', // magenta
-	'36': 'text-cyan-600 dark:text-cyan-400', // cyan
-	'37': 'text-slate-600 dark:text-slate-200', // white - improved contrast
-	'90': 'text-slate-500 dark:text-slate-500', // bright black (gray)
-	'91': 'text-red-500 dark:text-red-300', // bright red
-	'92': 'text-green-500 dark:text-green-300', // bright green
-	'93': 'text-yellow-600 dark:text-yellow-200', // bright yellow
-	'94': 'text-blue-500 dark:text-blue-300', // bright blue
-	'95': 'text-purple-500 dark:text-purple-300', // bright magenta
-	'96': 'text-cyan-500 dark:text-cyan-300', // bright cyan
-	'97': 'text-slate-900 dark:text-slate-100', // bright white
-	'39': 'text-slate-900 dark:text-slate-100' // default foreground
+// Foreground colours (30–37, 90–97) as CSS classes, readable in both modes.
+const FOREGROUND: Record<number, string> = {
+	30: 'text-slate-800 dark:text-slate-200', // black - improved contrast
+	31: 'text-red-600 dark:text-red-400', // red
+	32: 'text-green-600 dark:text-green-400', // green
+	33: 'text-yellow-700 dark:text-yellow-300', // yellow - better visibility
+	34: 'text-blue-600 dark:text-blue-400', // blue
+	35: 'text-purple-600 dark:text-purple-400', // magenta
+	36: 'text-cyan-600 dark:text-cyan-400', // cyan
+	37: 'text-slate-600 dark:text-slate-200', // white - improved contrast
+	90: 'text-slate-500 dark:text-slate-500', // bright black (gray)
+	91: 'text-red-500 dark:text-red-300', // bright red
+	92: 'text-green-500 dark:text-green-300', // bright green
+	93: 'text-yellow-600 dark:text-yellow-200', // bright yellow
+	94: 'text-blue-500 dark:text-blue-300', // bright blue
+	95: 'text-purple-500 dark:text-purple-300', // bright magenta
+	96: 'text-cyan-500 dark:text-cyan-300', // bright cyan
+	97: 'text-slate-900 dark:text-slate-100' // bright white
 };
 
-// Process ANSI escape codes in terminal output
-export function processAnsiCodes(text: string): string {
-	const ansiRegex = /\u001b\[([0-9;]*)m/g;
-	// Escape HTML first to prevent content (e.g. HTML tags in diffs) from being
-	// rendered as actual DOM elements when using {@html}
-	let processedText = escapeHtml(text);
-	let currentStyles: string[] = [];
+/** The 256-colour palette's first 16 entries are the classic colours. */
+const PALETTE_16 = [30, 31, 32, 33, 34, 35, 36, 37, 90, 91, 92, 93, 94, 95, 96, 97];
 
-	// Replace ANSI codes with HTML spans (ANSI escape char \u001b is not affected by escapeHtml)
-	processedText = processedText.replace(ansiRegex, (match, codes) => {
-		const codeArray = codes.split(';');
+interface SgrState {
+	bold: boolean;
+	dim: boolean;
+	italic: boolean;
+	underline: boolean;
+	colorClass: string;
+	rgb: string;
+}
 
-		for (const code of codeArray) {
-			if (code === '0' || code === '') {
-				// Reset all styles
-				currentStyles = [];
-				return '</span>';
-			} else if (ansiToClass[code]) {
-				const cssClass = ansiToClass[code];
-				if (cssClass) {
-					// Remove conflicting styles and add new one
-					if (code.startsWith('3') || code === '39' || code === '90') {
-						// Color codes - remove existing colors
-						currentStyles = currentStyles.filter(s => !s.includes('text-'));
-					}
-					if (!currentStyles.includes(cssClass)) {
-						currentStyles.push(cssClass);
-					}
+const PLAIN: SgrState = { bold: false, dim: false, italic: false, underline: false, colorClass: '', rgb: '' };
+
+/**
+ * Apply one SGR sequence's parameters. Extended colours (`38;5;n`,
+ * `38;2;r;g;b`, and their background `48;…` forms) carry their own numbers,
+ * which must be consumed with them — read one by one, the `2` of a truecolour
+ * sequence would be taken for "dim".
+ */
+function applySgr(state: SgrState, params: number[]): SgrState {
+	const next = { ...state };
+	for (let i = 0; i < params.length; i++) {
+		const code = params[i];
+		if (code === 0) Object.assign(next, PLAIN);
+		else if (code === 1) next.bold = true;
+		else if (code === 2) next.dim = true;
+		else if (code === 3) next.italic = true;
+		else if (code === 4) next.underline = true;
+		else if (code === 22) { next.bold = false; next.dim = false; }
+		else if (code === 23) next.italic = false;
+		else if (code === 24) next.underline = false;
+		else if (code === 39) { next.colorClass = ''; next.rgb = ''; }
+		else if (FOREGROUND[code]) { next.colorClass = FOREGROUND[code]; next.rgb = ''; }
+		else if (code === 38 || code === 48) {
+			const mode = params[i + 1];
+			if (mode === 5) {
+				const index = params[i + 2];
+				if (code === 38 && index !== undefined && index < 16) { next.colorClass = FOREGROUND[PALETTE_16[index]]; next.rgb = ''; }
+				i += 2;
+			} else if (mode === 2) {
+				const [r, g, b] = params.slice(i + 2, i + 5);
+				if (code === 38 && [r, g, b].every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
+					next.rgb = `rgb(${r}, ${g}, ${b})`;
+					next.colorClass = '';
 				}
+				i += 4;
 			}
 		}
-
-		return `<span class="${currentStyles.join(' ')}">`;
-	});
-
-	// Clean up any unclosed spans
-	const openSpans = (processedText.match(/<span/g) || []).length;
-	const closeSpans = (processedText.match(/<\/span>/g) || []).length;
-	if (openSpans > closeSpans) {
-		processedText += '</span>'.repeat(openSpans - closeSpans);
+		// Backgrounds and anything else are left out: the panel keeps its own.
 	}
+	return next;
+}
 
-	return processedText;
+function openSpan(state: SgrState): string {
+	const classes = [
+		state.bold && 'font-bold',
+		state.dim && 'opacity-60',
+		state.italic && 'italic',
+		state.underline && 'underline',
+		state.colorClass
+	].filter(Boolean).join(' ');
+	if (!classes && !state.rgb) return '';
+	return `<span${classes ? ` class="${classes}"` : ''}${state.rgb ? ` style="color: ${state.rgb}"` : ''}>`;
+}
+
+/**
+ * Render ANSI colours and styles as HTML. One span at a time: every change of
+ * style closes the previous one, so a log that switches colour per character
+ * (a gradient banner) stays one flat run of spans, not thousands nested ones
+ * whose dim opacity multiplies into invisible text.
+ */
+export function processAnsiCodes(text: string): string {
+	// Escape HTML first to prevent content (e.g. HTML tags in diffs) from being
+	// rendered as actual DOM elements when using {@html}. The escape character
+	// itself is not affected.
+	const escaped = escapeHtml(text);
+	let state = PLAIN;
+	let open = false;
+	const html = escaped.replace(/\u001b\[([0-9;]*)m/g, (_match, codes: string) => {
+		const params = codes === '' ? [0] : codes.split(';').map((code) => (code === '' ? 0 : Number(code)));
+		state = applySgr(state, params);
+		const close = open ? '</span>' : '';
+		const span = openSpan(state);
+		open = span !== '';
+		return close + span;
+	});
+	return open ? `${html}</span>` : html;
+}
+
+/**
+ * Command output as plain lines: a carriage return rewrites its line (progress
+ * bars), and escape sequences other than colours are dropped — colours are
+ * rendered by processAnsiCodes.
+ */
+export function cleanTerminalOutput(text: string): string {
+	return text
+		.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, '')
+		.replace(/\u001b\[[0-9;?<=>]*[ -/]*[A-Za-ln-z@`{|}~]/g, '')
+		// Two-character escapes: reset (ESC c), save/restore cursor, charset picks.
+		.replace(/\u001b(?:[()*+][0-9A-Za-z]|[78=>cDEHMNOZ])/g, '')
+		.split('\n')
+		.map((line) => {
+			const parts = line.replace(/\r$/, '').split('\r');
+			return parts[parts.length - 1];
+		})
+		.join('\n');
 }
 
 // Format terminal output with proper styling

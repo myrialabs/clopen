@@ -58,6 +58,8 @@ import { securityMiddleware } from './middleware/security';
 // Database initialization
 import { initializeDatabase, closeDatabase } from './database';
 import { bootstrapAfterDbInit } from './bootstrap';
+import { installDetach } from './agent-processes/launcher';
+import { agentProcesses } from './agent-processes/manager';
 import { refreshModelPricesIfStale } from './usage/pricing';
 import { startUsageBackfill } from './usage/backfill';
 import { usageService } from './usage/service';
@@ -426,6 +428,10 @@ async function startServer() {
 		// Shared with the clear-data handler so a DB wipe on the live process
 		// restores them without a restart.
 		bootstrapAfterDbInit();
+		// `clopen-detach` for every engine, before any engine starts; then pick
+		// up what an earlier run was keeping (backend/agent-processes).
+		installDetach();
+		void agentProcesses.restore();
 		// Before anything can launch Chrome, so the build being deleted is never
 		// one that is running. Not in bootstrapAfterDbInit(): during "Clear All
 		// Data" the live process may have a browser open.

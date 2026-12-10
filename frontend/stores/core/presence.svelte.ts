@@ -10,7 +10,7 @@
 import { projectStatusService, type ProjectStatus } from '$frontend/services/project/status.service';
 import { appState, markSessionUnread, hasUnreadSessionsForProject } from '$frontend/stores/core/app.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
-import type { EngineActivityStatus } from '$shared/types/unified';
+import type { EngineActivityStatus, TrackedBackgroundTask } from '$shared/types/unified';
 
 // Shared reactive state
 export const presenceState = $state<{
@@ -87,17 +87,20 @@ export function isSessionWaitingInput(chatSessionId: string, projectId?: string)
 }
 
 /**
- * How many background tasks a chat session's stream is waiting on between
- * turns — the turn that started them has ended and the engine will continue
- * when they finish. 0 while the engine is producing output.
+ * What a chat session's AI has running: while a turn runs, the commands and
+ * agents it waits on and the background work its engine started (running, then
+ * the last few that ended); at any time, the processes it left running that
+ * Clopen found (backend/agent-processes).
  */
-export function getSessionBackgroundWait(chatSessionId: string, projectId?: string): number {
+export function getSessionBackgroundTasks(chatSessionId: string, projectId?: string): TrackedBackgroundTask[] {
 	const statuses = projectId ? [presenceState.statuses.get(projectId)] : [...presenceState.statuses.values()];
 	for (const status of statuses) {
-		const stream = status?.streams?.find((s: any) => s.status === 'active' && s.chatSessionId === chatSessionId);
-		if (stream) return (stream as { waitingOnBackground?: number }).waitingOnBackground ?? 0;
+		if (!status) continue;
+		const stream = status.streams?.find((s) => s.status === 'active' && s.chatSessionId === chatSessionId);
+		const detected = (status.agentProcesses ?? []).filter((p) => p.chatSessionId === chatSessionId);
+		if (stream || detected.length > 0) return [...(stream?.backgroundTasks ?? []), ...detected];
 	}
-	return 0;
+	return [];
 }
 
 /**

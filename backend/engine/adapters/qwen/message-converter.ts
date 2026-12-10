@@ -50,11 +50,13 @@ import type {
 	StopReason,
 	AskUserQuestion,
 	TurnBilling,
+	BackgroundWorkEvent,
 } from '$shared/types/unified';
 import { toCanonicalToolName, toMcpServerStatus } from '$shared/types/unified';
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { TurnTally, callUsage } from '../usage-billing';
 import { mergeAdjacentTextParts } from '../prompt-parts';
+import { BackgroundTaskTracker } from '../background-tasks';
 
 // ============================================================
 // Qwen-specific tool-result content markers
@@ -278,9 +280,11 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>): Re
 		case 'Bash': {
 			const command = (raw.command ?? raw.cmd ?? raw.script) as string | undefined;
 			const description = (raw.description ?? raw.reason) as string | undefined;
+			const background = raw.is_background ?? raw.run_in_background;
 			return {
 				...(command !== undefined ? { command } : {}),
 				...(description !== undefined ? { description } : {}),
+				...(background ? { runInBackground: true } : {}),
 			};
 		}
 		case 'List': {
@@ -559,6 +563,13 @@ export interface QwenConverterState {
 	 * for run_in_background mode, or the SDK's final result event for forks).
 	 */
 	pendingAgents: Map<string, PendingAgent>;
+	/**
+	 * Background agents and monitors (see background-tasks.ts). Qwen reports
+	 * only their bookends — `task_started` / `task_notification` — and has no
+	 * host control to read or stop them; its background shells are not
+	 * reported at all.
+	 */
+	background: BackgroundTaskTracker;
 }
 
 export function createConverterState(modelId: string): QwenConverterState {
@@ -567,6 +578,7 @@ export function createConverterState(modelId: string): QwenConverterState {
 		reasoningBlocks: new Map(),
 		askUserQuestions: new Map(),
 		pendingAgents: new Map(),
+		background: new BackgroundTaskTracker(),
 	};
 }
 
@@ -887,6 +899,31 @@ export function convertSystemInit(msg: SDKSystemMessage, state: QwenConverterSta
 }
 
 /**
+ * A background agent or monitor started (`task_started`, data
+ * `{ task_id, tool_use_id, description, subagent_type? }` — monitors carry no
+ * subagent_type).
+ */
+function convertTaskStarted(msg: SDKSystemMessage, state: QwenConverterState): BackgroundWorkEvent {
+	const data = (msg.data ?? {}) as { task_id?: string; tool_use_id?: string; description?: string; subagent_type?: string };
+	const kind = data.subagent_type ? 'agent' : 'shell';
+	return state.background.add(msg.session_id, {
+		id: data.task_id || data.tool_use_id || crypto.randomUUID(),
+		kind,
+		title: data.description || data.subagent_type || (kind === 'agent' ? 'Agent' : 'Monitor'),
+		...(data.tool_use_id && { toolUseId: data.tool_use_id }),
+	});
+}
+
+/** A background task reached a terminal status: take it off the list. */
+function backgroundTaskEnded(msg: SDKSystemMessage, state: QwenConverterState): BackgroundWorkEvent | null {
+	const data = (msg.data ?? {}) as { task_id?: string; status?: string };
+	if (!data.task_id) return null;
+	const status = data.status === 'failed' ? 'failed' : data.status === 'cancelled' ? 'stopped' : data.status === 'completed' ? 'completed' : null;
+	if (!status) return null;
+	return state.background.remove(msg.session_id, data.task_id, status);
+}
+
+/**
  * Handle a `task_notification` system message — emitted by the Qwen SDK when
  * a `run_in_background: true` Agent reaches a terminal status. Source:
  * `emitSystemMessage("task_notification", …)` in the SDK's bundled CLI
@@ -1049,9 +1086,13 @@ export function createSdkMessageConverter(
 			case 'system': {
 				if (msg.subtype === 'init') {
 					yield convertSystemInit(msg, state);
+				} else if (msg.subtype === 'task_started') {
+					yield convertTaskStarted(msg, state);
 				} else if (msg.subtype === 'task_notification') {
+					const ended = backgroundTaskEnded(msg, state);
 					const synth = convertTaskNotification(msg, state);
 					if (synth) yield synth;
+					if (ended) yield ended;
 				}
 				return;
 			}

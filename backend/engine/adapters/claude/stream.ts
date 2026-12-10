@@ -25,7 +25,7 @@ import type {
 	HookInput,
 	HookJSONOutput,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { EngineOutput } from '$shared/types/unified';
+import type { EngineOutput, BackgroundTaskOutput } from '$shared/types/unified';
 import type { StructuredGenerationOptions } from '../../types';
 import { ClaudeInputGate, type InputGateMessage } from './input-gate';
 import { createSdkMessageConverter, toSdkUserMessage } from './message-converter';
@@ -492,6 +492,42 @@ export class ClaudeCodeEngine implements AIEngine {
       if (!run.controller.signal.aborted) run.controller.abort();
       this.forgetRun(run);
     }
+  }
+
+  /**
+   * The end of one background shell or monitor task's output — the CLI keeps
+   * the last 8 KiB. `getTaskOutput` exists on the query at runtime but is not
+   * in the SDK's typings yet (0.3.296), hence the narrow cast. Needs the run's
+   * input still open, which the input gate guarantees while tasks run.
+   */
+  async readBackgroundOutput(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null> {
+    for (const run of this.runs.select(owner)) {
+      const query = run.query as unknown as { getTaskOutput?: (id: string) => Promise<{ output: string; truncated: boolean }> } | null;
+      if (typeof query?.getTaskOutput !== 'function') continue;
+      try {
+        const result = await query.getTaskOutput(taskId);
+        return { output: result.output ?? '', truncated: !!result.truncated };
+      } catch (error) {
+        debug.warn('engine', `Claude getTaskOutput(${taskId}) failed:`, error);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /** Stop one background task; the run and its other tasks keep going. */
+  async stopBackgroundTask(owner: AbortController, taskId: string): Promise<boolean> {
+    for (const run of this.runs.select(owner)) {
+      if (typeof run.query?.stopTask !== 'function') continue;
+      try {
+        await run.query.stopTask(taskId);
+        return true;
+      } catch (error) {
+        debug.warn('engine', `Claude stopTask(${taskId}) failed:`, error);
+        return false;
+      }
+    }
+    return false;
   }
 
   /**

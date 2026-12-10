@@ -21,6 +21,7 @@ import type {
 	SDKModelRefusalFallbackMessage,
 	SDKModelRefusalNoFallbackMessage,
 	SDKAPIRetryMessage,
+	SDKBackgroundTasksChangedMessage,
 	ModelUsage,
 } from '@anthropic-ai/claude-agent-sdk';
 import { engineRetryStatus } from '$shared/utils/engine-status';
@@ -52,6 +53,7 @@ import type {
 import { toCanonicalToolName, toMcpServerStatus } from '$shared/types/unified';
 import { scopeToParentTool } from '../parent-scope';
 import { TurnTally, callUsage } from '../usage-billing';
+import { BackgroundTaskTracker, backgroundTaskKind } from '../background-tasks';
 import type { UsageEntry } from '$shared/types/usage';
 
 // ============================================================
@@ -288,6 +290,8 @@ export interface StreamConverterState {
 	workflowParents: Map<string, string>;
 	/** This turn's model calls (main loop and sub-agents), for `TurnBilling.turnOnly`. */
 	turnCalls: TurnTally;
+	/** The run's background work (see background-tasks.ts). */
+	background: BackgroundTaskTracker;
 }
 
 export function createStreamConverterState(): StreamConverterState {
@@ -295,6 +299,7 @@ export function createStreamConverterState(): StreamConverterState {
 		reasoningBlocks: new Map(),
 		workflowParents: new Map(),
 		turnCalls: new TurnTally(),
+		background: new BackgroundTaskTracker(),
 	};
 }
 
@@ -431,6 +436,43 @@ function tallyAssistantCall(msg: SDKAssistantMessage, state: StreamConverterStat
 		cacheRead: usage.cache_read_input_tokens,
 		cacheWrite: usage.cache_creation_input_tokens,
 	}), message.id ?? msg.uuid);
+}
+
+/**
+ * Remember the command of every shell-like tool call, so a task it turns into —
+ * started in the background, or moved there while running — can show it.
+ */
+function noteCommands(msg: SDKAssistantMessage, state: StreamConverterState): void {
+	const content = (msg.message as { content?: unknown }).content;
+	if (!Array.isArray(content)) return;
+	for (const block of content as Array<{ type?: string; id?: string; input?: { command?: unknown } }>) {
+		if (block.type !== 'tool_use' || !block.id) continue;
+		const command = block.input?.command;
+		if (typeof command === 'string') state.background.noteCommand(block.id, command);
+	}
+}
+
+type SDKBackgroundTasksChanged = Pick<SDKBackgroundTasksChangedMessage, 'session_id' | 'tasks'>;
+
+/**
+ * The CLI's live background list → BackgroundWorkEvent. Tasks it marks
+ * `ambient` are not activity (its own watchers) and are left out. Every task
+ * can be stopped; only shell and monitor tasks have output to read.
+ */
+export function convertBackgroundTasksChanged(msg: SDKBackgroundTasksChanged, state: StreamConverterState): BackgroundWorkEvent {
+	const tasks = (msg.tasks ?? [])
+		.filter((task) => !task.ambient)
+		.map((task) => {
+			const kind = backgroundTaskKind(task.task_type);
+			return {
+				id: task.task_id,
+				kind,
+				title: task.description || task.subagent_type || task.task_type,
+				canReadOutput: kind === 'shell',
+				canStop: true
+			};
+		});
+	return state.background.replace(msg.session_id, tasks);
 }
 
 /** Convert SDKSystemMessage (init) → SystemInitEvent */
@@ -600,7 +642,10 @@ export function* convertSdkMessage(msg: SDKMessage): Generator<EngineOutput> {
  */
 function* dispatchSdkMessage(msg: SDKMessage, state: StreamConverterState): Generator<EngineOutput> {
 	// Sub-agent calls are spent like any other — count them before scoping.
-	if (msg.type === 'assistant') tallyAssistantCall(msg as SDKAssistantMessage, state);
+	if (msg.type === 'assistant') {
+		tallyAssistantCall(msg as SDKAssistantMessage, state);
+		noteCommands(msg as SDKAssistantMessage, state);
+	}
 	const parentToolUseId = (msg as { parent_tool_use_id?: string | null }).parent_tool_use_id || null;
 	if (!parentToolUseId) {
 		yield* dispatchUnscopedSdkMessage(msg, state);
@@ -662,14 +707,12 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 			} else if (subtype === 'api_retry') {
 				yield convertApiRetry(msg as SDKAPIRetryMessage);
 			} else if (subtype === 'background_tasks_changed') {
-				const changed = msg as unknown as { session_id: string; tasks?: Array<{ task_id: string; description?: string }> };
-				yield {
-					type: 'background_work',
-					sessionId: changed.session_id,
-					tasks: (changed.tasks ?? []).map((task) => ({ id: task.task_id, description: task.description }))
-				} satisfies BackgroundWorkEvent;
+				yield convertBackgroundTasksChanged(msg as unknown as SDKBackgroundTasksChanged, state);
 			} else if (subtype === 'task_started') {
 				const task = msg as unknown as { session_id: string; uuid?: string; task_id: string; tool_use_id?: string; task_type?: string; workflow_name?: string; description?: string };
+				if (state.background.linkToolUse(task.task_id, task.tool_use_id)) {
+					yield state.background.snapshot(task.session_id);
+				}
 				if (task.task_type === 'local_workflow' && task.tool_use_id) {
 					state.workflowParents.set(task.task_id, task.tool_use_id);
 					const detail = `Workflow ${task.workflow_name || task.description || task.task_id} started.`;
@@ -682,6 +725,9 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 				// ("Background task failed") is pure noise — a backgrounded
 				// `grep` with no match is a non-zero exit, not a problem.
 				const task = msg as unknown as { session_id: string; uuid?: string; task_id: string; tool_use_id?: string; status: string; summary?: string };
+				// The list drops the task after this; remember how it ended.
+				state.background.noteEnded(task.task_id, task.status === 'failed' ? 'failed' : task.status === 'stopped' ? 'stopped' : 'completed');
+				state.background.linkToolUse(task.task_id, task.tool_use_id);
 				const parent = task.tool_use_id || state.workflowParents.get(task.task_id);
 				if (parent && state.workflowParents.has(task.task_id)) {
 					yield workflowActivityMessage(task, parent, `Workflow ${task.status}.`);
