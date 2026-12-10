@@ -61,4 +61,22 @@ describe('ClaudeInputGate', () => {
 		const ambientOnly: InputGateMessage = { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'w1', ambient: true }] };
 		expect(run([state('running'), assistant, ambientOnly, result, state('idle')])).toEqual([4]);
 	});
+
+	it('stays open while a message sent mid-turn has not been taken in', () => {
+		let holding = true;
+		let closed = 0;
+		const gate = new ClaudeInputGate(() => closed++, () => holding);
+		gate.observe(state('running'));
+		gate.observe(assistant);
+		gate.observe(result);
+		gate.observe(state('idle'));
+		expect(closed).toBe(0);
+		// The CLI takes it in, answers it, and goes idle again.
+		holding = false;
+		gate.observe(state('running'));
+		gate.observe(assistant);
+		gate.observe(result);
+		gate.observe(state('idle'));
+		expect(closed).toBe(1);
+	});
 });

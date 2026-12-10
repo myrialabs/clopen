@@ -27,6 +27,10 @@
  * `task_started` / `task_notification` are not used: foreground commands emit
  * them too (`is_backgrounded: false`), and their notification comes inside the
  * same turn.
+ *
+ * A message the user sent mid-turn (see AIEngine.steer) holds it open too:
+ * written to the CLI but not yet taken in, it would be lost with stdin, and
+ * the CLI goes `idle` before it starts the turn that answers it.
  */
 
 export interface InputGateMessage {
@@ -41,7 +45,11 @@ export class ClaudeInputGate {
 	private sawSessionState = false;
 	private closed = false;
 
-	constructor(private readonly close: () => void) {}
+	constructor(
+		private readonly close: () => void,
+		/** True while input the CLI has not taken in yet is on its way. */
+		private readonly holding: () => boolean = () => false
+	) {}
 
 	/** Feed every SDK message, in order. */
 	observe(message: InputGateMessage): void {
@@ -54,11 +62,11 @@ export class ClaudeInputGate {
 
 		if (message.type === 'system' && message.subtype === 'session_state_changed') {
 			this.sawSessionState = true;
-			if (message.state === 'idle' && this.backgroundTasks === 0) this.shut();
+			if (message.state === 'idle' && this.backgroundTasks === 0 && !this.holding()) this.shut();
 			return;
 		}
 
-		if (message.type === 'result' && !this.sawSessionState && this.backgroundTasks === 0) {
+		if (message.type === 'result' && !this.sawSessionState && this.backgroundTasks === 0 && !this.holding()) {
 			this.shut();
 		}
 	}

@@ -41,8 +41,9 @@ import { syncEngineArtifacts } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge, ensureClaudeProjectPlugin, buildProjectPromptContext } from '$backend/artifacts/project';
 import { artifactFilter } from '$backend/profiles';
 import { resolvePermissionsFromDb, isToolAllowed, hasAnyRestriction, syncPermissions } from '$backend/permissions';
-import type { AIEngine, EngineQueryOptions } from '../../types';
+import type { AIEngine, EngineQueryOptions, SteerDelivery } from '../../types';
 import { EngineRuns } from '../run-registry';
+import { RunInbox } from '../steering';
 import type { EngineModel } from '$shared/types/unified';
 import { CLAUDE_CODE_MODELS, resolveClaudeReasoning } from './models';
 
@@ -67,6 +68,8 @@ interface ClaudeRun {
   /** Identity of the run — the controller the caller passed to streamQuery. */
   controller: AbortController;
   query: Query | null;
+  /** Messages sent mid-turn, until they are written to the CLI. */
+  inbox: RunInbox;
 }
 
 /** Merge the SDK stream with Workflow transcript polling without blocking either producer. */
@@ -94,6 +97,21 @@ class EventQueue<T> {
       await new Promise<void>(resolve => { this.wake = resolve; });
     }
   }
+}
+
+/**
+ * The client uuids of the prompts a frame shows the CLI has taken in: the echo
+ * of one (`--replay-user-messages`), or an assistant message / stream event
+ * naming the user message its turn answers (SDK `user_message_uuid(s)`).
+ */
+function answeredPrompts(message: unknown): string[] {
+  const frame = message as { type?: string; isReplay?: boolean; uuid?: string; parent_tool_use_id?: string | null; user_message_uuid?: string; user_message_uuids?: string[] };
+  if (frame.type === 'user') return frame.isReplay && frame.uuid ? [frame.uuid] : [];
+  if (frame.type !== 'assistant' && frame.type !== 'stream_event') return [];
+  if (frame.parent_tool_use_id) return [];
+  const uuids = Array.isArray(frame.user_message_uuids) ? [...frame.user_message_uuids] : [];
+  if (frame.user_message_uuid) uuids.push(frame.user_message_uuid);
+  return uuids;
 }
 
 export class ClaudeCodeEngine implements AIEngine {
@@ -164,7 +182,7 @@ export class ClaudeCodeEngine implements AIEngine {
     debug.log('chat', { prompt });
 
     const streamController = abortController || new AbortController();
-    const run: ClaudeRun = { controller: streamController, query: null };
+    const run: ClaudeRun = { controller: streamController, query: null, inbox: new RunInbox() };
     this.runs.add(run);
 
     const resolvedProjectPath = resolveOsPath(projectPath);
@@ -347,6 +365,11 @@ export class ClaudeCodeEngine implements AIEngine {
         ...(includePartialMessages && { includePartialMessages }),
         forwardSubagentText: true,
         abortController: streamController,
+        // The CLI echoes a prompt written to it when it takes it into the
+        // conversation — for one written mid-turn, right after the tool results
+        // it was waiting on (measured on 0.3.296). That echo is what accepts a
+        // message sent mid-turn (see steer).
+        extraArgs: { 'replay-user-messages': null },
         ...(Object.keys(mcpServers).length > 0 && { mcpServers }),
         ...(allowedMcpTools.length > 0 && { allowedTools: allowedMcpTools })
       };
@@ -357,14 +380,36 @@ export class ClaudeCodeEngine implements AIEngine {
       // ClaudeInputGate. Ending it after the one message let the SDK close
       // stdin at the first result, and every tool call, permission check and
       // hook of a turn started by finished background work then failed.
-      let releaseInput!: () => void;
-      const inputReleased = new Promise<void>((resolve) => { releaseInput = resolve; });
-      inputGate = new ClaudeInputGate(releaseInput);
+      //
+      // While open it also carries what the user sends mid-turn (see steer):
+      // the CLI folds a prompt written during a turn into the turn at its
+      // next model request, and starts a turn with one written between turns.
+      // Its echo (`isReplay`, matched by uuid) comes when it does — not at the
+      // write, which the CLI only queues. A frame stamped with its uuid
+      // (`user_message_uuid(s)`) counts too, should the echo not come first.
+      const inbox = run.inbox;
+      const awaitingAnswer = new Map<string, SteerDelivery>(); // uuid → delivery, written and not yet answered
+      let inputReleased = false;
+      let wakeInput: (() => void) | null = null;
+      const wake = () => { const resume = wakeInput; wakeInput = null; resume?.(); };
+      const stopWaking = inbox.onOffer(wake);
+      inputGate = new ClaudeInputGate(() => {
+        inputReleased = true;
+        inbox.close();
+        wake();
+      }, () => inbox.hasPending || awaitingAnswer.size > 0);
       const gate = inputGate;
       streamController.signal.addEventListener('abort', () => gate.shut(), { once: true });
       const promptIterable = (async function* () {
         yield sdkPrompt;
-        await inputReleased;
+        while (true) {
+          for (const delivery of inbox.take()) {
+            awaitingAnswer.set(delivery.id, delivery);
+            yield { ...toSdkUserMessage(delivery.prompt), uuid: delivery.id, session_id: '' } as typeof sdkPrompt;
+          }
+          if (inputReleased) return;
+          await new Promise<void>((resolve) => { wakeInput = resolve; });
+        }
       })();
 
       const { query } = await loadEngineSdk<typeof import('@anthropic-ai/claude-agent-sdk')>('claude-code', '@anthropic-ai/claude-agent-sdk');
@@ -385,6 +430,11 @@ export class ClaudeCodeEngine implements AIEngine {
       const sdkProducer = (async () => {
         try {
           for await (const sdkMessage of queryInstance) {
+            if (awaitingAnswer.size > 0) {
+              for (const uuid of answeredPrompts(sdkMessage)) {
+                if (awaitingAnswer.delete(uuid)) events.push({ type: 'prompt_accepted', deliveryId: uuid });
+              }
+            }
             gate.observe(sdkMessage as InputGateMessage);
             observeAskUserQuestion(sdkMessage);
             // Register Workflow launches after queueing the corresponding parent
@@ -418,6 +468,7 @@ export class ClaudeCodeEngine implements AIEngine {
         yield* events.drain();
         await producers;
       } finally {
+        stopWaking();
         workflowTranscripts.dispose();
         // A cancelled stream legitimately leaves questions unparked.
         if (!streamController.signal.aborted) {
@@ -433,6 +484,7 @@ export class ClaudeCodeEngine implements AIEngine {
     } finally {
       // However the stream ends, the held-open prompt must end with it.
       inputGate?.shut();
+      run.inbox.close();
       // Retire THIS run only — a concurrent stream of another chat session in
       // the same project is still using the instance.
       this.forgetRun(run);
@@ -540,6 +592,16 @@ export class ClaudeCodeEngine implements AIEngine {
         await run.query.interrupt();
       }
     }
+  }
+
+  /**
+   * Write what the user sent mid-turn to the run's CLI (see AIEngine.steer).
+   * Refused once the run's input has closed: the CLI has nothing left to do
+   * and is on its way out.
+   */
+  async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+    const [run] = this.runs.select(owner);
+    return !!run && run.inbox.offer([delivery]);
   }
 
   /**

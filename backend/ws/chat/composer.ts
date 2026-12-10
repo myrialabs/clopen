@@ -5,9 +5,12 @@
  *
  * - The draft: text and attachments typed in a session wait on any device.
  * - Edit mode: which message is being edited, restored with the session.
- * - The message queue holds what was sent while the AI was still working, and
- *   the server starts the next one when a turn completes — so a queued message
- *   is sent even if every tab that queued it has been closed.
+ * - The message queue holds what was sent while the AI was still working. At
+ *   the turn's next step boundary the server hands it to the running turn,
+ *   which the engine reads at its next step (see handOver); the engine taking
+ *   it in is what moves it from the queue into the conversation. What cannot
+ *   join the turn (sent for another engine or model) starts when the turn is
+ *   over. Either way it is sent even if every tab that queued it has closed.
  *
  * All state is in memory, like the rest of the live chat state: a restart
  * drops drafts and the queue, not conversations.
@@ -18,13 +21,13 @@ import { createRouter } from '$shared/utils/ws-server';
 import type { StreamRequest } from '$shared/types/unified';
 import { debug } from '$shared/utils/logger';
 import { ws } from '$backend/utils/ws';
-import { streamManager } from '../../chat/stream-manager';
+import { streamManager, joinsTurn, type PreparedSteer, type StreamState, type TurnSettings } from '../../chat/stream-manager';
 import { messageQueries } from '../../database/queries';
 import { INITIAL_NODE_ID } from '../../snapshot/helpers';
 import { requireSessionAccess } from '../access';
 import { bridgeStreamToRoom, startChatStream } from './stream';
 import { registerComposer } from '../../chat-apps';
-import { storedContext } from '../../chat/attachments';
+import { normalizeAttachments, storedContext } from '../../chat/attachments';
 import { hasBlob, isBlobId } from '../../chat/attachment-store';
 import { CONTEXT_MEDIA_TYPE } from '$shared/utils/context-document';
 
@@ -69,12 +72,20 @@ interface EditState {
 	messageTimestamp: string | null;
 }
 
+/**
+ * Where a queued message is: waiting for the turn's next step boundary (or
+ * for the turn to end), or handed to the running turn and not yet taken in by
+ * its engine — no longer the user's to change.
+ */
+type QueuedState = 'waiting' | 'delivering';
+
 interface QueuedMessage {
 	id: string;
 	createdAt: string;
 	text: string;
 	attachmentCount: number;
 	request: StreamRequest;
+	state: QueuedState;
 }
 
 /** chatSessionId → its draft. */
@@ -93,6 +104,8 @@ const edits = new Map<string, EditState>();
 const queues = new Map<string, QueuedMessage[]>();
 /** Sessions whose next queued message is being started right now. */
 const draining = new Set<string>();
+/** Sessions whose queued messages are being handed to the running turn right now. */
+const handingOver = new Set<string>();
 
 /**
  * Chat sessions with messages still to be sent: queued behind a turn, or being
@@ -145,8 +158,16 @@ function queueView(chatSessionId: string) {
 		id: item.id,
 		createdAt: item.createdAt,
 		text: item.text,
-		attachmentCount: item.attachmentCount
+		attachmentCount: item.attachmentCount,
+		state: item.state
 	}));
+}
+
+/** A waiting message the user may still change or drop; a delivering one is the engine's. */
+function findWaiting(chatSessionId: string, id: string): { queue: QueuedMessage[]; index: number } | null {
+	const queue = queues.get(chatSessionId);
+	const index = queue?.findIndex((item) => item.id === id && item.state === 'waiting') ?? -1;
+	return queue && index !== -1 ? { queue, index } : null;
 }
 
 function broadcastQueue(chatSessionId: string): void {
@@ -204,7 +225,8 @@ export async function submitPrompt(input: {
 		createdAt: new Date().toISOString(),
 		text: promptText(input.request.prompt),
 		attachmentCount: promptAttachmentCount(input.request.prompt),
-		request: input.request
+		request: input.request,
+		state: 'waiting'
 	};
 
 	if (!isSessionBusy(chatSessionId, projectId) && !queues.get(chatSessionId)?.length) {
@@ -216,7 +238,147 @@ export async function submitPrompt(input: {
 	queue.push(item);
 	queues.set(chatSessionId, queue);
 	broadcastQueue(chatSessionId);
+
+	// A turn waiting only on background work sits at a step boundary already:
+	// there is no next one to wait for.
+	// Otherwise it is prepared now, to be handed over at the next one.
+	const stream = streamManager.getSessionStream(chatSessionId, projectId);
+	if (stream?.status === 'active') {
+		if (streamManager.isAtStepBoundary(stream.streamId)) void handOver(stream);
+		else prepareAhead(stream);
+	}
 	return { outcome: 'queued', queueId: item.id };
+}
+
+function settingsOf(request: StreamRequest): TurnSettings {
+	return {
+		engine: request.engine.type,
+		modelId: request.engine.model.id,
+		accountId: request.engine.account?.id,
+		reasoningEffort: request.reasoningEffort,
+		profileId: request.profileId
+	};
+}
+
+function settingsOfStream(stream: StreamState): TurnSettings {
+	return {
+		engine: stream.engine,
+		modelId: stream.modelId,
+		accountId: stream.accountId,
+		reasoningEffort: stream.reasoningEffort,
+		profileId: stream.profileId
+	};
+}
+
+/**
+ * At a step boundary of a session's running turn, hand it what the user sent
+ * meanwhile — every engine reads it at its next step (see AIEngine.steer).
+ *
+ * The waiting messages at the head of the queue that the turn can take — same
+ * engine, model, account, reasoning level and Profile — go together, as one
+ * delivery; the next delivery waits until the engine has taken this one in,
+ * so the conversation keeps the order they were sent in. When the first
+ * waiting message asks for other settings, the turn is ended here instead,
+ * and that message starts the next turn as the queue drains.
+ */
+async function handOver(stream: StreamState): Promise<void> {
+	const { chatSessionId, streamId } = stream;
+	if (handingOver.has(chatSessionId) || draining.has(chatSessionId)) return;
+	const queue = queues.get(chatSessionId);
+	if (!queue?.length || queue.some((item) => item.state === 'delivering')) return;
+
+	const batch = joinableBatch(stream, queue);
+	if (batch.length === 0) {
+		await streamManager.endTurnForNext(streamId);
+		return;
+	}
+
+	handingOver.add(chatSessionId);
+	for (const item of batch) item.state = 'delivering';
+	broadcastQueue(chatSessionId);
+	let taken = false;
+	try {
+		const ready = await preparedFor(stream, batch);
+		taken = ready ? await streamManager.steer(ready) : false;
+	} catch (error) {
+		debug.error('chat', `Handing queued messages to the running turn of ${chatSessionId} failed:`, error);
+	} finally {
+		handingOver.delete(chatSessionId);
+	}
+	// Not taken: the turn is ending, and the queue starts them when it has.
+	if (!taken) settleDelivering(chatSessionId);
+}
+
+/** The waiting messages at the head of the queue that the running turn can take. */
+function joinableBatch(stream: StreamState, queue: QueuedMessage[]): QueuedMessage[] {
+	const running = settingsOfStream(stream);
+	const batch: QueuedMessage[] = [];
+	for (const item of queue) {
+		if (!joinsTurn(running, settingsOf(item.request))) break;
+		batch.push(item);
+	}
+	return batch;
+}
+
+/**
+ * chatSessionId → the waiting messages at the head of its queue, prepared for
+ * its running turn (see StreamManager.prepareSteer). Keyed by the stream and
+ * the messages, so a changed queue or a new turn prepares again.
+ */
+const prepared = new Map<string, { key: string; ready: Promise<PreparedSteer | null> }>();
+
+const batchKey = (streamId: string, batch: QueuedMessage[]) => `${streamId}:${batch.map((item) => item.id).join(',')}`;
+
+function startPreparing(stream: StreamState, batch: QueuedMessage[]): Promise<PreparedSteer | null> {
+	const ready = (async () => {
+		// One attachment rule for every message, as a turn's first one gets it.
+		const items = await Promise.all(batch.map(async (item) => ({
+			queueId: item.id,
+			request: await normalizeAttachments(item.request, stream.projectPath ?? item.request.projectPath)
+		})));
+		return streamManager.prepareSteer(stream.streamId, items);
+	})().catch((error) => {
+		debug.error('chat', `Preparing queued messages of ${stream.chatSessionId} failed:`, error);
+		return null;
+	});
+	prepared.set(stream.chatSessionId, { key: batchKey(stream.streamId, batch), ready });
+	return ready;
+}
+
+/** The prepared delivery for `batch`, made now if it was not made ahead. */
+function preparedFor(stream: StreamState, batch: QueuedMessage[]): Promise<PreparedSteer | null> {
+	const entry = prepared.get(stream.chatSessionId);
+	prepared.delete(stream.chatSessionId);
+	if (entry && entry.key === batchKey(stream.streamId, batch)) return entry.ready;
+	return startPreparing(stream, batch);
+}
+
+/**
+ * Prepare what waits while the turn is still busy, so the step boundary only
+ * has to hand it over. Not before the run has resolved its Profile, which
+ * decides what a `/skill` expands to.
+ */
+function prepareAhead(stream: StreamState): void {
+	const queue = queues.get(stream.chatSessionId);
+	if (!queue?.length || stream.status !== 'active' || stream.activeProfileId === undefined) return;
+	if (queue.some((item) => item.state === 'delivering')) return;
+	const batch = joinableBatch(stream, queue);
+	if (batch.length === 0) return;
+	if (prepared.get(stream.chatSessionId)?.key === batchKey(stream.streamId, batch)) return;
+	void startPreparing(stream, batch);
+}
+
+/** A queued message changed or left: what was prepared for it no longer applies. */
+function forgetPrepared(chatSessionId: string): void {
+	prepared.delete(chatSessionId);
+}
+
+/** Messages handed over and not taken in go back to waiting. */
+function settleDelivering(chatSessionId: string): void {
+	const queue = queues.get(chatSessionId);
+	if (!queue?.some((item) => item.state === 'delivering')) return;
+	for (const item of queue) item.state = 'waiting';
+	broadcastQueue(chatSessionId);
 }
 
 /**
@@ -224,8 +386,10 @@ export async function submitPrompt(input: {
  * before it ran. Returns false when it already started (or was dropped).
  */
 export function replaceQueuedPrompt(chatSessionId: string, queueId: string, content: unknown[]): boolean {
-	const item = queues.get(chatSessionId)?.find((entry) => entry.id === queueId);
-	if (!item) return false;
+	const found = findWaiting(chatSessionId, queueId);
+	if (!found) return false;
+	const item = found.queue[found.index];
+	forgetPrepared(chatSessionId);
 	item.request = { ...item.request, prompt: { ...item.request.prompt, content } as StreamRequest['prompt'] };
 	item.text = promptText(item.request.prompt);
 	item.attachmentCount = promptAttachmentCount(item.request.prompt);
@@ -239,11 +403,34 @@ registerComposer({ submit: submitPrompt, replaceQueued: replaceQueuedPrompt });
 // Lifecycle
 // ============================================================================
 
-// A completed turn starts the next queued message. Errors and cancels leave the
-// queue in place: the user stopped (or the engine failed) for a reason, and
-// what was queued behind it may no longer make sense — they send it on purpose.
+// Every step boundary of a running turn is a chance to hand it what waits.
+streamManager.onStepBoundary(handOver);
+
+// The engine took messages in: they are in the conversation now.
+// What still waits is prepared for the next boundary.
+streamManager.on('stream:prompt-accepted', (event: { streamId: string; chatSessionId: string; queueIds: string[] }) => {
+	const queue = queues.get(event.chatSessionId);
+	if (!queue) return;
+	const accepted = new Set(event.queueIds);
+	const left = queue.filter((item) => !accepted.has(item.id));
+	if (left.length === 0) queues.delete(event.chatSessionId);
+	else queues.set(event.chatSessionId, left);
+	broadcastQueue(event.chatSessionId);
+	const stream = streamManager.getStream(event.streamId);
+	if (stream) prepareAhead(stream);
+});
+
+// A turn that ended without taking in what was handed to it leaves it waiting.
+// A completed turn then starts the next queued message. Errors and cancels
+// leave the queue in place: the user stopped (or the engine failed) for a
+// reason, and what was queued behind it may no longer make sense — they send
+// it on purpose.
 streamManager.on('stream:lifecycle', (event: { status: string; streamId: string; projectId?: string; chatSessionId?: string }) => {
 	const { status, streamId, chatSessionId } = event;
+	if (chatSessionId) {
+		forgetPrepared(chatSessionId);
+		settleDelivering(chatSessionId);
+	}
 	if (status !== 'completed' || !chatSessionId) return;
 	const queue = queues.get(chatSessionId);
 	if (!queue?.length || draining.has(chatSessionId)) return;
@@ -299,6 +486,7 @@ export function attachmentBlobsInUse(): Set<string> {
 
 // Deleting a session drops everything its composer was holding.
 streamManager.on('session:cleanup', (chatSessionId: string) => {
+	forgetPrepared(chatSessionId);
 	drafts.delete(chatSessionId);
 	draftBytes.delete(chatSessionId);
 	edits.delete(chatSessionId);
@@ -337,7 +525,8 @@ const queueItemSchema = t.Object({
 	id: t.String(),
 	createdAt: t.String(),
 	text: t.String(),
-	attachmentCount: t.Number()
+	attachmentCount: t.Number(),
+	state: t.Union([t.Literal('waiting'), t.Literal('delivering')])
 });
 
 // ============================================================================
@@ -480,8 +669,9 @@ export const composerHandler = createRouter()
 		return { targetId: message.parent_message_id || INITIAL_NODE_ID };
 	})
 
-	// Send a message while the AI is working: it waits for the turn to finish.
-	// If the session went idle in the meantime it simply starts now.
+	// Send a message while the AI is working: it joins the running turn at its
+	// next step (see handOver). If the session went idle in the meantime it
+	// simply starts now.
 	.on('chat:queue-add', {
 		data: t.Object({
 			chatSessionId: t.String(),
@@ -518,9 +708,10 @@ export const composerHandler = createRouter()
 		})
 	}, ({ data }) => {
 		requireSessionAccess(data.chatSessionId);
-		const queue = queues.get(data.chatSessionId);
-		const index = queue?.findIndex((item) => item.id === data.id) ?? -1;
-		if (!queue || index === -1) return;
+		const found = findWaiting(data.chatSessionId, data.id);
+		if (!found) return;
+		forgetPrepared(data.chatSessionId);
+		const { queue, index } = found;
 		queue.splice(index, 1);
 		if (queue.length === 0) queues.delete(data.chatSessionId);
 		broadcastQueue(data.chatSessionId);
@@ -550,9 +741,10 @@ export const composerHandler = createRouter()
 		])
 	}, ({ data }) => {
 		requireSessionAccess(data.chatSessionId);
-		const queue = queues.get(data.chatSessionId);
-		const index = queue?.findIndex((item) => item.id === data.id) ?? -1;
-		if (!queue || index === -1) return null;
+		const found = findWaiting(data.chatSessionId, data.id);
+		if (!found) return null;
+		forgetPrepared(data.chatSessionId);
+		const { queue, index } = found;
 		const [item] = queue.splice(index, 1);
 		if (queue.length === 0) queues.delete(data.chatSessionId);
 		broadcastQueue(data.chatSessionId);
@@ -588,13 +780,16 @@ export const composerHandler = createRouter()
 	}, async ({ data, conn }) => {
 		requireSessionAccess(data.chatSessionId);
 		const projectId = ws.getProjectId(conn);
-		const queue = queues.get(data.chatSessionId);
-		const index = queue?.findIndex((item) => item.id === data.id) ?? -1;
-		if (!queue || index === -1) return;
+		const found = findWaiting(data.chatSessionId, data.id);
+		if (!found) return;
+		forgetPrepared(data.chatSessionId);
+		const { queue, index } = found;
 
 		const [item] = queue.splice(index, 1);
 		if (isSessionBusy(data.chatSessionId, projectId)) {
-			queue.unshift(item);
+			// First among the waiting: what was already handed over stays ahead.
+			const firstWaiting = queue.findIndex((entry) => entry.state === 'waiting');
+			queue.splice(firstWaiting === -1 ? queue.length : firstWaiting, 0, item);
 			broadcastQueue(data.chatSessionId);
 			return;
 		}

@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'bun:test';
 import type { UnifiedMessage } from '$shared/types/unified';
 import type { FrontendMessage } from '$frontend/stores/core/sessions.svelte';
-import { applyPartial, applySnapshot, placeSavedMessage, type SettledMap } from './stream-placeholders';
+import { applyPartial, applySnapshot, placeSavedMessage, placeSteeredMessage, type SettledMap } from './stream-placeholders';
 
 const P = 'proc-1';
 
@@ -154,5 +154,41 @@ describe('placement rules', () => {
 		const messages: FrontendMessage[] = [];
 		applyPartial(messages, new Map(), end(7, 'orphan text'));
 		expect(messages).toHaveLength(0);
+	});
+});
+
+describe('a message sent mid-turn', () => {
+	const user = (messageId: string): UnifiedMessage => ({
+		type: 'user',
+		messageId,
+		createdAt: '',
+		sessionId: null,
+		parent: { messageId: null, sessionId: null, toolUseId: null },
+		engine: {},
+		content: [{ type: 'text', text: 'also do this' }]
+	} as unknown as UnifiedMessage);
+
+	it('goes below what the turn saved, and its reply lands below it', () => {
+		const messages: FrontendMessage[] = [];
+		const settled: SettledMap = new Map();
+		save(messages, settled, assistant('a1', 'ran the tests'));
+		// The model had started its next request when the engine took the message in.
+		applyPartial(messages, settled, start(2));
+		applyPartial(messages, settled, update(2, 0, 'Now I'));
+
+		placeSteeredMessage(messages, P, user('u2'));
+		expect(kinds(messages)).toEqual(['assistant:a1', 'user:u2', 'stream:']);
+
+		applyPartial(messages, settled, start(3));
+		applyPartial(messages, settled, update(3, 0, 'Sure'));
+		save(messages, settled, assistant('a2', 'Sure'));
+		expect(kinds(messages)).toEqual(['assistant:a1', 'user:u2', 'assistant:a2']);
+	});
+
+	it('is updated in place when it comes again', () => {
+		const messages: FrontendMessage[] = [];
+		placeSteeredMessage(messages, P, user('u2'));
+		placeSteeredMessage(messages, P, user('u2'));
+		expect(kinds(messages)).toEqual(['user:u2']);
 	});
 });

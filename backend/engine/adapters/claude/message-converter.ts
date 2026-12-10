@@ -670,7 +670,9 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 			break;
 
 		case 'user':
-			// SDKUserMessage and SDKUserMessageReplay both have type: 'user'
+			// A replay only echoes a prompt Clopen wrote (`--replay-user-messages`)
+			// — the message is in the chat already.
+			if ((msg as { isReplay?: boolean }).isReplay) break;
 			yield convertUserMessage(msg as SDKUserMessage);
 			break;
 

@@ -10,7 +10,7 @@
  */
 
 import type { EngineOutput, UserMessage } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import type { EngineModel } from '$shared/types/unified';
 import type {
 	EventMessageUpdated,
@@ -58,6 +58,7 @@ import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-stat
 import { mergeAdjacentTextParts } from '../prompt-parts';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
+import { RunInbox, acceptedEvents, joinDeliveries } from '../steering';
 import { debug } from '$shared/utils/logger';
 
 /**
@@ -185,6 +186,8 @@ interface OpenCodeRun {
 	/** The pool hold taken for this run, released when it ends. */
 	holder: { key: string; holderId: string } | null;
 	sessionId: string | null;
+	/** Messages sent mid-turn (see steer). */
+	inbox: RunInbox;
 }
 
 interface PendingQuestion {
@@ -275,6 +278,7 @@ export class OpenCodeEngine implements AIEngine {
 			server: null,
 			holder: null,
 			sessionId: null,
+			inbox: new RunInbox(),
 		};
 		this.runs.add(run);
 
@@ -335,7 +339,8 @@ export class OpenCodeEngine implements AIEngine {
 		let giveUpReason: string | null = null;
 
 		try {
-			const promptParts = this.extractPromptParts(prompt);
+			const extractParts = (message: UserMessage) => this.extractPromptParts(message);
+			const promptParts = extractParts(prompt);
 
 			// Prompt-scoped engine: the persistent server reads Skills/Commands/
 			// Subagents through shared channels it doesn't reliably re-read per turn,
@@ -404,16 +409,40 @@ export class OpenCodeEngine implements AIEngine {
 			for (const toolId of getOpenCodeProfileDisabledToolIds(mcpProfileFilter)) {
 				disabledTools[toolId] = false;
 			}
-			client.session.promptAsync({
-				path: { id: sessionId },
-				body: {
-					parts: promptParts as any,
-					...(providerSlug && modelId ? { model: { providerID: providerSlug, modelID: modelId } } : {}),
-					...(Object.keys(disabledTools).length > 0 ? { tools: disabledTools } : {}),
-				},
-				query: { directory: projectPath },
-			}).catch(error => {
-				debug.error('engine', 'Open Code promptAsync error:', error);
+			const sendPrompt = (parts: unknown[]) => {
+				client.session.promptAsync({
+					path: { id: sessionId },
+					body: {
+						parts: parts as any,
+						...(providerSlug && modelId ? { model: { providerID: providerSlug, modelID: modelId } } : {}),
+						...(Object.keys(disabledTools).length > 0 ? { tools: disabledTools } : {}),
+					},
+					query: { directory: projectPath },
+				}).catch(error => {
+					debug.error('engine', 'Open Code promptAsync error:', error);
+				});
+			};
+			sendPrompt(promptParts);
+
+			// A message sent mid-turn (see steer) aborts the session's turn at a step
+			// boundary — only the model request it just started — and is prompted to
+			// the same session once it is idle, from every finished step. Offered at
+			// the turn's end, it is simply prompted next.
+			let turnOpen = true;
+			let steppingAside = false;
+			// The server reports one idle twice (`session.status` idle, then
+			// `session.idle`). After a prompt goes out for the next turn, the
+			// second report of the last one must not end it: idle counts again
+			// once the session is busy with the new prompt.
+			let awaitingBusy = false;
+			// Assistant messages of turns already ended: a late update to one (the
+			// stopped message getting its abort error) belongs to no current turn.
+			const endedTurnMessages = new Set<string>();
+			// The inbox drops its listeners when it closes with the run.
+			run.inbox.onOffer(() => {
+				if (!turnOpen || steppingAside) return;
+				steppingAside = true;
+				void abortServerSession(client, sessionId, projectPath);
 			});
 
 			// 3. Process event stream — emit messages progressively (like Claude Code)
@@ -505,6 +534,34 @@ export class OpenCodeEngine implements AIEngine {
 				streamingText = '';
 			};
 
+			/**
+			 * The session went idle: prompt what was sent meanwhile and keep
+			 * streaming (true), or end the stream (false).
+			 */
+			const takeNext = function* (): Generator<EngineOutput, boolean, unknown> {
+				const next = run.inbox.take();
+				if (next.length === 0) {
+					run.inbox.close();
+					return false;
+				}
+				yield* acceptedEvents(next);
+				// A new turn: its result sums its own steps only.
+				for (const id of assistantMessages.keys()) endedTurnMessages.add(id);
+				assistantMessages.clear();
+				currentAssistantId = null;
+				streamingText = '';
+				reasoningStreamActive = false;
+				reasoningText = '';
+				turnOpen = true;
+				steppingAside = false;
+				awaitingBusy = true;
+				yield convertStreamStart(sessionId);
+				const parts = extractParts(joinDeliveries(next));
+				mergeAdjacentTextParts(parts);
+				sendPrompt(parts);
+				return true;
+			};
+
 			// Track whether message.part.delta events are being received.
 			// When active, skip delta processing in message.part.updated to prevent duplication.
 			let receivedPartDelta = false;
@@ -521,6 +578,9 @@ export class OpenCodeEngine implements AIEngine {
 							const { info } = (event as EventMessageUpdated).properties;
 							// Only track assistant messages for our session
 							if (info.role === 'assistant' && info.sessionID === sessionId) {
+								if (endedTurnMessages.has(info.id)) break;
+								// An answer to the new prompt: the session is past the old idle.
+								awaitingBusy = false;
 								assistantMessages.set(info.id, info);
 
 								// If a NEW assistant message arrives and we had a previous one,
@@ -596,6 +656,11 @@ export class OpenCodeEngine implements AIEngine {
 
 							// Accumulate parts per message
 							const msgId = part.messageID;
+							if (endedTurnMessages.has(msgId)) break;
+							// Stepping aside for a message sent mid-turn: what the stopped model
+							// request was still producing is dropped — a tool call it began comes
+							// back aborted with no input. Only results of calls already shown pass.
+							if (steppingAside && !(part.type === 'tool' && emittedToolParts.has(part.id))) break;
 							if (!messageParts.has(msgId)) {
 								messageParts.set(msgId, []);
 							}
@@ -762,9 +827,11 @@ export class OpenCodeEngine implements AIEngine {
 								debug.log('engine', `[OC] session.idle: ignored (session=${idleProps.sessionID}, ours=${sessionId})`);
 								break;
 							}
+							if (awaitingBusy) break;
 							// Session finished — flush reasoning and emit the last assistant message
 							if (currentAssistantId && !emittedMessageIds.has(currentAssistantId)) {
-								const msg = assistantMessages.get(currentAssistantId);
+								// A request stopped for a message sent mid-turn leaves nothing behind.
+								const msg = steppingAside ? undefined : assistantMessages.get(currentAssistantId);
 								if (msg) {
 									// Flush any active reasoning
 									yield* flushReasoning(msg);
@@ -784,14 +851,17 @@ export class OpenCodeEngine implements AIEngine {
 								yield convertStreamStop(sessionId);
 							}
 
-							// Result: the last message decides success/error; billing sums every step of the turn
-							if (currentAssistantId) {
+							// Result: the last message decides success/error; billing sums every step of the turn.
+							// A turn stopped for a message sent mid-turn did not end: no result.
+							turnOpen = false;
+							if (currentAssistantId && !steppingAside) {
 								const lastMsg = assistantMessages.get(currentAssistantId);
 								if (lastMsg && lastMsg.role === 'assistant') {
 									yield convertResultMessage(lastMsg, sessionId, [...assistantMessages.values()]);
 								}
 							}
 
+							if (yield* takeNext()) break;
 							return; // Done
 						}
 
@@ -800,6 +870,7 @@ export class OpenCodeEngine implements AIEngine {
 							// Only handle status for our session (sub-agent sessions have different IDs)
 							if (statusProps.sessionID !== sessionId) break;
 							const { status } = statusProps;
+							if (status.type === 'busy') awaitingBusy = false;
 							if (status.type === 'retry') {
 								// A retry that is not worth waiting for ends the turn now
 								// (and the server-side session with it — left alone it
@@ -818,10 +889,10 @@ export class OpenCodeEngine implements AIEngine {
 								});
 								break;
 							}
-							if (status.type === 'idle') {
+							if (status.type === 'idle' && !awaitingBusy) {
 								// Same as session.idle
 								if (currentAssistantId && !emittedMessageIds.has(currentAssistantId)) {
-									const msg = assistantMessages.get(currentAssistantId);
+									const msg = steppingAside ? undefined : assistantMessages.get(currentAssistantId);
 									if (msg) {
 										yield* flushReasoning(msg);
 									}
@@ -839,12 +910,14 @@ export class OpenCodeEngine implements AIEngine {
 									yield convertStreamStop(sessionId);
 								}
 								// Same as session.idle: the turn's result, so what it spent is recorded.
-								if (currentAssistantId) {
+								turnOpen = false;
+								if (currentAssistantId && !steppingAside) {
 									const lastMsg = assistantMessages.get(currentAssistantId);
 									if (lastMsg && lastMsg.role === 'assistant') {
 										yield convertResultMessage(lastMsg, sessionId, [...assistantMessages.values()]);
 									}
 								}
+								if (yield* takeNext()) break;
 								return;
 							}
 							break;
@@ -854,6 +927,7 @@ export class OpenCodeEngine implements AIEngine {
 						// through this event instead of (or alongside) message.part.updated
 						// When both fire for the same text, only this handler processes deltas
 						case 'message.part.delta': {
+							if (steppingAside) break;
 							receivedPartDelta = true;
 							const deltaProps = evt.properties as {
 								sessionID?: string;
@@ -954,6 +1028,8 @@ export class OpenCodeEngine implements AIEngine {
 							const errorProps = (event as EventSessionError).properties;
 							// Only handle errors for our session (sessionID is optional on errors)
 							if (errorProps.sessionID && errorProps.sessionID !== sessionId) break;
+							// The abort that steps aside for a message sent mid-turn.
+							if (steppingAside && (errorProps.error as { name?: string } | undefined)?.name === 'MessageAbortedError') break;
 							const errorMsg = formatSessionError(errorProps);
 							debug.error('engine', '[OC] session.error:', errorMsg);
 							throw new Error(errorMsg);
@@ -975,10 +1051,17 @@ export class OpenCodeEngine implements AIEngine {
 			if (giveUpReason) throw new Error(giveUpReason);
 			handleStreamError(error);
 		} finally {
+			run.inbox.close();
 			// Retire THIS run only — a concurrent stream of another chat session in
 			// the same project is still using the instance.
 			this.forgetRun(run);
 		}
+	}
+
+	/** Hand a message sent mid-turn to the run (see streamQuery's takeNext). */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		return !!run && run.inbox.offer([delivery]);
 	}
 
 	/**

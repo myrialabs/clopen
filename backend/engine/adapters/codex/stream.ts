@@ -21,8 +21,8 @@
 
 import type { Codex, CodexOptions, Thread, ThreadOptions, Input as CodexInput } from '@openai/codex-sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
-import type { EngineOutput, EngineModel } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { EngineOutput, EngineModel, UserMessage } from '$shared/types/unified';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { extractJson, emptyGenerationError } from '../../structured-helpers';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import { resolveOsPath } from '$backend/utils/paths';
@@ -30,6 +30,7 @@ import { resolveEngineCli } from '$backend/engine/engine-cli';
 import { getCleanSpawnEnv } from '$backend/utils/index.js';
 import { getCodexMcpConfig, getTrustedProjectServers } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
+import { RunInbox, restartingRuns } from '../steering';
 import { artifactFilter } from '$backend/profiles';
 import { syncSkills, codexSkillOverrides } from '$backend/skills';
 import { syncEngineArtifacts, buildArtifactsPromptContext } from '$backend/engine/artifact-sync';
@@ -47,6 +48,7 @@ import {
 	convertTurnCompleted,
 	convertReconnectNotice,
 	buildResultEvent,
+	closeOpenCommands,
 } from './message-converter';
 import {
 	parseCodexCredential,
@@ -64,6 +66,8 @@ interface CodexRun {
 	/** Identity of the run — the controller the caller passed to streamQuery. */
 	controller: AbortController;
 	thread: Thread | null;
+	/** Messages sent mid-turn (see steer). */
+	inbox: RunInbox;
 }
 
 /**
@@ -314,7 +318,7 @@ export class CodexEngine implements AIEngine {
 		}
 
 		const controller = abortController || new AbortController();
-		const run: CodexRun = { controller, thread: null };
+		const run: CodexRun = { controller, thread: null, inbox: new RunInbox() };
 		this.runs.add(run);
 
 		const resolvedProjectPath = resolveOsPath(projectPath);
@@ -366,54 +370,69 @@ export class CodexEngine implements AIEngine {
 			// rides the same per-turn prompt context.
 			const projectBridge = await resolveProjectBridge('codex', resolvedProjectPath, options.mcpContext?.projectId);
 			const artifactsContext = buildArtifactsPromptContext('codex', profileId, projectBridge);
-			const input = await buildCodexInput(prompt, artifactsContext || undefined);
-			const { events } = await thread.runStreamed(input, {
-				signal: controller.signal,
-			});
+			// One `codex exec` per run. A message sent mid-turn stops the run's model
+			// request at a step boundary and runs from the same thread — whose
+			// rollout already holds every finished item — with the message (see
+			// restartingRuns). The artifacts preamble rides the first message only:
+			// the thread keeps it.
+			const firstContext = artifactsContext || undefined;
+			const runTurn = async function* (turnPrompt: UserMessage, signal: AbortSignal, context: string | undefined): AsyncGenerator<EngineOutput, void, unknown> {
+				// A stopped run can leave a reasoning stream or a command open.
+				state.reasoningStreamActive = false;
+				yield* closeOpenCommands(state);
+				const input = await buildCodexInput(turnPrompt, context);
+				const { events } = await thread.runStreamed(input, { signal });
 
-			for await (const event of events) {
-				if (controller.signal.aborted) break;
+				for await (const event of events) {
+					if (signal.aborted) break;
 
-				switch (event.type) {
-					case 'thread.started':
-						yield* convertThreadStarted(event, state);
-						break;
-
-					case 'turn.started':
-						yield* convertTurnStarted(state);
-						break;
-
-					case 'item.started':
-						yield* convertItemStarted(event, state);
-						break;
-
-					case 'item.updated':
-						yield* convertItemUpdated(event, state);
-						break;
-
-					case 'item.completed':
-						yield* convertItemCompleted(event, state);
-						break;
-
-					case 'turn.completed':
-						yield* convertTurnCompleted(event, state);
-						break;
-
-					case 'turn.failed':
-						throw buildTurnError(event.error);
-
-					case 'error': {
-						const retry = convertReconnectNotice(event.message || '', state);
-						if (retry) {
-							yield retry;
+					switch (event.type) {
+						case 'thread.started':
+							yield* convertThreadStarted(event, state);
 							break;
+
+						case 'turn.started':
+							yield* convertTurnStarted(state);
+							break;
+
+						case 'item.started':
+							yield* convertItemStarted(event, state);
+							break;
+
+						case 'item.updated':
+							yield* convertItemUpdated(event, state);
+							break;
+
+						case 'item.completed':
+							yield* convertItemCompleted(event, state);
+							break;
+
+						case 'turn.completed':
+							yield* convertTurnCompleted(event, state);
+							break;
+
+						case 'turn.failed':
+							throw buildTurnError(event.error);
+
+						case 'error': {
+							const retry = convertReconnectNotice(event.message || '', state);
+							if (retry) {
+								yield retry;
+								break;
+							}
+							throw new Error(event.message || 'Unknown Codex error');
 						}
-						throw new Error(event.message || 'Unknown Codex error');
 					}
 				}
-			}
 
-			yield buildResultEvent(state, controller.signal.aborted);
+				yield buildResultEvent(state, signal.aborted);
+			};
+			yield* restartingRuns({
+				inbox: run.inbox,
+				prompt,
+				signal: controller.signal,
+				run: (turnPrompt, signal) => runTurn(turnPrompt, signal, turnPrompt === prompt ? firstContext : undefined),
+			});
 		} catch (error) {
 			handleStreamError(error);
 		} finally {
@@ -452,6 +471,12 @@ export class CodexEngine implements AIEngine {
 
 	async interrupt(owner: AbortController): Promise<void> {
 		await this.stopRuns(this.runs.select(owner));
+	}
+
+	/** Hand a message sent mid-turn to the run (see restartingRuns). */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		return !!run && run.inbox.offer([delivery]);
 	}
 
 	/**

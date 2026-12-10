@@ -32,7 +32,7 @@
 	// A quick command the turn waits on is not named until it has run a while.
 	const runningTasks = $derived(visibleBackgroundTasks(allRunning, now));
 	const singleTask = $derived(runningTasks.length === 1 ? runningTasks[0] : null);
-	const queuedCount = $derived(messageQueueState.items.length);
+	const queuedCount = $derived(messageQueueState.items.filter((item) => item.state === 'waiting').length);
 	let backgroundPill = $state<HTMLButtonElement | null>(null);
 
 	function toggleBackgroundTasks() {
@@ -104,7 +104,7 @@
 					</span>
 					{#if queuedCount > 0}
 						<span class="text-3xs text-slate-500 dark:text-slate-400 truncate">
-							{queuedCount === 1 ? 'Your queued message sends' : 'Your queued messages send'} when this finishes
+							{queuedCount === 1 ? 'Your message joins' : 'Your messages join'} after this step
 						</span>
 					{/if}
 				</span>

@@ -352,14 +352,14 @@ export const REPLIES = {
 	nothingToRetry: 'Nothing to retry yet. Send a message first.',
 	nothingToUndo: 'Nothing to undo. This session has no message yet.',
 	undone: (files: number) => (files > 0 ? `↩️ Went back to before the last message (${files} file${files === 1 ? '' : 's'} restored).` : '↩️ Went back to before the last message.'),
-	queuedEdited: '✏️ Updated. Your queued message will run with the new text.',
+	queuedEdited: '✏️ Updated. Your waiting message will go in with the new text.',
 	editReplaced: 'Replaced by your newer edit.',
 	attachmentsDropped: (problems: string[]) => `⚠️ Some files did not come through:\n${problems.map((problem) => `• ${problem}`).join('\n')}`,
 	nothingToSend: 'There was nothing in that message to send.',
 	otherAdded: '☑️ Added as "Other". Tick anything else, then Submit.',
 	answerTakesText: 'A question is answered with text or a tap, so the file was not sent with your answer.',
 	cancelled: 'Cancelled. Nothing changed.',
-	queued: '🕒 The session is still working. Your message is queued and runs next.',
+	queued: '🕒 The session is still working. Your message joins it once the current step finishes.',
 	branched: (files: number) => (files > 0 ? `↩️ Went back to that point (${files} file${files === 1 ? '' : 's'} restored) and sent your message.` : '↩️ Went back to that point and sent your message.'),
 	testMessage: '🔔 Test message from Clopen. This chat is linked and working.'
 } as const;

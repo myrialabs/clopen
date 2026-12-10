@@ -22,8 +22,8 @@
  */
 
 import type { SDKAgent, Run, SDKUserMessage, SDKImage, AgentDefinition, SDKCustomTool, ModelSelection } from '@cursor/sdk';
-import type { EngineOutput, EngineModel, MessageEngine } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { EngineOutput, EngineModel, MessageEngine, UserMessage } from '$shared/types/unified';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { resolveOsPath } from '$backend/utils/paths';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { debug } from '$shared/utils/logger';
@@ -38,6 +38,7 @@ import { subagentQueries } from '$backend/database/queries';
 import { readSubagentMd } from '$backend/subagents/store';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
+import { RunInbox, restartingRuns } from '../steering';
 import { getActiveCursorAccount, resolveCursorApiKey } from './credential';
 import { getCursorStore } from './environment';
 import { forkCursorAgent } from './session-fork';
@@ -111,6 +112,8 @@ interface CursorRunState {
 	controller: AbortController;
 	run: Run | null;
 	agent: SDKAgent | null;
+	/** Messages sent mid-turn (see steer). */
+	inbox: RunInbox;
 }
 
 export class CursorEngine implements AIEngine {
@@ -176,7 +179,7 @@ export class CursorEngine implements AIEngine {
 		const apiKey = resolveCursorApiKey(account);
 
 		const controller = abortController || new AbortController();
-		const runState: CursorRunState = { controller, run: null, agent: null };
+		const runState: CursorRunState = { controller, run: null, agent: null, inbox: new RunInbox() };
 		this.runs.add(runState);
 		const resolvedProjectPath = resolveOsPath(projectPath);
 
@@ -204,7 +207,8 @@ export class CursorEngine implements AIEngine {
 		const toolPolicy = disallowedTools.length > 0 ? { disallowedTools } : {};
 
 		// ── Output queue merging the pull stream with the ask tool's push emissions ──
-		const queue = new EventQueue<EngineOutput>();
+		// One per run (see runTurn); the ask tool pushes into the current one.
+		const queueHolder: { queue: EventQueue<EngineOutput> | null } = { queue: null };
 		const converterHolder: { current: ReturnType<typeof createCursorMessageConverter> | null } = { current: null };
 
 		// ── Tools: AskUserQuestion (in-process custom tool) + MCP (native config) ──
@@ -214,7 +218,7 @@ export class CursorEngine implements AIEngine {
 			// Emit the tool_use with the COMPLETE questions from execute's args.
 			emit: (id, questions) => {
 				const c = converterHolder.current;
-				if (c) for (const out of c.emitAskUserQuestion(id, questions)) queue.push(out);
+				if (c) for (const out of c.emitAskUserQuestion(id, questions)) queueHolder.queue?.push(out);
 			},
 		});
 		const customTools: Record<string, SDKCustomTool> = { AskUserQuestion: askTool };
@@ -273,7 +277,7 @@ export class CursorEngine implements AIEngine {
 		const converter = createCursorMessageConverter({ engine: engineMeta, sessionId });
 		converterHolder.current = converter;
 
-		// Build the user turn (text + image attachments).
+		// Build a user turn (text + image attachments).
 		//
 		// The artifact context rides the user message, as on every prompt-scoped
 		// engine. `systemPrompt` (1.0.37+) is not used: it replaces Cursor's whole
@@ -281,23 +285,31 @@ export class CursorEngine implements AIEngine {
 		// must be re-passed on every resume — revisit if it becomes additive and
 		// generally available. It is rebuilt per turn on purpose: the active Profile
 		// can change mid-session, and a stale advertisement is worse than a repeated one.
-		const promptText = prompt.content.filter(b => b.type === 'text').map(b => (b.type === 'text' ? b.text : '')).join('\n');
 		const artifacts = buildArtifactsPromptContext('cursor', profileId, projectBridge);
-		const text = artifacts ? `${artifacts}\n\n${promptText}` : promptText;
-		const images: SDKImage[] = [];
-		for (const b of prompt.content) {
-			if (b.type === 'image') images.push({ data: b.data, mimeType: b.mediaType });
-		}
-		const userMessage: SDKUserMessage = { text, ...(images.length ? { images } : {}) };
+		const toCursorMessage = (turnPrompt: UserMessage, withArtifacts: boolean): SDKUserMessage => {
+			const promptText = turnPrompt.content.filter(b => b.type === 'text').map(b => (b.type === 'text' ? b.text : '')).join('\n');
+			const text = withArtifacts && artifacts ? `${artifacts}\n\n${promptText}` : promptText;
+			const images: SDKImage[] = [];
+			for (const b of turnPrompt.content) {
+				if (b.type === 'image') images.push({ data: b.data, mimeType: b.mediaType });
+			}
+			return { text, ...(images.length ? { images } : {}) };
+		};
 
+		// One Cursor run per message. A message sent mid-turn cancels the run at
+		// a step boundary and sends to the same agent — its store holds every
+		// finished step — so every message goes alike, attachments included
+		// (`run.steer` takes text only, and may turn a message away).
+		//
 		// Cursor's `run.stream()` yields each text/thinking chunk as its own
 		// SDKMessage; the converter streams every chunk live as a transient
 		// stream_event AND accumulates it, flushing ONE consolidated reasoning /
 		// assistant message per block. The pull stream + the ask tool's push
 		// emissions are merged through the queue.
-		let onAbort: (() => void) | null = null;
-		try {
-			const run = await agent.send(userMessage, {
+		const runTurn = async function* (turnPrompt: UserMessage, signal: AbortSignal): AsyncGenerator<EngineOutput, void, unknown> {
+			const queue = new EventQueue<EngineOutput>();
+			queueHolder.queue = queue;
+			const run = await agent.send(toCursorMessage(turnPrompt, turnPrompt === prompt), {
 				model: modelSelection,
 				// Sub-agent (Task) steps aren't in `run.stream()` — they ride
 				// `tool-call-delta.taskUpdate` here. Stream each completed sub-agent
@@ -311,12 +323,11 @@ export class CursorEngine implements AIEngine {
 				},
 			});
 			runState.run = run;
-			// `run.steer(text)` (1.0.37+, local only) can inject a message into this
-			// turn; unused until Clopen has a mid-turn steering flow across engines.
 
-			// Abort wiring: cancelling the stream cancels the Cursor run.
-			onAbort = () => { run.cancel().catch(() => { /* already terminal */ }); };
-			controller.signal.addEventListener('abort', onAbort, { once: true });
+			// Abort wiring: cancelling the stream (or a message mid-turn) cancels the run.
+			const onAbort = () => { run.cancel().catch(() => { /* already terminal */ }); };
+			signal.addEventListener('abort', onAbort, { once: true });
+			if (signal.aborted) onAbort();
 
 			// Drive the pull stream + result in the background, funnelling into the queue.
 			const settle = (async () => {
@@ -336,17 +347,30 @@ export class CursorEngine implements AIEngine {
 				}
 			})();
 
-			for await (const out of queue.drain()) yield out;
-			await settle;
+			try {
+				for await (const out of queue.drain()) yield out;
+				await settle;
+			} finally {
+				signal.removeEventListener('abort', onAbort);
+			}
+		};
+
+		try {
+			yield* restartingRuns({ inbox: runState.inbox, prompt, signal: controller.signal, run: runTurn });
 		} catch (error) {
 			handleStreamError(error);
 		} finally {
-			if (onAbort) controller.signal.removeEventListener('abort', onAbort);
 			try { agent.close(); } catch { /* fire-and-forget */ }
 			// Retire THIS run only — another chat session of the same project may
 			// still be streaming on this instance.
 			this.forgetRun(runState);
 		}
+	}
+
+	/** Hand a message sent mid-turn to the run (see restartingRuns). */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [runState] = this.runs.select(owner);
+		return !!runState && runState.inbox.offer([delivery]);
 	}
 
 	/** Drop a finished run and the asks only it could answer. */

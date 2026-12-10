@@ -14,6 +14,7 @@ export interface AIEngine {
   dispose(): Promise<void>;           // called per-project & on shutdown
   cancel(owner: AbortController): Promise<void>;     // hard cancel, ONE run
   interrupt(owner: AbortController): Promise<void>;  // soft stop, ONE run
+  steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean>; // a message sent mid-turn (§2.3b)
 
   streamQuery(options: EngineQueryOptions):
     AsyncGenerator<EngineOutput, void, unknown>;
@@ -125,7 +126,8 @@ type EngineOutput =
   | RateLimitEvent       // transient
   | NotificationEvent    // transient: toast for what the transcript can't explain
   | BackgroundWorkEvent  // transient: background work still running
-  | EngineStatusEvent;   // transient: the engine is retrying a failed request (§2.3a)
+  | EngineStatusEvent    // transient: the engine is retrying a failed request (§2.3a)
+  | PromptAcceptedEvent; // a message sent mid-turn was taken in (§2.3b)
 ```
 
 `stream-manager.ts` discriminates on `output.type`:
@@ -140,6 +142,7 @@ type EngineOutput =
 | `notification` | toast (`notification` stream event)                     |
 | `background_work` | the run's background tasks, via presence (list above the composer, badge on the tool) |
 | `engine_status` | the turn's retry status, via presence (§2.3a)          |
+| `prompt_accepted` | save the message sent mid-turn where it was taken in, split the checkpoint (§2.3b) |
 
 `background_work` carries the COMPLETE list of running tasks each time; a
 task missing from it has ended. Build it with `BackgroundTaskTracker`
@@ -249,6 +252,47 @@ The frontend groups parent-tagged messages directly into `subActivities`.
 They must never claim a root `stream_event` placeholder; doing so produces a
 visible root-to-child jump even though the persisted DB relation is correct.
 See §10.15 and frontend-and-chat §6.5.
+
+### 2.3b Messages sent mid-turn — `steer` (mandatory)
+
+What the user sends while a turn runs joins it, alike on every engine. The
+composer holds it (`backend/ws/chat/composer.ts`) and the stream manager hands
+it over at a **step boundary** only — every tool call of the turn has its
+result, or the turn has ended (`endsStep` / `atStepBoundary` in
+`stream-manager.ts`) — so a running command or an open question is never cut
+short. A message sent for another engine, model, account, reasoning level or
+Profile cannot join: the turn is ended at the boundary instead and the message
+starts the next one.
+
+The stream manager frames it (`frameSteered`): the message marked as sent
+while the engine worked, followed by what to do — answer it, then carry on
+with the earlier request. Given the message bare, every model but Claude's —
+whose CLI wraps it itself — took it as a new request and dropped the task it
+was in the middle of. It travels without the memory and environment note a
+turn starts with: the running turn has them, and repeated they buried the
+message so a small model still stopped. Adapters pass the prompt as it is.
+
+`steer(owner, delivery)` then puts it into the run so the model reads it at
+its next step, and the run yields `{ type: 'prompt_accepted', deliveryId }`
+when the engine has it — before any output that answers it. That event, not
+the send, is when the message is saved and a new checkpoint starts. Return
+false only when the run takes no more input (it ended): the composer starts
+the message as a new turn.
+
+How each engine takes it in is the adapter's business; the outcome must not
+differ:
+
+| Engine | Takes it in by | Accepted on |
+|--------|----------------|-------------|
+| Claude | writing it to the held-open prompt (the CLI folds it in after the tool results) | its `--replay-user-messages` echo |
+| Copilot | `session.send({ mode: 'immediate' })` | the `user.message` carrying the id `send` returned |
+| Qwen | `query.interrupt()` mid-turn, then writing it as the next prompt of the same process | the write |
+| Open Code | `session.abort` mid-turn, then `promptAsync` once idle | the prompt going out |
+| Codex, Cline, Cursor, Pi | stopping the run's model request and running it from the same session (`restartingRuns`, `adapters/steering.ts`) | the next run starting |
+
+Keep what was handed over in a `RunInbox` on the run and close it when the run
+stops taking input, so a late delivery is refused rather than lost. A run
+stopped to take a message did not end a turn: drop its `result`.
 
 ### 2.4 `EngineQueryOptions`
 
