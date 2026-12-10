@@ -542,7 +542,7 @@ function buildCommandExecutionPair(item: CommandExecutionItem, state: CodexStrea
  * turn (a long-running command it left in its own terminal), so they are
  * closed as interrupted rather than left looking like they still run.
  */
-function closeOpenCommands(state: CodexStreamState): EngineOutput[] {
+export function closeOpenCommands(state: CodexStreamState): EngineOutput[] {
 	const closed = [...state.openCommands].map((id) => buildToolResultUserMessage(
 		id,
 		'The command was still running when the turn ended, and Codex stopped it with the turn.',

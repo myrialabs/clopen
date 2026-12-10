@@ -1,8 +1,9 @@
 /**
  * Message Queue Store
  *
- * Messages sent while the AI is still working wait in a queue on the server,
- * which starts the next one each time a turn completes (see
+ * Messages sent while the AI is still working wait in a queue on the server
+ * until the running turn takes them in at its next step — or, when they ask
+ * for another engine or model, until the turn is over (see
  * backend/ws/chat/composer.ts). This mirrors that queue for the session on
  * screen; the server is the source of truth.
  */
@@ -15,6 +16,8 @@ export interface QueuedMessage {
 	createdAt: string;
 	text: string;
 	attachmentCount: number;
+	/** `delivering`: handed to the running turn, not yet taken in — no longer editable. */
+	state: 'waiting' | 'delivering';
 }
 
 const state = $state<{ chatSessionId: string | null; items: QueuedMessage[] }>({

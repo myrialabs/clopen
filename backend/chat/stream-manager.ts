@@ -36,8 +36,9 @@ import type {
 	StreamRequest,
 } from '$shared/types/unified';
 import type { EngineType } from '$shared/types/unified';
-import type { DatabaseMessage } from '$shared/types/database/schema';
+import type { DatabaseMessage, MessageSnapshot } from '$shared/types/database/schema';
 import { initializeProjectEngine, type AIEngine } from '../engine';
+import type { SteerDelivery } from '../engine/types';
 import { messageQueries, projectQueries, sessionQueries } from '../database/queries';
 import { snapshotService } from '../snapshot/snapshot-service';
 import { agentProcesses } from '../agent-processes/manager';
@@ -82,6 +83,20 @@ export interface StreamState {
 	requestedByUserId?: string;
 	/** Reasoning/thinking level token for this run (native per engine; undefined = engine default). */
 	reasoningEffort?: string;
+	/** Model the run was started with. A message sent for another cannot join the run. */
+	modelId: string;
+	/** Profile the session asked for (undefined = the project default). Same rule. */
+	profileId?: number | null;
+	/**
+	 * The user message whose turn is running — what the turn's file changes are
+	 * captured against. Moves to a message sent mid-turn once the engine takes
+	 * it in (see acceptSteered).
+	 */
+	turnMessageId?: string;
+	/** The Profile resolved for the run (the session's, else the project default). */
+	activeProfileId?: number | null;
+	/** Messages handed to the engine mid-turn and not taken in yet, by delivery id. */
+	steering: Map<string, SteeredMessages>;
 	status: 'active' | 'completed' | 'error' | 'cancelled';
 	startedAt: Date;
 	completedAt?: Date;
@@ -161,6 +176,88 @@ export interface StreamState {
 		/** Resumed from a point inside the session (a deduplicated fork) — its totals are not comparable. */
 		resumedFromPoint: boolean;
 	};
+}
+
+/** What one delivery to a running turn carries (see StreamManager.steer). */
+export interface SteeredMessages {
+	/** The user messages, as they are saved once the engine takes them in. */
+	messages: UserMessage[];
+	/** The composer's ids for them, so it can let them go once saved. */
+	queueIds: string[];
+}
+
+/** Messages sent mid-turn, ready to hand to the running turn (see StreamManager.prepareSteer). */
+export interface PreparedSteer extends SteeredMessages {
+	streamId: string;
+	/** The engine prompt for all of them. */
+	prompt: UserMessage;
+}
+
+/**
+ * How the engine gets a message the user sent while it worked: marked as
+ * such, with what to do about it said right after it — the last thing the
+ * model reads before it answers.
+ *
+ * Given the message bare, every model but Claude's took it as a new request:
+ * answered it and stopped, dropping the task it was in the middle of. Claude
+ * Code wraps such a message itself, which is why it alone carried on. A note
+ * ahead of the message was not enough for a small model (Copilot's "Auto"
+ * picked mai-code-2-flash) behind the turn-start context it used to carry:
+ * it answered and stopped. So the message travels alone (see
+ * prepareEnginePrompt) and the instruction follows it, on all eight alike.
+ */
+export function frameSteered(content: UserContentBlock[]): UserContentBlock[] {
+	return [
+		{ type: 'text', text: '<message-sent-while-you-were-working>' },
+		...content,
+		{
+			type: 'text',
+			text:
+				'</message-sent-while-you-were-working>\n' +
+				'The user sent the message above while you were still working on their earlier request. Address it, then ' +
+				'carry on with that request from where you left off, unless the message changes or cancels it. Do not end ' +
+				'your turn after answering it while the earlier request is unfinished.'
+		}
+	];
+}
+
+/** Settings a message is sent with that a running turn cannot change. */
+export interface TurnSettings {
+	engine: EngineType;
+	modelId: string;
+	accountId?: number;
+	reasoningEffort?: string | null;
+	profileId?: number | null;
+}
+
+/**
+ * Whether a message sent with `wanted` can join a turn running with
+ * `running`. An unset reasoning level or Profile means "whatever the session
+ * has", which is what the running turn already uses.
+ */
+export function joinsTurn(running: TurnSettings, wanted: TurnSettings): boolean {
+	if (running.engine !== wanted.engine || running.modelId !== wanted.modelId) return false;
+	if ((running.accountId || 0) !== (wanted.accountId || 0)) return false;
+	if (wanted.reasoningEffort !== undefined && (wanted.reasoningEffort ?? undefined) !== (running.reasoningEffort ?? undefined)) return false;
+	if (wanted.profileId !== undefined && wanted.profileId !== running.profileId) return false;
+	return true;
+}
+
+/**
+ * Whether the output just processed leaves the turn at a step boundary: every
+ * tool call it made has its result (the last one just came in), or the turn
+ * has ended. Only there may a message sent meanwhile join it — nothing is
+ * running that taking it in could cut short.
+ */
+export function endsStep(stream: Pick<StreamState, 'openToolUses'>, output: EngineOutput): boolean {
+	if (output.type === 'result') return true;
+	if (output.type !== 'user' || stream.openToolUses.size > 0) return false;
+	return output.content.some((block) => block.type === 'tool_result');
+}
+
+/** Whether a running turn sits at a step boundary now: ended, waiting on background work only. */
+export function atStepBoundary(stream: Pick<StreamState, 'status' | 'betweenTurns' | 'openToolUses'>): boolean {
+	return stream.status === 'active' && !!stream.betweenTurns && stream.openToolUses.size === 0;
 }
 
 // ============================================================================
@@ -522,6 +619,9 @@ class StreamManager extends EventEmitter {
 			accountId: request.engine.account?.id || undefined,
 			requestedByUserId: request.requestedByUserId,
 			reasoningEffort: request.reasoningEffort ?? undefined,
+			modelId: request.engine.model.id,
+			profileId: request.profileId,
+			steering: new Map(),
 			status: 'active',
 			startedAt: new Date(),
 			messages: [],
@@ -847,6 +947,131 @@ class StreamManager extends EventEmitter {
 	}
 
 	/**
+	 * The prompt the engine gets for a user message — alike for one that starts
+	 * a turn and one sent while it runs, so every message reaches every engine
+	 * the same way. `carryOver` replays the branch for an engine with no session
+	 * to resume. The SAVED message stays as the user wrote it; only this one is
+	 * rewritten.
+	 */
+	private async prepareEnginePrompt(
+		userMessage: UserMessage,
+		context: { projectPath: string; projectId: string; chatSessionId: string; profileId: ReturnType<typeof resolveActiveProfileId> },
+		carryOver?: (prompt: UserMessage) => UserMessage,
+		options: { steered?: boolean } = {}
+	): Promise<UserMessage> {
+		let enginePrompt = userMessage;
+
+		// ── Slash skill expansion ──
+		// `/review-pr 123` is resolved HERE, not by the engine. Four of the eight
+		// engines have no native command directory at all, so the old per-engine
+		// materialization delivered nothing but a name to them; expanding once,
+		// centrally, is what makes a slash skill behave the same everywhere and
+		// lets `uses:` pull in several skills deterministically. The SAVED user
+		// message keeps the `/slug` the user typed — only the engine prompt is
+		// rewritten, exactly like the handoff and memory blocks below.
+		try {
+			const firstText = enginePrompt.content.find(block => block.type === 'text');
+			if (firstText?.type === 'text') {
+				const expanded = await expandSlashInvocation(firstText.text, { profileId: context.profileId, projectRoot: context.projectPath });
+				if (expanded) {
+					enginePrompt = {
+						...enginePrompt,
+						content: enginePrompt.content.map(block =>
+							block === firstText ? { ...block, text: expanded.text } : block
+						)
+					};
+					debug.log(
+						'chat',
+						`Expanded /${expanded.slug} into the engine prompt` +
+						(expanded.used.length ? ` (requires: ${expanded.used.join(', ')})` : '')
+					);
+				}
+			}
+		} catch (error) {
+			// A failed expansion must not block the turn — the engine simply
+			// receives the message exactly as the user typed it.
+			debug.warn('chat', 'Slash skill expansion failed, sending the message as typed:', error);
+		}
+
+		// Every attachment is labelled with its `@N` (saved ones with where
+		// they are), so the numbers the user writes mean the same files to the
+		// engine. After the slash expansion, which reads the first text block.
+		enginePrompt = { ...enginePrompt, content: labelAttachments(enginePrompt.content, context.projectPath) };
+
+		// Skills picked with `@` bring what their `uses:` require, the way
+		// a slash invocation does.
+		try {
+			const required = requiredSkillsFor(mentionedSkillSlugs(enginePrompt.content), context.profileId);
+			if (required) enginePrompt = { ...enginePrompt, content: [...enginePrompt.content, { type: 'text', text: required }] };
+		} catch (error) {
+			debug.warn('chat', 'Resolving what the mentioned skills require failed:', error);
+		}
+
+		// Sent mid-turn: framed as such (after the slash expansion, which reads
+		// the first text block), and nothing more. The running turn already has
+		// the memory and the environment note; repeated here they buried the
+		// message and what to do with it under turn-start context.
+		if (options.steered) return { ...enginePrompt, content: frameSteered(enginePrompt.content) };
+
+		if (carryOver) enginePrompt = carryOver(enginePrompt);
+
+		// ── Memory Graph injection ──
+		// Relevant memories from earlier sessions, retrieved from the user's own
+		// words. Done here rather than per adapter so every engine behaves the
+		// same, and prepended to the ENGINE prompt only — like the handoff above,
+		// `userMessage` stays clean so this never reaches the timeline.
+		try {
+			// The files this session has been working in are seeds too. A turn whose
+			// text carries no retrievable signal — "continue", "fix it" — still has a
+			// working set, and that is often the only thing pointing at the memory
+			// that matters.
+			const anchorPaths = context.chatSessionId
+				? Object.keys(
+						parseSessionChanges(
+							snapshotQueries.getLatestBySessionId(context.chatSessionId)?.session_changes as string | undefined
+						)
+					).slice(-40)
+				: [];
+
+			const memory = buildMemoryContext({
+				query: extractMessageText(userMessage),
+				projectId: context.projectId,
+				sessionId: context.chatSessionId ?? null,
+				anchorPaths,
+				// So a memory learned in another repository can say which one. Without
+				// the name, a travelling insight reads as a claim about the project in
+				// front of the agent — which is worse than not surfacing it at all.
+				projectNames: new Map(projectQueries.getAll().map(project => [project.id, project.name]))
+			});
+			if (memory) {
+				enginePrompt = withMemoryContext(enginePrompt, memory.text);
+				debug.log(
+					'memory',
+					`Injected ${memory.text.length} chars of memory context (${memory.nodeIds.length} memories):\n${memory.text}`
+				);
+			}
+		} catch (error) {
+			debug.warn('memory', 'Memory injection failed, continuing without it:', error);
+		}
+
+		// ── Environment note ──
+		// Every engine ends what its commands started when its run ends, so a
+		// dev server meant to outlive the reply needs `clopen-detach` — and an
+		// engine that does not know one already runs starts a second that
+		// fails on the same port. So every turn, to every engine alike (after
+		// an engine switch the new one has not seen earlier turns' notes), it
+		// is told how, and what already runs. Prepended after the memory so it
+		// leads the prompt instead of following a long block. Engine prompt
+		// only, like the memory.
+		enginePrompt = withEnvironmentNote(
+			enginePrompt,
+			agentProcesses.promptLines(context.projectId, context.chatSessionId)
+		);
+
+		return enginePrompt;
+	}
+
+	/**
 	 * Process stream in background — routes EngineOutput events by type discriminant
 	 */
 	private async processStream(streamState: StreamState, requestData: StreamRequest): Promise<void> {
@@ -974,6 +1199,7 @@ class StreamManager extends EventEmitter {
 				userMessage.messageId
 			);
 			userMessageId = savedMessage?.id;
+			streamState.turnMessageId = userMessageId;
 			if (savedMessage) this.emit('session:turn-started', chatSessionId);
 
 			streamState.messages.push({
@@ -1006,6 +1232,7 @@ class StreamManager extends EventEmitter {
 			// down via mcpContext so the existing per-engine sync + MCP config path
 			// scopes artifacts/connectors to the profile's bundle — no new sync path.
 			const activeProfileId = resolveActiveProfileId(requestData.profileId, streamState.projectId);
+			streamState.activeProfileId = activeProfileId;
 
 			if ((streamState.status as string) === 'cancelled' || streamState.abortController?.signal.aborted) {
 				debug.log('chat', 'Stream cancelled before engine initialization, skipping query');
@@ -1031,52 +1258,6 @@ class StreamManager extends EventEmitter {
 			// is prepended to the ENGINE prompt only — `userMessage` (already saved
 			// above) stays clean, so the transcript never reaches the timeline.
 			let enginePrompt = userMessage;
-
-			// ── Slash skill expansion ──
-			// `/review-pr 123` is resolved HERE, not by the engine. Four of the eight
-			// engines have no native command directory at all, so the old per-engine
-			// materialization delivered nothing but a name to them; expanding once,
-			// centrally, is what makes a slash skill behave the same everywhere and
-			// lets `uses:` pull in several skills deterministically. The SAVED user
-			// message keeps the `/slug` the user typed — only the engine prompt is
-			// rewritten, exactly like the handoff and memory blocks below.
-			try {
-				const firstText = enginePrompt.content.find(block => block.type === 'text');
-				if (firstText?.type === 'text') {
-					const expanded = await expandSlashInvocation(firstText.text, { profileId: activeProfileId, projectRoot: projectPath });
-					if (expanded) {
-						enginePrompt = {
-							...enginePrompt,
-							content: enginePrompt.content.map(block =>
-								block === firstText ? { ...block, text: expanded.text } : block
-							)
-						};
-						debug.log(
-							'chat',
-							`Expanded /${expanded.slug} into the engine prompt` +
-							(expanded.used.length ? ` (requires: ${expanded.used.join(', ')})` : '')
-						);
-					}
-				}
-			} catch (error) {
-				// A failed expansion must not block the turn — the engine simply
-				// receives the message exactly as the user typed it.
-				debug.warn('chat', 'Slash skill expansion failed, sending the message as typed:', error);
-			}
-
-			// Every attachment is labelled with its `@N` (saved ones with where
-			// they are), so the numbers the user writes mean the same files to the
-			// engine. After the slash expansion, which reads the first text block.
-			enginePrompt = { ...enginePrompt, content: labelAttachments(enginePrompt.content, projectPath) };
-
-			// Skills picked with `@` bring what their `uses:` require, the way
-			// a slash invocation does.
-			try {
-				const required = requiredSkillsFor(mentionedSkillSlugs(enginePrompt.content), activeProfileId);
-				if (required) enginePrompt = { ...enginePrompt, content: [...enginePrompt.content, { type: 'text', text: required }] };
-			} catch (error) {
-				debug.warn('chat', 'Resolving what the mentioned skills require failed:', error);
-			}
 
 			// Replays the branch to an engine with no session to resume from: after
 			// a switch, a lost transcript, or a retry without inline files (below).
@@ -1109,62 +1290,13 @@ class StreamManager extends EventEmitter {
 				}
 			};
 
-			if (engineSwitched || resumeLost) {
-				// Same engine, lost transcript: not a takeover from another engine.
-				enginePrompt = carryOverBranch(enginePrompt, engineSwitched ? branchEngine : null);
-			}
-
-			// ── Memory Graph injection ──
-			// Relevant memories from earlier sessions, retrieved from the user's own
-			// words. Done here rather than per adapter so every engine behaves the
-			// same, and prepended to the ENGINE prompt only — like the handoff above,
-			// `userMessage` stays clean so this never reaches the timeline.
-			try {
-				// The files this session has been working in are seeds too. A turn whose
-				// text carries no retrievable signal — "continue", "fix it" — still has a
-				// working set, and that is often the only thing pointing at the memory
-				// that matters.
-				const anchorPaths = chatSessionId
-					? Object.keys(
-							parseSessionChanges(
-								snapshotQueries.getLatestBySessionId(chatSessionId)?.session_changes as string | undefined
-							)
-						).slice(-40)
-					: [];
-
-				const memory = buildMemoryContext({
-					query: extractMessageText(userMessage),
-					projectId: projectId ?? null,
-					sessionId: chatSessionId ?? null,
-					anchorPaths,
-					// So a memory learned in another repository can say which one. Without
-					// the name, a travelling insight reads as a claim about the project in
-					// front of the agent — which is worse than not surfacing it at all.
-					projectNames: new Map(projectQueries.getAll().map(project => [project.id, project.name]))
-				});
-				if (memory) {
-					enginePrompt = withMemoryContext(enginePrompt, memory.text);
-					debug.log(
-						'memory',
-						`Injected ${memory.text.length} chars of memory context (${memory.nodeIds.length} memories):\n${memory.text}`
-					);
-				}
-			} catch (error) {
-				debug.warn('memory', 'Memory injection failed, continuing without it:', error);
-			}
-
-			// ── Environment note ──
-			// Every engine ends what its commands started when its run ends, so a
-			// dev server meant to outlive the reply needs `clopen-detach` — and an
-			// engine that does not know one already runs starts a second that
-			// fails on the same port. So every turn, to every engine alike (after
-			// an engine switch the new one has not seen earlier turns' notes), it
-			// is told how, and what already runs. Prepended after the memory so it
-			// leads the prompt instead of following a long block. Engine prompt
-			// only, like the memory.
-			enginePrompt = withEnvironmentNote(
+			enginePrompt = await this.prepareEnginePrompt(
 				enginePrompt,
-				projectId ? agentProcesses.promptLines(projectId, chatSessionId) : []
+				{ projectPath, projectId, chatSessionId, profileId: activeProfileId },
+				engineSwitched || resumeLost
+					// Same engine, lost transcript: not a takeover from another engine.
+					? (prompt) => carryOverBranch(prompt, engineSwitched ? branchEngine : null)
+					: undefined
 			);
 
 			// Detect orphaned user messages and prepend context (claude-code only).
@@ -1214,11 +1346,14 @@ class StreamManager extends EventEmitter {
 									'[Current message:]'
 								].join('\n');
 
+								// On top of the prepared prompt, not the raw message: rebuilding
+								// from `userMessage` dropped the memory, the environment note and
+								// the expanded skill of exactly the turn that follows a cancel.
 								enginePrompt = {
-									...userMessage,
+									...enginePrompt,
 									content: [
 										{ type: 'text' as const, text: contextPrefix },
-										...userMessage.content,
+										...enginePrompt.content,
 									],
 								};
 							}
@@ -1339,6 +1474,9 @@ class StreamManager extends EventEmitter {
 					}
 				}
 
+				// Routed in a function of its own so every case can end with `return`
+				// and the step-boundary check below still runs after it.
+				await (async () => {
 				switch (output.type) {
 					// ── System Init ────────────────────────────────────────
 					case 'system_init': {
@@ -1370,16 +1508,21 @@ class StreamManager extends EventEmitter {
 						if (connected.length > 0) {
 							debug.log('mcp', `✓ Connected MCP servers: ${connected.map(s => s.name).join(', ')}`);
 						}
-						continue; // Don't save to DB
+						return; // Don't save to DB
 					}
 
 					// ── Background work (tracked in trackTurnGap) ─────────────
 					case 'background_work':
-						continue;
+						return;
+
+					// ── A message sent mid-turn reached the engine ────────────
+					case 'prompt_accepted':
+						await this.acceptSteered(streamState, output.deliveryId);
+						return;
 
 					// ── Engine retry status (tracked in trackEngineActivity) ──
 					case 'engine_status':
-						continue;
+						return;
 
 					// ── Compact Boundary ───────────────────────────────────
 					case 'compact_boundary': {
@@ -1418,7 +1561,7 @@ class StreamManager extends EventEmitter {
 							message_id: savedCompactId,
 							parent_message_id: savedCompactParentId
 						});
-						continue;
+						return;
 					}
 
 					// ── Rate Limit ─────────────────────────────────────────
@@ -1426,7 +1569,7 @@ class StreamManager extends EventEmitter {
 					// quota now so Usage limits shows it, rather than at the next poll.
 					case 'rate_limit': {
 						usageService.noteTurnEnded(streamState.engine, streamState.accountId);
-						continue;
+						return;
 					}
 
 					// ── Notification (e.g. background-task completion) ─────
@@ -1440,7 +1583,7 @@ class StreamManager extends EventEmitter {
 							},
 							timestamp: new Date().toISOString()
 						});
-						continue; // transient — don't save to DB
+						return; // transient — don't save to DB
 					}
 
 					// ── Result ─────────────────────────────────────────────
@@ -1480,7 +1623,7 @@ class StreamManager extends EventEmitter {
 								debug.warn('chat', `SDK result error: ${errResult.subtype}`, errResult.errors);
 							}
 						}
-						continue; // Don't save to DB
+						return; // Don't save to DB
 					}
 
 					// ── Stream Events (deltas, start/stop) ────────────────
@@ -1570,7 +1713,7 @@ class StreamManager extends EventEmitter {
 								});
 							}
 						}
-						continue;
+						return;
 					}
 
 					// ── Reasoning Message ──────────────────────────────────
@@ -1600,7 +1743,7 @@ class StreamManager extends EventEmitter {
 							message_id: savedReasoningId,
 							parent_message_id: savedReasoningParentId
 						});
-						continue;
+						return;
 					}
 
 					// ── Assistant Message ──────────────────────────────────
@@ -1614,7 +1757,7 @@ class StreamManager extends EventEmitter {
 							.join('');
 						if (currentText && currentText === lastAssistantTextContent) {
 							debug.warn('chat', 'Skipping duplicate consecutive assistant message');
-							continue;
+							return;
 						}
 						if (currentText) lastAssistantTextContent = currentText;
 
@@ -1659,7 +1802,7 @@ class StreamManager extends EventEmitter {
 							message_id: savedMsgId,
 							parent_message_id: savedParentId
 						});
-						continue;
+						return;
 					}
 
 					// ── User Message (tool results from SDK) ───────────────
@@ -1698,12 +1841,21 @@ class StreamManager extends EventEmitter {
 							message_id: savedMsgId,
 							parent_message_id: savedParentId
 						});
-						continue;
+						return;
 					}
 
 					default:
 						debug.log('chat', `[SM] Skipping unknown EngineOutput type: ${(output as any).type}`);
-						continue;
+						return;
+				}
+				})();
+
+				// Every tool call of the turn has its result, or the turn ended: what
+				// the user sent meanwhile may join it now (see backend/ws/chat/composer).
+				// Awaited before the next output is read, so a run that ends here
+				// still takes what was handed over.
+				if (streamState.status === 'active' && endsStep(streamState, output)) {
+					await this.stepBoundaryHandler?.(streamState);
 				}
 			} }); // end runWithContextAsync + for await
 
@@ -1779,49 +1931,203 @@ class StreamManager extends EventEmitter {
 			}
 		} finally {
 			const { projectPath, projectId, chatSessionId } = requestData;
-			// Captured into a const: `userMessageId` is reassigned during the stream,
-			// so its narrowing does not survive into the async callback below.
-			const snapshotMessageId = userMessageId;
+			// The turn's own message — or the last one the engine took in mid-turn.
+			const snapshotMessageId = streamState.turnMessageId;
+			streamState.steering.clear();
 			if (projectPath && projectId && chatSessionId && snapshotMessageId) {
-				// The Memory Graph is fed from the SNAPSHOT rather than from tool calls.
-				// The snapshot is a gitignore-aware disk diff, so it also catches files
-				// rewritten through Bash, a codemod or a formatter — none of which appear
-				// as an Edit/Write tool call. Passing the snapshot straight in leaves the
-				// `snapshot:captured` broadcast payload (a WS schema) untouched.
-				//
-				// Ingestion is attached with `finally`, NOT with `then`, and that is the
-				// difference between losing a conversation and losing a file list. A
-				// snapshot can fail for reasons the transcript has no stake in — a
-				// permission error, a path that vanished mid-turn, a repository that grew
-				// past a limit — and hanging the only write path in the feature off its
-				// success meant one of those quietly cost the turn's memories entirely.
-				// The code can be re-read next turn; the conversation happened once.
-				snapshotService.captureSnapshot(projectPath, projectId, chatSessionId, snapshotMessageId)
-					.then(snapshot => {
-						debug.log('chat', `Stream-end snapshot captured for message: ${snapshotMessageId}`);
-						this.emit('snapshot:captured', { projectId, chatSessionId });
-						return snapshot ? diffSnapshotAgainstParent(snapshot) : null;
-					})
-					.catch(err => {
-						debug.error('chat', 'Failed to capture stream-end snapshot:', err);
-						return null;
-					})
-					.then(delta => {
-						ingestTurn({
-							projectId,
-							projectPath,
-							sessionId: chatSessionId,
-							userMessageId: snapshotMessageId,
-							changedPaths: delta?.changed ?? [],
-							deletedPaths: delta?.deleted ?? []
-						});
-					});
+				this.settleTurn(
+					snapshotService.captureSnapshot(projectPath, projectId, chatSessionId, snapshotMessageId),
+					{ projectPath, projectId, chatSessionId, messageId: snapshotMessageId }
+				);
 			} else if (chatSessionId) {
 				// No user message was saved, so there is nothing to capture against —
 				// but the turn was opened and must not stay "running".
 				void snapshotService.endTurn(chatSessionId);
 			}
 		}
+	}
+
+	/**
+	 * What a turn changed on disk, once captured: announced, and fed to the
+	 * Memory Graph against the message the turn answered.
+	 *
+	 * The Memory Graph is fed from the SNAPSHOT rather than from tool calls.
+	 * The snapshot is a gitignore-aware disk diff, so it also catches files
+	 * rewritten through Bash, a codemod or a formatter — none of which appear
+	 * as an Edit/Write tool call. Passing the snapshot straight in leaves the
+	 * `snapshot:captured` broadcast payload (a WS schema) untouched.
+	 *
+	 * Ingestion is attached with `finally`, NOT with `then`, and that is the
+	 * difference between losing a conversation and losing a file list. A
+	 * snapshot can fail for reasons the transcript has no stake in — a
+	 * permission error, a path that vanished mid-turn, a repository that grew
+	 * past a limit — and hanging the only write path in the feature off its
+	 * success meant one of those quietly cost the turn's memories entirely.
+	 * The code can be re-read next turn; the conversation happened once.
+	 */
+	private settleTurn(
+		capture: Promise<MessageSnapshot>,
+		turn: { projectPath: string; projectId: string; chatSessionId: string; messageId: string }
+	): void {
+		const { projectPath, projectId, chatSessionId, messageId } = turn;
+		capture
+			.then(snapshot => {
+				debug.log('chat', `Turn snapshot captured for message: ${messageId}`);
+				this.emit('snapshot:captured', { projectId, chatSessionId });
+				return snapshot ? diffSnapshotAgainstParent(snapshot) : null;
+			})
+			.catch(err => {
+				debug.error('chat', 'Failed to capture turn snapshot:', err);
+				return null;
+			})
+			.then(delta => {
+				ingestTurn({
+					projectId,
+					projectPath,
+					sessionId: chatSessionId,
+					userMessageId: messageId,
+					changedPaths: delta?.changed ?? [],
+					deletedPaths: delta?.deleted ?? []
+				});
+			});
+	}
+
+	/**
+	 * Called at every step boundary of a running turn (see endsStep): the
+	 * composer hands over what the user sent meanwhile. Set once, by the
+	 * composer; awaited before the turn's next output is read.
+	 */
+	private stepBoundaryHandler: ((stream: StreamState) => Promise<void>) | null = null;
+
+	onStepBoundary(handler: (stream: StreamState) => Promise<void>): void {
+		this.stepBoundaryHandler = handler;
+	}
+
+	/** Whether the stream sits at a step boundary right now (see atStepBoundary). */
+	isAtStepBoundary(streamId: string): boolean {
+		const stream = this.activeStreams.get(streamId);
+		return !!stream && atStepBoundary(stream);
+	}
+
+	/**
+	 * Get messages the user sent while the turn runs ready to hand to its
+	 * engine: prepared like any message that starts a turn, as one prompt, and
+	 * framed as sent mid-task (see frameSteered). Done ahead of the step
+	 * boundary (see composer), so that handing it over there is immediate —
+	 * the model starts its next request right after the tool results, and
+	 * every moment spent preparing then is a moment it may start another tool.
+	 * Null when the stream is no longer running.
+	 */
+	async prepareSteer(streamId: string, items: Array<{ queueId: string; request: StreamRequest }>): Promise<PreparedSteer | null> {
+		const stream = this.activeStreams.get(streamId);
+		if (!stream || stream.status !== 'active' || !stream.projectPath || items.length === 0) return null;
+
+		// Placed where the engine takes them in, not where they were written: the
+		// branch has moved on since, so the parent is whatever is HEAD then.
+		const messages = items.map((item) => convertRawPromptToUserMessage({
+			...item.request.prompt,
+			parent: { messageId: null, sessionId: null, toolUseId: null }
+		}));
+		const [first, ...rest] = messages;
+		const joined: UserMessage = rest.length === 0
+			? first
+			: { ...first, content: messages.flatMap((message, index) => index === 0 ? message.content : [{ type: 'text' as const, text: '\n\n' }, ...message.content]) };
+
+		const prompt = await this.prepareEnginePrompt(joined, {
+			projectPath: stream.projectPath,
+			projectId: stream.projectId || 'default',
+			chatSessionId: stream.chatSessionId,
+			profileId: stream.activeProfileId ?? null
+		}, undefined, { steered: true });
+		return { streamId, queueIds: items.map((item) => item.queueId), messages, prompt };
+	}
+
+	/**
+	 * Hand prepared messages to the running turn's engine (see AIEngine.steer).
+	 * The caller does so at a step boundary only. They are saved to the chat
+	 * once the engine takes them in (acceptSteered). False when the run no
+	 * longer takes input: nothing was handed over.
+	 */
+	async steer(prepared: PreparedSteer): Promise<boolean> {
+		const stream = this.activeStreams.get(prepared.streamId);
+		const engine = stream?.engineInstance;
+		if (!stream || stream.status !== 'active' || !engine || !stream.abortController) return false;
+
+		const delivery: SteerDelivery = { id: crypto.randomUUID(), prompt: prepared.prompt };
+		stream.steering.set(delivery.id, { messages: prepared.messages, queueIds: prepared.queueIds });
+		let taken = false;
+		try {
+			taken = await engine.steer(stream.abortController, delivery);
+		} catch (error) {
+			debug.error('chat', `Handing a message to the running ${stream.engine} turn failed:`, error);
+		}
+		if (!taken) stream.steering.delete(delivery.id);
+		debug.log('chat', `Steer ${delivery.id} (${prepared.messages.length} message(s)) → ${stream.engine}: ${taken ? 'handed over' : 'not taken, sent as the next turn'}`);
+		return taken;
+	}
+
+	/**
+	 * End a running turn at a step boundary so the message waiting next — sent
+	 * with another engine, model, account, reasoning level or Profile, which a
+	 * running turn cannot change — starts a turn of its own. The turn ends as
+	 * completed, which is what starts the next message (see composer).
+	 */
+	async endTurnForNext(streamId: string): Promise<void> {
+		const stream = this.activeStreams.get(streamId);
+		if (!stream || stream.status !== 'active') return;
+		debug.log('chat', `Ending turn ${streamId} at a step boundary: the next message asks for other settings`);
+		await this.stopEngineRun(stream);
+	}
+
+	/**
+	 * The engine took in messages sent mid-turn: save them where the
+	 * conversation is now, and start a new checkpoint at them — what the turn
+	 * changed so far belongs to the message it answered until here.
+	 */
+	private async acceptSteered(streamState: StreamState, deliveryId: string): Promise<void> {
+		const steered = streamState.steering.get(deliveryId);
+		if (!steered) {
+			debug.warn('chat', `Engine took in delivery ${deliveryId}, which this stream does not hold`);
+			return;
+		}
+		streamState.steering.delete(deliveryId);
+		const { chatSessionId, projectId, projectPath } = streamState;
+
+		const previous = streamState.turnMessageId;
+		if (projectPath && projectId && previous) {
+			this.settleTurn(
+				snapshotService.splitTurn(projectPath, projectId, chatSessionId, previous),
+				{ projectPath, projectId, chatSessionId, messageId: previous }
+			);
+		}
+
+		// Text left streaming belongs to a model request the engine dropped to
+		// take the message in; what it finished is already saved.
+		streamState.currentPartialText = undefined;
+		streamState.currentReasoningText = undefined;
+
+		for (const message of steered.messages) {
+			const timestamp = new Date().toISOString();
+			const placed: UserMessage = { ...message, createdAt: timestamp };
+			const saved = await this.saveMessage(placed, chatSessionId, timestamp, message.messageId);
+			if (saved) streamState.turnMessageId = saved.id;
+			const entry = {
+				processId: streamState.processId,
+				message: placed,
+				timestamp,
+				message_id: saved?.id,
+				parent_message_id: saved?.parent_message_id || null
+			};
+			streamState.messages.push(entry);
+			this.emitStreamEvent(streamState, 'message', { ...entry });
+		}
+		this.emit('session:turn-started', chatSessionId);
+		this.emit('stream:prompt-accepted', {
+			streamId: streamState.streamId,
+			chatSessionId,
+			projectId,
+			queueIds: steered.queueIds
+		});
 	}
 
 	/**
@@ -2282,7 +2588,19 @@ class StreamManager extends EventEmitter {
 			const db = getDatabase();
 			const updateStmt = db.prepare('UPDATE messages SET data = ? WHERE id = ?');
 
-			for (const entry of streamState.messages as any[]) {
+			// The turn's own messages: those after its prompt. A stream that took a
+			// message in mid-turn holds earlier turns too, which this total is not
+			// about.
+			const entries = streamState.messages as any[];
+			let turnStart = 0;
+			for (let i = entries.length - 1; i >= 0; i--) {
+				const msg = entries[i]?.message as UnifiedMessage | undefined;
+				if (msg?.type === 'user' && !msg.content.some(block => block.type === 'tool_result')) {
+					turnStart = i + 1;
+					break;
+				}
+			}
+			for (const entry of entries.slice(turnStart)) {
 				const msg = entry?.message as UnifiedMessage | undefined;
 				if (!msg || msg.type !== 'assistant') continue;
 				if (msg.usage) continue;

@@ -28,8 +28,8 @@ import type {
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import type { AgentToolResult } from '@earendil-works/pi-agent-core';
 import type { ImageContent, ModelThinkingLevel } from '@earendil-works/pi-ai';
-import type { EngineOutput, EngineModel, MessageEngine } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { EngineOutput, EngineModel, MessageEngine, UserMessage } from '$shared/types/unified';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
 import { engineQueries } from '$backend/database/queries/engine-queries';
@@ -42,6 +42,7 @@ import { artifactFilter } from '$backend/profiles';
 import { resolvePermissionsFromDb, isToolAllowed } from '$backend/permissions';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
+import { RunInbox, restartingRuns } from '../steering';
 import { scopeToParentTool } from '../parent-scope';
 import { TurnTally } from '../usage-billing';
 import { DbCredentialStore, canonicalPiProviderId, getPiAccountForProvider, parsePiCredential } from './credential';
@@ -104,6 +105,8 @@ interface PiRun {
 	/** Identity of the run — the controller the caller passed to streamQuery. */
 	controller: AbortController;
 	session: AgentSession | null;
+	/** Messages sent mid-turn (see steer). */
+	inbox: RunInbox;
 }
 
 export class PiEngine implements AIEngine {
@@ -159,7 +162,7 @@ export class PiEngine implements AIEngine {
 		}
 
 		const controller = abortController || new AbortController();
-		const run: PiRun = { controller, session: null };
+		const run: PiRun = { controller, session: null, inbox: new RunInbox() };
 		this.runs.add(run);
 		const resolvedProjectPath = resolveOsPath(projectPath);
 		const agentDir = getPiAgentDir();
@@ -346,28 +349,6 @@ export class PiEngine implements AIEngine {
 			resolveToolName: (name) => resolvePiToolName(session, name),
 			spend,
 		});
-		const queue = new EventQueue<EngineOutput>();
-		queueHolder.queue = queue;
-		const unsubscribe = session.subscribe((event) => {
-			try {
-				for (const out of converter.convert(event)) queue.push(out);
-			} catch (error) {
-				queue.fail(error);
-				return;
-			}
-			if (event.type === 'agent_end') queue.close();
-		});
-
-		// Abort wiring: cancelling the stream aborts the Pi session.
-		const onAbort = () => { void session.abort(); };
-		controller.signal.addEventListener('abort', onAbort, { once: true });
-
-		// Prompt text + image attachments.
-		const promptText = prompt.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
-		const images: ImageContent[] = prompt.content
-			.filter((b): b is Extract<typeof b, { type: 'image' }> => b.type === 'image')
-			.map((b) => ({ type: 'image', data: b.data, mimeType: b.mediaType }));
-
 		// system_init first — model + tools active so far (MCP tools join as their servers connect).
 		yield {
 			type: 'system_init',
@@ -378,22 +359,56 @@ export class PiEngine implements AIEngine {
 			mcpServers: [],
 		};
 
-		// Close the queue when prompt() settles even if no `agent_end` ever fires
-		// (e.g. an input an extension handled, or an empty expansion) — otherwise
-		// the drain loop would block forever and the stream would hang. A prompt
-		// Pi rejects throws, which reaches the caller through `queue.fail`.
-		const promptPromise = session.prompt(promptText, images.length ? { images } : undefined)
-			.then(() => queue.close())
-			.catch((error) => queue.fail(error));
+		// One `prompt()` per message. A message sent mid-turn aborts the agent
+		// at a step boundary and prompts the same session — which holds every
+		// finished step — with it (see restartingRuns), so it is read at the next
+		// step as on every engine, not after one more model call as Pi's own
+		// steering queue would have it.
+		const runTurn = async function* (turnPrompt: UserMessage, signal: AbortSignal): AsyncGenerator<EngineOutput, void, unknown> {
+			const queue = new EventQueue<EngineOutput>();
+			queueHolder.queue = queue;
+			const unsubscribe = session.subscribe((event) => {
+				try {
+					for (const out of converter.convert(event)) queue.push(out);
+				} catch (error) {
+					queue.fail(error);
+					return;
+				}
+				if (event.type === 'agent_end') queue.close();
+			});
+
+			// Abort wiring: cancelling the stream (or a message mid-turn) aborts the session's run.
+			const onAbort = () => { void session.abort(); };
+			signal.addEventListener('abort', onAbort, { once: true });
+
+			// Prompt text + image attachments.
+			const promptText = turnPrompt.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+			const images: ImageContent[] = turnPrompt.content
+				.filter((b): b is Extract<typeof b, { type: 'image' }> => b.type === 'image')
+				.map((b) => ({ type: 'image', data: b.data, mimeType: b.mediaType }));
+
+			// Close the queue when prompt() settles even if no `agent_end` ever fires
+			// (e.g. an input an extension handled, or an empty expansion) — otherwise
+			// the drain loop would block forever and the stream would hang. A prompt
+			// Pi rejects throws, which reaches the caller through `queue.fail`.
+			const promptPromise = session.prompt(promptText, images.length ? { images } : undefined)
+				.then(() => queue.close())
+				.catch((error) => queue.fail(error));
+
+			try {
+				for await (const out of queue.drain()) yield out;
+				await promptPromise;
+			} finally {
+				signal.removeEventListener('abort', onAbort);
+				unsubscribe();
+			}
+		};
 
 		try {
-			for await (const out of queue.drain()) yield out;
-			await promptPromise;
+			yield* restartingRuns({ inbox: run.inbox, prompt, signal: controller.signal, run: runTurn });
 		} catch (error) {
 			handleStreamError(error);
 		} finally {
-			controller.signal.removeEventListener('abort', onAbort);
-			unsubscribe();
 			// `dispose()` alone never emits `session_shutdown`, which is what closes
 			// the MCP connections — without it every turn leaks one per server.
 			await session.extensionRunner.emit({ type: 'session_shutdown', reason: 'quit' })
@@ -403,6 +418,12 @@ export class PiEngine implements AIEngine {
 			// still be streaming on this instance.
 			this.forgetRun(run);
 		}
+	}
+
+	/** Hand a message sent mid-turn to the run (see restartingRuns). */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		return !!run && run.inbox.offer([delivery]);
 	}
 
 	/** Drop a finished run and the asks only it could answer. */

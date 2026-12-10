@@ -39,7 +39,7 @@ import type {
 } from '@qwen-code/sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import type { EngineOutput, EngineModel, AskUserQuestion } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
@@ -50,6 +50,7 @@ import { engineRetryStatus, retryGiveUpMessage } from '$shared/utils/engine-stat
 import { fetchQwenModels } from './models';
 import { getQwenMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
+import { RunInbox } from '../steering';
 import { artifactFilter } from '$backend/profiles';
 import { syncSkills, qwenSkillSettings } from '$backend/skills';
 import { syncEngineArtifacts } from '$backend/engine/artifact-sync';
@@ -73,23 +74,50 @@ function toQwenEffort(reasoningEffort: string | undefined): EffortTier | undefin
 const QWEN_MAX_CAN_USE_TOOL_TIMEOUT_MS = 600_000;
 
 /**
- * The prompt for one turn, as a stream that stays OPEN until the turn ends.
+ * The prompt of a run, as a stream that stays OPEN until the run's last turn
+ * ends.
  *
  * When the prompt iterable completes, the SDK waits for the first `result`
  * or its `streamClose` timeout (60 s) and then closes the CLI's stdin. The
  * CLI answers that by rejecting every pending and future control request
  * with "Input closed" — so in any turn longer than a minute, AskUserQuestion,
  * write-tool approvals and interrupt all failed ("The host could not present
- * the required approval"). Holding the stream open until `end()` (called on
- * `result`, on abort, and in `finally`) keeps stdin alive for the whole turn.
+ * the required approval"). Holding the stream open until `end()` (called once
+ * no turn is left, on abort, and in `finally`) keeps stdin alive throughout.
+ *
+ * It also carries what the user sends mid-turn (see QwenEngine.steer): each
+ * delivery offered to `inbox` is written as the next prompt, which the CLI
+ * runs as a turn of its own in the same process. `onWrite` reports each one
+ * as it goes out.
  */
-function openPromptStream(message: SDKUserMessage, signal: AbortSignal): { iterable: AsyncIterable<SDKUserMessage>; end: () => void } {
-	let end!: () => void;
-	const ended = new Promise<void>((resolve) => { end = resolve; });
-	signal.addEventListener('abort', () => end(), { once: true });
+function openPromptStream(
+	message: SDKUserMessage,
+	signal: AbortSignal,
+	inbox: RunInbox,
+	onWrite: (delivery: SteerDelivery) => void
+): { iterable: AsyncIterable<SDKUserMessage>; end: () => void } {
+	let ended = false;
+	let wake: (() => void) | null = null;
+	const resume = () => { const resolve = wake; wake = null; resolve?.(); };
+	const stopWaking = inbox.onOffer(resume);
+	const end = () => {
+		if (ended) return;
+		ended = true;
+		inbox.close();
+		stopWaking();
+		resume();
+	};
+	signal.addEventListener('abort', end, { once: true });
 	const iterable = (async function* (): AsyncIterable<SDKUserMessage> {
 		yield message;
-		await ended;
+		while (true) {
+			for (const delivery of inbox.take()) {
+				onWrite(delivery);
+				yield toSdkUserMessage(delivery.prompt);
+			}
+			if (ended) return;
+			await new Promise<void>((resolve) => { wake = resolve; });
+		}
 	})();
 	return { iterable, end };
 }
@@ -124,6 +152,12 @@ interface QwenRun {
 	 */
 	converter: SdkMessageConverter | null;
 	pendingAskUserQuestion: PendingAskUserQuestion | null;
+	/** Messages sent mid-turn, until they are written to the CLI (see steer). */
+	inbox: RunInbox;
+	/** Turns the CLI owes a `result` for: the first prompt, then each one written. */
+	turns: { started: number; ended: number };
+	/** Deliveries `steer` is still interrupting the current turn for. */
+	incoming: number;
 }
 
 export class QwenEngine implements AIEngine {
@@ -193,7 +227,7 @@ export class QwenEngine implements AIEngine {
 		const env = { ...resolution.env, ...(options.gitIdentityEnv ?? {}) };
 
 		const controller = abortController || new AbortController();
-		const run: QwenRun = { controller, query: null, converter: null, pendingAskUserQuestion: null };
+		const run: QwenRun = { controller, query: null, converter: null, pendingAskUserQuestion: null, inbox: new RunInbox(), turns: { started: 1, ended: 0 }, incoming: 0 };
 		this.runs.add(run);
 		const resolvedProjectPath = resolveOsPath(projectPath);
 		// Active Profile for this stream — scopes artifacts + connectors.
@@ -348,7 +382,13 @@ export class QwenEngine implements AIEngine {
 				...(Object.keys(mcpConfig).length > 0 ? { mcpServers: mcpConfig } : {}),
 			};
 
-			const promptStream = openPromptStream(toSdkUserMessage(prompt), controller.signal);
+			// Written mid-turn deliveries, reported as accepted before the output of
+			// the turn that answers them.
+			const written: string[] = [];
+			const promptStream = openPromptStream(toSdkUserMessage(prompt), controller.signal, run.inbox, (delivery) => {
+				run.turns.started++;
+				written.push(delivery.id);
+			});
 			endPrompt = promptStream.end;
 
 			const { query } = await loadEngineSdk<typeof import('@qwen-code/sdk')>('qwen', '@qwen-code/sdk');
@@ -383,7 +423,7 @@ export class QwenEngine implements AIEngine {
 					}
 				}
 				if (giveUpReason) break;
-				if (sdkMessage.type === 'result') endPrompt();
+				for (const deliveryId of written.splice(0)) yield { type: 'prompt_accepted', deliveryId };
 				const retry = readRetryInfo(sdkMessage);
 				if (retry) {
 					// The announcement has no cause; the chat file does.
@@ -403,6 +443,12 @@ export class QwenEngine implements AIEngine {
 					continue;
 				}
 				yield* converter.convert(sdkMessage);
+				// The prompt ends once no turn is left — checked after the result was
+				// yielded, so what the user sent at this step boundary still joins.
+				if (sdkMessage.type === 'result') {
+					run.turns.ended++;
+					if (run.turns.ended >= run.turns.started && run.incoming === 0 && !run.inbox.hasPending) endPrompt();
+				}
 			}
 			if (giveUpReason) throw new Error(giveUpReason);
 		} catch (error) {
@@ -450,6 +496,30 @@ export class QwenEngine implements AIEngine {
 
 			if (!run.controller.signal.aborted) run.controller.abort();
 			this.runs.remove(run);
+		}
+	}
+
+	/**
+	 * Run what the user sent mid-turn in the run's CLI (see AIEngine.steer).
+	 * The CLI takes a prompt only between turns, so a turn still going is
+	 * interrupted first — at a step boundary that stops only the model request
+	 * it just started — and the delivery is written as the next turn.
+	 */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		if (!run?.query || run.inbox.isClosed) return false;
+		run.incoming++;
+		try {
+			if (run.turns.ended < run.turns.started) {
+				try {
+					await run.query.interrupt();
+				} catch (error) {
+					debug.warn('engine', 'Qwen interrupt before a message sent mid-turn failed:', error);
+				}
+			}
+			return run.inbox.offer([delivery]);
+		} finally {
+			run.incoming--;
 		}
 	}
 
@@ -514,7 +584,7 @@ export class QwenEngine implements AIEngine {
 			session_id: '',
 			parent_tool_use_id: null,
 			message: { role: 'user', content: jsonPrompt },
-		}, controller.signal);
+		}, controller.signal, new RunInbox(), () => {});
 
 		const { query } = await loadEngineSdk<typeof import('@qwen-code/sdk')>('qwen', '@qwen-code/sdk');
 		const queryInstance = query({ prompt: promptStream.iterable, options: sdkOptions });

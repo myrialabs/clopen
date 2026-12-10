@@ -148,7 +148,7 @@
 	const placeholderFor = (animated: string) => {
 		if (blockedPlaceholder) return blockedPlaceholder;
 		if (appState.isWaitingInput) return 'Answer the question above to continue...';
-		if (appState.isLoading && !editModeState.isEditing) return 'Queue a follow-up...';
+		if (appState.isLoading && !editModeState.isEditing) return 'Add to the task...';
 		return animated;
 	};
 	const chatPlaceholder = $derived(placeholderFor(placeholderAnimation.placeholderText));

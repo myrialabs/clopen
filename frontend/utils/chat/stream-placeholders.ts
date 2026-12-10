@@ -242,3 +242,33 @@ export function placeSavedMessage(messages: FrontendMessage[], settled: SettledM
 	}
 	return 'none';
 }
+
+/**
+ * Put a user message the turn's engine took in mid-turn (see AIEngine.steer)
+ * into the transcript. It waited in the queue, so it has no bubble of its own.
+ *
+ * It goes below everything the turn saved so far, and the turn's streaming
+ * placeholders move below it: the reply to it claims one of them, and left
+ * above, that reply would show over the message it answers. Their text goes —
+ * it belonged to a model request the engine dropped to take the message in,
+ * which the server keeps none of — but the placeholders stay, so the turn
+ * still shows as working.
+ */
+export function placeSteeredMessage(messages: FrontendMessage[], processId: string, message: UnifiedMessage): void {
+	const id = (message as { messageId?: string }).messageId;
+	const existing = id ? messages.findIndex((m) => !isPlaceholder(m) && (m as { messageId?: string }).messageId === id) : -1;
+	if (existing !== -1) {
+		messages[existing] = message;
+		return;
+	}
+	const lifted: StreamingMessage[] = [];
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const msg = messages[i];
+		if (isPlaceholder(msg) && msg.processId === processId) {
+			messages.splice(i, 1);
+			msg.text = '';
+			lifted.unshift(msg);
+		}
+	}
+	messages.push(message, ...lifted);
+}

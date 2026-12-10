@@ -17,7 +17,7 @@ import type {
 } from '@github/copilot-sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import type { EngineOutput, EngineModel, BackgroundTaskOutput } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import { resolveOsPath, getEngineUserConfigDir } from '$backend/utils/paths';
@@ -25,6 +25,7 @@ import { getCleanSpawnEnv } from '$backend/utils/env';
 import { debug } from '$shared/utils/logger';
 import { getCopilotMcpConfig } from '../../../mcp';
 import { EngineRuns } from '../run-registry';
+import { RunInbox } from '../steering';
 import { artifactFilter } from '$backend/profiles';
 import { syncSkills, copilotSkillDirectories } from '$backend/skills';
 import { syncEngineArtifacts, buildArtifactsPromptContext } from '$backend/engine/artifact-sync';
@@ -107,6 +108,36 @@ interface CopilotRun {
 	background: BackgroundTaskTracker;
 	/** Latest shell tool call per command — Copilot's shell tasks do not name theirs. */
 	shellCalls: Map<string, string>;
+	/** Open while the run takes messages sent mid-turn (see steer). */
+	inbox: RunInbox;
+	steering: CopilotSteering;
+}
+
+/**
+ * Messages sent mid-turn on their way into a Copilot session: `send` with
+ * `mode: 'immediate'` returns the message id, and the session's `user.message`
+ * carrying that id is it taking the message in. Either can come first.
+ */
+interface CopilotSteering {
+	/** Sends not answered yet. */
+	sending: number;
+	/** Message id → delivery, sent and not yet taken in. */
+	awaiting: Map<string, string>;
+	/** `user.message` ids seen before their send answered. */
+	seen: Set<string>;
+	/** The session went idle and nothing has started since. */
+	idle: boolean;
+	/** Report to the run's event loop; set once the loop exists. */
+	notify: (event: SteeringNotice) => void;
+}
+
+/** Synthetic entries the steering puts on a run's event queue. */
+type SteeringNotice =
+	| { type: 'clopen.prompt_accepted'; deliveryId: string }
+	| { type: 'clopen.steer_failed' };
+
+function isSteeringNotice(event: { type: string }): event is SteeringNotice {
+	return event.type === 'clopen.prompt_accepted' || event.type === 'clopen.steer_failed';
 }
 
 export class CopilotEngine implements AIEngine {
@@ -237,7 +268,15 @@ export class CopilotEngine implements AIEngine {
 		}
 
 		const controller = abortController || new AbortController();
-		const run: CopilotRun = { controller, session: null, pendingAskUserToolCallId: null, background: new BackgroundTaskTracker(), shellCalls: new Map() };
+		const run: CopilotRun = {
+			controller,
+			session: null,
+			pendingAskUserToolCallId: null,
+			background: new BackgroundTaskTracker(),
+			shellCalls: new Map(),
+			inbox: new RunInbox(),
+			steering: { sending: 0, awaiting: new Map(), seen: new Set(), idle: false, notify: () => {} }
+		};
 		this.runs.add(run);
 
 		// Active Profile for this stream — scopes artifacts + connectors.
@@ -279,8 +318,20 @@ export class CopilotEngine implements AIEngine {
 				queue.push(event);
 			}
 		};
+		run.steering.notify = (notice) => pushEvent(notice as unknown as SessionEvent);
 
 		const handler = (event: SessionEvent) => {
+			// The session taking in a message sent mid-turn.
+			if (event.type === 'user.message' && event.data.messageId) {
+				const { messageId } = event.data;
+				const deliveryId = run.steering.awaiting.get(messageId);
+				if (deliveryId) {
+					run.steering.awaiting.delete(messageId);
+					run.steering.notify({ type: 'clopen.prompt_accepted', deliveryId });
+				} else {
+					run.steering.seen.add(messageId);
+				}
+			}
 			// The Copilot SDK does NOT pass `toolCallId` to the
 			// `onUserInputRequest` callback, so we have to capture it from
 			// the surrounding event stream and read it inside the callback.
@@ -456,6 +507,19 @@ export class CopilotEngine implements AIEngine {
 
 				if (!event || controller.signal.aborted) break;
 
+				const notice = event as unknown as { type: string };
+				if (isSteeringNotice(notice)) {
+					if (notice.type === 'clopen.prompt_accepted') {
+						yield { type: 'prompt_accepted', deliveryId: notice.deliveryId };
+					} else if (run.steering.idle && run.steering.sending === 0 && run.steering.awaiting.size === 0) {
+						// The send that kept an idle session open failed: nothing will come.
+						run.inbox.close();
+						finished = true;
+					}
+					continue;
+				}
+				if (event.type === 'assistant.turn_start') run.steering.idle = false;
+
 				// Resolve the parent Agent (`task`) tool call id for events
 				// originating inside a sub-agent. Null for the root agent and
 				// session-level events. Stamped on persisted messages so the
@@ -614,7 +678,13 @@ export class CopilotEngine implements AIEngine {
 					case 'session.idle':
 						yield* flushPending(state);
 						yield buildResultEvent(state, !!event.data?.aborted);
-						finished = true;
+						// A message sent mid-turn and not taken in yet starts the next
+						// turn of this session: stay for it.
+						run.steering.idle = true;
+						if (run.steering.sending === 0 && run.steering.awaiting.size === 0) {
+							run.inbox.close();
+							finished = true;
+						}
 						break;
 				}
 			}
@@ -624,6 +694,7 @@ export class CopilotEngine implements AIEngine {
 			handleStreamError(error);
 		} finally {
 			controller.signal.removeEventListener('abort', onAbort);
+			run.inbox.close();
 
 			if (run.session) {
 				try {
@@ -635,6 +706,37 @@ export class CopilotEngine implements AIEngine {
 			// Retire THIS run only — another chat session of the same project may
 			// still be streaming on this instance.
 			this.forgetRun(run);
+		}
+	}
+
+	/**
+	 * Send what the user sent mid-turn into the run's session (see
+	 * AIEngine.steer). `immediate` hands it to the agent loop now; the loop
+	 * reads it at its next model request, or starts a turn with it when idle.
+	 */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		const session = run?.session;
+		if (!run || !session || !run.inbox.offer([delivery])) return false;
+		run.inbox.take();
+		const steering = run.steering;
+		steering.sending++;
+		try {
+			const attachments = extractPromptAttachments(delivery.prompt);
+			const messageId = await session.send({
+				prompt: extractPromptText(delivery.prompt),
+				...(attachments.length > 0 && { attachments }),
+				mode: 'immediate',
+			});
+			if (steering.seen.delete(messageId)) steering.notify({ type: 'clopen.prompt_accepted', deliveryId: delivery.id });
+			else steering.awaiting.set(messageId, delivery.id);
+			return true;
+		} catch (error) {
+			debug.warn('engine', 'Copilot could not take a message mid-turn:', error);
+			steering.notify({ type: 'clopen.steer_failed' });
+			return false;
+		} finally {
+			steering.sending--;
 		}
 	}
 

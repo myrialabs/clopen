@@ -307,6 +307,21 @@ export interface EngineStatusEvent {
 	giveUp?: string | null;
 }
 
+/**
+ * A message sent while the turn was running has been taken by the engine: from
+ * here on the model reads it (see AIEngine.steer). The stream manager saves it
+ * to the chat at this point — not when it was sent — so the conversation shows
+ * it exactly where the engine took it in.
+ *
+ * Emitted once per delivery, in the order they were handed over, before any
+ * output that answers it.
+ */
+export interface PromptAcceptedEvent {
+	type: 'prompt_accepted';
+	/** The `SteerDelivery.id` it was handed over with. */
+	deliveryId: string;
+}
+
 // ============================================================
 // Engine Output
 // ============================================================
@@ -326,7 +341,8 @@ export type EngineOutput =
 	| RateLimitEvent
 	| NotificationEvent
 	| BackgroundWorkEvent
-	| EngineStatusEvent;
+	| EngineStatusEvent
+	| PromptAcceptedEvent;
 
 // ============================================================
 // Stream Transport (WebSocket layer)

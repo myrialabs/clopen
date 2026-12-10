@@ -65,6 +65,17 @@ export interface EngineQueryOptions {
 	gitIdentityEnv?: Record<string, string>;
 }
 
+/**
+ * What the user sent while a run was going, handed to that run as one prompt.
+ * Several messages sent close together travel as one delivery. `prompt` is the
+ * ENGINE prompt — memory and environment notes already prepended, like the
+ * prompt a run starts with.
+ */
+export interface SteerDelivery {
+	id: string;
+	prompt: UserMessage;
+}
+
 /** Options for one-shot structured generation (no tools, no streaming) */
 export interface StructuredGenerationOptions {
 	prompt: string;
@@ -115,6 +126,25 @@ export interface AIEngine {
 
 	/** Interrupt one run (soft stop). Targeted like `cancel`. */
 	interrupt(owner: AbortController): Promise<void>;
+
+	/**
+	 * Hand what the user sent while ONE run (targeted like `cancel`) is going to
+	 * that run. Every engine behaves the same, whatever its SDK offers:
+	 *
+	 * - The stream manager calls this only at a step boundary — every tool
+	 *   call of the turn has its result, or the turn has ended — so a running
+	 *   command and an answered question are never cut short.
+	 * - The model reads them at its next step: an engine that can take input
+	 *   mid-turn gets them as such; one that cannot has the request it just
+	 *   started (nothing written yet) stopped and goes on from its session
+	 *   with them. Completed work is never lost.
+	 * - The run yields `prompt_accepted` once the engine has it, before any
+	 *   output that answers it.
+	 *
+	 * Returns false when the run no longer takes input (it has ended, or is
+	 * ending): nothing was taken, and the caller starts them as a new turn.
+	 */
+	steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean>;
 
 	/** True while at least ONE run is in flight — not just the most recent one. */
 	readonly isActive: boolean;

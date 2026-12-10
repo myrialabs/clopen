@@ -23,8 +23,8 @@
 
 import type { Agent, AgentTool, ToolPolicy } from '@cline/sdk';
 import type { AgentMessage, AgentMessagePart, AgentRunResult } from '@cline/agents';
-import type { EngineOutput, EngineModel, MessageEngine } from '$shared/types/unified';
-import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions } from '../../types';
+import type { EngineOutput, EngineModel, MessageEngine, UserMessage } from '$shared/types/unified';
+import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
@@ -36,6 +36,7 @@ import { artifactFilter } from '$backend/profiles';
 import { resolvePermissionsFromDb, isToolAllowed } from '$backend/permissions';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
+import { RunInbox, restartingRuns } from '../steering';
 import { scopeToParentTool } from '../parent-scope';
 import { TurnTally } from '../usage-billing';
 import { subagentQueries } from '$backend/database/queries';
@@ -99,6 +100,18 @@ interface ClineRun {
 	/** Identity of the run — the controller the caller passed to streamQuery. */
 	controller: AbortController;
 	agent: ClineAgent | null;
+	/** Messages sent mid-turn (see steer). */
+	inbox: RunInbox;
+}
+
+/** A user turn for the Cline agent: the text, plus image attachments. */
+function toClineUserMessage(prompt: UserMessage): AgentMessage {
+	const promptText = prompt.content.filter(b => b.type === 'text').map(b => (b.type === 'text' ? b.text : '')).join('\n');
+	const content: AgentMessagePart[] = [{ type: 'text', text: promptText }];
+	for (const b of prompt.content) {
+		if (b.type === 'image') content.push({ type: 'image', image: `data:${b.mediaType};base64,${b.data}`, mediaType: b.mediaType });
+	}
+	return { id: crypto.randomUUID(), role: 'user', content, createdAt: Date.now() };
 }
 
 export class ClineEngine implements AIEngine {
@@ -167,7 +180,7 @@ export class ClineEngine implements AIEngine {
 			: {};
 
 		const controller = abortController || new AbortController();
-		const run: ClineRun = { controller, agent: null };
+		const run: ClineRun = { controller, agent: null, inbox: new RunInbox() };
 		this.runs.add(run);
 		const resolvedProjectPath = resolveOsPath(projectPath);
 
@@ -325,28 +338,6 @@ export class ClineEngine implements AIEngine {
 			account: { id: account.id, name: account.name },
 		};
 		const converter = createClineMessageConverter({ engine: engineMeta, sessionId, spend });
-		const queue = new EventQueue<EngineOutput>();
-		queueHolder.queue = queue;
-		const unsubscribe = agent.subscribe((event) => {
-			try {
-				for (const out of converter.convert(event)) queue.push(out);
-			} catch (error) {
-				queue.fail(error);
-			}
-		});
-
-		// Abort wiring: cancelling the stream aborts the Cline run.
-		const onAbort = () => { agent.abort('Cancelled'); };
-		controller.signal.addEventListener('abort', onAbort, { once: true });
-
-		// Build the user turn (text + image attachments).
-		const promptText = prompt.content.filter(b => b.type === 'text').map(b => (b.type === 'text' ? b.text : '')).join('\n');
-		const content: AgentMessagePart[] = [{ type: 'text', text: promptText }];
-		for (const b of prompt.content) {
-			if (b.type === 'image') content.push({ type: 'image', image: `data:${b.mediaType};base64,${b.data}`, mediaType: b.mediaType });
-		}
-		const userMessage: AgentMessage = { id: crypto.randomUUID(), role: 'user', content, createdAt: Date.now() };
-
 		// system_init first — model + enabled tools (Cline bridges MCP as custom tools).
 		yield {
 			type: 'system_init',
@@ -357,40 +348,77 @@ export class ClineEngine implements AIEngine {
 			mcpServers: [],
 		};
 
-		const runPromise: Promise<AgentRunResult> = priorMessages?.length ? agent.continue(userMessage) : agent.run(userMessage);
-		const settle = runPromise
-			.then((result) => {
-				// Store this turn's full transcript under its OWN new id — never
-				// overwrite the parent (`resume`) entry, so sibling forks stay isolated.
-				this.sessions.set(sessionId, [...result.messages]);
-				// Bound the map so a long-lived project engine can't grow unbounded.
-				// FIFO eviction: forking from a very old (evicted) checkpoint simply
-				// starts fresh, same graceful degradation as a cross-restart resume.
-				while (this.sessions.size > MAX_TRACKED_SESSIONS) {
-					const oldest = this.sessions.keys().next().value;
-					if (oldest === undefined) break;
-					this.sessions.delete(oldest);
+		// One agent run per message. A message sent mid-turn aborts the run at a
+		// step boundary and continues the same agent — its transcript holds every
+		// finished step — with the message (see restartingRuns).
+		let continues = !!priorMessages?.length;
+		const runTurn = async function* (this: ClineEngine, turnPrompt: UserMessage, signal: AbortSignal): AsyncGenerator<EngineOutput, void, unknown> {
+			const queue = new EventQueue<EngineOutput>();
+			queueHolder.queue = queue;
+			const unsubscribe = agent.subscribe((event) => {
+				try {
+					for (const out of converter.convert(event)) queue.push(out);
+				} catch (error) {
+					queue.fail(error);
 				}
-				if (result.status === 'failed') {
-					queue.fail(result.error ?? new Error('Cline run failed'));
-					return;
-				}
-				queue.close();
-			})
-			.catch((error) => queue.fail(error));
+			});
+			// Abort wiring: cancelling the stream (or a message mid-turn) aborts the Cline run.
+			const onAbort = () => { agent.abort('Cancelled'); };
+			signal.addEventListener('abort', onAbort, { once: true });
+
+			const userMessage = toClineUserMessage(turnPrompt);
+			const runPromise: Promise<AgentRunResult> = continues ? agent.continue(userMessage) : agent.run(userMessage);
+			continues = true;
+			const settle = runPromise
+				.then((result) => {
+					// Store this turn's full transcript under its OWN new id — never
+					// overwrite the parent (`resume`) entry, so sibling forks stay isolated.
+					this.sessions.set(sessionId, [...result.messages]);
+					// Bound the map so a long-lived project engine can't grow unbounded.
+					// FIFO eviction: forking from a very old (evicted) checkpoint simply
+					// starts fresh, same graceful degradation as a cross-restart resume.
+					while (this.sessions.size > MAX_TRACKED_SESSIONS) {
+						const oldest = this.sessions.keys().next().value;
+						if (oldest === undefined) break;
+						this.sessions.delete(oldest);
+					}
+					if (result.status === 'failed') {
+						queue.fail(result.error ?? new Error('Cline run failed'));
+						return;
+					}
+					queue.close();
+				})
+				.catch((error) => queue.fail(error));
+
+			try {
+				for await (const out of queue.drain()) yield out;
+				await settle;
+			} finally {
+				signal.removeEventListener('abort', onAbort);
+				unsubscribe();
+			}
+		};
 
 		try {
-			for await (const out of queue.drain()) yield out;
-			await settle;
+			yield* restartingRuns({
+				inbox: run.inbox,
+				prompt,
+				signal: controller.signal,
+				run: (turnPrompt, signal) => runTurn.call(this, turnPrompt, signal),
+			});
 		} catch (error) {
 			handleStreamError(error);
 		} finally {
-			controller.signal.removeEventListener('abort', onAbort);
-			unsubscribe();
 			// Retire THIS run only — another chat session of the same project may
 			// still be streaming on this instance.
 			this.forgetRun(run);
 		}
+	}
+
+	/** Hand a message sent mid-turn to the run (see restartingRuns). */
+	async steer(owner: AbortController, delivery: SteerDelivery): Promise<boolean> {
+		const [run] = this.runs.select(owner);
+		return !!run && run.inbox.offer([delivery]);
 	}
 
 	/** Drop a finished run and the asks only it could answer. */

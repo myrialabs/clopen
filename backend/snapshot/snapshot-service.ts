@@ -312,6 +312,12 @@ export class SnapshotService {
 		}
 	}
 
+	/** The repository HEADs the session's last view of the files was taken at. */
+	private savedHeads(sessionId: string): RepoHeads | null {
+		const heads = fileHistoryQueries.getTree(sessionId)?.heads;
+		return heads ? new Map(heads) as RepoHeads : null;
+	}
+
 	/**
 	 * Write down what changed between the chat's last view and `tree`, minus
 	 * what moving HEAD explains: a pull or a checkout is git's business, and
@@ -639,6 +645,40 @@ export class SnapshotService {
 				return await this.captureTurn(projectPath, projectId, sessionId, messageId);
 			} finally {
 				this.finishTurn(sessionId);
+			}
+		});
+	}
+
+	/**
+	 * A message the user sent while the turn ran was taken in by the engine:
+	 * what the turn changed so far is captured for the message it answered
+	 * (`messageId`), and a new turn starts for the one taken in — the way a
+	 * turn ends and the next begins, but in one step and without a new scan:
+	 * the disk the capture just read IS the next turn's "before", and nothing
+	 * happened between them that is not this chat's.
+	 */
+	splitTurn(
+		projectPath: string,
+		projectId: string,
+		sessionId: string,
+		messageId: string
+	): Promise<MessageSnapshot> {
+		return this.enqueue(sessionId, async () => {
+			const turn = this.activeTurns.get(sessionId);
+			try {
+				return await this.captureTurn(projectPath, projectId, sessionId, messageId);
+			} finally {
+				this.finishTurn(sessionId);
+				if (turn) {
+					const startedAt = Date.now();
+					// The tools still running are the new turn's: the boundary had none.
+					this.activeTurns.set(sessionId, {
+						...turn,
+						startedAt,
+						heads: this.savedHeads(sessionId) ?? turn.heads,
+						activity: new TurnActivity(startedAt)
+					});
+				}
 			}
 		});
 	}

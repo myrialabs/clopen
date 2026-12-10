@@ -159,6 +159,7 @@ export type {
 	EngineSilentStatus,
 	EngineActivityStatus,
 	EngineStatusEvent,
+	PromptAcceptedEvent,
 	EngineOutput,
 	StreamEventType,
 	StreamStatus,

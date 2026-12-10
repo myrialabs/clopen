@@ -22,7 +22,7 @@ import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import type { UnifiedMessage, AssistantMessage, ReasoningMessage } from '$shared/types/unified';
 import type { StreamingMessage, OptimisticUserMessage, FrontendMessage } from '$frontend/stores/core/sessions.svelte';
 import { debug } from '$shared/utils/logger';
-import { applyPartial, applySnapshot, placeSavedMessage, type SettledMap, type StreamSnapshot } from '$frontend/utils/chat/stream-placeholders';
+import { applyPartial, applySnapshot, placeSavedMessage, placeSteeredMessage, type SettledMap, type StreamSnapshot } from '$frontend/utils/chat/stream-placeholders';
 import { INTERACTIVE_TOOLS, isWaitingForInteractiveInput } from '$shared/utils/interactive-input';
 
 /** Chat service configuration */
@@ -934,6 +934,11 @@ class ChatService {
       );
       if (optimisticIndex !== -1) {
         sessionState.messages[optimisticIndex] = message;
+        return;
+      }
+      // A message sent mid-turn, taken in by the engine.
+      if (!message.content.some((item) => item.type === 'tool_result') && typeof data.processId === 'string') {
+        placeSteeredMessage(sessionState.messages as FrontendMessage[], data.processId, message);
         return;
       }
     }
