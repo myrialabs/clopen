@@ -21,7 +21,7 @@
 
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { openCodeRemoteServer, type OpenCodeMcpServerConfig } from '../shared/opencode-config';
-import type { MCPHTTPServerConfig as CopilotMcpServerConfig } from '@github/copilot-sdk';
+import type { MCPHTTPServerConfig as CopilotMcpServerConfig } from '@microsoft/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
 import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
 import type { McpServerConfig as PiMcpServerConfig } from '@earendil-works/pi-coding-agent';

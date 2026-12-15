@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import type { CopilotClient, ModelInfo } from '@github/copilot-sdk';
+import type { CopilotClient, Model } from '@microsoft/copilot-sdk';
 import { fetchCopilotModels } from './models';
 
-function clientReturning(result: ModelInfo[] | Error): CopilotClient {
+function clientReturning(result: Model[] | Error): CopilotClient {
 	return {
 		listModels: async () => {
 			if (result instanceof Error) throw result;
@@ -20,10 +20,10 @@ describe('fetchCopilotModels', () => {
 	});
 
 	test('Auto leads the catalog and is never duplicated', async () => {
-		const gpt = { id: 'gpt-6-luna', name: 'GPT-6 Luna', capabilities: {} } as ModelInfo;
+		const gpt = { id: 'gpt-6-luna', name: 'GPT-6 Luna', capabilities: {} } as Model;
 		expect(ids((await fetchCopilotModels(clientReturning([gpt]), null)).models)).toEqual(['auto', 'gpt-6-luna']);
 
-		const auto = { id: 'auto', name: 'Auto', capabilities: {} } as ModelInfo;
+		const auto = { id: 'auto', name: 'Auto', capabilities: {} } as Model;
 		expect(ids((await fetchCopilotModels(clientReturning([auto, gpt]), null)).models)).toEqual(['auto', 'gpt-6-luna']);
 	});
 

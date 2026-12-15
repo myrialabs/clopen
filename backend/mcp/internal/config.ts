@@ -6,7 +6,7 @@
  */
 
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
-import type { MCPHTTPServerConfig } from '@github/copilot-sdk';
+import type { MCPHTTPServerConfig } from '@microsoft/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
 import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
 import type { McpServerConfig as PiMcpServerConfig } from '@earendil-works/pi-coding-agent';

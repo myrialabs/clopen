@@ -115,7 +115,7 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 	// OpenCode 2 runs in process: `@opencode/sdk` carries the whole host
 	// (server, core, client), so there is no separate CLI package any more.
 	opencode: ['@opencode/sdk'],
-	copilot: ['@github/copilot-sdk'],
+	copilot: ['@microsoft/copilot-sdk'],
 	codex: ['@openai/codex-sdk'],
 	qwen: ['@qwen-code/sdk'],
 	// Pi's packages ship in lockstep but depend on each other with `^` ranges,
@@ -136,13 +136,41 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 };
 
 /**
+ * Names an engine's SDK was published under before it was renamed, newest
+ * first. A stack dir holding one of them belongs to a user who installed the
+ * engine with an older clopen: Stack reports it installed and out of date (the
+ * same Update action installs the current package) instead of "not installed",
+ * and the fresh-machine bootstrap does not mistake it for an engine-less
+ * machine. The old package stays declared until the engine's current SDK is
+ * installed, then the usual prune removes it.
+ */
+export const LEGACY_ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
+	// Renamed with SDK v2 (GitHub Copilot SDK → Microsoft Copilot SDK).
+	copilot: ['@github/copilot-sdk'],
+};
+
+/** The legacy SDK of an engine still in the stack dir, while its current SDK is not. */
+export function installedLegacyEngineSdk(tool: ToolId): { packageName: string; version: string } | null {
+	const current = ENGINE_PACKAGES[tool]?.[0];
+	if (!current || readEngineSdkVersion(current)) return null;
+	for (const packageName of LEGACY_ENGINE_PACKAGES[tool] ?? []) {
+		const version = readEngineSdkVersion(packageName);
+		if (version) return { packageName, version };
+	}
+	return null;
+}
+
+/**
  * Every package clopen may declare in the stack project: each engine's
  * packages plus the CLI packages installed beside them. Anything else declared
  * there was dropped from this list by a later clopen (Copilot's CLI, once the
  * SDK began shipping its own runtime) and is pruned after the next install.
  */
 export function knownStackEnginePackages(): Set<string> {
-	return new Set([...Object.values(ENGINE_PACKAGES).flat(), ...engineCliTrustedPackages()]);
+	const legacy = (Object.keys(LEGACY_ENGINE_PACKAGES) as ToolId[])
+		.map(installedLegacyEngineSdk)
+		.flatMap(found => (found ? [found.packageName] : []));
+	return new Set([...Object.values(ENGINE_PACKAGES).flat(), ...engineCliTrustedPackages(), ...legacy]);
 }
 
 function isEngineTool(tool: ToolId): boolean {
@@ -425,7 +453,12 @@ export async function getToolStatus(tool: ToolId): Promise<ToolStatus> {
 		const sdkPkg = ENGINE_PACKAGES[tool]![0];
 		const sdkVersion = readEngineSdkVersion(sdkPkg);
 		const requiredVersion = getRequiredSdkVersion(sdkPkg);
-		if (!sdkVersion) return { tool, installed: false, version: null, source: null, requiredVersion, needsUpdate: false };
+		if (!sdkVersion) {
+			// Installed under the SDK's old name: out of date, not missing.
+			const legacy = installedLegacyEngineSdk(tool);
+			if (legacy) return { tool, installed: true, version: legacy.version, source: getStackEnginesDir(), requiredVersion, needsUpdate: true };
+			return { tool, installed: false, version: null, source: null, requiredVersion, needsUpdate: false };
+		}
 		const sdkNeedsUpdate = requiredVersion !== null && sdkVersion !== requiredVersion;
 
 		// Only a CLI the engine cannot run without gates its install state; a CLI

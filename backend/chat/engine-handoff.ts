@@ -22,10 +22,10 @@
  * completing tasks that otherwise fail. See
  * https://platform.claude.com/docs/en/build-with-claude/context-editing.
  *
- * Deliberately NOT keyed on `compact_boundary`: only the Claude adapter ever
- * emits one (OpenCode drops compaction events, Pi disables compaction outright),
- * so a boundary-based window would silently degenerate to "replay everything"
- * on 7 of 8 engines.
+ * Deliberately NOT keyed on `compact_boundary`: only the Claude and Copilot
+ * adapters emit one (OpenCode drops compaction events, Pi disables compaction
+ * outright), so a boundary-based window would silently degenerate to "replay
+ * everything" on 6 of 8 engines.
  *
  * The handoff never touches the timeline: it is prepended to the *engine*
  * prompt only, never to the `UserMessage` that gets persisted and rendered.

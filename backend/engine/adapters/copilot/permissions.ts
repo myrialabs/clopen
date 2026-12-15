@@ -20,7 +20,7 @@
  * allowlist without that risk.
  */
 
-import type { ManagedSettings, PermissionRequest, PermissionRequestResult } from '@github/copilot-sdk';
+import type { ManagedSettings, PermissionRequest, PermissionRequestResult } from '@microsoft/copilot-sdk';
 import { hasAnyRestriction, isToolAllowed, type ResolvedPermissions } from '$backend/permissions';
 import { debug } from '$shared/utils/logger';
 

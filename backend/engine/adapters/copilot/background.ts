@@ -6,7 +6,7 @@
  * `session.rpc.tasks.list()` and folds it in here. Shells and agents are
  * listed; client-owned tasks belong to an extension, not to the chat.
  *
- * Shapes from `@github/copilot-sdk` dist/generated/rpc.d.ts (TaskInfo,
+ * Shapes from `@microsoft/copilot-sdk` dist/generated/rpc.d.ts (TaskInfo,
  * TaskShellInfo, TaskAgentInfo), kept structural so an added field or task
  * type never breaks the adapter.
  */
@@ -74,4 +74,39 @@ export function copilotBackgroundWork(
 			});
 	}
 	return tracker.replace(sessionId, live);
+}
+
+/** Most output kept per shell call — its end, like the CLIs keep theirs. */
+export const SHELL_OUTPUT_LIMIT = 64 * 1024;
+/** Most shell calls a run keeps output for; the oldest is dropped first. */
+export const SHELL_OUTPUT_CALLS = 32;
+
+export interface ShellOutputBuffer {
+	text: string;
+	/** True once the start of the output was dropped to stay under the limit. */
+	truncated: boolean;
+}
+
+/**
+ * Fold one `tool.shell_output` chunk into the run's buffers. The runtime sends
+ * append-only chunks per tool call (stdout and stderr interleaved as they
+ * arrived), live only — nothing is replayed after a resume, so a call with no
+ * buffer is read through `tasks.getProgress` instead.
+ */
+export function appendShellOutput(buffers: Map<string, ShellOutputBuffer>, toolCallId: string, text: string): void {
+	if (!toolCallId || !text) return;
+	let buffer = buffers.get(toolCallId);
+	if (!buffer) {
+		if (buffers.size >= SHELL_OUTPUT_CALLS) {
+			const oldest = buffers.keys().next().value;
+			if (oldest !== undefined) buffers.delete(oldest);
+		}
+		buffer = { text: '', truncated: false };
+		buffers.set(toolCallId, buffer);
+	}
+	buffer.text += text;
+	if (buffer.text.length > SHELL_OUTPUT_LIMIT) {
+		buffer.text = buffer.text.slice(buffer.text.length - SHELL_OUTPUT_LIMIT);
+		buffer.truncated = true;
+	}
 }

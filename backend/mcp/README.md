@@ -711,7 +711,7 @@ engines. Each returns the **same** `/mcp` URL in the SDK-specific shape:
 getCodexMcpConfig(profileFilter, mcpContext);
 // { 'clopen-mcp': { url: 'http://localhost:9151/mcp?engine=codex&project=…', tools: { ... } } }
 
-// Copilot (MCPHTTPServerConfig from @github/copilot-sdk)
+// Copilot (MCPHTTPServerConfig from @microsoft/copilot-sdk)
 getCopilotMcpConfig(profileFilter, mcpContext);
 // { 'clopen-mcp': { type: 'http', url: 'http://localhost:9151/mcp?engine=copilot&project=…&session=…', tools: [...] } }
 ```

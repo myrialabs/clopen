@@ -63,10 +63,12 @@ describe.skipIf(process.platform === 'win32')('clopen-detach (live)', () => {
 		expect(found[0]).toMatchObject({ chatSessionId: 'chat-kr', title: PORT_SLEEP, toolUseId: 'tool-kr', origin: 'kept', status: 'running', canReadOutput: true, canStop: true });
 		expect(Bun.spawnSync(['pgrep', '-f', `^${PORT_SLEEP}$`]).exitCode).toBe(0);
 
-		expect(await agentProcesses.readOutput('chat-kr', found[0].id)).toEqual({ output: '', truncated: false });
-		expect(await agentProcesses.readOutput('another-chat', found[0].id)).toBeNull();
+		// Any chat of the project may read it; another project may not.
+		expect(await agentProcesses.readOutput('p-kr', found[0].id)).toEqual({ output: '', truncated: false });
+		expect(await agentProcesses.readOutput('another-project', found[0].id)).toBeNull();
+		expect(await agentProcesses.stop('another-project', found[0].id)).toBe(false);
 
-		expect(await agentProcesses.stop('chat-kr', found[0].id)).toBe(true);
+		expect(await agentProcesses.stop('p-kr', found[0].id)).toBe(true);
 		expect(agentProcesses.list('p-kr')[0].status).toBe('stopped');
 		expect(Bun.spawnSync(['pgrep', '-f', `^${PORT_SLEEP}$`]).exitCode).not.toBe(0);
 	}, 30_000);

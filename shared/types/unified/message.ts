@@ -44,6 +44,12 @@ export interface MessageEngine {
 	 * engine/model exposes a reasoning knob; absent for engines/models without one.
 	 */
 	reasoningEffort?: string | null;
+	/**
+	 * The concrete model that answered when the selected one is a router
+	 * (Copilot's Auto): `model` keeps what the user picked, this names what
+	 * the engine settled on. Absent when the engine reports no routing.
+	 */
+	routedModel?: MessageModel;
 }
 
 /** Common fields present on every message */

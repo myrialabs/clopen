@@ -21,7 +21,7 @@
  *   model.turn_retry              → EngineStatusEvent (retrying)
  */
 
-import type { MessageEngine } from '$shared/types/unified';
+import type { MessageEngine, MessageModel } from '$shared/types/unified';
 import { engineRetryStatus } from '$shared/utils/engine-status';
 import type {
 	EngineOutput,
@@ -35,6 +35,8 @@ import type {
 	StreamLifecycleEvent,
 	SuccessResultEvent,
 	SystemInitEvent,
+	RateLimitEvent,
+	CompactBoundaryMessage,
 	TokenUsage,
 	AgentInput,
 	BashInput,
@@ -46,12 +48,13 @@ import type {
 	WebFetchInput,
 	WebSearchInput,
 	AskUserQuestionInput,
+	PatchInput,
 	TodoWriteInput,
 	ToolSearchInput,
 	ListInput,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
-import type { SessionEvent } from '@github/copilot-sdk';
+import type { SessionEvent } from '@microsoft/copilot-sdk';
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { TurnTally, callUsage } from '../usage-billing';
 
@@ -71,6 +74,10 @@ type ToolExecutionCompleteData = Extract<SessionEvent, { type: 'tool.execution_c
 type SubagentStartedData = Extract<SessionEvent, { type: 'subagent.started' }>['data'];
 type SubagentCompletedData = Extract<SessionEvent, { type: 'subagent.completed' }>['data'];
 type SubagentFailedData = Extract<SessionEvent, { type: 'subagent.failed' }>['data'];
+type AutoModeResolvedData = Extract<SessionEvent, { type: 'session.auto_mode_resolved' }>['data'];
+type QuotaObservationData = Extract<SessionEvent, { type: 'session.quota_observation' }>['data'];
+type CompactionStartData = Extract<SessionEvent, { type: 'session.compaction_start' }>['data'];
+type CompactionCompleteData = Extract<SessionEvent, { type: 'session.compaction_complete' }>['data'];
 
 
 // ============================================================================
@@ -78,13 +85,19 @@ type SubagentFailedData = Extract<SessionEvent, { type: 'subagent.failed' }>['da
 // ============================================================================
 
 /** Build a MessageEngine descriptor for Copilot messages. */
-export function buildEngine(modelId: string): MessageEngine {
+export function buildEngine(modelId: string, routedModel?: MessageModel | null): MessageEngine {
 	return {
 		type: 'copilot',
 		provider: 'github',
 		model: { id: modelId, name: '' },
 		account: { id: 0, name: '' },
+		...(routedModel && { routedModel }),
 	};
+}
+
+/** The engine descriptor for this stream's messages, naming the routed model once known. */
+function engineFor(state: StreamConverterState): MessageEngine {
+	return buildEngine(state.modelId, state.routedModel);
 }
 
 // ============================================================================
@@ -117,6 +130,11 @@ const COPILOT_TOOL_NAME_MAP: Record<string, string> = {
 	'write': 'Write',
 	'write_file': 'Write',
 	'create_file': 'Write',
+
+	// Multi-file patch. GPT models (also when Auto routes to one) edit with
+	// OpenAI's freeform `apply_patch`: its argument is the raw V4A patch text,
+	// not an object.
+	'apply_patch': 'Patch',
 
 	// File edit (str_replace_editor edit/str_replace/insert subcommands)
 	'str_replace': 'Edit',
@@ -426,11 +444,31 @@ function normalizeCoordinationInput(raw: RawToolArgs): Record<string, unknown> {
 }
 
 /**
- * Normalize raw Copilot tool arguments → canonical input shape. Unknown/MCP
- * tools fall through with their args unchanged.
+ * `apply_patch` → `PatchInput`. The freeform tool sends the patch as a bare
+ * string; an object form (`input` / `patch` / `patch_text`) is read too. The
+ * header names the first file touched — same rule as Open Code's — while the
+ * body still shows every file.
  */
-function normalizeCopilotToolInput(canonical: string, raw: RawToolArgs): Record<string, unknown> {
-	if (canonical.startsWith('mcp__') || canonical.startsWith('Unknown:')) return raw;
+function normalizePatchInput(raw: unknown): PatchInput {
+	const args = raw && typeof raw === 'object' ? raw as RawToolArgs : {};
+	const patch = typeof raw === 'string' ? raw : str(args, 'input', 'patch', 'patch_text', 'patchText');
+	let filePath = str(args, 'path', 'filePath', 'file_path');
+	if (!filePath) {
+		const match = patch.match(/^\*\*\*\s+(?:Add|Update|Delete)\s+File:\s*(.+)$/m);
+		if (match) filePath = match[1]!.trim();
+	}
+	return { filePath, patch };
+}
+
+/**
+ * Normalize raw Copilot tool arguments → canonical input shape. Unknown/MCP
+ * tools fall through with their args unchanged. Arguments are usually an
+ * object, but a freeform tool sends a string, so they arrive untyped.
+ */
+function normalizeCopilotToolInput(canonical: string, rawArgs: unknown): Record<string, unknown> {
+	if (canonical === 'Patch') return normalizePatchInput(rawArgs) as unknown as Record<string, unknown>;
+	if (canonical.startsWith('mcp__') || canonical.startsWith('Unknown:')) return rawArgs as Record<string, unknown>;
+	const raw = (rawArgs && typeof rawArgs === 'object' ? rawArgs : {}) as RawToolArgs;
 	switch (canonical) {
 		case 'Bash': return normalizeBashInput(raw) as unknown as Record<string, unknown>;
 		case 'Read': return normalizeReadInput(raw) as unknown as Record<string, unknown>;
@@ -516,6 +554,10 @@ export interface StreamConverterState {
 	retryAttempt: number;
 	/** Every model call of the current turn (main and sub-agents), for billing. */
 	turnCalls: TurnTally;
+	/** Compaction attempt id → what started it, until its completion arrives. */
+	compactionTriggers: Map<string, CompactionStartData['trigger']>;
+	/** The model Auto routed the main conversation to, once the runtime says. */
+	routedModel: MessageModel | null;
 }
 
 export function createStreamConverterState(sessionId: string, modelId: string): StreamConverterState {
@@ -535,6 +577,8 @@ export function createStreamConverterState(sessionId: string, modelId: string): 
 		turnCalls: new TurnTally(),
 		lastCallFailure: null,
 		retryAttempt: 0,
+		compactionTriggers: new Map(),
+		routedModel: null,
 	};
 }
 
@@ -559,10 +603,98 @@ export function convertTurnRetry(state: StreamConverterState): EngineOutput {
 	});
 }
 
+/** Copilot's router: a model id the runtime resolves per request. */
+const AUTO_MODEL_ID = 'auto';
+
+/**
+ * `session.auto_mode_resolved` (main conversation only): the model Auto
+ * settled on, published before the first model call and again whenever the
+ * pick changes. Messages from then on name it; the display name arrives with
+ * the call's `assistant.usage`, so a new pick shows its id until then.
+ */
+export function noteAutoModeResolved(data: AutoModeResolvedData, state: StreamConverterState): void {
+	if (!data.chosenModel || data.chosenModel === state.modelId) return;
+	const name = state.routedModel?.id === data.chosenModel ? state.routedModel.name : data.chosenModel;
+	state.routedModel = { id: data.chosenModel, name };
+}
+
+/** Remember what started a compaction, for the boundary its completion writes. */
+export function noteCompactionStart(data: CompactionStartData, state: StreamConverterState): void {
+	if (data.compactionAttemptId) state.compactionTriggers.set(data.compactionAttemptId, data.trigger);
+}
+
+/**
+ * An applied compaction → the same pair Claude produces: a `compact_boundary`
+ * marker, then the summary that replaced the history as a synthetic user
+ * message (message-grouper folds it into the marker; engine-handoff relies on
+ * that order). `session.compaction_summarized` is not used: the summary it
+ * announces may still be discarded, and this event is the authoritative one.
+ * A failed or discarded compaction changed nothing, so it writes nothing.
+ */
+export function convertCompactionComplete(data: CompactionCompleteData, state: StreamConverterState): EngineOutput[] {
+	const trigger = data.compactionAttemptId ? state.compactionTriggers.get(data.compactionAttemptId) : undefined;
+	if (data.compactionAttemptId) state.compactionTriggers.delete(data.compactionAttemptId);
+	if (!data.success) return [];
+
+	const engine = engineFor(state);
+	const boundary: CompactBoundaryMessage = {
+		type: 'compact_boundary',
+		createdAt: new Date().toISOString(),
+		messageId: crypto.randomUUID(),
+		sessionId: state.sessionId,
+		parent: { messageId: null, sessionId: null, toolUseId: null },
+		engine,
+		trigger: trigger === 'manual' ? 'manual' : 'auto',
+		preTokens: data.preCompactionTokens ?? 0,
+	};
+	const summary = data.summaryContent?.trim();
+	if (!summary) return [boundary];
+
+	const summaryMessage: UserMessage = {
+		type: 'user',
+		createdAt: new Date().toISOString(),
+		messageId: crypto.randomUUID(),
+		sessionId: state.sessionId,
+		parent: { messageId: null, sessionId: null, toolUseId: null },
+		engine,
+		content: [{ type: 'text', text: summary }],
+		synthetic: true,
+	};
+	return [boundary, summaryMessage];
+}
+
+/** Remaining share of a budget at or under which the account counts as running low. */
+const QUOTA_WARNING_REMAINING_PERCENT = 10;
+
+/**
+ * `session.quota_observation` (SDK v2) → the unified rate-limit signal, which
+ * makes Clopen read the account's quota now instead of at the next poll —
+ * mid-turn, where the read after each turn comes too late for a long one.
+ * Like Claude's, only a refusal or a budget running low is reported; a
+ * healthy reading returns null.
+ */
+export function convertQuotaObservation(data: QuotaObservationData, state: StreamConverterState): RateLimitEvent | null {
+	const reading = data.observation;
+	const budget = reading.budgetMetadata;
+	const refused = reading.accessState === 'denied' || reading.capacityState === 'exhausted';
+	const low = !!budget && !budget.unlimited && budget.remainingPercentage <= QUOTA_WARNING_REMAINING_PERCENT;
+	if (!refused && !low) return null;
+	return {
+		type: 'rate_limit',
+		sessionId: state.sessionId,
+		status: refused ? 'rejected' : 'allowed_warning',
+		utilization: refused ? 1 : Math.min(1, Math.max(0, 1 - budget!.remainingPercentage / 100)),
+		// Seconds, as Claude reports it.
+		resetsAt: budget?.resetAtEpochMs ? Math.floor(budget.resetAtEpochMs / 1000) : null,
+		rateLimitType: null,
+	};
+}
+
 /**
  * Resolve the parent Agent tool call id for an event emitted from inside a
- * sub-agent. Prefers the (deprecated but still emitted) `data.parentToolCallId`
- * direct hint; falls back to `event.agentId` looked up in `agentParentMap`.
+ * sub-agent: the envelope's `agentId`, looked up in `agentParentMap`. SDK v2
+ * dropped the `data.parentToolCallId` copy from messages, usage and tool
+ * events; turn and call-failure events still carry it, so it is read first.
  * Returns `null` for events from the root agent or session-level events.
  */
 export function resolveParentToolUseId(
@@ -596,14 +728,15 @@ export function convertSubagentStarted(
 }
 
 /**
- * Cleanup mapping when a sub-agent finishes. Late-arriving events still resolve
- * via `data.parentToolCallId`, so dropping the entry is safe.
+ * A sub-agent finished. Its mapping is kept: `agentId` is now the only link
+ * from an event to its Agent block, and a late `assistant.usage` or
+ * `tool.execution_complete` would otherwise leak into the main turn. Entries
+ * live as long as the stream's converter state, one per sub-agent.
  */
 export function convertSubagentEnded(
-	event: { agentId?: string; data: SubagentCompletedData | SubagentFailedData },
-	state: StreamConverterState,
+	_event: { agentId?: string; data: SubagentCompletedData | SubagentFailedData },
+	_state: StreamConverterState,
 ): EngineOutput[] {
-	if (event.agentId) state.agentParentMap.delete(event.agentId);
 	return [];
 }
 
@@ -722,7 +855,7 @@ export function convertReasoning(
 		messageId: crypto.randomUUID(),
 		sessionId: state.sessionId,
 		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId },
-		engine: buildEngine(state.modelId),
+		engine: engineFor(state),
 		text,
 	};
 	out.push(reasoning);
@@ -806,7 +939,7 @@ export function convertAssistantMessage(
 		messageId: blocks.length === 1 ? baseId : `${baseId}:${idx}`,
 		sessionId: state.sessionId,
 		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId },
-		engine: buildEngine(state.modelId),
+		engine: engineFor(state),
 		content: [block],
 		stopReason: block.type === 'tool_use' ? 'tool_use' : 'end_turn',
 		usage: null,
@@ -818,7 +951,7 @@ export function convertAssistantMessage(
 
 function buildToolUseBlock(req: AssistantMessageToolRequest, state: StreamConverterState): ToolUseBlock {
 	const canonical = mapCopilotToolName(req.name, req.mcpServerName);
-	const input = normalizeCopilotToolInput(canonical, (req.arguments ?? {}) as RawToolArgs);
+	const input = normalizeCopilotToolInput(canonical, req.arguments ?? {});
 
 	// Remember the question text per ask_user toolCallId so we can rewrite
 	// `tool.execution_complete` content into the JSON shape the UI expects.
@@ -916,7 +1049,7 @@ export function convertToolComplete(
 		messageId: crypto.randomUUID(),
 		sessionId: state.sessionId,
 		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId },
-		engine: buildEngine(state.modelId),
+		engine: engineFor(state),
 		content: [userBlock],
 		synthetic: true,
 	};
@@ -1011,10 +1144,18 @@ export function captureUsage(data: AssistantUsageData, state: StreamConverterSta
 	state.lastUsage = data;
 	tallyUsage(data, state);
 
+	// The call's own model is the authoritative answer to "what did Auto
+	// pick", with the display name `auto_mode_resolved` lacks.
+	if (data.model && (data.isAuto || state.modelId === AUTO_MODEL_ID) && data.model !== state.modelId) {
+		state.routedModel = { id: data.model, name: data.modelDisplayName || data.model };
+	}
+
 	const pending = state.pendingMessages;
 	if (pending.length > 0) {
 		const target = pending[pending.length - 1]!;
 		target.usage = mapUsage(data);
+		// Buffered until now, so they can still carry the routed model.
+		for (const msg of pending) msg.engine = engineFor(state);
 	}
 	return flushPending(state);
 }

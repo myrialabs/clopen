@@ -3,7 +3,7 @@
 This folder is the **boundary** between Clopen and the AI SDKs that drive
 streaming chat. The adapters today: **`claude`**
 (`@anthropic-ai/claude-agent-sdk`), **`opencode`** (`@opencode/sdk`, in process),
-**`copilot`** (`@github/copilot-sdk`), **`codex`** (`@openai/codex-sdk`),
+**`copilot`** (`@microsoft/copilot-sdk`, runtime as a child process), **`codex`** (`@openai/codex-sdk`),
 **`qwen`** (`@qwen-code/sdk`), **`pi`**
 (`@earendil-works/pi-coding-agent`), **`cline`** (`@cline/sdk`), and
 **`cursor`** (`@cursor/sdk`). Every

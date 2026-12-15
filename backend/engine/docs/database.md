@@ -91,7 +91,7 @@ getProvidersWithAccounts(engineType?) // join used by endpoint listing
 - **Copilot** — `stream.ts::initialize(accountId?)` calls
   `engineQueries.getAccount(accountId)` (or
   `getActiveAccountForEngine('copilot')` when no override is supplied)
-  and constructs a fresh `CopilotClient({ gitHubToken: account.credential })`.
+  and constructs a fresh `CopilotClient({ github: { token: account.credential } })`.
   The Copilot SDK takes the token at **client construction time**, so a
   per-stream account switch requires `dispose()` + `initialize(newId)` —
   see `streamQuery` in `copilot/stream.ts` and §10.9 below.

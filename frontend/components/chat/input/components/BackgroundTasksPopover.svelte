@@ -198,7 +198,7 @@
 										<span aria-hidden="true">·</span>
 									{/if}
 									<span class="flex-shrink-0 tabular-nums">
-										{running ? `${ORIGIN_LABEL[task.origin ?? 'engine']}${elapsed(task)}` : `${STATUS_LABEL[task.status]} · ${elapsed(task)}`}
+										{running ? `${ORIGIN_LABEL[task.origin ?? 'engine']}${task.fromOtherChat ? 'From another chat · ' : ''}${elapsed(task)}` : `${STATUS_LABEL[task.status]} · ${elapsed(task)}`}
 									</span>
 								</span>
 							</span>

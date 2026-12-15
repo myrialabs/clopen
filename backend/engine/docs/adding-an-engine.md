@@ -3,7 +3,7 @@
 ## 9. End-to-end checklist for adding a new engine
 
 The steps below are the same pattern used when the **`copilot`**
-(`@github/copilot-sdk`) adapter was added to the repo. Use it as a
+(then `@github/copilot-sdk`, now `@microsoft/copilot-sdk`) adapter was added to the repo. Use it as a
 blueprint for the next engine you add.
 
 ### Stage 1 — Shared types
@@ -248,8 +248,16 @@ handles the install.
   - Add `'newengine'` to `ToolId`.
   - Add its package(s) to `ENGINE_PACKAGES` (first entry = the SDK clopen
     imports and detects install-state from; any extras pin a transitive CLI the
-    SDK would otherwise float, e.g. Copilot's `@github/copilot`).
+    SDK would otherwise float, e.g. Copilot's `@github/copilot` before its
+    SDK shipped its own runtime).
   - No resolver needed — `resolveEngineRecipe()` picks it up.
+  - **When an SDK is renamed** on a later bump, list the old name in
+    `LEGACY_ENGINE_PACKAGES` (newest first). Without it, every machine that
+    installed the engine under the old name sees it as "not installed" in
+    Stack, and a machine with no other engine gets Open Code bootstrapped over
+    it. Listed, it reports as installed and out of date, the old package
+    survives other engines' prunes, and the engine's own update removes it.
+    Copilot (`@github/copilot-sdk` → `@microsoft/copilot-sdk`) is the example.
 - [ ] `backend/ws/stack/status.ts` & `install.ts`: add
       `'newengine'` to `TOOL_UNION`.
 - [ ] `frontend/components/settings/stack/StackSettings.svelte`:

@@ -16,6 +16,7 @@
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { logicallyContains } from '$frontend/utils/portal';
 	import { formatTokens } from '$frontend/utils/format';
+	import { latestRoutedModel } from '$frontend/utils/chat/routed-model';
 
 	interface Props {
 		isMobile?: boolean;
@@ -30,6 +31,11 @@
 
 	const usage = $derived(
 		model ? getContextUsage(sessionState.messages, model.limit.input) : null
+	);
+
+	// The model behind a router selection (Copilot's Auto), when the chat used one.
+	const routedModel = $derived(
+		model ? latestRoutedModel(sessionState.messages, model.engine.type, model.engine.model.id) : null
 	);
 
 	const barColor = $derived.by(() => {
@@ -170,8 +176,11 @@
 						{#if model}
 							<div class="flex justify-between items-center">
 								<span class="text-2xs text-slate-500">Model</span>
-								<span class="text-2xs font-mono font-medium text-slate-700 dark:text-slate-300 truncate max-w-32">
-									{model.engine.model.name}
+								<span
+									class="text-2xs font-mono font-medium text-slate-700 dark:text-slate-300 truncate max-w-40"
+									title={routedModel ? `${model.engine.model.name} picked ${routedModel.name}` : undefined}
+								>
+									{model.engine.model.name}{#if routedModel} → {routedModel.name}{/if}
 								</span>
 							</div>
 						{/if}

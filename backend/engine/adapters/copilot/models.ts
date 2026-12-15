@@ -1,7 +1,7 @@
 /**
  * Copilot dynamic model discovery.
  *
- * Wraps `CopilotClient.listModels()` and translates `ModelInfo[]` into
+ * Wraps `CopilotClient.listModels()` and translates `Model[]` into
  * `EngineModel[]`, always led by an `Auto` entry (see `AUTO_MODEL`).
  *
  * Failures are thrown, not returned as `[]`: an empty catalog renders as "No
@@ -11,7 +11,7 @@
  * account settings.
  */
 
-import type { CopilotClient, ModelInfo } from '@github/copilot-sdk';
+import type { CopilotClient, Model } from '@microsoft/copilot-sdk';
 import type { EngineModel, ReasoningControl } from '$shared/types/unified';
 import { toReasoningOptions } from '$shared/constants/engines';
 import { debug } from '$shared/utils/logger';
@@ -24,16 +24,16 @@ import { debug } from '$shared/utils/logger';
  * runtime injected this entry itself; 1.0.90 no longer does, so without it a
  * Free account has nothing to pick at all.
  */
-const AUTO_MODEL: ModelInfo = {
+const AUTO_MODEL: Model = {
 	id: 'auto',
 	name: 'Auto',
 	capabilities: { supports: {}, limits: { max_context_window_tokens: 0 } },
-} as ModelInfo;
+} as Model;
 
 export async function fetchCopilotModels(
 	client: CopilotClient,
-	cache: ModelInfo[] | null,
-): Promise<{ models: EngineModel[]; cache: ModelInfo[] | null }> {
+	cache: Model[] | null,
+): Promise<{ models: EngineModel[]; cache: Model[] | null }> {
 	let infos = cache;
 	if (!infos) {
 		try {
@@ -50,10 +50,10 @@ export async function fetchCopilotModels(
 			}
 		}
 	}
-	return { models: infos.map(info => mapModelInfoToEngineModel(info)), cache: infos };
+	return { models: infos.map(info => mapModelToEngineModel(info)), cache: infos };
 }
 
-function withAuto(infos: ModelInfo[]): ModelInfo[] {
+function withAuto(infos: Model[]): Model[] {
 	return infos.some(info => info.id === AUTO_MODEL.id) ? infos : [AUTO_MODEL, ...infos];
 }
 
@@ -78,12 +78,12 @@ function summariseModelsError(raw: string): string {
 }
 
 /**
- * Copilot's reasoning knob is the SDK `SessionConfig.reasoningEffort`. The
+ * Copilot's reasoning knob is the SDK `inference.reasoningEffort` session option. The
  * models.list payload reports which levels each model accepts
  * (`supportedReasoningEfforts`) and its default (`defaultReasoningEffort`), so
  * the control is fully model-driven. Absent when the model doesn't support it.
  */
-function buildCopilotReasoningControl(info: ModelInfo): ReasoningControl | undefined {
+function buildCopilotReasoningControl(info: Model): ReasoningControl | undefined {
 	if (!info.capabilities?.supports?.reasoningEffort) return undefined;
 	const levels = info.supportedReasoningEfforts ?? [];
 	if (levels.length === 0) return undefined;
@@ -93,7 +93,7 @@ function buildCopilotReasoningControl(info: ModelInfo): ReasoningControl | undef
 	};
 }
 
-function mapModelInfoToEngineModel(info: ModelInfo): EngineModel {
+function mapModelToEngineModel(info: Model): EngineModel {
 	const limits = info.capabilities?.limits;
 	const supports = info.capabilities?.supports;
 	const reasoningControl = buildCopilotReasoningControl(info);
