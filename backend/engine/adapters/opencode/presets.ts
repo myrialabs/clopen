@@ -7,7 +7,7 @@
  *
  * This file mirrors `qwen/presets.ts` (the canonical name for multi-provider
  * preset catalogs — see README §4.5). The runtime config builder that turns
- * DB-stored providers into env vars + `OPENCODE_CONFIG_CONTENT` lives in
+ * DB-stored providers into the host's `opencode.json` lives in
  * `./config.ts`.
  */
 import { settingsQueries } from '../../../database/queries';

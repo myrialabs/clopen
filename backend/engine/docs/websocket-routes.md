@@ -55,57 +55,22 @@ See `backend/ws/engine/claude/accounts.ts` for the state-machine details
 | `engine:opencode-account-rename`            |                                               |
 | `engine:opencode-models-dev-list`           | Cached catalog (auto-fetches if absent)       |
 | `engine:opencode-models-dev-fetch`          | Force refetch                                 |
-| `engine:opencode-server-restart`            | Stop subprocess + clear stored URL → next stream spawns a fresh server |
 
-`engine:opencode-server-restart` first checks whether any OpenCode stream
-is active: if so and `force` was not set, it returns
-`{ needsConfirmation: true, activeChats: N }` so the UI can ask for
-confirmation. When `force=true`, all OpenCode streams are `cancelStream`'d,
-followed by `disposeEngine('opencode')` + `disposeOpenCodeClient(true)` —
-the `forRestart` flag drops the stored URL and kills the server even if
-Clopen did not spawn it (the reuse case).
+There is no restart route. Open Code 2 runs in process and reloads its
+`opencode.json` the moment it changes, so a provider or account change is
+applied by rewriting that file (`backend/engine/hot-reload.ts`, driven by the
+engine config revision) and announced with `engine:config-changed`, on which
+the client refetches the model list. The "Restart Server" button and its
+`engine:opencode-server-restart` route belonged to Open Code 1, whose
+`opencode serve` process froze its config at boot.
 
-#### Restart-Server pattern (long-lived server engines)
-
-Engines that hold a **long-lived process or client** (OpenCode's `opencode
-serve` subprocess, Copilot's `CopilotClient`) cache provider/account
-credentials at boot or construction time. Adding, removing, or switching
-an account does **not** automatically take effect for in-flight streams or
-the cached client — the engine must be **restarted**. The adapter exposes
-a `*-server-restart` event; the UI surfaces this to the user as a
-**"Restart Server"** button in two places:
-
-1. **Settings → Engines** card — shown whenever the user has just changed
-   provider/account state (add / remove / switch). See
-   `engines/panels/OpenCodePanel.svelte::handleRestartServer` (with the
-   `needsConfirmation` confirm-dialog flow) and
-   `forceRestartServer`.
-2. **Chat Input → next to the model/account picker** — shown when the
-   active session's account has just been switched mid-flight and the
-   user needs to apply it before sending the next prompt. See
-   `EngineModelPicker.svelte::ocNeedsRestart` / `restartOCServer`. The
-   button uses `force: true` so users in chat don't see another modal.
-
-The handler contract any restart event must follow:
-
-| Step | Behavior |
-|---|---|
-| 1 | Inspect the engine's active streams. If any exist and `force !== true`, return `{ needsConfirmation: true, activeChats: N }` — UI then opens a confirm dialog. |
-| 2 | When `force === true`, call `cancelStream` on every active stream for that engine. |
-| 3 | Call `disposeEngine(engineType)` (clears the per-project map) and any adapter-specific shared-resource cleanup (`disposeOpenCodeClient(true)`, etc.). The flag tells the cleanup routine that this is a restart, not a shutdown — drop cached URLs / sockets even if reused from outside. |
-| 4 | Resolve. The next `streamQuery` call will lazy-init the engine fresh against the new account state. |
-
-After a successful restart the UI also refreshes models
-(`modelStore.refreshModels(engineType)`) because the model catalog can
-change with the credential.
-
-**When a new engine does NOT need this:** if the engine spawns a
-**fresh subprocess per turn** (Codex's `codex exec`, Claude's per-turn
-`query()`), the credential is re-read at every turn and there is nothing
-to "restart". Such engines do not implement `*-server-restart`. The
-appropriate analog for shared-CLI-dotfile engines like Codex is the
-auth-blob swap (§10.13) — performed inside `accounts-switch`, not via a
-separate restart event.
+**When a new engine needs a config change applied:** if it caches credentials
+beyond one turn, key that cache on the engine config revision
+(`getEngineConfigRevision()`) or rebuild it from `onEngineConfigChanged` — never
+ask the user to restart anything. Engines that spawn a **fresh subprocess per
+turn** (Codex's `codex exec`, Claude's per-turn `query()`) re-read the
+credential every turn; for shared-CLI-dotfile engines like Codex the analog is
+the auth-blob swap (§10.13), performed inside `accounts-switch`.
 
 ### 4.3 Copilot — `engine:copilot-*`
 
@@ -177,16 +142,18 @@ Each engine owns its model catalog in `backend/engine/adapters/<engine>/models.t
 | `claude-code` | static       | hardcoded `CLAUDE_CODE_MODELS` array                |
 | `codex`       | static       | hardcoded `CODEX_MODELS` array                      |
 | `copilot`     | dynamic      | `client.listModels()` via `fetchCopilotModels`      |
-| `opencode`    | dynamic      | `client.config.providers()` via `fetchOpenCodeModels`|
+| `opencode`    | dynamic      | host `model.list` (live, refreshed by Open Code) via `fetchOpenCodeModels` |
 | `qwen`        | dynamic      | OpenAI-compatible `/models` via `fetchQwenModels`   |
 | `pi`          | dynamic      | pi-ai runtime catalog via `fetchPiModels`           |
 | `cline`       | dynamic      | `Llms.getModelsForProvider()` per stored account, via `fetchClineModels` |
 | `cursor`      | dynamic      | `Cursor.models.list()` via `fetchCursorModels` (falls back to `CURSOR_FALLBACK_MODEL_IDS`) |
 
-Failure-mode contract (dynamic engines): return `EngineModel[]` and use
-`[]` as the failure sentinel — never `null` (see §2.6). The picker then
-renders an empty list rather than a stale cached catalog. `fetchOpenCodeModels`
-and `fetchQwenModels` already follow this; new dynamic fetchers must too.
+Failure-mode contract (dynamic engines): return `EngineModel[]` — never
+`null`, never a stale or curated stand-in (see §2.6). Either use `[]` as the
+failure sentinel so the picker renders empty (`fetchQwenModels`), or throw
+with the reason so the picker shows it with a Retry button
+(`fetchOpenCodeModels`, which first waits out the catalog's asynchronous load).
+New dynamic fetchers must do one of the two.
 
 `models.ts` is also where a model advertises its reasoning knob
 (`capabilities.reasoningControl` — §2.4a). Dynamic catalogs derive the level

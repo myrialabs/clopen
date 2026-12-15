@@ -246,7 +246,7 @@ resume.
 | Adapter   | How                                                                                          |
 |-----------|----------------------------------------------------------------------------------------------|
 | Claude    | Pass `forkSession: true` in the SDK options on every call — native.                          |
-| OpenCode  | Call `client.session.fork({ path: { id: resume } })` on every resume — native.               |
+| OpenCode  | Call `host.sessions.fork({ sessionID: resume })` on every resume — native; the fork carries the source's history. |
 | Copilot   | Call `client.rpc.sessions.fork({ sessionId: resume })` on every resume — native (added in `@github/copilot-sdk` 1.0.0-beta.4; still marked `@experimental` in 1.0.16, so keep the fallback-to-plain-resume path). |
 | Codex     | **No native API yet** — fork by copying the rollout JSONL FILE on every resume.              |
 | Qwen Code | Pass `resume` + `forkSession: true` on every resume — native since `@qwen-code/sdk` 0.1.17 (CLI `--fork-session`); plain resume when the source chat is gone (see §10.25). |
@@ -411,9 +411,11 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    **Naming conventions for the helper** (mirror the existing two so the
    reviewer doesn't ping you twice):
    - Use the SDK's **exported type** for the return shape if one exists
-     — e.g. Open Code's `McpRemoteConfig` from `@opencode-ai/sdk`,
-     Copilot's `MCPHTTPServerConfig` from `@github/copilot-sdk`. Only
-     define a local type alias when the SDK doesn't export one (Codex).
+     — e.g. Copilot's `MCPHTTPServerConfig` from `@github/copilot-sdk`.
+     Define a local type when the SDK doesn't export one (Codex), or when
+     the entry carries fields Clopen depends on (Open Code's
+     `OpenCodeMcpServerConfig` in `backend/mcp/shared/opencode-config.ts`,
+     which pins `codemode: false` — see §10.17).
    - Reuse the `'clopen-mcp'` namespace key. Don't invent a new one
      per engine — the tool-name resolver below depends on it.
    - In the adapter, name the local variable holding the helper's return
@@ -465,7 +467,8 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    - Claude Code: `canUseTool` returns `{ behavior: 'allow' }` for all
      non-AskUserQuestion tools (already handled by the adapter).
    - Open Code: replies `'once'` to `permission.asked` events at runtime
-     via `autoApprovePermission()`.
+     (`host.permission.reply`); a tool the policy blocks is denied up front
+     in the session's permission rules instead.
    - Codex: enumerates every enabled tool with `approval_mode: 'approve'`
      in the per-server config — `codex exec` is non-interactive and has
      no runtime approval channel, so the decision must be baked in
@@ -536,7 +539,7 @@ clobber each other.
 ### 10.14 Long-lived server engines need a "Restart Server" UX
 
 If your engine boots a process or constructs an SDK client that **caches
-credentials** beyond a single stream (OpenCode's `opencode serve`
+credentials** beyond a single stream (Open Code 1's `opencode serve`
 subprocess, Copilot's `CopilotClient` constructor), then add / remove /
 switch account does NOT take effect until that cached state is rebuilt.
 The fix is the **Restart-Server pattern** documented in §4.2:
@@ -609,7 +612,7 @@ Each SDK exposes that linkage differently:
 | Engine   | How the parent id is discovered                                  |
 |----------|------------------------------------------------------------------|
 | Claude   | `msg.parent_tool_use_id` is on every nested SDK message          |
-| OpenCode | `convertToolUseOnly` / `convertToolResultOnly` / `convertSubtaskToolUseOnly` take a `parentToolUseId` parameter; the caller threads it through when iterating the subtask part |
+| OpenCode | The `subagent` call names its child session in `session.tool.progress` (`metadata.sessionID`); `turn.ts` maps child session → call id and stamps every child event with it. Child call ids are namespaced `<childSession>:<callId>` — providers number calls per response, so a child's `call_1` collides with its parent's |
 | Copilot  | `subagent.started` event carries `data.toolCallId` (parent) and `agentId` (child instance). The converter records `agentParentMap[agentId] = data.toolCallId` and `resolveParentToolUseId(event, state)` resolves later events: `data.parentToolCallId` first (deprecated direct hint), else map lookup by `agentId` |
 
 The converter functions for assistant messages, reasoning messages and
@@ -756,7 +759,7 @@ natively:
 |--------------|-----------------|--------------------------------------------------------------|
 | Claude       | Native          | `outputFormat: { type: 'json_schema', schema }` on `query()` |
 | Codex        | Native (strict) | `Thread.run(prompt, { outputSchema })` → `Turn.finalResponse`|
-| OpenCode     | Prompt          | `client.session.prompt({ tools: {}, … })`, parse text/reasoning parts |
+| OpenCode     | Prompt          | throwaway session + `sessions.generate({ prompt })` (no tools, nothing kept), session removed after |
 | Copilot      | Prompt          | `createSession({ availableTools: [], streaming: false })` + `sendAndWait` |
 | Qwen         | Prompt          | `query({ coreTools: [], maxSessionTurns: 1 })`, read `SDKResultMessageSuccess.result` |
 | Pi           | Prompt          | tool-less in-memory `createAgentSession`, parse final assistant text |
@@ -851,8 +854,8 @@ fenced.
 
 **Cancellation.** Every adapter accepts `options.abortController` and
 hands its `signal` to whatever the SDK exposes (Codex
-`TurnOptions.signal`, Claude `Options.abortController`, OpenCode `prompt
-{ signal }`, Copilot `session.abort()`, Qwen `QueryOptions.abortController`).
+`TurnOptions.signal`, Claude `Options.abortController`, OpenCode `generate`
+request `{ signal }`, Copilot `session.abort()`, Qwen `QueryOptions.abortController`).
 The contract is the same as `streamQuery`: aborting cancels the in-flight
 request, not just the await.
 
@@ -886,47 +889,137 @@ implement structured output, leave the property `undefined` and the WS
 route will surface `Engine "<name>" does not support structured
 generation` cleanly.
 
-### 10.17 OpenCode SDK v1 vs v2 — events come from the binary, not the npm types
+### 10.17 Open Code 2 — one in-process host, config by file, sessions by permission rules
 
-`@opencode-ai/sdk` ships **two** API surfaces: the root entry (`.` →
-`dist/index.js`, the **v1** client the adapter uses today) and a separate
-**v2** entry (`@opencode-ai/sdk/v2`). Across the 1.4 → 1.15 jump the v1
-*typed* `Event` union was trimmed — `question.asked`, `message.part.delta`,
-and `permission.asked` no longer appear in `dist/gen/types.gen.d.ts`; the
-typed equivalents (`EventQuestionAsked`, the `session.next*` streaming
-events, etc.) now live only under `dist/v2/`.
+Open Code 2 (`@opencode/sdk`, from 2.5.1) is not a new version of the Open Code
+1 client: it is a different product. The SDK assembles the whole Open Code
+server **inside Clopen** and serves its API in memory — no `opencode serve`, no
+port, no child process — through the same client surface as `@opencode/client`
+(`/api/*` contract, `session.text.*` / `session.tool.*` / `session.execution.*`
+events, forms for questions, `permissions[]` rules). Open Code 1's v1 API is not
+served at all. The adapter was rewritten for it (Dec 2026); what follows was
+verified against the 2.5.1 host with a local OpenAI-compatible mock and a copy
+of the Open Code 1 data of a working install. A real provider was not exercised
+end to end (the free models' quota was exhausted at the time).
 
-**This is a typing change, not a protocol change.** The running `opencode
-serve` binary (1.15.x) still emits those legacy events on the v1 `/event`
-SSE stream and still serves `/question`, `/question/{id}/reply`,
-`/permission/{id}/reply` — verify with `curl http://<server>/doc`. The
-adapter casts events to `{ type: string; properties }` (untyped), so it
-keeps receiving them and AskUserQuestion + reasoning streaming keep
-working. **Do not conclude a feature is "removed" from the SDK npm types
-alone — confirm against the binary's OpenAPI doc.**
+**One host, config by file.** Open Code 2 re-reads its global `opencode.json`
+the moment it changes (`config.updated` per booted location, ~0.1 s later) —
+providers, MCP servers and agents included. That replaced the whole Open Code 1
+server pool (config-signature keys, scope data dirs, draining, holder
+reconciliation, orphan sweeps). `config.ts` builds the file from the database;
+`host.ts` writes it only when the bytes differ and then waits until every
+booted location has reloaded it — `config.updated`, then the catalog rebuilt
+(`model.updated`, with a short grace for changes that do not touch it). Writes
+are serialized and a caller waits for the previous write's reload even when
+its own content is unchanged: the model list the client refetches on
+`engine:config-changed` once came back without a provider just added, because
+it was read in the ~0.1–1 s before Open Code had reloaded the file the
+hot-reload had just written. The file carries provider keys: mode `0600`.
 
-Consequence: the `question.asked` / `message.part.delta` / `permission.asked`
-handlers in `opencode/stream.ts` are correct at runtime but **not**
-type-checked against the SDK (the cast hides them). Every bump must therefore
-diff the binary's `/doc` between the old and new pin — paths, event literals
-and schemas — and watch one real prompt's event types arrive. The 1.18.34 pass
-did exactly that: zero operations, literals or schemas added or removed (only
-`ProviderConfig.timeout/chunkTimeout`, which Clopen never sets), and the
-legacy events still flow.
+**Per-Profile scoping moved from processes to permission rules.** The file
+carries the union — every installed connector, every subagent, every served
+project's repository extras — and each session is narrowed at create (and on
+every resume, via `sessions.update`) by `permissions` rules. A denied tool is
+withheld from the model entirely. Verified: `{ action: 'shell', resource: '*',
+effect: 'deny' }` removes `shell`; **actions take wildcards**
+(`{ action: 'demo_*' }` removes every tool of MCP server `demo`), which is how
+an excluded external connector goes whole. A `subagent` rule with an agent name
+as `resource` blocks the call but the agent stays listed in the tool
+description.
 
-**`@opencode-ai/sdk/v2` is not where OpenCode is going — OpenCode V2 is.**
-OpenCode 2.x is a separate product: binary `@opencode/cli`, clients
-`@opencode/client` (HTTP) and `@opencode/sdk` (in-process host, ~417 MB of
-dependencies), a `/api/*` contract with `session.text.*` / `session.tool.*` /
-`session.execution.*` events, `permissions[]` rules, forms for questions, and a
-native config shape (`mcp.servers`, `providers`, `agents`). Its binary no longer
-serves the v1 API at all — `/session`, `/event` and `/config/providers` fall
-through to the web UI — so moving there is an adapter rewrite, not an import
-swap. It does migrate a v1 `opencode.db` in place with session ids preserved,
-and `serve` without `--service` stays inside the `XDG_*` sandbox. Clopen stayed
-on the v1 line in October 2026 because V2's own OpenAPI calls itself an
-"Experimental HttpApi" and shipped 21 releases in its first 19 days while the
-1.18.x line kept releasing; revisit once that contract settles.
+**Code Mode must be off.** By default Open Code 2 exposes MCP tools only inside
+its Code Mode `execute` tool (the model writes `await tools.<server>.<tool>()`),
+which would turn every Clopen MCP call into an opaque script. Each MCP entry is
+written with `codemode: false` (tools then surface directly as
+`<server>_<tool>`, the Open Code 1 naming, so `resolveOpenCodeToolName` still
+works), and `execute` is denied in the config's `permissions`. With `execute`
+denied its namespaces become direct tools — `classify`, `generate_image`,
+`opencode_session_*`, `opencode_worktree_*`, … — and those that act on Open Code
+state behind Clopen's back are denied too (`WITHHELD_TOOLS`). `automations:
+false`, `share: 'disabled'`, `update: 'disable'`. TodoWrite is off by default in
+2.x and is turned back on with `experimental.todo`.
+
+**Isolation has two halves.**
+
+- *Open Code's own files.* It resolves its XDG dirs once, when its modules are
+  evaluated (`@opencode/util/global-roots`). `host.ts` points them at Clopen's
+  engine dir for the length of the SDK import and restores them right after —
+  anything reading the environment during that one import sees them. `config.
+  directory` is also passed explicitly; `database.path` must be (the SDK
+  defaults to `:memory:`).
+- *What the agent runs.* A shell command gets the session's environment
+  (`sessions.environment`) or, when it has none (a subagent's child session),
+  **this process's own** — Clopen's server variables included. The Clopen plugin
+  registers `shell` `create.before` and rebuilds the env from
+  `getCleanSpawnEnv()`, keeping only entries that differ from Clopen's own (the
+  turn's `GIT_CONFIG_*`, the terminal markers). Verified: a variable set in
+  Clopen's environment no longer reaches the command.
+
+**Open Code's own skill discovery is off.** It lists, in the system prompt,
+its built-ins and every `skills` folder under the user's `~/.agents`/`~/.claude`
+and the repository's `.agents`/`.claude`/`.opencode` — so a skill switched off
+in Settings → Skills was still offered (found in real use: the model listed
+`publish-project-preview` after it had been disabled). Clopen delivers skills
+itself, in the prompt, per Profile and per the Skills settings, with repository
+folders through the project bridge. A plugin `skill.transform` does NOT remove
+them: the `~/.agents`/`~/.claude` skills are added by Open Code's own
+compatibility plugin after Clopen's runs (verified: the transform left an empty
+list, the prompt still listed both). What the prompt's list is filtered by is
+the `skill.use` policy, so the config carries `policies: [{ action: 'skill.use',
+resource: '*', effect: 'deny' }]` and withholds the `skill` tool.
+`config.claude: false` and `instructions.claude: false` keep `~/.claude` out of
+config and instructions.
+
+**The catalog loads asynchronously.** `model.list` for a freshly booted location
+returns `[]` for about a second, then `model.updated` / `models-dev.refreshed`
+fire. `fetchOpenCodeModels` waits for those (bounded) and throws a clear error if
+the list is still empty — never a stand-in list. Open Code 2 refreshes
+models.dev on its own; Open Code 1 computed the catalog once per server start,
+which is why a long-lived server kept offering free models that had been
+retired, every one of them then failing as "model not available".
+
+**Events.** One shared stream for the whole host; every subscriber gets a
+`server.connected` greeting first (also a second subscriber on an already
+connected stream), so `openEventStream` reads up to it before the caller acts.
+`ended` events arrive late — a text block's `session.text.ended` can follow the
+tool call after it — so `turn.ts` flushes from deltas at boundaries.
+**Subagents run in the background:** the `subagent` tool returns at once ("the
+subagent is working in the background"), the parent's execution can succeed,
+and when the child goes idle Open Code wakes the parent with a synthetic
+`<background-result>` and runs it again. The Agent block's result is held until
+the child's job ends, and the turn ends only when the parent's execution ends
+with no child pending.
+
+**Questions are forms.** `question` raises `form.created` with
+`metadata: { kind: 'question', tool: { id: <callId> } }` and one field per
+question (`description` = question text, `title` = header); the answer goes back
+through `sessions.form.reply({ answer: { q0: 'B' } })`.
+
+**Steering is native.** A message sent mid-turn is `sessions.prompt({ delivery:
+'steer' })`: delivered at the next step boundary, or it starts the session again
+when it already went idle. `session.inbox.delivered` is when it was taken in.
+
+**Structured generation** uses a throwaway session and `sessions.generate` (one
+model call, no tools, nothing stored), then removes the session.
+`experimental.generate.text` cannot be used: it takes no location and resolves
+models where none are loaded.
+
+**Credentials.** Open Code 1 got provider keys as env vars. In process that would
+hand them to every engine and terminal Clopen starts, so they go into the file as
+provider `options` (`apiKey`, or the provider setting a multi-secret env var
+stands for — `SETTING_FOR_ENV`). The single-key path is verified; the
+multi-secret mapping (Bedrock, Vertex, Azure, Cloudflare) is best-effort.
+
+**Open Code 1 data.** Open Code 2 migrates a v1 `opencode.db` in place on first
+open, ids preserved (224 real sessions in ~5 s; forking one afterwards carries
+its history). `legacy.ts` moves the default scope's database into place before
+the host first opens it, merges the other scopes' sessions into it, and sets the
+pool aside as `legacy-v1/`.
+
+**Every bump** must still diff the client's event union and re-run the probes
+above: the type union is the contract here (unlike Open Code 1, whose events
+came from the binary), but blocking events (`permission.asked`, `form.created`)
+and background semantics only show at runtime.
 
 ---
 
@@ -1017,7 +1110,7 @@ source of truth; do not hand-join the path.
 | Codex | `CODEX_HOME` | `codex/credential.ts` (`CODEX_HOME` const) **+** the SDK's `env` in `codex/stream.ts` **+** the `codex login` PTY env in `ws/engine/codex/accounts.ts` |
 | Copilot | `baseDirectory` (SDK sets `COPILOT_HOME`) | `copilot/stream.ts` `new CopilotClient({ baseDirectory })` |
 | Qwen | `QWEN_RUNTIME_DIR` | `qwen/environment.ts` **+** `getQwenRuntimeDir()` in `qwen/session-store.ts` |
-| OpenCode | `XDG_DATA_HOME` / `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` | `opencode/server.ts` spawn env |
+| OpenCode | `XDG_DATA_HOME` / `XDG_CONFIG_HOME` / `XDG_STATE_HOME` / `XDG_CACHE_HOME` (while its SDK loads) + `config.directory`, `database.path` | `opencode/host.ts` `importIsolated` / `createHost` |
 
 Sharp edges, each of which silently defeats isolation if missed:
 
@@ -1041,13 +1134,13 @@ Sharp edges, each of which silently defeats isolation if missed:
   (`Storage.getGlobalQwenDir()`, no env override). Harmless here: Clopen
   uses paste-token auth, so those files are never written by our path.
 - **OpenCode honors all four XDG bases and appends `/opencode` to each.**
-  Setting `XDG_{DATA,CONFIG,STATE,CACHE}_HOME` to the isolated dir lands its
-  state at `{clopenDir}/engine/opencode/user/opencode/…` (the extra
-  `opencode/` segment is the XDG app-name namespace — unavoidable, and there
-  is no single "data dir" env that skips it). Credentials + MCP config are
-  injected via `OPENCODE_CONFIG_CONTENT`, so the isolated data dir starts
-  empty and needs no auth file carried over.
-- **OpenCode reuses a persisted server — guard reuse on the data dir.**
+  Its config lands at `{clopenDir}/engine/opencode/user/opencode/…` (the extra
+  `opencode/` segment is the XDG app-name namespace — unavoidable). Open Code 2
+  runs in process and reads XDG once, when its modules load, so the variables
+  are set only for that import (§10.17); its data, cache and state go to
+  `…/opencode/user/v2/`. Credentials + MCP config live in the generated
+  `opencode.json`, so no auth file is carried over.
+- **(Open Code 1, historical) OpenCode reused a persisted server — guard reuse on the data dir.**
   `opencode/server.ts` caches the live server's URL in the `settings` table
   (`opencode.server.url`) and reuses it across reconnects/restarts. A reused
   server keeps the env (and thus the data dir) it was **spawned** with, so a
@@ -1230,7 +1323,7 @@ Consequences for an adapter:
   own `node_modules` has the devDependency, so `import { query } from
   '@qwen-code/sdk'` resolves fine locally and only fails for end users, whose
   stack dir is the only copy. Three shipped adapters had exactly this — Qwen's
-  `stream.ts` (`query`), OpenCode's `server.ts` (`createOpencodeClient`), and
+  `stream.ts` (`query`), Open Code 1's `server.ts` (`createOpencodeClient`), and
   Pi's `models.ts` + `stream.ts` (`clampThinkingLevel`,
   `getSupportedThinkingLevels`) — all converted after the fact. A plain
   `await import('<pkg>')` is the same bug: it resolves from the process's own
@@ -1340,7 +1433,7 @@ leak into a request for the next one.
 
 Continuity is delegated to each engine's native session store, and those
 ids are not portable: a Claude session id, a Codex rollout file, an
-OpenCode server session, Cline's in-memory transcript. So a chat that
+OpenCode host session, Cline's in-memory transcript. So a chat that
 changes engine has nothing for the new engine to resume. Clopen's DB is
 the only engine-agnostic record of the conversation, which makes
 **replaying the branch as prompt content** the only mechanism that works
@@ -1362,8 +1455,8 @@ SDK with no existence check.
 
 1. *"Replay from the last `compact_boundary` — that's what the engine
    itself was holding."* Only the **Claude** adapter ever emits one.
-   OpenCode explicitly drops compaction events (`message-converter.ts`,
-   "Skip: … compaction") and Pi disables compaction outright
+   OpenCode does not surface its compaction events (`turn.ts` ignores
+   `session.compaction.*`) and Pi disables compaction outright
    (`compaction: { enabled: false }`). On 7 of 8 engines the rule
    silently becomes "replay everything from message one" — the unbounded
    case it was supposed to prevent.
@@ -1459,12 +1552,11 @@ into a bug:
   an engine with nothing to cancel and no pending question. Reach for
   `findProjectEngine` whenever "not there" is a real answer.
 
-- **`disposeOpenCodeClient` is imported from `adapters/opencode/server`, not
-  the barrel.** Shutdown must release that module's process-wide client
-  singleton, but importing it through `adapters/opencode` would drag
-  `OpenCodeEngine` into the boot graph and undo the whole change. Both paths
-  resolve to the same module instance (ESM caches by resolved path), so the
-  singleton is not duplicated.
+- **`disposeOpenCodeHost` is imported from `adapters/opencode/host`, not
+  the barrel.** Shutdown must close that module's process-wide host, but
+  importing it through `adapters/opencode` would drag `OpenCodeEngine` into the
+  boot graph and undo the whole change. Both paths resolve to the same module
+  instance (ESM caches by resolved path), so the singleton is shared.
 
 `backend/engine/index.test.ts` is what keeps this true. It walks the eager
 import closure of `backend/index.ts` — following static imports only, the way
@@ -1551,6 +1643,15 @@ The mechanical part of an upgrade is cheap; budget the time for the union
 diffs. `/tmp`-installing the old and new versions side by side and diffing the
 `type: "…"` literals in each SDK's event declarations found every item above in
 minutes.
+
+**A major version can be a different product.** The December 2026 OpenCode
+move (1.18.34 → 2.5.1) was not a bump: `@opencode-ai/sdk` + the `opencode-ai`
+CLI became the in-process `@opencode/sdk`, with a new API, events, config and
+data store, and the adapter was rewritten (§10.17). The tell, before any code:
+the official docs' SDK page now described a package with a different name. Read
+the vendor's migration guide first, then probe the new runtime with a mock
+provider before planning the adapter — every non-obvious point in §10.17 came
+from a probe, not from the docs or the types.
 
 **The September 2026 Claude pass (0.3.229 → 0.3.284) added one more trap, and
 it is the reverse of the stale-catalog item above.** Here the catalog was
@@ -1934,9 +2035,9 @@ Three details worth keeping:
 - **An owner that has already finished cancels nothing.** The tempting fallback
   — "not found, so stop what's left" — reproduces the bug exactly: the runs that
   are left belong to other chats. This is the case `run-registry.test.ts` pins.
-- **Release shared resources after the RPC, not before.** OpenCode's hold is
-  handed back only once `session.abort()` has returned; releasing first can let
-  the server be reaped out from under that very call.
+- **Release shared resources after the RPC, not before.** Open Code 1's pool
+  hold was handed back only once `session.abort()` had returned; releasing first
+  could let the server be reaped out from under that very call.
 
 One boundary this does **not** cover: `isActive` counts streaming runs, so a
 `generateStructured` call in flight still reads as idle. Those run on the global
@@ -2083,7 +2184,7 @@ confirmed in the OpenCode server log of the affected install):
 | Pi | `auto_retry_start` | dropped |
 | Cline | `status-notice` (`provider_error_retry`) | dropped |
 | Cursor | none — retries are internal | a run that **returned** `status: 'error'` was reported as success: an empty, unexplained answer |
-| OpenCode | `session.status: retry` | dropped; a dead server left the SSE client reconnecting forever |
+| OpenCode | `session.status: retry` (Open Code 1); `session.retry.scheduled` (Open Code 2) | dropped; a dead server left the SSE client reconnecting forever |
 
 Claude, Copilot and Pi already fail fast on a long `retry-after`; OpenCode and
 Qwen wait it out.
@@ -2101,11 +2202,11 @@ Qwen wait it out.
 - OpenCode and Qwen end the turn on a retry that cannot help
   (`retryGiveUpMessage`: exhausted quota, or a delay past 60s) and stop the
   SDK session. Codex reconnect notices are statuses, not errors. Cursor's error
-  status throws. OpenCode's SSE subscription gets one connection attempt, and a
-  stream that ends before `idle` is an error.
-- Memory: OpenCode `generateStructured` titles its session (one model call, not
-  two), watches its own retries, and aborts the server-side session on any early
-  exit; a provider limit pauses **all** memory model calls globally
+  status throws. An OpenCode event stream that ends before the turn did is an
+  error.
+- Memory: OpenCode `generateStructured` calls `sessions.generate` on a throwaway
+  session (one model call, nothing stored, session removed after) and aborts it
+  on any early exit; a provider limit pauses **all** memory model calls globally
   (`backend/memory/model-pause.ts`, 10 min doubling to 60), and the queued entry
   keeps its attempts.
 

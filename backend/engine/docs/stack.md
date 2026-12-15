@@ -171,7 +171,8 @@ the pinned version, driven by `ToolStatus.needsUpdate`.
 Since no SDK ships in the package, a brand-new install has **zero** working
 engines — a dead-end first run. `backend/engine/bootstrap-default-engine.ts`
 closes that gap: `ensureDefaultEngineInstalled()` runs the `opencode` recipe in
-the background (OpenCode is the one free, no-account engine) and no-ops the
+the background (OpenCode is the one free, no-account engine — note that its
+in-process SDK brings the whole host, about 360 MB of packages) and no-ops the
 moment **any** engine SDK is present, so it never fights a user who
 deliberately removed it. Failures are non-fatal — everything stays installable
 from Settings → Stack.

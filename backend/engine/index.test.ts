@@ -97,7 +97,7 @@ describe('engine registry', () => {
 
 	test('booting loads no engine adapter', () => {
 		// An adapter's engine class lives in its barrel and its stream module;
-		// sibling modules (credential, presets, the OpenCode server singleton) are
+		// sibling modules (credential, presets, the OpenCode host singleton) are
 		// plain helpers that WS handlers legitimately import at boot.
 		const loaded = [...closure]
 			.filter(f => f.startsWith(`${ADAPTER_DIR}/`))
@@ -115,7 +115,7 @@ describe('engine registry', () => {
 		const eagerAdapters = imports
 			.filter(i => i.kind === 'import-statement' && i.path.includes('./adapters/'))
 			.map(i => i.path)
-			.filter(path => path !== './adapters/opencode/server');
+			.filter(path => path !== './adapters/opencode/host');
 		const lazyAdapters = imports.filter(i => i.kind === 'dynamic-import' && i.path.includes('./adapters/'));
 
 		expect(eagerAdapters).toEqual([]);

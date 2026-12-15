@@ -43,8 +43,8 @@ Four invariants:
    That is not theoretical: it is how `cancel()` came to abort a different chat
    than the one the user stopped, how a finished stream made `isActive` report
    idle while another was still running (letting engine retirement dispose it
-   mid-answer), and how OpenCode leaked a pooled-server hold per overwritten
-   stream.
+   mid-answer), and how Open Code 1 leaked a pooled-server hold per
+   overwritten stream.
 
    So every adapter keeps a `private runs = new EngineRuns<XxxRun>()`
    ([`adapters/run-registry.ts`](../adapters/run-registry.ts)) and puts each
@@ -67,7 +67,7 @@ Four invariants:
    `getAvailableModels` call triggers `initialize()`. Multiple parallel
    callers **must** share a single init promise. See:
    - `claude/environment.ts::setupEnvironmentOnce`
-   - `opencode/server.ts::ensureClient`
+   - `opencode/host.ts::ensureHost`
 4. **`generateStructured` callers resolve their target first.** The
    `providerSlug` a client hands to a one-shot JSON call is a *hint*, not
    truth — every call site pipes it through
@@ -104,9 +104,10 @@ button); a second handler would let a broken engine look like a working one.
 Cleanup:
 - `disposeProjectEngines(projectId)` when a project closes.
 - `disposeAllEngines()` at server shutdown — also calls
-  `disposeOpenCodeClient()`. Pattern: when an adapter owns a shared
-  subprocess, expose `disposeXxxClient()` from the adapter's **helper module**
-  (`adapters/<name>/server.ts`) and import it from there in `index.ts` —
+  `disposeOpenCodeHost()`. Pattern: when an adapter owns a process-wide
+  resource (a subprocess, an in-process host), expose `disposeXxx()` from the
+  adapter's **helper module** (`adapters/<name>/host.ts`) and import it from
+  there in `index.ts` —
   importing it through the adapter barrel would pull the engine class into the
   boot graph and undo the lazy loading.
 
@@ -287,7 +288,7 @@ differ:
 | Claude | writing it to the held-open prompt (the CLI folds it in after the tool results) | its `--replay-user-messages` echo |
 | Copilot | `session.send({ mode: 'immediate' })` | the `user.message` carrying the id `send` returned |
 | Qwen | `query.interrupt()` mid-turn, then writing it as the next prompt of the same process | the write |
-| Open Code | `session.abort` mid-turn, then `promptAsync` once idle | the prompt going out |
+| Open Code | `sessions.prompt({ delivery: 'steer' })` — Open Code hands it to the model at its next step, or starts the session again once idle | `session.inbox.delivered` for the prompt's inbox id |
 | Codex, Cline, Cursor, Pi | stopping the run's model request and running it from the same session (`restartingRuns`, `adapters/steering.ts`) | the next run starting |
 
 Keep what was handed over in a `RunInbox` on the run and close it when the run
@@ -418,7 +419,8 @@ adapters/<name>/
 ├── error-handler.ts        ← MANDATORY  SDK error → user-facing string
 ├── credential.ts?          ← OPTIONAL   credential parse / auth-blob swap (codex, qwen)
 ├── environment.ts?         ← OPTIONAL   env / dotfile setup (claude, qwen)
-├── server.ts?              ← OPTIONAL   subprocess + client lifecycle (opencode)
+├── host.ts?                ← OPTIONAL   in-process host lifecycle + config file (opencode)
+├── turn.ts?                ← OPTIONAL   event stream → one turn's EngineOutput (opencode)
 ├── config.ts?              ← OPTIONAL   runtime config builder (opencode)
 ├── presets.ts?             ← OPTIONAL   multi-provider/region preset catalog (qwen, opencode)
 ├── session-store.ts?       ← OPTIONAL   on-disk session lookup for a native fork (qwen)
@@ -448,14 +450,16 @@ Important conventions:
   (see invariant 2 and `adapters/run-registry.test.ts`).
 - `cancel()` ordering: **abort the local controller first**, **then** RPC
   to the SDK/server. RPCs can hang; the local abort cuts the `for await`
-  loop deterministically. Release shared resources (OpenCode's pool hold)
-  **after** the RPC, or the server can be reaped mid-call. See
+  loop deterministically. Release shared resources **after** the RPC, or
+  they can be torn down mid-call. See
   `OpenCodeEngine.stopRuns`, `ClaudeCodeEngine.stopRuns`,
   `CopilotEngine.stopRuns`.
 - Dynamic-catalog fetchers in `models.ts` MUST return `EngineModel[]` and
-  use `[]` as the failure sentinel (network, auth, parse error). Do **not**
-  return `null` — both `fetchOpenCodeModels` and `fetchQwenModels` return
-  `[]` on failure so the picker renders empty rather than a stale catalog.
+  never fall back to a stale or curated catalog. Do **not** return `null`.
+  `fetchQwenModels` returns `[]` on failure so the picker renders empty;
+  `fetchOpenCodeModels` waits out the catalog's asynchronous load and then
+  THROWS with the reason, so the picker shows it with a Retry button instead
+  of an empty list.
 - `stream.ts` materialises the user's artifacts at stream start: call
   `syncSkills(...)` then `syncEngineArtifacts(...)` (and, for prompt-scoped
   engines, prepend `buildArtifactsPromptContext(...)` to the prompt) from

@@ -176,13 +176,12 @@ export function resolveOpenCodeToolName(toolName: string): string | null {
 
 /**
  * Open Code tool ids to DISABLE for INTERNAL connectors excluded by an active
- * Profile, for the per-prompt `tools` map (per-session → concurrency-safe). All
- * internal tools ride the single `clopen-mcp` bridge, which is all-or-nothing at
- * the MCP-config level, so per-connector scoping must happen here. EXTERNAL
- * connectors are handled at the server level instead — each is its own MCP entry,
- * dropped from the per-Profile server's config when excluded (see
- * `getOpenCodeMcpConfig(profileFilter)` in the server pool). `undefined` filter
- * (profile doesn't constrain connectors) → none.
+ * Profile, denied per session (concurrency-safe). All internal tools ride the
+ * single `clopen-mcp` bridge, which is all-or-nothing at the MCP-config level,
+ * so per-connector scoping must happen per tool here. EXTERNAL connectors are
+ * an MCP entry each and are denied whole (`<namespace>_*`, see the Open Code
+ * adapter's `sessionPermissions`). `undefined` filter (profile doesn't
+ * constrain connectors) → none.
  */
 export function getOpenCodeProfileDisabledToolIds(profileFilter?: Set<string>): string[] {
 	return internal.getOpenCodeProfileDisabledInternalToolIds(profileFilter);

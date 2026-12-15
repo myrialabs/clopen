@@ -33,8 +33,10 @@ export const ENGINE_BUILTIN_TOOLS: Record<EngineType, string[]> = {
 		'NotebookEdit',
 		'TodoWrite'
 	],
-	// OpenCode — lowercase tool ids (best-effort).
-	opencode: ['bash', 'edit', 'write', 'read', 'grep', 'glob', 'list', 'webfetch', 'task', 'todowrite', 'patch'],
+	// OpenCode 2 — lowercase tool ids, enforced as session permission rules (a
+	// denied tool is withheld from the model). Rules naming the Open Code 1 ids
+	// `bash` and `task` still match `shell` and `subagent`.
+	opencode: ['shell', 'edit', 'write', 'read', 'grep', 'glob', 'webfetch', 'websearch', 'subagent', 'question', 'todowrite'],
 	// Copilot — permission KINDS, not tool names (best-effort; matched by kind).
 	copilot: ['shell', 'write', 'read', 'url', 'memory'],
 	// Codex — custom-prompt / core tool ids (best-effort).
@@ -102,7 +104,7 @@ export const ENGINE_TOOLS_BEST_EFFORT: Record<EngineType, boolean> = {
  */
 export const ENGINE_FILE_ACCESS_TOOLS: Record<EngineType, string[]> = {
 	'claude-code': ['Read', 'Bash'],
-	opencode: ['read', 'bash'],
+	opencode: ['read', 'shell'],
 	copilot: ['read', 'shell'],
 	codex: ['read_file', 'shell'],
 	qwen: ['read_file', 'read_many_files', 'run_shell_command'],

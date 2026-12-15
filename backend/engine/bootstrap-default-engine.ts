@@ -37,7 +37,7 @@ const ENGINE_SDK_PACKAGES = [
 	'@github/copilot-sdk',
 	'@openai/codex-sdk',
 	'@qwen-code/sdk',
-	'@opencode-ai/sdk',
+	'@opencode/sdk',
 	'@earendil-works/pi-coding-agent',
 	'@cline/sdk',
 	'@cursor/sdk',

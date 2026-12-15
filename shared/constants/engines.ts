@@ -163,11 +163,46 @@ function capabilityCount(model: EngineModel): number {
 }
 
 /**
- * Pick the best default model from a list: the most capable one, counting
- * reasoning and every input modality. Ties keep the earlier model, preserving
- * the provider's original ordering. Returns undefined for an empty list.
+ * Open Code's own free models, best first, by FAMILY — the brand at the start of
+ * the model id (`deepseek-v4.1-flash-free` → `deepseek`). Versions and suffixes
+ * change with every release, so a full id would go stale; the family does not.
+ * A family that is renamed (`hy4` → `hy5`) is a different model and drops out
+ * until it is listed here.
+ */
+export const FREE_MODEL_FAMILIES = ['deepseek', 'muse', 'mimo', 'hy4', 'big-pickle'] as const;
+
+/**
+ * Where a model ranks in {@link FREE_MODEL_FAMILIES}, or -1. Only Open Code's
+ * built-in provider counts, and only at no cost: a provider account whose
+ * recorded price is 0, or a paid model of the same family, is not a free model.
+ */
+export function freeModelRank(model: EngineModel): number {
+	if (model.engine.type !== 'opencode' || model.engine.provider !== 'opencode') return -1;
+	if (model.cost.input !== 0 || model.cost.output !== 0) return -1;
+	const id = model.engine.model.id.toLowerCase();
+	return FREE_MODEL_FAMILIES.findIndex(family => id === family || (id.startsWith(family) && !/[a-z0-9]/.test(id[family.length])));
+}
+
+/**
+ * Pick the default model from a list. Open Code's own free models come first,
+ * in {@link FREE_MODEL_FAMILIES} order — whichever family is on offer right
+ * now — so a first run works without an account and never lands on a paid
+ * provider the user added. Otherwise the most capable model, counting reasoning
+ * and every input modality; ties keep the earlier model, preserving the
+ * provider's original ordering. Returns undefined for an empty list.
  */
 export function pickDefaultModel(models: EngineModel[]): EngineModel | undefined {
+	let free: EngineModel | undefined;
+	let freeRank = Infinity;
+	for (const model of models) {
+		const rank = freeModelRank(model);
+		if (rank >= 0 && rank < freeRank) {
+			free = model;
+			freeRank = rank;
+		}
+	}
+	if (free) return free;
+
 	let best: EngineModel | undefined;
 	let bestCount = -1;
 	for (const model of models) {

@@ -2,7 +2,7 @@
 
 This folder is the **boundary** between Clopen and the AI SDKs that drive
 streaming chat. The adapters today: **`claude`**
-(`@anthropic-ai/claude-agent-sdk`), **`opencode`** (`@opencode-ai/sdk`),
+(`@anthropic-ai/claude-agent-sdk`), **`opencode`** (`@opencode/sdk`, in process),
 **`copilot`** (`@github/copilot-sdk`), **`codex`** (`@openai/codex-sdk`),
 **`qwen`** (`@qwen-code/sdk`), **`pi`**
 (`@earendil-works/pi-coding-agent`), **`cline`** (`@cline/sdk`), and
@@ -66,6 +66,17 @@ stays **agnostic** to the underlying SDK.
 > capture the SDK's real runtime shapes with a throwaway script rather than
 > trusting its `.d.ts`.
 
+> **In-process hosts are a category too.** `opencode` (`@opencode/sdk`, Open
+> Code 2) assembles the whole Open Code server inside Clopen and serves its API
+> in memory — one host for every project and chat. It reloads its config file
+> the moment it changes, so Clopen keeps `opencode.json` equal to the database
+> instead of restarting anything, narrows each session to its Profile and
+> permission policy with session permission rules, and gives every command the
+> agent runs Clopen's clean environment through a host plugin. It also reports a
+> turn as fine-grained events across every session it runs, so the adapter
+> keeps the assembly (`turn.ts`) apart from the I/O (`stream.ts`). Read
+> **§10.17** in [lessons-learned](./docs/lessons-learned.md) before touching it.
+
 > **One instance, many streams.** `getProjectEngine` hands the same adapter
 > instance to every chat session of a project, and Clopen lets those sessions
 > stream at the same time. So per-stream state — abort controller, SDK query or
@@ -77,7 +88,8 @@ stays **agnostic** to the underlying SDK.
 > Storing a stream's handles on the instance is not a style question — it made
 > Stop in one chat abort another chat of the same project, made `isActive`
 > report idle while a stream was still running (so engine retirement disposed it
-> mid-answer), and leaked a pooled OpenCode server hold per overwritten stream.
+> mid-answer), and (under Open Code 1) leaked a pooled server hold per
+> overwritten stream.
 > Read **§10.26** in [lessons-learned](./docs/lessons-learned.md) and invariant 2
 > in [adapter-contract](./docs/adapter-contract.md) before adding state to an
 > adapter class.
@@ -172,8 +184,9 @@ map, then jump to the area you need.
 │  │    error-handler.ts        SDK error → user-facing string        │ │
 │  │    credential.ts?          credential parsing / auth-blob swap   │ │
 │  │    environment.ts?         env-var / dotfile setup               │ │
-│  │    server.ts?              subprocess + client (opencode only)   │ │
-│  │    config.ts?              runtime config builder (opencode only)│ │
+│  │    host.ts?                in-process host (opencode only)       │ │
+│  │    turn.ts?                event stream → turn (opencode only)   │ │
+│  │    config.ts?              host config builder (opencode only)   │ │
 │  │    presets.ts?             provider/region preset catalog        │ │
 │  └──────────────────────────────────────────────────────────────────┘ │
 │           │                                  │                        │
@@ -223,7 +236,8 @@ invariants.
 >    - **Clopen vs. the user's global CLI usage:** every engine's home/config
 >      is redirected to `{clopenDir}/engine/{engine}/user/` via that engine's env
 >      var (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME` via
->      `baseDirectory`, `QWEN_RUNTIME_DIR`, `XDG_*` for OpenCode) so Clopen
+>      `baseDirectory`, `QWEN_RUNTIME_DIR`, `XDG_*` for OpenCode while its SDK
+      loads) so Clopen
 >      never touches `~/.codex`, `~/.copilot`, … See §10.19.
 >    - **Multiple accounts *within* Clopen:** still the auth-blob swap — one
 >      shared dotfile inside that isolated home, snapshotted to/from the DB on

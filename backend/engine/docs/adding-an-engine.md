@@ -82,7 +82,8 @@ mandatory files; optional files use the canonical names from §2.6.
       (+ `disposeXxxClient` if there is a subprocess).
 - [ ] `stream.ts` (mandatory) → class `NewEngineEngine implements AIEngine`.
       Pick a template: `claude/stream.ts` (in-process SDK),
-      `opencode/stream.ts` (subprocess), `copilot/stream.ts` (in-process
+      `opencode/stream.ts` (in-process host + event-stream assembly in
+      `turn.ts`), `copilot/stream.ts` (in-process
       with construction-time credential), `qwen/stream.ts` (CLI subprocess
       via SDK with auth-blob swap), `pi/stream.ts` (in-process SDK with an
       on-disk session store), or `cline/stream.ts` (in-process, **session-less**

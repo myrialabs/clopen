@@ -79,17 +79,17 @@ export interface OpenCodeInlineAgent {
 }
 
 /**
- * The profile-scoped subagents as INLINE Open Code agent definitions, keyed by
- * slug. Open Code caches its agent registry from a shared dir at server boot, so
- * a per-session dir prune can't scope it; instead each per-Profile server is
- * built with exactly these agents inline (see the server pool). Returns the
- * enabled set narrowed by the active Profile (a referenced subagent counts even
- * if globally disabled — same presence-per-type rule as everywhere else).
+ * Subagent rows as INLINE Open Code agent definitions, keyed by slug.
+ *
+ * Open Code 2 runs as one in-process host whose agent registry is read from its
+ * config, so every Profile shares it: the host is given every subagent Clopen
+ * knows ({@link buildOpenCodeAgentCatalog}), and each session is narrowed to its
+ * Profile's set by permission rules. {@link buildOpenCodeInlineAgents} is that
+ * set — the enabled subagents narrowed by the active Profile (a referenced
+ * subagent counts even if globally disabled — same presence-per-type rule as
+ * everywhere else).
  */
-export async function buildOpenCodeInlineAgents(profileId?: number): Promise<Record<string, OpenCodeInlineAgent>> {
-	const filter = artifactFilter(profileId, 'subagent');
-	const rows = (filter ? subagentQueries.getAll() : subagentQueries.getEnabled())
-		.filter(r => !filter || filter.has(r.slug));
+async function toOpenCodeAgents(rows: ReturnType<typeof subagentQueries.getAll>): Promise<Record<string, OpenCodeInlineAgent>> {
 	const out: Record<string, OpenCodeInlineAgent> = {};
 	for (const row of rows) {
 		const raw = await readSubagentMd(row.slug);
@@ -106,14 +106,25 @@ export async function buildOpenCodeInlineAgents(profileId?: number): Promise<Rec
 	return out;
 }
 
+export async function buildOpenCodeInlineAgents(profileId?: number): Promise<Record<string, OpenCodeInlineAgent>> {
+	const filter = artifactFilter(profileId, 'subagent');
+	return toOpenCodeAgents((filter ? subagentQueries.getAll() : subagentQueries.getEnabled())
+		.filter(r => !filter || filter.has(r.slug)));
+}
+
+/** Every subagent, enabled or not — what the shared Open Code host is configured with. */
+export async function buildOpenCodeAgentCatalog(): Promise<Record<string, OpenCodeInlineAgent>> {
+	return toOpenCodeAgents(subagentQueries.getAll());
+}
+
 export async function syncSubagents(engine: ArtifactEngine, profileId?: number): Promise<void> {
 	try {
 		// Deliver subagents OUT-OF-BAND (not via the shared engine dir/block) when:
 		//   - the target is SYNTHETIC on a prompt-scoped engine (Codex/Copilot) →
 		//     injected into the prompt as a preamble; OR
-		//   - the engine is OpenCode → each per-Profile server is built with the
-		//     agents INLINE in its config (Open Code caches its agent registry from
-		//     the shared dir at boot, so a per-session dir prune can't scope it).
+		//   - the engine is OpenCode → its host is configured with the agents
+		//     INLINE and each session narrowed by permission rules (one host
+		//     serves every Profile, so a shared dir can't scope it).
 		// In both cases materialize an EMPTY set so any stale dir/block is stripped.
 		// Claude keeps its native filtered files; Qwen (per-query) keeps its preamble.
 		const synthetic = resolveArtifact('subagent', { engine, scope: 'global' }).format === 'preamble-region';

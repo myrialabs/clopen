@@ -4,7 +4,7 @@
  * One instance is shared by every chat session of a project (see
  * `getProjectEngine`), so at any moment it can be streaming several chats at
  * once. Everything a single stream owns — its abort controller, its SDK query
- * or session, its pooled server, its parked questions — therefore belongs to a
+ * or session, its host session, its parked questions — therefore belongs to a
  * RUN and not to the instance. An instance field holds only the most recently
  * started stream, which is how "Stop this chat" came to abort a different chat
  * of the same project.

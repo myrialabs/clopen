@@ -20,11 +20,11 @@
  * only appears in its config importer); Codex 0.159, Copilot and Pi read
  * `.agents/skills`; Copilot also reads `.github/skills`/`.claude/skills`.
  * Re-checked 2026-12: Qwen 0.1.17 reads `.agents/skills` too (it was bridged
- * as well, so it saw those skills twice). OpenCode 1.18 would read
- * `.agents/skills` and `.claude/skills`, but Clopen runs it with
- * `OPENCODE_DISABLE_EXTERNAL_SKILLS` — the only switch that stops it reading
- * the user's `~/.agents/skills` and `~/.claude/skills` — which turns off these
- * two project folders as well, so they are bridged to it.
+ * as well, so it saw those skills twice). OpenCode 2.5 reads `.agents/skills`,
+ * `.claude/skills` and `.opencode/skills`, the user's `~/.agents` and `~/.claude`
+ * included, and listed a skill the user had switched off. Clopen switches its
+ * native skill discovery off entirely (a `skill.use` deny policy), so every
+ * repository skill folder is bridged to it.
  * Re-check these lists when an engine is upgraded.
  *
  * `.agents/` is where Clopen WRITES (`editable`). Everything else is read and
@@ -60,8 +60,10 @@ export const PROJECT_SOURCES: readonly ProjectSource[] = [
 	// ── Skills ── `.agents/skills` first: it wins a slug collision everywhere.
 	{ id: 'agents-skills', kind: 'skill', path: '.agents/skills', layout: 'skill-dirs', native: ['codex', 'copilot', 'qwen', 'pi'], editable: true },
 	{ id: 'claude-skills', kind: 'skill', path: '.claude/skills', layout: 'skill-dirs', native: ['claude', 'copilot'] },
-	{ id: 'opencode-skills', kind: 'skill', path: '.opencode/skills', layout: 'skill-dirs', native: ['opencode'] },
-	{ id: 'opencode-skill', kind: 'skill', path: '.opencode/skill', layout: 'skill-dirs', native: ['opencode'] },
+	// OpenCode would read these itself, but Clopen switches its own skill
+	// discovery off (see opencode/config.ts `NATIVE_SKILLS_OFF`) and bridges them.
+	{ id: 'opencode-skills', kind: 'skill', path: '.opencode/skills', layout: 'skill-dirs', native: [] },
+	{ id: 'opencode-skill', kind: 'skill', path: '.opencode/skill', layout: 'skill-dirs', native: [] },
 	{ id: 'github-skills', kind: 'skill', path: '.github/skills', layout: 'skill-dirs', native: ['copilot'] },
 	{ id: 'pi-skills', kind: 'skill', path: '.pi/skills', layout: 'skill-dirs', native: ['pi'] },
 	{ id: 'qwen-skills', kind: 'skill', path: '.qwen/skills', layout: 'skill-dirs', native: ['qwen'] },

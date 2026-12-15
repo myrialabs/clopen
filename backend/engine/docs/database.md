@@ -75,15 +75,18 @@ getProvidersWithAccounts(engineType?) // join used by endpoint listing
   `getEngineEnv(accountId)` overrides the token without mutating singleton
   state — ideal for per-stream account override.
 
-- **OpenCode** — `config.ts::generateOpenCodeProviderConfig()`:
+- **OpenCode** — `config.ts::buildHostConfig()` (the host's `opencode.json`):
   1. `engineQueries.getEnabledProviders('opencode')`
   2. For each provider, `getActiveAccount(provider.id)`
   3. Look up the env-var name(s) from the `models.dev` catalog cached in
      `presets.ts::getCachedModelsDevCatalog()` (see §3.4)
-  4. Inject the first env var with `account.credential`, remaining env vars
-     from `provider.options` JSON
-  5. Result: `enabledProviders[]` (for `OPENCODE_CONFIG_CONTENT`) +
-     `envVars{}` (merged into the `opencode serve` process)
+  4. Bind the first env var to `account.credential` (a JSON credential
+     carries every one), remaining env vars from `provider.options` JSON
+  5. Write each as the provider setting it stands for (`apiKey`, `region`,
+     … — `SETTING_FOR_ENV`) in the provider's `options`: Open Code runs in
+     process, so env vars would leak to every other engine and terminal
+  6. Result: `enabled_providers` + `provider.<slug>.options` in the file the
+     host reloads on change (see lessons-learned §10.17)
 
 - **Copilot** — `stream.ts::initialize(accountId?)` calls
   `engineQueries.getAccount(accountId)` (or
