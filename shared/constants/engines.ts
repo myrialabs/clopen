@@ -131,6 +131,7 @@ const REASONING_LEVEL_LABELS: Record<string, string> = {
 	xhigh: 'X-High',
 	max: 'Max',
 	ultra: 'Ultra',
+	persistent: 'Persistent',
 };
 
 /** Human label for a reasoning level token (falls back to capitalizing the token). */
