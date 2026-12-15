@@ -651,6 +651,10 @@ function buildWebSearchPair(item: WebSearchItem, state: CodexStreamState): Engin
 	if (!query) return [];
 
 	const input: WebSearchInput = { query };
+	// Keyed on `item.id`, not the SDK's suggested `item.call_id ?? item.id`:
+	// since 0.177 `id` is the exec item id like every other item's, while
+	// `call_id` is the provider's search-call id. Older CLIs put the call id
+	// in `id`, which is still unique within the thread, so both pair fine.
 	const block = buildToolUseBlock('WebSearch', input as unknown as Record<string, unknown>, item.id);
 	const assistant = createAssistantToolUseMessage(state, block, item.id);
 	// Synthetic tool_result so the frontend grouper attaches a non-null

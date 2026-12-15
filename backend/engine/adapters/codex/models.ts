@@ -21,9 +21,11 @@
  * out of this picker too.
  *
  * Every entry also carries a `minimal_client_version`. The GPT-6 family needs
- * 0.153 (`gpt-6-astra`, `gpt-6.1-sol`) or 0.155 (`gpt-6-sol`, `gpt-6-luna`), so
- * this list must never run ahead of the pinned SDK: a model picked here that
- * the bundled CLI is too old for fails at runtime, not at type-check.
+ * 0.153 (`gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`), 0.155 (`gpt-6-sol`,
+ * `gpt-6-luna`), 0.166 (`gpt-6.2-sol`, `gpt-6.2-astra`) or 0.177
+ * (`gpt-6.3-astra`), so this list must never run ahead of the pinned SDK: a
+ * model picked here that the bundled CLI is too old for fails at runtime, not
+ * at type-check.
  *
  * Models tagged `requiresAuthMode` are filtered by the chat-input account
  * picker so the user can't pick a ChatGPT-only model while signed in with an
@@ -37,11 +39,14 @@ import { toReasoningOptions } from '$shared/constants/engines';
 /**
  * Codex's reasoning knob is the SDK `modelReasoningEffort` thread option. The
  * levels are per-model: the 5.6 and 6 families reach `max` or `ultra` above
- * `xhigh`, and `minimal` is no longer accepted by any current model.
+ * `xhigh`, `gpt-6.3-astra` adds `persistent` ("keep working on long-running
+ * tasks") above `ultra`, and `minimal` is no longer accepted by any current
+ * model.
  *
  * Typed against the SDK union so a level the SDK doesn't know is a compile
  * error here rather than a cast at the call site.
  */
+const EFFORTS_TO_PERSISTENT: ModelReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'];
 const EFFORTS_TO_ULTRA: ModelReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 const EFFORTS_TO_MAX: ModelReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 const EFFORTS_TO_XHIGH: ModelReasoningEffort[] = ['low', 'medium', 'high', 'xhigh'];
@@ -51,8 +56,8 @@ function codexReasoning(levels: ModelReasoningEffort[], fallback: ModelReasoning
 }
 
 /**
- * The table carries two windows per model: `context_window` (272k, what the
- * CLI uses by default) and `max_context_window` (872k for the 5.6 and 6
+ * The table carries two windows per model: `context_window` (272k or 500k,
+ * what the CLI uses by default) and `max_context_window` (872k for the 5.6 and 6
  * families, 272k for `gpt-5.5`). Clopen runs every model at its max — see
  * `CODEX_CONTEXT_WINDOW_REQUEST` — so the catalog reports the max.
  */
@@ -90,8 +95,16 @@ function codexModel(
 	};
 }
 
-/** Ordered by the CLI's own `priority` field, so the picker matches Codex's. */
+/**
+ * Ordered by the CLI's own `priority` field, so the picker matches Codex's.
+ * Names follow the table's `display_name`, except `gpt-6.1-terra` ("GPT-6.1
+ * Terra" there) is hyphenated like the rest of the lineup.
+ */
 export const CODEX_MODELS: EngineModel[] = [
+	codexModel('gpt-6.3-astra', 'GPT-6.3-Astra', WINDOW_872K, codexReasoning(EFFORTS_TO_PERSISTENT, 'low')),
+	codexModel('gpt-6.2-sol', 'GPT-6.2-Sol', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'low')),
+	codexModel('gpt-6.2-astra', 'GPT-6.2-Astra', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'low')),
+	codexModel('gpt-6.1-terra', 'GPT-6.1-Terra', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'low')),
 	codexModel('gpt-6.1-sol', 'GPT-6.1-Sol', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'low')),
 	codexModel('gpt-6-astra', 'GPT-6-Astra', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'low')),
 	codexModel('gpt-6-sol', 'GPT-6-Sol', WINDOW_872K, codexReasoning(EFFORTS_TO_ULTRA, 'medium')),
@@ -104,7 +117,9 @@ export const CODEX_MODELS: EngineModel[] = [
 
 /**
  * The `model_context_window` sent to the CLI. Without it the CLI stays at each
- * model's 272k `context_window` even where the model reaches 872k.
+ * model's default `context_window` (272k, or 500k for `gpt-6.1-sol`,
+ * `gpt-6.1-terra` and `gpt-6.2-sol` since 0.177) even where the model reaches
+ * 872k.
  *
  * The SDK bakes `config` into the client once, while the model changes per
  * turn, so this is one value for every model: the largest window in the

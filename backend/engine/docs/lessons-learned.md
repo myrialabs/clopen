@@ -1766,6 +1766,38 @@ the risk sat entirely in the CLI-internal files the adapter reads.
   three rollout readers (`patch-rollout`, `usage-rollout`, `session-fork`)
   break together; check that list on every bump.
 
+**The December 2026 Codex pass (0.159.3 → 0.177.4) was additive again; the
+work sat in the catalog.** The `.d.ts` diff only adds optional fields
+(`agent_message.phase`, `web_search.call_id`, `TurnOptions.cyberAccessProgram`,
+an `indexed` web-search mode) and inlines the MCP content-block type, so the
+SDK no longer imports `@modelcontextprotocol/sdk`.
+
+- **Four models joined, one with a new effort level.** `gpt-6.3-astra` (needs
+  0.177), `gpt-6.2-sol`/`gpt-6.2-astra` (0.166) and `gpt-6.1-terra` (0.153) now
+  head the table's `priority` order. `gpt-6.3-astra` adds `persistent` above
+  `ultra` — the effort union already carried it, but no model had offered it
+  before, so `REASONING_LEVEL_LABELS` gained a label. The table's
+  `context_window` rose to 500k for `gpt-6.1-sol`/`-terra` and `gpt-6.2-sol`;
+  every `max_context_window` stayed 872k, so `CODEX_CONTEXT_WINDOW_REQUEST`
+  is unchanged.
+- **`phase` is read by nothing yet.** It tags an `agent_message` as
+  `commentary`, `partial_answer` or `final_answer`. The converter still renders
+  every agent message as plain text; styling commentary differently was left
+  out of this bump on purpose.
+- **`web_search.id` changed meaning.** It is now the exec item id like every
+  other item's; the provider's search-call id moved to `call_id`. The converter
+  keeps keying the tool block on `id`, which is unique within the thread on
+  both old and new CLIs.
+- **Still not in the SDK:** fork (the CLI has `exec fork`, the SDK still spawns
+  only `exec` and `exec resume`), per-change file content, per-call usage. The
+  paginated rollout store and its compression are still "under development"
+  and off in `codex features list`.
+- **Not verified live.** Every ChatGPT account stored in the dev install had a
+  dead refresh token, so no turn ran. The binary still carries the
+  `FileChange`/`unified_diff`, `patch_apply_end` and `token_count`/
+  `last_token_usage` strings the rollout readers parse, but only a turn that
+  edits a file, a fork-and-resume and a `persistent` turn prove the readers.
+
 **The October 2026 Copilot pass (1.0.9 → 1.0.16) changed how the runtime
 ships, not just the API.** The `.d.ts` diff was additive and the event union
 only lost the experimental `factory.*` events, so `bun run check` passed on
