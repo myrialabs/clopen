@@ -64,6 +64,11 @@ export class BackgroundTaskTracker {
 		return this.live.has(taskId);
 	}
 
+	/** The tool call that started a live task, when known. */
+	toolUseIdOf(taskId: string): string | undefined {
+		return this.toolUseIds.get(taskId) ?? this.live.get(taskId)?.toolUseId;
+	}
+
 	/**
 	 * Replace the live list (REPLACE semantics: whatever is missing has ended)
 	 * and return the event to emit.

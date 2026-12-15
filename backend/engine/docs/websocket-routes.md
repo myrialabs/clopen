@@ -92,7 +92,7 @@ the handler stores it via `engineQueries.createAccount`. No re-auth dance.
 Account add / remove / switch bumps the engine config revision, which
 retires the cached `CopilotClient` so the next stream starts one on the
 current active account. A chat that picks another account needs no restart
-at all: each session carries its own token (`SessionConfig.gitHubToken`) —
+at all: each session carries its own token (`CreateSessionOptions.github.token`) —
 see `lessons-learned.md` §10.9.
 
 ### 4.4 Stack — `stack:*`

@@ -24,14 +24,14 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { EngineType } from '$shared/types/unified';
-import { ENGINE_PACKAGES, engineInstallArgs, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
+import { ENGINE_PACKAGES, engineInstallArgs, installedLegacyEngineSdk, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
 import { getClopenDir } from '$backend/utils/paths';
 import { ENGINE_SDK, TOOL_FOR_ENGINE } from './engine-setup';
-import { getRequiredSdkVersion } from './sdk-loader';
+import { getRequiredSdkVersion, getStackEnginesDir } from './sdk-loader';
 import { ENGINE_CLI, engineCliTrustedPackages, getRequiredCliVersion } from './engine-cli';
 import { ensureStackProject, staleStackDependencies, sweepOrphanedModules } from './stack-project';
 
@@ -225,6 +225,34 @@ describe('stack dir pruning', () => {
 		// machine must shed them on the next engine install.
 		const dir = stackDir({ '@opencode-ai/sdk': '1.18.34', 'opencode-ai': '1.18.34', '@opencode/sdk': '2.5.1' });
 		expect(staleStackDependencies(dir, knownStackEnginePackages()).sort()).toEqual(['@opencode-ai/sdk', 'opencode-ai']);
+	});
+
+	test('a Copilot installed under its old package name is kept until the new one replaces it', () => {
+		// Copilot's SDK moved from @github/copilot-sdk to @microsoft/copilot-sdk
+		// with v2. A machine that installed it earlier must see "update", not
+		// "not installed", and must not lose it to another engine's prune.
+		const modules = join(getStackEnginesDir(), 'node_modules');
+		const legacyDir = join(modules, '@github', 'copilot-sdk');
+		const currentDir = join(modules, '@microsoft', 'copilot-sdk');
+		if (existsSync(legacyDir) || existsSync(currentDir)) return; // a real install — leave it alone
+		try {
+			mkdirSync(legacyDir, { recursive: true });
+			writeFileSync(join(legacyDir, 'package.json'), JSON.stringify({ name: '@github/copilot-sdk', version: '1.0.16' }));
+			expect(installedLegacyEngineSdk('copilot')).toEqual({ packageName: '@github/copilot-sdk', version: '1.0.16' });
+			expect(knownStackEnginePackages().has('@github/copilot-sdk')).toBe(true);
+
+			mkdirSync(currentDir, { recursive: true });
+			writeFileSync(join(currentDir, 'package.json'), JSON.stringify({ name: '@microsoft/copilot-sdk', version: '2.0.13' }));
+			expect(installedLegacyEngineSdk('copilot')).toBeNull();
+			expect(knownStackEnginePackages().has('@github/copilot-sdk')).toBe(false);
+		} finally {
+			rmSync(legacyDir, { recursive: true, force: true });
+			rmSync(currentDir, { recursive: true, force: true });
+			// The scope folders too, when this test left them empty.
+			for (const scope of [dirname(legacyDir), dirname(currentDir)]) {
+				if (existsSync(scope) && readdirSync(scope).length === 0) rmSync(scope, { recursive: true });
+			}
+		}
 	});
 
 	test('modules bun.lock no longer resolves are swept, with their bin links', () => {

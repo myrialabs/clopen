@@ -21,13 +21,13 @@
 import type { EngineType } from '$shared/types/unified';
 import { readEngineSdkVersion, getRequiredSdkVersion } from './sdk-loader';
 import { getRequiredEngineCliSpec, resolveEngineCli } from './engine-cli';
-import type { ToolId } from './install-recipes';
+import { installedLegacyEngineSdk, type ToolId } from './install-recipes';
 
 /** Primary SDK package clopen imports for each engine. */
 export const ENGINE_SDK: Record<EngineType, string> = {
 	'claude-code': '@anthropic-ai/claude-agent-sdk',
 	opencode: '@opencode/sdk',
-	copilot: '@github/copilot-sdk',
+	copilot: '@microsoft/copilot-sdk',
 	codex: '@openai/codex-sdk',
 	qwen: '@qwen-code/sdk',
 	pi: '@earendil-works/pi-coding-agent',
@@ -72,6 +72,15 @@ export async function checkEngineSetup(engine: EngineType, accountId: number): P
 	const required = getRequiredSdkVersion(sdkPkg);
 
 	if (installed === null) {
+		const legacy = installedLegacyEngineSdk(TOOL_FOR_ENGINE[engine]);
+		if (legacy) {
+			return {
+				reason: 'needs-update',
+				message:
+					`Engine "${engine}" needs an update (installed ${legacy.packageName} ${legacy.version}, required ${sdkPkg} ${required ?? 'latest'}). ` +
+					`Open Settings → Stack to update it before using this engine.`
+			};
+		}
 		return {
 			reason: 'not-installed',
 			message: `Engine "${engine}" is not installed. Open Settings → Stack to install it before using this engine.`

@@ -242,11 +242,12 @@ heuristic — context editing alone reports +29% on agentic benchmarks and an 84
 token reduction on long tool-heavy runs.
 
 > ⚠️ **Do NOT key the replay window on `compact_boundary`.** It looks like the
-> natural boundary and it is not: only the **Claude** adapter ever emits one.
-> OpenCode does not surface its compaction events (`turn.ts` ignores `session.compaction.*`)
-> and Pi disables compaction outright (`compaction: { enabled: false }`). A
-> boundary-based window silently degenerates to "replay everything from message
-> one" on 7 of 8 engines — precisely the unbounded case it was meant to prevent.
+> natural boundary and it is not: only the **Claude** and **Copilot** adapters
+> emit one. OpenCode does not surface its compaction events (`turn.ts` ignores
+> `session.compaction.*`) and Pi disables compaction outright
+> (`compaction: { enabled: false }`). A boundary-based window silently
+> degenerates to "replay everything from message one" on 6 of 8 engines —
+> precisely the unbounded case it was meant to prevent.
 
 Two further invariants the builder upholds:
 

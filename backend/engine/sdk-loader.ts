@@ -125,8 +125,8 @@ const moduleCache = new Map<string, unknown>();
  * module. Throws `EngineSdkNotInstalledError` when the package is not installed.
  *
  * Type the result via the `T` parameter using `typeof import('<pkg>')`, e.g.:
- *   const { CopilotClient } = await loadEngineSdk<typeof import('@github/copilot-sdk')>(
- *     'copilot', '@github/copilot-sdk'
+ *   const { CopilotClient } = await loadEngineSdk<typeof import('@microsoft/copilot-sdk')>(
+ *     'copilot', '@microsoft/copilot-sdk'
  *   );
  * Keep all compile-time type references on `import type` so they are erased at
  * runtime and never force resolution of an absent package.

@@ -9,7 +9,9 @@
  * claimed for that chat — `clopen-detach` has written them before the command
  * returns. What is claimed is listed until it exits or is stopped, survives a
  * Clopen restart through the database, and reaches every device through
- * presence.
+ * presence. A process belongs to the chat that started it, but serves the
+ * whole project: every chat of the project lists it while it runs (marked as
+ * from another chat) and may read or stop it.
  */
 
 import { EventEmitter } from 'node:events';
@@ -406,20 +408,25 @@ class AgentProcessManager extends EventEmitter {
 		return list;
 	}
 
-	private entryOf(chatSessionId: string, id: string): Entry | null {
+	/**
+	 * A process of the project, whichever of its chats started it: every chat
+	 * of the project lists what runs there (a dev server serves them all), so
+	 * any of them may read or stop it.
+	 */
+	private entryOf(projectId: string, id: string): Entry | null {
 		const entry = this.entries.get(id);
-		return entry && entry.row.sessionId === chatSessionId ? entry : null;
+		return entry && entry.row.projectId === projectId ? entry : null;
 	}
 
-	async readOutput(chatSessionId: string, id: string): Promise<BackgroundTaskOutput | null> {
-		const entry = this.entryOf(chatSessionId, id);
+	async readOutput(projectId: string, id: string): Promise<BackgroundTaskOutput | null> {
+		const entry = this.entryOf(projectId, id);
 		if (!entry?.row.outputPath) return null;
 		// A local file: read more than an engine keeps (Claude holds 8 KiB).
 		return readTail(entry.row.outputPath, 32 * 1024);
 	}
 
-	async stop(chatSessionId: string, id: string): Promise<boolean> {
-		const entry = this.entryOf(chatSessionId, id);
+	async stop(projectId: string, id: string): Promise<boolean> {
+		const entry = this.entryOf(projectId, id);
 		if (!entry || entry.status !== 'running') return false;
 		// The pid must still be the process we listed, not a recycled one.
 		const alive = await this.aliveKeys([entry.row.pid]);

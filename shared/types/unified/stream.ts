@@ -241,6 +241,12 @@ export interface BackgroundTask {
 export interface TrackedBackgroundTask extends BackgroundTask {
 	status: 'running' | BackgroundTaskEndStatus;
 	endedAt?: string;
+	/**
+	 * A process another chat of the project kept running (`origin: 'kept'`),
+	 * listed here too: it serves the whole project, and a chat that uses it
+	 * must be able to see and stop it.
+	 */
+	fromOtherChat?: boolean;
 }
 
 /** The latest output of one background task. */

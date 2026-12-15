@@ -18,6 +18,7 @@
 	import { ENGINES, getModelTags, pickDefaultModel, reasoningLevelLabel } from '$shared/constants/engines';
 	import type { EngineType, EngineModel } from '$shared/types/unified';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { latestRoutedModel } from '$frontend/utils/chat/routed-model';
 	import ProfilePicker from './ProfilePicker.svelte';
 	import { openSettingsModal, focusEngineSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { claudeAccountsStore, type ClaudeAccountItem } from '$frontend/stores/features/claude-accounts.svelte';
@@ -473,8 +474,14 @@
 		engineModelsLoading || (!modelStore.isFetched(chatModelState.engine) && !engineError)
 	);
 
+	// What a router selection (Copilot's Auto) answered with last in this chat.
+	const routedModel = $derived(
+		currentModel ? latestRoutedModel(sessionState.messages, chatModelState.engine, currentModel.engine.model.id) : null
+	);
+
 	// Label shown in the trigger button
 	const triggerLabel = $derived.by(() => {
+		if (currentModel && routedModel) return `${currentModel.engine.model.name} · ${routedModel.name}`;
 		if (currentModel) return currentModel.engine.model.name;
 		if (modelsPending) return chatModelState.modelName || 'Loading...';
 		return 'No model selected';

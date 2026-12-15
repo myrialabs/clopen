@@ -35,7 +35,7 @@ export const copilotStatusHandler = createRouter()
 		const accounts = provider ? engineQueries.getAccountsByProvider(provider.id) : [];
 		const activeAccount = engineQueries.getActiveAccountForEngine('copilot');
 
-		const sdkVersion = readEngineSdkVersion('@github/copilot-sdk');
+		const sdkVersion = readEngineSdkVersion('@microsoft/copilot-sdk');
 
 		return {
 			installed: sdkVersion !== null,

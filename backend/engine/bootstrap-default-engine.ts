@@ -26,7 +26,7 @@
 
 import { debug } from '$shared/utils/logger';
 import { isEngineSdkInstalled } from './sdk-loader';
-import { ENGINE_PACKAGES } from './install-recipes';
+import { ENGINE_PACKAGES, LEGACY_ENGINE_PACKAGES } from './install-recipes';
 import { getRequiredEngineCliSpec, resolveEngineCli } from './engine-cli';
 import { awaitInstall, InstallAlreadyRunningError, startInstall } from './install-runner';
 
@@ -34,7 +34,7 @@ const DEFAULT_ENGINE = 'opencode' as const;
 
 const ENGINE_SDK_PACKAGES = [
 	'@anthropic-ai/claude-agent-sdk',
-	'@github/copilot-sdk',
+	'@microsoft/copilot-sdk',
 	'@openai/codex-sdk',
 	'@qwen-code/sdk',
 	'@opencode/sdk',
@@ -71,7 +71,10 @@ export function ensureDefaultEngineInstalled(): Promise<void> {
  * "repair" covers the SDK-without-CLI state older builds left behind.
  */
 async function pendingInstallReason(): Promise<'bootstrap' | 'repair' | null> {
-	if (!ENGINE_SDK_PACKAGES.some(isEngineSdkInstalled)) return 'bootstrap';
+	// An engine installed under its SDK's old name is still an engine the user
+	// chose — Stack offers to update it; it must not trigger the bootstrap.
+	const legacy = Object.values(LEGACY_ENGINE_PACKAGES).flat();
+	if (![...ENGINE_SDK_PACKAGES, ...legacy].some(isEngineSdkInstalled)) return 'bootstrap';
 
 	// Some engine is installed, so the fresh-machine bootstrap is done. The
 	// default engine may still be half-installed, though — and only its own SDK

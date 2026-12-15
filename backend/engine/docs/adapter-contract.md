@@ -355,7 +355,7 @@ Rules:
   known tokens (`off`, `auto`/`adaptive`, `minimal` … `max`) and capitalizes
   anything it doesn't recognise.
 - **Derive from the catalog when the SDK reports it.** Copilot reads
-  `supportedReasoningEfforts` / `defaultReasoningEffort` off `ModelInfo`, Pi
+  `supportedReasoningEfforts` / `defaultReasoningEffort` off `Model`, Pi
   reads `getSupportedThinkingLevels(model)`, Cursor reads the model's
   `ModelParameterDefinition`. Only static catalogs (Claude, Codex) hardcode
   the list.
@@ -369,7 +369,7 @@ Where each engine's knob lives:
 |---------------|-----------------------------------------|--------------------------------------------|
 | `claude-code` | `thinking` + `effort` on `query()`      | per model from the static catalog, out of `off, auto, low, medium, high, xhigh, max` — no `off` where the model rejects disabled thinking, no `xhigh` before Opus 4.7, no effort tiers on Opus 4.5 (`resolveClaudeReasoning` gates the value; `off` → `thinking: { type: 'disabled' }`, `auto` → adaptive with no `effort`) |
 | `codex`       | `modelReasoningEffort` (thread option)  | per model from the static catalog: `low…xhigh`, `low…max` or `low…ultra` (`resolveCodexEffort` gates the value) |
-| `copilot`     | `SessionConfig.reasoningEffort`         | from `ModelInfo.supportedReasoningEfforts` (dynamic) |
+| `copilot`     | `inference.reasoningEffort`             | from `Model.supportedReasoningEfforts` (dynamic) |
 | `pi`          | agent `thinkingLevel`                   | from `getSupportedThinkingLevels(model)` (dynamic; `clampThinkingLevel` on apply) |
 | `cursor`      | `ModelSelection.params[]`               | from the model's reasoning-ish `ModelParameterDefinition` (dynamic) |
 | `qwen`        | `effort` on `query()`                   | `low…xhigh` only when the `/models` entry lists `reasoning_effort` in `supported_parameters` (OpenRouter); hidden on DashScope/Fireworks |

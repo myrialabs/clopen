@@ -90,15 +90,26 @@ export function isSessionWaitingInput(chatSessionId: string, projectId?: string)
  * What a chat session's AI has running: while a turn runs, the commands and
  * agents it waits on and the background work its engine started (running, then
  * the last few that ended); at any time, the processes it left running that
- * Clopen found (backend/agent-processes).
+ * Clopen found (backend/agent-processes). With the project known, processes
+ * the project's other chats keep running are listed too (`fromOtherChat`) —
+ * a dev server started in one chat serves them all, and every engine is told
+ * about it, so a chat that uses it would otherwise show nothing running.
  */
 export function getSessionBackgroundTasks(chatSessionId: string, projectId?: string): TrackedBackgroundTask[] {
 	const statuses = projectId ? [presenceState.statuses.get(projectId)] : [...presenceState.statuses.values()];
 	for (const status of statuses) {
 		if (!status) continue;
 		const stream = status.streams?.find((s) => s.status === 'active' && s.chatSessionId === chatSessionId);
-		const detected = (status.agentProcesses ?? []).filter((p) => p.chatSessionId === chatSessionId);
-		if (stream || detected.length > 0) return [...(stream?.backgroundTasks ?? []), ...detected];
+		const processes = status.agentProcesses ?? [];
+		const detected = processes.filter((p) => p.chatSessionId === chatSessionId);
+		const shared = projectId
+			? processes
+				.filter((p) => p.chatSessionId !== chatSessionId && p.status === 'running')
+				.map((p) => ({ ...p, fromOtherChat: true }))
+			: [];
+		if (stream || detected.length > 0 || shared.length > 0) {
+			return [...(stream?.backgroundTasks ?? []), ...detected, ...shared];
+		}
 	}
 	return [];
 }

@@ -151,7 +151,7 @@ Only set `parent.toolUseId` when the message is genuinely a child of an
 Some SDKs default to emitting only the final message. For delta/partial
 streaming you must set the SDK-specific flag:
 
-- Copilot: `streaming: true` in `SessionConfig` & `ResumeSessionConfig`.
+- Copilot: `events: { streaming: true }` in `CreateSessionOptions` & `ResumeSessionOptions`.
 - OpenCode: `partial: true` in chat options.
 - Claude: `includePartialMessages: true` (already on by default in
   `ClaudeCodeEngine.streamQuery`).
@@ -197,7 +197,7 @@ Most SDKs accept env vars per-call (Claude) or read them from the
 subprocess environment (OpenCode). The Copilot client takes a GitHub token
 at construction — but that token only authenticates the runtime process
 (and the model listing). Each session carries its own identity:
-`SessionConfig.gitHubToken` is resolved by the runtime into the session's
+`github.token` in the session options is resolved by the runtime into the session's
 login, plan, endpoints and quota, independently of the client's token.
 
 Pattern in `copilot/stream.ts`:
@@ -206,14 +206,14 @@ Pattern in `copilot/stream.ts`:
 async initialize(accountId?: number): Promise<void> {
   if (this._isInitialized) return;   // one client per instance, whatever the account
   const account = resolveCopilotAccount(accountId);
-  this.client = new CopilotClient({ gitHubToken: account.credential, ... });
+  this.client = new CopilotClient({ github: { token: account.credential }, ... });
   ...
 }
 
 async *streamQuery(options) {
-  const auth = sessionAuth(options.accountId);   // { gitHubToken } of THIS stream's account
+  const auth = sessionAuth(options.accountId);   // { token } of THIS stream's account
   if (!this._isInitialized) await this.initialize(options.accountId);
-  const baseConfig = { ...auth, ... };          // on create AND resume
+  const baseConfig = { github: auth, ... };     // on create AND resume
   ...
 }
 ```
@@ -247,7 +247,7 @@ resume.
 |-----------|----------------------------------------------------------------------------------------------|
 | Claude    | Pass `forkSession: true` in the SDK options on every call — native.                          |
 | OpenCode  | Call `host.sessions.fork({ sessionID: resume })` on every resume — native; the fork carries the source's history. |
-| Copilot   | Call `client.rpc.sessions.fork({ sessionId: resume })` on every resume — native (added in `@github/copilot-sdk` 1.0.0-beta.4; still marked `@experimental` in 1.0.16, so keep the fallback-to-plain-resume path). |
+| Copilot   | Call `client.rpc.sessions.fork({ sessionId: resume })` on every resume — native (added in `@github/copilot-sdk` 1.0.0-beta.4; still marked `@experimental` in `@microsoft/copilot-sdk` 2.0.13, so keep the fallback-to-plain-resume path). |
 | Codex     | **No native API yet** — fork by copying the rollout JSONL FILE on every resume.              |
 | Qwen Code | Pass `resume` + `forkSession: true` on every resume — native since `@qwen-code/sdk` 0.1.17 (CLI `--fork-session`); plain resume when the source chat is gone (see §10.25). |
 | Pi        | `SessionManager.forkFrom()` on the on-disk JSONL tree (in Clopen's isolated sessions dir) — native, on every resume. |
@@ -411,7 +411,7 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    **Naming conventions for the helper** (mirror the existing two so the
    reviewer doesn't ping you twice):
    - Use the SDK's **exported type** for the return shape if one exists
-     — e.g. Copilot's `MCPHTTPServerConfig` from `@github/copilot-sdk`.
+     — e.g. Copilot's `MCPHTTPServerConfig` from `@microsoft/copilot-sdk`.
      Define a local type when the SDK doesn't export one (Codex), or when
      the entry carries fields Clopen depends on (Open Code's
      `OpenCodeMcpServerConfig` in `backend/mcp/shared/opencode-config.ts`,
@@ -473,7 +473,7 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
      in the per-server config — `codex exec` is non-interactive and has
      no runtime approval channel, so the decision must be baked in
      up-front.
-   - Copilot: `onPermissionRequest: approveAll` covers MCP tools
+   - Copilot: `permissions: { onRequest: approveAll }` covers MCP tools
      too — no per-tool enumeration needed.
 
    Wire whichever path exists; do not assume Codex-style enumeration is
@@ -1375,7 +1375,7 @@ The same lazy-load applies to the one non-adapter consumer of the Claude SDK:
 
 Five of the eight engines expose a reasoning/thinking knob and **no two
 call it the same thing**: Claude has `thinking` *and* `effort`, Codex has
-`modelReasoningEffort`, Copilot has `SessionConfig.reasoningEffort`, Pi
+`modelReasoningEffort`, Copilot has `inference.reasoningEffort`, Pi
 has `thinkingLevel`, and Cursor has no dedicated field at all — it's one
 entry in a generic `ModelSelection.params[]`. Their vocabularies don't
 line up either (`minimal` exists only on Codex; `max`/`xhigh` only on
@@ -1832,6 +1832,78 @@ the first try. The work was elsewhere:
   turns while artifact sync and the user rewrite AGENTS.md and Copilot's
   instruction files. New sessions pass `refreshCustomInstructions: true` (a
   create-only option); resumed ones call `session.rpc.instructions.reload()`.
+
+**The December 2026 Copilot pass (`@github/copilot-sdk` 1.0.16 →
+`@microsoft/copilot-sdk` 2.0.13, runtime 1.0.90 → 1.0.126) was a rename plus a
+restructure — and the SDK's new default would have undone two earlier fixes.**
+`@github/copilot-sdk` is deprecated (its last release is 1.0.34); v2 lives
+under the `@microsoft` scope, in `microsoft/copilot-sdk`, and its migration
+guide is `docs/v2-breaking-changes.md`. Saved sessions are unchanged.
+
+- **Pin the runtime to a child process.** v2 loads the native runtime *into*
+  the host process by default (FFI through `koffi`). For Clopen that means: a
+  Rust panic kills the whole server, a hung runtime cannot be killed, a Stack
+  update only loads after a restart (the library stays mapped), and the agent's
+  commands inherit Clopen's own environment — in process there is no per-client
+  `env`, so `NODE_ENV=production` and `CLOPEN_DATA_DIR` would reach `bun test`
+  again (the bug Open Code's shell hook fixes; Copilot has no such hook). The
+  adapter passes `RuntimeConnection.forSpawnedStdio({ baseDirectory, env })`
+  explicitly — that also overrides `COPILOT_SDK_DEFAULT_CONNECTION`. Verified
+  under Bun: the spawned runtime starts in ~4 s and answers `ping` on protocol 4.
+- **Options are nested now.** Client: `mode: 'coding-agent'` is required,
+  `gitHubToken`/`useLoggedInUser` → `github.*`, `baseDirectory`/`env` → the
+  runtime connection. Session: `SessionConfig`/`ResumeSessionConfig` →
+  `CreateSessionOptions`/`ResumeSessionOptions`, with `onPermissionRequest` →
+  `permissions.onRequest`, `onUserInputRequest` → `interaction.*`,
+  `streaming`/`onEvent`/`includeSubAgentStreamingEvents` → `events.*`,
+  `reasoningEffort` → `inference.*`, `managedSettings` → `policy.*`,
+  `skillDirectories` → `skills.directories`, `mcpServers` → `mcp.servers`,
+  `availableTools` → `tools.*`, `refreshCustomInstructions` →
+  `instructions.*` (create only). Don't shallow-merge two option objects: a
+  nested key replaces the whole group. `ModelInfo` became the generated
+  `Model`, field for field.
+- **Sub-agent attribution lost its shortcut.** `data.parentToolCallId` is gone
+  from messages, usage and tool events (turn and call-failure events keep it).
+  The envelope's `agentId`, mapped on `subagent.started`, is the only link left,
+  so the map is no longer cleared on `subagent.completed` — a late
+  `assistant.usage` would otherwise land in the main turn.
+- **Ask-user is matched by request, not only by recency.** The callback now
+  carries the `requestId` of its `user_input.requested` event, which names the
+  toolCallId. The adapter uses it when that event came first and falls back to
+  the latest captured `ask_user` call. The tool stays on the `legacy` variant:
+  `elicitation` turns its input into a JSON-schema form the AskUserQuestion
+  converter does not read — a form UI is its own piece of work.
+- **New events wired in.** `tool.shell_output` (live, append-only chunks per
+  tool call, never replayed) feeds the background-task popover in place of the
+  recent lines `tasks.getProgress` keeps; the poll stays as the fallback for a
+  shell no buffer covers. `session.compaction_complete` (not `_summarized`,
+  which may still be discarded) writes the same `compact_boundary` + synthetic
+  summary pair Claude does. `session.quota_observation` maps to `rate_limit`
+  when the account is refused or a budget is at ≤ 10 %, which makes
+  stream-manager read the quota mid-turn.
+- **Auto now edits with `apply_patch`.** Auto routes Free accounts to GPT
+  models (`gpt-6-luna` in practice), which edit through OpenAI's freeform
+  `apply_patch`: the tool's `arguments` is the raw V4A patch **string**, not an
+  object, and it rendered as `Unknown:apply_patch`. It maps to the canonical
+  `Patch` tool (same as Open Code and Cline), with the first `*** … File:`
+  header as `filePath`. Its permission request is `kind: "write"` with no
+  `toolName`, so a Clopen `write` deny still blocks it.
+- **What Auto picked is reported — stamp it.** `session.auto_mode_resolved`
+  names the model before the first call (`chosenModel`, plus a selection
+  reason); each root `assistant.usage` repeats it as `model` +
+  `modelDisplayName` with `isAuto`. The converter records it as
+  `MessageEngine.routedModel` on the turn's messages (`model` stays `auto`),
+  and the model picker and context indicator show "Auto · GPT-6 Luna". On
+  Copilot Free `models.list` is empty — Auto is the only choice, so this is
+  the only place the real model shows.
+- **The rename needs a migration path.** `LEGACY_ENGINE_PACKAGES` keeps a
+  machine with only `@github/copilot-sdk` in its stack dir on "installed, needs
+  update" (and out of the Open Code bootstrap) until Stack's Update installs the
+  new package and the prune removes the old one.
+- **Verified live in part.** Signed-in turns on Copilot Free ran in the dev
+  app: chat, file edits, shell, MCP browser tools, resume, and seven ask_user
+  rounds each answered into the right tool call. A sub-agent, a background
+  shell's output and a compaction still need to be seen in the app.
 
 **The Qwen pass (0.1.8 → 0.1.17) retired two workarounds whose cause had
 already been fixed — re-check a workaround's TODO condition against the bundled

@@ -7,7 +7,7 @@
  * - Otherwise, enrich the message with status code / providerCallId / url.
  */
 
-import type { SessionEvent } from '@github/copilot-sdk';
+import type { SessionEvent } from '@microsoft/copilot-sdk';
 
 type ErrorData = Extract<SessionEvent, { type: 'session.error' }>['data'];
 
@@ -26,7 +26,7 @@ export function handleStreamError(error: unknown): void {
 	}
 
 	if (error.message.includes('ENOENT') || error.message.includes('spawn copilot')) {
-		throw new Error('GitHub Copilot CLI not found. Reinstall @github/copilot-sdk so the bundled CLI is available.');
+		throw new Error('GitHub Copilot CLI not found. Reinstall @microsoft/copilot-sdk so the bundled CLI is available.');
 	}
 
 	if (error.message.includes('Copilot Requests')) {

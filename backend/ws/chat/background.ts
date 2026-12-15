@@ -50,7 +50,7 @@ export const backgroundHandler = createRouter()
 	}, async ({ data }) => {
 		const session = requireSessionAccess(data.chatSessionId);
 		const result = isKept(data.taskId)
-			? await agentProcesses.readOutput(data.chatSessionId, data.taskId)
+			? await agentProcesses.readOutput(session.project_id, data.taskId)
 			: await streamManager.readBackgroundOutput(data.chatSessionId, session.project_id, data.taskId);
 		if (!result) return null;
 		const version = Bun.hash(result.output).toString(36);
@@ -69,7 +69,7 @@ export const backgroundHandler = createRouter()
 	}, async ({ data }) => {
 		const session = requireSessionAccess(data.chatSessionId);
 		const stopped = isKept(data.taskId)
-			? await agentProcesses.stop(data.chatSessionId, data.taskId)
+			? await agentProcesses.stop(session.project_id, data.taskId)
 			: await streamManager.stopBackgroundTask(data.chatSessionId, session.project_id, data.taskId);
 		return { stopped };
 	});

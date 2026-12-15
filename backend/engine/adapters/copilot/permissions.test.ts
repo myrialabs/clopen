@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { PermissionRequest } from '@github/copilot-sdk';
+import type { PermissionRequest } from '@microsoft/copilot-sdk';
 import { buildCopilotManagedSettings, enforceCopilotPermission } from './permissions';
 
 describe('buildCopilotManagedSettings', () => {

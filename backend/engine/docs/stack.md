@@ -82,8 +82,10 @@ additionally carry `requiredVersion` + `needsUpdate`):
 - **Engine SDKs** are detected by `readEngineSdkVersion(pkg)` — the SDK's
   version inside the stack dir, NOT a CLI on PATH. `source` is the stack dir;
   `needsUpdate` is true when the installed version ≠ the pinned
-  `requiredVersion`. The engine-picker `status.ts` handlers use the same
-  `readEngineSdkVersion` seam.
+  `requiredVersion`. An engine found only under a name its SDK was renamed
+  from (`LEGACY_ENGINE_PACKAGES`, e.g. Copilot's `@github/copilot-sdk`) is
+  reported installed with `needsUpdate: true`. The engine-picker `status.ts`
+  handlers use the same `readEngineSdkVersion` seam.
 - Otherwise `resolveBinaryWithRefresh(tool)` + `runVersion(resolved)`.
 
 ### 7.5 Runner

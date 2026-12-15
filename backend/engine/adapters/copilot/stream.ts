@@ -1,20 +1,27 @@
 /**
  * Copilot Engine Adapter
  *
- * Wraps the @github/copilot-sdk into the AIEngine interface.
+ * Wraps the @microsoft/copilot-sdk into the AIEngine interface.
  * One CopilotClient per project — abort controllers and active sessions are
  * isolated by the per-project engine registry in backend/engine/index.ts.
+ *
+ * The runtime runs as a child process (`RuntimeConnection.forSpawnedStdio`),
+ * not in process — SDK v2's default. In process, the native runtime shares
+ * Clopen's process: a panic in it takes the whole server down, it cannot be
+ * killed when it hangs, a Stack update needs a restart to load, and it takes
+ * Clopen's own environment, which a per-client `env` cannot replace.
  */
 
 import type {
 	CopilotClient,
 	CopilotSession,
-	SessionConfig,
-	ResumeSessionConfig,
+	CreateSessionOptions,
+	ResumeSessionOptions,
 	SessionEvent,
-	ModelInfo,
+	Model,
 	MessageOptions,
-} from '@github/copilot-sdk';
+	UserInputResponse,
+} from '@microsoft/copilot-sdk';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import type { EngineOutput, EngineModel, BackgroundTaskOutput } from '$shared/types/unified';
 import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
@@ -34,17 +41,11 @@ import { resolvePermissionsFromDb } from '$backend/permissions';
 import { handleStreamError, buildSessionError } from './error-handler';
 import { fetchCopilotModels } from './models';
 import { buildCopilotManagedSettings, enforceCopilotPermission } from './permissions';
-import { copilotBackgroundWork } from './background';
+import { copilotBackgroundWork, appendShellOutput, type ShellOutputBuffer } from './background';
 import { BackgroundTaskTracker } from '../background-tasks';
 
-// `UserInputResponse` isn't part of the SDK's public type exports
-// (see `node_modules/@github/copilot-sdk/dist/index.d.ts`), but
-// `onUserInputRequest`'s return type is exactly that shape — derive
-// it from the SessionConfig field so we don't drift from the SDK.
-type UserInputResponse = Awaited<ReturnType<NonNullable<SessionConfig['onUserInputRequest']>>>;
-
 type MessageAttachment = NonNullable<MessageOptions['attachments']>[number];
-type CopilotReasoningEffort = NonNullable<ResumeSessionConfig['reasoningEffort']>;
+type CopilotReasoningEffort = NonNullable<NonNullable<ResumeSessionOptions['inference']>['reasoningEffort']>;
 
 /**
  * Every level the SDK's `reasoningEffort` accepts. Typed against the SDK union
@@ -74,6 +75,10 @@ import {
 	convertSubagentEnded,
 	recordCallFailure,
 	convertTurnRetry,
+	convertQuotaObservation,
+	noteAutoModeResolved,
+	noteCompactionStart,
+	convertCompactionComplete,
 } from './message-converter';
 
 const ABORT_TIMEOUT_MS = 5000;
@@ -104,10 +109,14 @@ interface CopilotRun {
 	session: CopilotSession | null;
 	/** Correlates `onUserInputRequest` with the toolCallId seen on the event stream. */
 	pendingAskUserToolCallId: string | null;
+	/** `user_input.requested` request id → its `ask_user` toolCallId. */
+	askUserRequests: Map<string, string>;
 	/** The run's background work (see background.ts). */
 	background: BackgroundTaskTracker;
 	/** Latest shell tool call per command — Copilot's shell tasks do not name theirs. */
 	shellCalls: Map<string, string>;
+	/** Live output per shell tool call, from `tool.shell_output`. */
+	shellOutput: Map<string, ShellOutputBuffer>;
 	/** Open while the run takes messages sent mid-turn (see steer). */
 	inbox: RunInbox;
 	steering: CopilotSteering;
@@ -153,7 +162,7 @@ export class CopilotEngine implements AIEngine {
 	 * session.
 	 */
 	private runs = new EngineRuns<CopilotRun>();
-	private modelsCache: ModelInfo[] | null = null;
+	private modelsCache: Model[] | null = null;
 
 	/**
 	 * AskUserQuestion bookkeeping. The Copilot SDK splits the `ask_user`
@@ -161,12 +170,14 @@ export class CopilotEngine implements AIEngine {
 	 *   - the `assistant.message` / `tool.execution_start` /
 	 *     `user_input.requested` events all carry the `toolCallId` of the
 	 *     `ask_user` invocation (matching the tool_use block in the UI)
-	 *   - `onUserInputRequest` callback carries the question/choices but
-	 *     NOT the toolCallId (see `node_modules/@github/copilot-sdk/dist/client.js::handleUserInputRequest`)
+	 *   - `onUserInputRequest` callback carries the question/choices and,
+	 *     since SDK v2, the `requestId` of its `user_input.requested` event —
+	 *     but NOT the toolCallId
 	 *
-	 * To correlate the two we capture the most recent `toolCallId` from
-	 * those events into the run's `pendingAskUserToolCallId`, then read it
-	 * inside the callback. Only one `ask_user` can be outstanding per session
+	 * To correlate the two the run maps each `user_input.requested`
+	 * requestId to its toolCallId (`askUserRequests`) and also captures the
+	 * most recent `ask_user` toolCallId into `pendingAskUserToolCallId`,
+	 * for when the callback beats that event; the callback reads them. Only one `ask_user` can be outstanding per session
 	 * at a time (the SDK blocks the agent's turn until the callback returns),
 	 * so a single slot PER RUN is sufficient — but it cannot be a single slot
 	 * per instance, which two concurrent chats of a project would share.
@@ -192,19 +203,23 @@ export class CopilotEngine implements AIEngine {
 		if (this._isInitialized) return;
 
 		const account = resolveCopilotAccount(accountId);
-		const { CopilotClient } = await loadEngineSdk<typeof import('@github/copilot-sdk')>('copilot', '@github/copilot-sdk');
+		const { CopilotClient, RuntimeConnection } = await loadEngineSdk<typeof import('@microsoft/copilot-sdk')>('copilot', '@microsoft/copilot-sdk');
 
 		this.client = new CopilotClient({
-			gitHubToken: account.credential,
-			useLoggedInUser: false,
-			// Isolate Copilot state (session-state, session-store.db, logs) to
-			// {clopenDir}/engine/copilot/user/ instead of the shared ~/.copilot. The SDK
-			// forwards this as COPILOT_HOME to the spawned runtime.
-			baseDirectory: getEngineUserConfigDir('copilot'),
+			// CLI-like coding tools and defaults; v2 has no implicit mode.
+			mode: 'coding-agent',
+			// A child process, never in process — see the header.
+			runtime: RuntimeConnection.forSpawnedStdio({
+				// Isolate Copilot state (session-state, session-store.db, logs) to
+				// {clopenDir}/engine/copilot/user/ instead of the shared ~/.copilot. The
+				// SDK forwards this as COPILOT_HOME to the spawned runtime.
+				baseDirectory: getEngineUserConfigDir('copilot'),
+				// Without this the runtime inherits the server's process.env, whose
+				// NODE_ENV=production then reaches every command the agent runs.
+				env: getCleanSpawnEnv(),
+			}),
+			github: { token: account.credential, useLoggedInUser: false },
 			clientInfo: { applicationName: 'clopen' },
-			// Without this the runtime inherits the server's process.env, whose
-			// NODE_ENV=production then reaches every command the agent runs.
-			env: getCleanSpawnEnv(),
 		});
 
 		await this.client.start();
@@ -254,10 +269,9 @@ export class CopilotEngine implements AIEngine {
 		const { projectPath, prompt, resume, modelId, reasoningEffort, abortController, accountId } = options;
 
 		// Unknown tokens are dropped so the SDK falls back to the model default.
-		const reasoningOption: Pick<ResumeSessionConfig, 'reasoningEffort'> | Record<string, never> =
-			reasoningEffort && COPILOT_EFFORTS.has(reasoningEffort)
-				? { reasoningEffort: reasoningEffort as CopilotReasoningEffort }
-				: {};
+		const effort = reasoningEffort && COPILOT_EFFORTS.has(reasoningEffort)
+			? reasoningEffort as CopilotReasoningEffort
+			: undefined;
 
 		const auth = sessionAuth(accountId);
 		if (!this._isInitialized || !this.client) {
@@ -272,8 +286,10 @@ export class CopilotEngine implements AIEngine {
 			controller,
 			session: null,
 			pendingAskUserToolCallId: null,
+			askUserRequests: new Map(),
 			background: new BackgroundTaskTracker(),
 			shellCalls: new Map(),
+			shellOutput: new Map(),
 			inbox: new RunInbox(),
 			steering: { sending: 0, awaiting: new Map(), seen: new Set(), idle: false, notify: () => {} }
 		};
@@ -321,6 +337,12 @@ export class CopilotEngine implements AIEngine {
 		run.steering.notify = (notice) => pushEvent(notice as unknown as SessionEvent);
 
 		const handler = (event: SessionEvent) => {
+			// Live shell output feeds the background task popover; it is kept
+			// here, not passed down the queue — nothing in the turn renders it.
+			if (event.type === 'tool.shell_output') {
+				appendShellOutput(run.shellOutput, event.data.toolCallId, event.data.text);
+				return;
+			}
 			// The session taking in a message sent mid-turn.
 			if (event.type === 'user.message' && event.data.messageId) {
 				const { messageId } = event.data;
@@ -334,7 +356,8 @@ export class CopilotEngine implements AIEngine {
 			}
 			// The Copilot SDK does NOT pass `toolCallId` to the
 			// `onUserInputRequest` callback, so we have to capture it from
-			// the surrounding event stream and read it inside the callback.
+			// the surrounding event stream and read it inside the callback
+			// (by requestId when `user_input.requested` arrived first).
 			//
 			// Capture order matters — `assistant.message` is dispatched
 			// FIRST (when the model decides to call `ask_user`), then
@@ -354,6 +377,7 @@ export class CopilotEngine implements AIEngine {
 				run.pendingAskUserToolCallId = event.data.toolCallId;
 			} else if (event.type === 'user_input.requested' && event.data.toolCallId) {
 				run.pendingAskUserToolCallId = event.data.toolCallId;
+				run.askUserRequests.set(event.data.requestId, event.data.toolCallId);
 			}
 			pushEvent(event);
 		};
@@ -364,77 +388,90 @@ export class CopilotEngine implements AIEngine {
 		};
 		controller.signal.addEventListener('abort', onAbort, { once: true });
 
-		const { approveAll } = await loadEngineSdk<typeof import('@github/copilot-sdk')>('copilot', '@github/copilot-sdk');
+		const { approveAll } = await loadEngineSdk<typeof import('@microsoft/copilot-sdk')>('copilot', '@microsoft/copilot-sdk');
 
 		try {
 			const mcpConfig = getCopilotMcpConfig(mcpProfileFilter, options.mcpContext);
 
 			const managedSettings = buildCopilotManagedSettings(permissions);
 
-			const baseConfig: ResumeSessionConfig = {
-				...auth,
+			const baseConfig: ResumeSessionOptions = {
+				github: auth,
 				// Re-supplied on every resume: the runtime does not persist injected
 				// settings, and omitting them clears the layer.
-				...(managedSettings && { managedSettings }),
-				...(skillDirectories.length > 0 && { skillDirectories }),
-				onPermissionRequest: (request, invocation) =>
-					enforceCopilotPermission(permissions, request) ?? approveAll(request, invocation),
-				// Enables the agent's `ask_user` tool. Without this callback the
-				// SDK reports `requestUserInput: false` to the server and the
-				// tool is not exposed to the model, so the AskUserQuestion
-				// converter at message-converter.ts::normalizeAskUserQuestionInput
-				// never fires. Mirrors the in-process callback pattern documented
-				// in README.md §6.4 (Claude's `canUseTool`).
-				onUserInputRequest: async (request) => {
-					// Match Claude's `canUseTool` and OpenCode's `question.asked`
-					// patterns: park the callback on a Promise and only resolve
-					// it when the user submits an answer via the chat UI (routed
-					// through `resolveUserAnswer` below). Returning early would
-					// inject a fake answer into the model's context.
-					//
-					// `pendingAskUserToolCallId` was captured from the preceding
-					// `assistant.message` / `tool.execution_start` event (see
-					// handler above). If for any reason it's missing, fall back
-					// to a synthetic id so `cancel()` can still release the
-					// Promise — but log loudly because the chat UI's answer
-					// submission won't reach this entry.
-					const captured = run.pendingAskUserToolCallId;
-					run.pendingAskUserToolCallId = null;
-					const toolCallId = captured ?? `copilot-ask-user-${crypto.randomUUID()}`;
+				...(managedSettings && { policy: { managedSettings } }),
+				...(skillDirectories.length > 0 && { skills: { directories: skillDirectories } }),
+				permissions: {
+					onRequest: (request, invocation) =>
+						enforceCopilotPermission(permissions, request) ?? approveAll(request, invocation),
+				},
+				interaction: {
+					// Enables the agent's `ask_user` tool. Without this callback the
+					// SDK reports `requestUserInput: false` to the server and the
+					// tool is not exposed to the model, so the AskUserQuestion
+					// converter at message-converter.ts::normalizeAskUserQuestionInput
+					// never fires. Mirrors the in-process callback pattern documented
+					// in README.md §6.4 (Claude's `canUseTool`). The tool keeps its
+					// default `legacy` shape (one question, optional choices): the
+					// `elicitation` variant turns it into a JSON-schema form whose
+					// tool input the AskUserQuestion converter does not read.
+					onUserInputRequest: async (request) => {
+						// Match Claude's `canUseTool` and OpenCode's `question.asked`
+						// patterns: park the callback on a Promise and only resolve
+						// it when the user submits an answer via the chat UI (routed
+						// through `resolveUserAnswer` below). Returning early would
+						// inject a fake answer into the model's context.
+						//
+						// The request names its `user_input.requested` event by
+						// `requestId`, which carries the toolCallId — exact when that
+						// event came first. Otherwise `pendingAskUserToolCallId`, the
+						// latest `ask_user` call captured from `assistant.message` /
+						// `tool.execution_start` (see handler above). If both are
+						// missing, fall back to a synthetic id so `cancel()` can still
+						// release the Promise — but log loudly because the chat UI's
+						// answer submission won't reach this entry.
+						const requested = request.requestId ? run.askUserRequests.get(request.requestId) : undefined;
+						if (request.requestId) run.askUserRequests.delete(request.requestId);
+						const captured = requested ?? run.pendingAskUserToolCallId;
+						run.pendingAskUserToolCallId = null;
+						const toolCallId = captured ?? `copilot-ask-user-${crypto.randomUUID()}`;
 
-					if (captured) {
-						debug.log('engine', `Copilot ask_user: parking on resolveUserAnswer (toolCallId: ${toolCallId})`);
-					} else {
-						debug.warn('engine', `Copilot ask_user: no toolCallId captured from event stream — parked on synthetic id ${toolCallId} (UI answer will not unblock; only cancel() will)`);
-					}
+						if (captured) {
+							debug.log('engine', `Copilot ask_user: parking on resolveUserAnswer (toolCallId: ${toolCallId})`);
+						} else {
+							debug.warn('engine', `Copilot ask_user: no toolCallId captured from event stream — parked on synthetic id ${toolCallId} (UI answer will not unblock; only cancel() will)`);
+						}
 
-					return await new Promise<UserInputResponse>((resolve) => {
-						this.pendingUserAnswers.set(toolCallId, {
-							resolve,
-							choices: request.choices,
-							owner: run,
+						return await new Promise<UserInputResponse>((resolve) => {
+							this.pendingUserAnswers.set(toolCallId, {
+								resolve,
+								choices: request.choices,
+								owner: run,
+							});
 						});
-					});
+					},
 				},
 				model: modelId,
-				...reasoningOption,
+				...(effort && { inference: { reasoningEffort: effort } }),
 				workingDirectory: resolvedProjectPath,
-				onEvent: handler,
-				// Emit assistant.message_delta / assistant.reasoning_delta events
-				// so the chat UI can render text token-by-token.
-				streaming: true,
-				// Sub-agent (`task`) activity is rendered nested inside the parent
-				// Agent tool block (see frontend/utils/chat/tool-handler.ts), not as
-				// live deltas in the main stream. Suppressing sub-agent streaming
-				// keeps reasoning/text from sub-agents from leaking into the main
-				// turn; the final non-streaming `assistant.message`,
-				// `assistant.reasoning`, and `tool.execution_*` events still arrive
-				// and are routed via parent.toolUseId.
-				includeSubAgentStreamingEvents: false,
+				events: {
+					onEvent: handler,
+					// Emit assistant.message_delta / assistant.reasoning_delta events
+					// so the chat UI can render text token-by-token.
+					streaming: true,
+					// Sub-agent (`task`) activity is rendered nested inside the parent
+					// Agent tool block (see frontend/utils/chat/tool-handler.ts), not as
+					// live deltas in the main stream. Suppressing sub-agent streaming
+					// keeps reasoning/text from sub-agents from leaking into the main
+					// turn; the final non-streaming `assistant.message`,
+					// `assistant.reasoning`, and `tool.execution_*` events still arrive
+					// and are routed via parent.toolUseId.
+					includeSubAgentStreamingEvents: false,
+				},
 				// Custom MCP tools served from Clopen's in-process remote MCP HTTP
 				// endpoint (`/mcp`). Same `clopen-mcp` namespace and URL Open Code
 				// and Codex consume — see backend/engine/README.md §10.12.
-				...(Object.keys(mcpConfig).length > 0 && { mcpServers: mcpConfig }),
+				...(Object.keys(mcpConfig).length > 0 && { mcp: { servers: mcpConfig } }),
 			};
 
 			let session: CopilotSession;
@@ -446,8 +483,8 @@ export class CopilotEngine implements AIEngine {
 				// checkpoint tree stays consistent.
 				//
 				// Uses `client.rpc.sessions.fork` (added in @github/copilot-sdk
-				// 1.0.0-beta.4, marked @experimental — see node_modules/
-				// @github/copilot-sdk/dist/generated/rpc.d.ts::SessionsForkRequest).
+				// 1.0.0-beta.4, still @experimental in @microsoft/copilot-sdk 2 —
+				// see dist/generated/rpc.d.ts::SessionsForkRequest).
 				// Falls back to plain resume if the SDK rejects the fork (source
 				// session no longer on disk, server doesn't support the RPC, etc.).
 				let resumeId = resume;
@@ -664,6 +701,29 @@ export class CopilotEngine implements AIEngine {
 					case 'session.error':
 						throw buildSessionError(event.data);
 
+					// Which model Auto picked; stamped on the turn's messages.
+					case 'session.auto_mode_resolved':
+						if (!parentToolUseId) noteAutoModeResolved(event.data, state);
+						break;
+
+					case 'session.quota_observation': {
+						const rateLimit = convertQuotaObservation(event.data, state);
+						if (rateLimit) yield rateLimit;
+						break;
+					}
+
+					// A sub-agent compacting its own context does not change the
+					// chat's, so only the main conversation writes a boundary.
+					case 'session.compaction_start':
+						if (!parentToolUseId) noteCompactionStart(event.data, state);
+						break;
+
+					case 'session.compaction_complete':
+						if (parentToolUseId) break;
+						yield* flushPending(state);
+						yield* convertCompactionComplete(event.data, state);
+						break;
+
 					case 'session.background_tasks_changed': {
 						// No payload — read the list. A failed read keeps the last one.
 						try {
@@ -740,10 +800,17 @@ export class CopilotEngine implements AIEngine {
 		}
 	}
 
-	/** The recent output of one background shell of a run. */
+	/**
+	 * The output of one background shell of a run: what `tool.shell_output`
+	 * streamed for its tool call, else — a shell started before this run, or
+	 * one not yet linked to its call — the recent lines `tasks.getProgress` keeps.
+	 */
 	async readBackgroundOutput(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null> {
 		for (const run of this.runs.select(owner)) {
 			if (!run.session) continue;
+			const toolCallId = run.background.toolUseIdOf(taskId);
+			const streamed = toolCallId ? run.shellOutput.get(toolCallId) : undefined;
+			if (streamed) return { output: streamed.text, truncated: streamed.truncated };
 			try {
 				const progress = await run.session.rpc.tasks.getProgress({ id: taskId });
 				const shell = progress?.progress;
@@ -868,20 +935,20 @@ export class CopilotEngine implements AIEngine {
 			throw new Error('Copilot client unavailable.');
 		}
 
-		const { approveAll } = await loadEngineSdk<typeof import('@github/copilot-sdk')>('copilot', '@github/copilot-sdk');
+		const { approveAll } = await loadEngineSdk<typeof import('@microsoft/copilot-sdk')>('copilot', '@microsoft/copilot-sdk');
 
 		const controller = abortController || new AbortController();
 		const resolvedProjectPath = resolveOsPath(projectPath);
 		const jsonPrompt = buildJsonPrompt(prompt, schema);
 
 		const session = await this.client.createSession({
-			...auth,
+			github: auth,
 			model: modelId,
 			workingDirectory: resolvedProjectPath,
-			onPermissionRequest: approveAll,
-			availableTools: [],
-			streaming: false,
-		} as SessionConfig);
+			permissions: { onRequest: approveAll },
+			tools: { availableTools: [] },
+			events: { streaming: false },
+		});
 
 		const onAbort = () => {
 			session.abort().catch((err) => {
@@ -951,8 +1018,8 @@ function resolveCopilotAccount(accountId?: number) {
  * session's login, plan, endpoints and quota, independently of the client's
  * own token — so concurrent chats on different accounts share one runtime.
  */
-function sessionAuth(accountId?: number): Pick<SessionConfig, 'gitHubToken'> {
-	return { gitHubToken: resolveCopilotAccount(accountId).credential };
+function sessionAuth(accountId?: number): NonNullable<CreateSessionOptions['github']> {
+	return { token: resolveCopilotAccount(accountId).credential };
 }
 
 /**
@@ -961,8 +1028,8 @@ function sessionAuth(accountId?: number): Pick<SessionConfig, 'gitHubToken'> {
  * instruction files and Clopen's artifact sync rewrite them — so every new
  * session re-reads them from disk instead of inheriting a stale cache.
  */
-function freshSessionConfig(base: ResumeSessionConfig): SessionConfig {
-	return { ...base, refreshCustomInstructions: true } as SessionConfig;
+function freshSessionConfig(base: ResumeSessionOptions): CreateSessionOptions {
+	return { ...base, instructions: { refreshCustomInstructions: true } };
 }
 
 /**
