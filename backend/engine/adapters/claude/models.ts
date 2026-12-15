@@ -16,7 +16,7 @@
  * `effort`, `xhigh_effort`, `adaptive_thinking`, `rejects_disabled_thinking`).
  * A slug the CLI does not know fails at runtime, and a reasoning level the
  * model does not support is silently rewritten — so both the slugs and the
- * per-model levels below are taken from that table (CLI 2.1.296).
+ * per-model levels below are taken from that table (CLI 2.1.347).
  */
 
 import type { EngineModel, ReasoningControl } from '$shared/types/unified';
@@ -37,7 +37,6 @@ import { toReasoningOptions } from '$shared/constants/engines';
 const ALWAYS_THINKING = ['auto', 'low', 'medium', 'high', 'xhigh', 'max'];
 const FULL_EFFORT = ['off', ...ALWAYS_THINKING];
 const EFFORT_TO_MAX = ['off', 'auto', 'low', 'medium', 'high', 'max'];
-const THINKING_ONLY = ['off', 'auto'];
 
 function claudeReasoning(levels: string[]): ReasoningControl {
 	return { levels: toReasoningOptions(levels), default: 'auto' };
@@ -74,10 +73,10 @@ function claudeModel(
 }
 
 const WINDOW_1M = { input: 1_000_000, output: 128_000 };
-const WINDOW_200K = { input: 200_000, output: 64_000 };
 
 /** Latest generation first, then legacy models newest to oldest. */
 export const CLAUDE_CODE_MODELS: EngineModel[] = [
+	claudeModel('claude-fable-5-2', 'Claude Fable 5.2', WINDOW_1M, { input: 8, output: 40 }, ALWAYS_THINKING),
 	claudeModel('claude-fable-5-1', 'Claude Fable 5.1', WINDOW_1M, { input: 10, output: 50 }, ALWAYS_THINKING),
 	claudeModel('claude-opus-5-5', 'Claude Opus 5.5', WINDOW_1M, { input: 4, output: 20 }, ALWAYS_THINKING),
 	claudeModel('claude-sonnet-5-5', 'Claude Sonnet 5.5', WINDOW_1M, { input: 2, output: 10 }, ALWAYS_THINKING),
@@ -87,12 +86,11 @@ export const CLAUDE_CODE_MODELS: EngineModel[] = [
 	claudeModel('claude-haiku-5-5', 'Claude Haiku 5.5', WINDOW_1M, { input: 0.1, output: 0.5 }, ALWAYS_THINKING),
 	claudeModel('claude-fable-5', 'Claude Fable 5', WINDOW_1M, { input: 10, output: 50 }, ALWAYS_THINKING),
 	claudeModel('claude-opus-5', 'Claude Opus 5', WINDOW_1M, { input: 5, output: 25 }, FULL_EFFORT),
-	claudeModel('claude-sonnet-5', 'Claude Sonnet 5', WINDOW_1M, { input: 3, output: 15 }, FULL_EFFORT),
+	claudeModel('claude-sonnet-5', 'Claude Sonnet 5', WINDOW_1M, { input: 2, output: 10 }, FULL_EFFORT),
 	claudeModel('claude-opus-4-8', 'Claude Opus 4.8', WINDOW_1M, { input: 5, output: 25 }, FULL_EFFORT),
 	claudeModel('claude-opus-4-7', 'Claude Opus 4.7', WINDOW_1M, { input: 5, output: 25 }, FULL_EFFORT),
 	claudeModel('claude-opus-4-6', 'Claude Opus 4.6', WINDOW_1M, { input: 5, output: 25 }, EFFORT_TO_MAX),
 	claudeModel('claude-sonnet-4-6', 'Claude Sonnet 4.6', WINDOW_1M, { input: 3, output: 15 }, EFFORT_TO_MAX),
-	claudeModel('claude-opus-4-5', 'Claude Opus 4.5', WINDOW_200K, { input: 5, output: 25 }, THINKING_ONLY),
 ];
 
 /**
