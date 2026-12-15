@@ -371,7 +371,11 @@ export class ClaudeCodeEngine implements AIEngine {
         // message sent mid-turn (see steer).
         extraArgs: { 'replay-user-messages': null },
         ...(Object.keys(mcpServers).length > 0 && { mcpServers }),
-        ...(allowedMcpTools.length > 0 && { allowedTools: allowedMcpTools })
+        ...(allowedMcpTools.length > 0 && { allowedTools: allowedMcpTools }),
+        // Inline `settings`/`sandbox` go over stdin, not the command line. The
+        // SDK is moving its default here; pinning it now keeps a future bump or
+        // a first inline setting from changing how the CLI starts.
+        settingsDelivery: 'initialize'
       };
 
       // Convert UserMessage → SDKUserMessage for SDK
@@ -549,7 +553,7 @@ export class ClaudeCodeEngine implements AIEngine {
   /**
    * The end of one background shell or monitor task's output — the CLI keeps
    * the last 8 KiB. `getTaskOutput` exists on the query at runtime but is not
-   * in the SDK's typings yet (0.3.296), hence the narrow cast. Needs the run's
+   * in the SDK's typings yet (0.3.347), hence the narrow cast. Needs the run's
    * input still open, which the input gate guarantees while tasks run.
    */
   async readBackgroundOutput(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null> {
@@ -684,6 +688,7 @@ export class ClaudeCodeEngine implements AIEngine {
       effort: 'low',
       thinking: { type: 'disabled' },
       ...(modelId && { model: modelId }),
+      settingsDelivery: 'initialize',
       abortController: controller
     };
 

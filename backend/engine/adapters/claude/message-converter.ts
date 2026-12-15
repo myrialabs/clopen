@@ -20,6 +20,7 @@ import type {
 	SDKRateLimitEvent,
 	SDKModelRefusalFallbackMessage,
 	SDKModelRefusalNoFallbackMessage,
+	SDKSessionWritesLostMessage,
 	SDKAPIRetryMessage,
 	SDKBackgroundTasksChangedMessage,
 	ModelUsage,
@@ -588,6 +589,26 @@ function convertModelRefusalNoFallback(msg: SDKModelRefusalNoFallbackMessage): N
 	};
 }
 
+/**
+ * Convert SDKSessionWritesLostMessage → a warning. The CLI sends it as it
+ * exits when a full disk (or used-up quota) kept it from saving the transcript
+ * or ~/.claude.json. The answer already shown stands, but resuming this chat
+ * may miss part of it — the user needs to know, and to free space.
+ */
+function convertSessionWritesLost(msg: SDKSessionWritesLostMessage): NotificationEvent {
+	const reason = msg.error_code === 'EDQUOT' ? 'the disk quota is used up' : 'the disk is full';
+	const lostTranscript = msg.lost.includes('transcript');
+	return {
+		type: 'notification',
+		sessionId: msg.session_id,
+		level: 'warning',
+		title: 'Claude Code could not save this chat',
+		message: lostTranscript
+			? `Part of this conversation was not saved because ${reason}, so continuing it may miss earlier messages. Free up disk space before going on.`
+			: `Claude Code could not save its settings because ${reason}. Free up disk space before going on.`,
+	};
+}
+
 /** Convert SDKRateLimitEvent → RateLimitEvent (returns null for non-actionable 'allowed' status) */
 export function convertRateLimit(msg: SDKRateLimitEvent): RateLimitEvent | null {
 	const info = msg.rate_limit_info;
@@ -706,6 +727,8 @@ function* dispatchUnscopedSdkMessage(msg: SDKMessage, state: StreamConverterStat
 				yield convertModelRefusalFallback(msg as SDKModelRefusalFallbackMessage);
 			} else if (subtype === 'model_refusal_no_fallback') {
 				yield convertModelRefusalNoFallback(msg as SDKModelRefusalNoFallbackMessage);
+			} else if (subtype === 'session_writes_lost') {
+				yield convertSessionWritesLost(msg as SDKSessionWritesLostMessage);
 			} else if (subtype === 'api_retry') {
 				yield convertApiRetry(msg as SDKAPIRetryMessage);
 			} else if (subtype === 'background_tasks_changed') {

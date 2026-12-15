@@ -1735,6 +1735,46 @@ the `capabilities:[…]` array), and `resolveClaudeReasoning` holds a stored
 preference to them — the Codex shape. When the next CLI changes a model's
 capabilities, that table is what to diff, alongside the slug list.
 
+**The December 2026 Claude pass (0.3.296 → 0.3.347) is the first one where
+the binary would not give up its model table.** The slug list still comes out
+of `strings` (CLI 2.1.347 adds `claude-fable-5-2`), but the
+`{id:"claude-…",family…capabilities:[…]}` records the October pass grepped no
+longer appear in plain text — `xhigh_effort` survives as a single stray string.
+The levels for Fable 5.2 were taken from the docs instead (Claude Code
+`model-config#adjust-effort-level` for the levels, the model page for
+"adaptive, always on"), so they are the second source the Codex item warns
+about; re-check them live if a level ever seems to do nothing. The rest:
+
+- **`SDKMessage` grew one member, `system/session_writes_lost`.** The CLI sends
+  it as it exits when a full disk or quota kept it from saving the transcript
+  or `~/.claude.json`. The `default` arm would have swallowed it; it is a
+  warning toast now, because the user's next resume is the thing that breaks.
+- **Every breaking line in the changelog missed Clopen, but each had to be
+  checked.** Hook matchers must be arrays (they are), `setPermissionMode()`
+  resolves `{ mode }` (Clopen only awaits it), `acceptEdits` Bash goes to
+  `canUseTool` (Clopen runs `bypassPermissions`), `mcpServersDelivery` defaults
+  to `'initialize'` (needs CLI 2.1.326+, and Clopen uses the bundled one),
+  `createSdkMcpServer` servers inside `agents` are ignored (Clopen's subagents
+  carry none).
+- **`settingsDelivery` is pinned to `'initialize'` ahead of its default
+  flip.** Clopen sends no inline `settings` or `sandbox` today, so it changes
+  nothing yet — it keeps the first one from riding the command line.
+- **Auto-compact moved, and Clopen follows it on purpose.** From CLI 2.1.334 a
+  1M model's `auto` window is 400K, so a long chat compacts near 367K instead
+  of ~967K — the context limit is still 1M. It cuts the re-sent history, and
+  with it cost and subscription usage, on every later turn. Clopen leaves it on
+  `auto`; forcing 1M (`modelSettings.<model>.autoCompactWindow` or
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW`) would belong to a user setting, not code.
+- **`@anthropic-ai/sdk` crossed a major (0.133 → 1.21) with no code change.**
+  Clopen never imports it; it is only the peer the agent SDK's types resolve
+  against, and the peer range (`>=0.93.0`) admits 1.x. The clean check is the
+  evidence.
+- **Next bump: MCP SDK v2.** 0.3.340 deprecated the `@modelcontextprotocol/sdk`
+  peer; a later 0.3.x replaces it with `@modelcontextprotocol/server` `^2.3.0`
+  and changes the type of `createSdkMcpServer().instance`. That release
+  touches `ENGINE_PACKAGES` and `backend/mcp/internal/config.ts`, not only the
+  pin.
+
 **The October 2026 Codex pass (0.147 → 0.159.3) hit both catalog traps and
 one quiet regression.** The SDK's `.d.ts` barely moved (`configOverrides`,
 `threadSource`, a wider effort union), and the event union was unchanged — so

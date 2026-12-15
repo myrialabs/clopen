@@ -120,3 +120,20 @@ describe('Claude background work', () => {
 		expect(done.ended).toEqual([{ id: 'b1', status: 'stopped' }]);
 	});
 });
+
+describe('Claude lost session writes', () => {
+	const lost = (fields: Record<string, unknown>) => ({ type: 'system', subtype: 'session_writes_lost', session_id: 'session-1', uuid: 'lost-1', ...fields }) as any;
+
+	test('warns that a full disk kept part of the chat from being saved', () => {
+		const [event] = [...createSdkMessageConverter()(lost({ error_code: 'ENOSPC', lost: ['transcript'], transcript_session_ids: ['session-1'] }))] as any[];
+		expect(event).toMatchObject({ type: 'notification', sessionId: 'session-1', level: 'warning' });
+		expect(event.message).toContain('the disk is full');
+		expect(event.message).toContain('may miss earlier messages');
+	});
+
+	test('names the quota and only the settings when the transcript was kept', () => {
+		const [event] = [...createSdkMessageConverter()(lost({ error_code: 'EDQUOT', lost: ['global_config'] }))] as any[];
+		expect(event.message).toContain('the disk quota is used up');
+		expect(event.message).not.toContain('conversation');
+	});
+});

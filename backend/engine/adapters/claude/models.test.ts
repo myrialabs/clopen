@@ -6,7 +6,7 @@ const levelsOf = (id: string) =>
 
 describe('Claude reasoning levels', () => {
 	test('models that reject disabled thinking offer no Off', () => {
-		for (const id of ['claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5']) {
+		for (const id of ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5']) {
 			expect(levelsOf(id)).toEqual(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
 		}
 	});
@@ -17,8 +17,8 @@ describe('Claude reasoning levels', () => {
 		expect(levelsOf('claude-sonnet-4-6')).toEqual(['off', 'auto', 'low', 'medium', 'high', 'max']);
 	});
 
-	test('a model without effort offers only the thinking toggle', () => {
-		expect(levelsOf('claude-opus-4-5')).toEqual(['off', 'auto']);
+	test('deprecated models are not listed', () => {
+		expect(levelsOf('claude-opus-4-5')).toBeUndefined();
 	});
 
 	test('every catalog default is one of its own levels', () => {
@@ -38,7 +38,7 @@ describe('resolveClaudeReasoning', () => {
 	test('a stored level the model no longer offers falls back to its default', () => {
 		expect(resolveClaudeReasoning('claude-opus-5-5', 'off')).toBe('auto');
 		expect(resolveClaudeReasoning('claude-opus-4-6', 'xhigh')).toBe('auto');
-		expect(resolveClaudeReasoning('claude-opus-4-5', 'high')).toBe('auto');
+		expect(resolveClaudeReasoning('claude-fable-5-2', 'off')).toBe('auto');
 	});
 
 	test('no request, or a model outside the catalog, passes through unchanged', () => {
