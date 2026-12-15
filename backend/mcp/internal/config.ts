@@ -6,7 +6,6 @@
  */
 
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
-import type { McpRemoteConfig } from '@opencode-ai/sdk';
 import type { MCPHTTPServerConfig } from '@github/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
 import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
@@ -23,6 +22,7 @@ import { SERVER_ENV } from '../../utils/env';
 import { validateMcpOutput } from './output-validator';
 import { MCP_TOOL_CALL_TIMEOUT_MS } from '../shared/constants';
 import { getMcpServiceToken } from './service-token';
+import { openCodeRemoteServer, type OpenCodeMcpServerConfig } from '../shared/opencode-config';
 
 /**
  * User-defined MCP Servers Configuration
@@ -314,9 +314,9 @@ export function getEnabledToolsForServer(serverName: string): string[] {
 /**
  * Open Code tool ids (`clopen-mcp_<tool>`) for INTERNAL connectors EXCLUDED by an
  * active Profile — every globally-enabled internal server whose slug is NOT in the
- * profile's connector set. Fed to Open Code's per-prompt `tools` disable map so
- * those tools are removed for THIS session, even though the persistent server was
- * built with every enabled connector. `undefined` filter (profile doesn't
+ * profile's connector set. Denied in that session's permission rules so those
+ * tools are withheld from THIS session, even though the shared host is
+ * configured with every enabled connector. `undefined` filter (profile doesn't
  * constrain connectors) → none. All internal tools share the single `clopen-mcp`
  * bridge namespace, so the id is `clopen-mcp_<tool>` regardless of owning server.
  */
@@ -458,8 +458,8 @@ export function resolveOpenCodeToolName(toolName: string): string | null {
  *   Qwen build their config per stream, so both are true for the whole MCP session.
  * - `project` alone — Codex, whose client (and therefore this URL) is built
  *   once per project and reused by every chat session in it.
- * - `engine` alone — Open Code, whose URL is baked into a server the pool shares
- *   across projects. All it can honestly say is which engine is asking.
+ * - `engine` alone — Open Code, whose URL sits in the one host config every
+ *   project shares. All it can honestly say is which engine is asking.
  */
 function internalBridgeUrl(engine: EngineType, context?: McpExecutionContext): string {
 	const params = new URLSearchParams({ engine });
@@ -478,11 +478,11 @@ function internalBridgeUrl(engine: EngineType, context?: McpExecutionContext): s
  * Get MCP configuration for Open Code engine.
  *
  * Open Code connects to a remote MCP HTTP server running in the main Clopen
- * process. Tool handlers execute in-process — no subprocess, no bridge.
+ * process. Tool handlers execute in-process — no subprocess.
  *
  * This is the Open Code equivalent of Claude Code's in-process MCP servers.
  */
-export function getOpenCodeMcpConfig(profileFilter?: Set<string>): Record<string, McpRemoteConfig> {
+export function getOpenCodeMcpConfig(profileFilter?: Set<string>): Record<string, OpenCodeMcpServerConfig> {
 	// Drop the internal bridge entirely when an active profile excludes every
 	// internal connector (else include it; the bridge serves the enabled ones).
 	const enabledServers = activeInternalServerNames(profileFilter);
@@ -490,21 +490,15 @@ export function getOpenCodeMcpConfig(profileFilter?: Set<string>): Record<string
 		return {};
 	}
 
-	// No caller binding: this URL is baked into a server the pool shares across
-	// projects and chat sessions (see `scopeKeyFor` in the Open Code adapter),
-	// so the engine marker is all it can honestly carry.
+	// No caller binding: this URL sits in the one host config every project and
+	// chat session shares (see the Open Code adapter's host.ts), so the engine
+	// marker is all it can honestly carry.
 	const url = internalBridgeUrl('opencode');
 
 	debug.log('mcp', `📦 Open Code MCP: remote server at ${url}`);
 
 	return {
-		'clopen-mcp': {
-			type: 'remote',
-			url,
-			enabled: true,
-			timeout: MCP_TOOL_CALL_TIMEOUT_MS,
-			headers: { Authorization: `Bearer ${getMcpServiceToken()}` },
-		},
+		'clopen-mcp': openCodeRemoteServer(url, { Authorization: `Bearer ${getMcpServiceToken()}` }),
 	};
 }
 

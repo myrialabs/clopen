@@ -51,7 +51,7 @@ Two strategies recur, mirroring the two engine families:
 
 - **NATIVE** (Claude, Qwen, Copilot) — the engine reads a real artifact
   directory (Claude `<config>/{skills,agents}`, OpenCode
-  `<config>/opencode/agent`, Pi `<agentDir>/skills`). Clopen mirrors only the
+  `<config>/opencode/command`, Pi `<agentDir>/skills`). Clopen mirrors only the
   slugs it owns into that dir (`ownership: 'whole-file'`).
 - **SYNTHETIC** (Codex, OpenCode) — no native concept for a type, so Clopen
   injects a marker-delimited block (`preamble-region`) into the engine's global

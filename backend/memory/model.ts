@@ -9,8 +9,8 @@
  * A default that depends on a settings page being visited is not a default.
  *
  * So the choice is made here, from the same rule the Assistant page uses
- * (`pickDefaultModel` — the most capable model the engine offers, counting
- * reasoning and the inputs it takes), and it is made at two moments:
+ * (`pickDefaultModel` — Open Code's own free models first, by family order,
+ * else the most capable model the engine offers), and it is made at two moments:
  *
  *   - at startup, best-effort, so a fresh install is configured before the user
  *     has done anything at all;

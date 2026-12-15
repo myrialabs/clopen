@@ -20,7 +20,7 @@
  */
 
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
-import type { McpRemoteConfig } from '@opencode-ai/sdk';
+import { openCodeRemoteServer, type OpenCodeMcpServerConfig } from '../shared/opencode-config';
 import type { MCPHTTPServerConfig as CopilotMcpServerConfig } from '@github/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
 import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
@@ -178,17 +178,11 @@ export function getClaudeExternalMcpConfig(profileFilter?: Set<string>, projectI
 	return out;
 }
 
-/** Open Code: `McpRemoteConfig` pointing at the bridge proxy. */
-export function getOpenCodeExternalMcpConfig(profileFilter?: Set<string>, projectId?: string | null): Record<string, McpRemoteConfig> {
-	const out: Record<string, McpRemoteConfig> = {};
+/** Open Code: a native remote entry pointing at the bridge proxy. */
+export function getOpenCodeExternalMcpConfig(profileFilter?: Set<string>, projectId?: string | null): Record<string, OpenCodeMcpServerConfig> {
+	const out: Record<string, OpenCodeMcpServerConfig> = {};
 	for (const b of bridgesFor('opencode', profileFilter, projectId)) {
-		out[b.namespace] = {
-			type: 'remote',
-			url: b.url,
-			enabled: true,
-			timeout: MCP_TOOL_CALL_TIMEOUT_MS,
-			headers: serviceAuthHeaders()
-		};
+		out[b.namespace] = openCodeRemoteServer(b.url, serviceAuthHeaders());
 	}
 	logBuilt('Open Code', out);
 	return out;
@@ -196,19 +190,13 @@ export function getOpenCodeExternalMcpConfig(profileFilter?: Set<string>, projec
 
 /**
  * Open Code entries for the project's approved `.agents/mcp.json` ONLY. The
- * server pool caches the installed-server config per scope, so project servers
- * are layered on at spawn-assembly time instead (see opencode/server.ts).
+ * host config carries every project's entries it has served and denies them to
+ * other projects' sessions (see the Open Code adapter's host.ts and stream.ts).
  */
-export function getOpenCodeProjectMcpConfig(projectId: string | null | undefined): Record<string, McpRemoteConfig> {
-	const out: Record<string, McpRemoteConfig> = {};
+export function getOpenCodeProjectMcpConfig(projectId: string | null | undefined): Record<string, OpenCodeMcpServerConfig> {
+	const out: Record<string, OpenCodeMcpServerConfig> = {};
 	for (const s of getTrustedProjectServers(projectId)) {
-		out[s.namespace] = {
-			type: 'remote',
-			url: projectBridgeUrl(s.projectId, s.name, 'opencode'),
-			enabled: true,
-			timeout: MCP_TOOL_CALL_TIMEOUT_MS,
-			headers: serviceAuthHeaders()
-		};
+		out[s.namespace] = openCodeRemoteServer(projectBridgeUrl(s.projectId, s.name, 'opencode'), serviceAuthHeaders());
 	}
 	return out;
 }

@@ -21,7 +21,7 @@ export const openCodeStatusHandler = createRouter()
 	}, async () => {
 		debug.log('engine', 'Checking Open Code status...');
 
-		const sdkVersion = readEngineSdkVersion('@opencode-ai/sdk');
+		const sdkVersion = readEngineSdkVersion('@opencode/sdk');
 
 		return {
 			installed: sdkVersion !== null,

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { modelStore } from '$frontend/stores/features/models.svelte';
+	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { ENGINES, getModelTags } from '$shared/constants/engines';
 	import type { EngineType, EngineModel } from '$shared/types/unified';
 	import { formatProvider, formatTokens } from '$frontend/utils/format';
@@ -199,23 +200,33 @@
 						<p class="text-sm text-amber-900 dark:text-amber-100">
 							{engineError}
 						</p>
-						{#if engineError && engineError.includes('Settings → Stack')}
+						<div class="mt-2.5 flex flex-wrap items-center gap-2">
 							<button
 								type="button"
-								class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
-								onclick={() => openSettingsModal('stack')}
+								class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-amber-600/50 text-amber-700 dark:text-amber-300 hover:bg-amber-600/10 cursor-pointer transition-colors"
+								onclick={() => void modelStore.refreshModels(displayEngine)}
 							>
-								Open Stack
+								<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
+								Retry
 							</button>
-						{:else}
-							<button
-								type="button"
-								class="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
-								onclick={() => focusEngineSection(engine)}
-							>
-								Configure {engineMeta?.name ?? 'engine'}
-							</button>
-						{/if}
+							{#if engineError && engineError.includes('Settings → Stack')}
+								<button
+									type="button"
+									class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
+									onclick={() => openSettingsModal('stack')}
+								>
+									Open Stack
+								</button>
+							{:else}
+								<button
+									type="button"
+									class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
+									onclick={() => focusEngineSection(engine)}
+								>
+									Configure {engineMeta?.name ?? 'engine'}
+								</button>
+							{/if}
+						</div>
 					</div>
 				</div>
 			{:else}

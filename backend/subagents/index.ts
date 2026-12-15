@@ -5,6 +5,6 @@
 
 export { subagentService } from './service';
 export type { SubagentDTO, SubagentInputFields } from './service';
-export { syncSubagents, syncSubagentsAllEngines, buildSubagentsPromptContext, buildOpenCodeInlineAgents } from './sync';
+export { syncSubagents, syncSubagentsAllEngines, buildSubagentsPromptContext, buildOpenCodeInlineAgents, buildOpenCodeAgentCatalog } from './sync';
 export type { OpenCodeInlineAgent } from './sync';
 export { detectSubagents } from './detect';

@@ -220,7 +220,7 @@ change**.
 
 Continuity is normally delegated to each engine's native session store, and
 those ids are not portable (a Claude session id, a Codex rollout file, an
-OpenCode server session, Cline's in-memory transcript). So when the branch's
+OpenCode host session, Cline's in-memory transcript). So when the branch's
 trailing engine differs from the requested one, `stream-manager`:
 
 1. **Suppresses `resume`.** `resolveBranchEngine(chatSessionId)` walks back to
@@ -243,7 +243,7 @@ token reduction on long tool-heavy runs.
 
 > ⚠️ **Do NOT key the replay window on `compact_boundary`.** It looks like the
 > natural boundary and it is not: only the **Claude** adapter ever emits one.
-> OpenCode drops compaction events (`message-converter.ts`, "Skip: … compaction")
+> OpenCode does not surface its compaction events (`turn.ts` ignores `session.compaction.*`)
 > and Pi disables compaction outright (`compaction: { enabled: false }`). A
 > boundary-based window silently degenerates to "replay everything from message
 > one" on 7 of 8 engines — precisely the unbounded case it was meant to prevent.
@@ -255,7 +255,7 @@ Two further invariants the builder upholds:
   transcript ends with a copy of the message the engine is about to answer.
 - **Attachments pass two independent gates** — `modalities.input` (what the
   *model* accepts) **and** what the adapter carries (for OpenCode, the AI SDK
-  package behind the model): `shared/utils/attachment-delivery.ts::deliversInline`,
+  package its provider maps to — `opencode/models.ts::attachmentTransport`): `shared/utils/attachment-delivery.ts::deliversInline`,
   the same rule a new message gets. They genuinely differ: Codex, Cursor, Pi
   and Cline have no document path at all and Qwen none for anything. What the
   target cannot carry inline is saved under the session's folder and named
@@ -355,17 +355,17 @@ re-attached to its own live stream.
   `reasoningControl` simply has no pill.
 - **Attachments**: `UserMessage.content` carries `text | image | document`
   blocks. The adapter maps these to the SDK's format — Claude uses native
-  content blocks, OpenCode uses `extractPromptParts()` to
-  `data:<mime>;base64,...`.
+  content blocks, OpenCode sends them as prompt `files` with
+  `data:<mime>;base64,...` URIs (`toPromptInput()`).
 - **AskUserQuestion**: a standard tool the adapter intercepts **only when
   the SDK exposes a native interactive hook**. Two patterns are in use, plus
   one explicit non-support case:
   1. **In-process callback** (Claude, Qwen) — `claude/stream.ts::canUseTool`
      blocks the SDK until the user answers; Qwen mirrors this with its own
      `canUseTool`.
-  2. **SDK event + HTTP fallback** (OpenCode, Copilot) — `opencode/stream.ts`
-     listens for `question.asked` and resolves via
-     `engine.resolveUserAnswer(toolUseId, answers)`; Copilot parks its
+  2. **SDK event + lookup fallback** (OpenCode, Copilot) — `opencode/stream.ts`
+     records the question form from `form.created` and answers it with
+     `sessions.form.reply` via `engine.resolveUserAnswer(toolUseId, answers)`; Copilot parks its
      `onUserInputRequest` callback the same way.
   3. **Unsupported** (Codex) — the `@openai/codex-sdk` exposes no callback
      hook, permission event, or elicitation primitive, so AskUserQuestion

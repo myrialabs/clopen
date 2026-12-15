@@ -8,9 +8,10 @@
  * nothing on a machine without a global install, and reported an engine as
  * missing that Settings → Stack had just installed:
  *
- *   - Open Code: `@opencode-ai/sdk` is an HTTP client with no binary at all, so
- *     the adapter could not spawn `opencode serve` and NO model could be picked.
- *     Its CLI ships as a separate package, installed alongside the SDK.
+ *   - Open Code 1.x: `@opencode-ai/sdk` was an HTTP client with no binary at
+ *     all, so the adapter could not spawn `opencode serve` and NO model could be
+ *     picked. Open Code 2 runs in process (`@opencode/sdk` carries the host), so
+ *     it has no entry here any more — a stale `opencode-ai` is pruned.
  *   - Codex and Claude Code: their SDKs bundle a CLI as an optional platform
  *     dependency and locate it themselves, so streaming works — but clopen's own
  *     sign-in flows (`codex login`, `claude setup-token`) and the Codex engine
@@ -48,8 +49,8 @@ export interface EngineCliSpec {
 	binaryName: string;
 	/**
 	 * Package whose pinned version governs this CLI's version. For a bundled CLI
-	 * that is the SDK itself; for Open Code it is the SDK the separate CLI
-	 * package is released in lockstep with.
+	 * that is the SDK itself; for a separate CLI package it is the SDK the CLI is
+	 * released in lockstep with.
 	 */
 	versionSource: string;
 	/**
@@ -74,34 +75,6 @@ const isWindows = process.platform === 'win32';
 /** `<name>` on posix, `<name>.exe` on Windows. */
 function exe(name: string): string {
 	return isWindows ? `${name}.exe` : name;
-}
-
-// ─── Open Code ───────────────────────────────────────────────────────────────
-
-const OPENCODE_PLATFORMS: Record<string, string> = {
-	darwin: 'darwin',
-	linux: 'linux',
-	win32: 'windows'
-};
-
-/**
- * Open Code's platform packages, in the order its own postinstall would pick
- * them. bun installs the plain build matching our `os`/`cpu`/`libc`, so that is
- * normally the only one present; the `-baseline` (no AVX2) and `-musl` variants
- * are listed because the postinstall pulls them in on hosts where the plain
- * build cannot run, and we must find them there too.
- */
-function opencodePlatformPackages(): string[] {
-	const platform = OPENCODE_PLATFORMS[process.platform] ?? process.platform;
-	const arch = process.arch;
-	const base = `opencode-${platform}-${arch}`;
-
-	if (platform === 'linux') {
-		return arch === 'x64'
-			? [base, `${base}-baseline`, `${base}-musl`, `${base}-baseline-musl`]
-			: [base, `${base}-musl`];
-	}
-	return arch === 'x64' ? [base, `${base}-baseline`] : [base];
 }
 
 // ─── Codex ───────────────────────────────────────────────────────────────────
@@ -139,25 +112,11 @@ function claudeCandidates(modules: string): string[] {
 
 /**
  * Engines whose runtime needs an executable, and where to find it. Engines
- * absent from this registry run entirely in process (Cline, Pi, Cursor) or let
- * their SDK spawn a bundled entrypoint clopen never has to locate (Copilot,
- * Qwen, both resolved module-relative inside the stack dir).
+ * absent from this registry run entirely in process (Open Code, Cline, Pi,
+ * Cursor) or let their SDK spawn a bundled entrypoint clopen never has to
+ * locate (Copilot, Qwen, both resolved module-relative inside the stack dir).
  */
 export const ENGINE_CLI: Partial<Record<ToolId, EngineCliSpec>> = {
-	opencode: {
-		binaryName: 'opencode',
-		versionSource: '@opencode-ai/sdk',
-		installPackage: 'opencode-ai',
-		// Without it the adapter cannot spawn `opencode serve`, so the engine is
-		// unusable — this is the one CLI that gates the engine's install state.
-		required: true,
-		candidates: modules => [
-			// The postinstall writes `bin/opencode.exe` on every platform, not just
-			// Windows — the extension is part of the shipped layout, not a guess.
-			join(modules, 'opencode-ai', 'bin', 'opencode.exe'),
-			...opencodePlatformPackages().map(pkg => join(modules, pkg, 'bin', exe('opencode')))
-		]
-	},
 	codex: {
 		binaryName: 'codex',
 		versionSource: '@openai/codex-sdk',

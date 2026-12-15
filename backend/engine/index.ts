@@ -33,10 +33,10 @@
  */
 
 import type { AIEngine, EngineType } from './types';
-// The one exception to lazy loading: the OpenCode server module holds a
-// process-wide client singleton that shutdown must release. It is imported
+// The one exception to lazy loading: the OpenCode host module holds the
+// process-wide in-process host that shutdown must close. It is imported
 // directly (not via the adapter barrel) so it does not drag in the engine class.
-import { disposeOpenCodeClient } from './adapters/opencode/server';
+import { disposeOpenCodeHost } from './adapters/opencode/host';
 import { debug } from '$shared/utils/logger';
 
 // ============================================================================
@@ -350,8 +350,8 @@ async function disposeAllProjectEngines(): Promise<void> {
 	}
 	projectEngines.clear();
 
-	// Dispose the OpenCode client/server (module-level singleton)
-	await disposeOpenCodeClient();
+	// Close the OpenCode host (module-level singleton)
+	await disposeOpenCodeHost();
 }
 
 // Re-export types

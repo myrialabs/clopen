@@ -662,10 +662,10 @@ async function gracefulShutdown(exitCode = 0) {
 		// sockets open long enough to overlap the new process ("too many clients").
 		stage = 'closing database connections';
 		await connectionManager.closeAll();
-		// Engines next, because they own CHILD PROCESSES. Everything below is
-		// in-process cleanup that dies with us anyway, but an `opencode serve`
-		// we fail to kill outlives the restart holding its port and data-dir
-		// lock — and the 5s force-exit above used to fire before we got here.
+		// Engines next, because they own CHILD PROCESSES and open databases.
+		// Everything below is in-process cleanup that dies with us anyway, but an
+		// engine CLI we fail to kill outlives the restart, and the Open Code host
+		// should checkpoint its database before the 5s force-exit above fires.
 		stage = 'stopping engines';
 		await disposeAllEngines();
 		// Same reasoning for SSH: stop the forwards' listeners and close every

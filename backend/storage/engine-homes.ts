@@ -2,18 +2,19 @@
  * What else lives in an engine's isolated home besides its transcripts.
  *
  * Each engine runs with its home redirected under `{clopenDir}/engine/<name>/user`
- * (§10.19), and the agents it runs inherit that: Open Code points every XDG dir
- * at its scope folder, so a model download, a `uv` environment or a package
- * cache a tool creates mid-task lands there. Those are caches by the tool's own
+ * (§10.19), and the agents it runs could inherit that: Open Code 1 pointed every
+ * XDG dir at its scope folder, so a model download, a `uv` environment or a
+ * package cache a tool created mid-task landed there. Those are caches by the tool's own
  * definition and come back on demand. They are named explicitly here — never
  * "everything that is not a transcript" — because the same folders also hold
  * the tools' CONFIG (`gh` keeps its sign-in in `$XDG_CONFIG_HOME/gh`).
  *
- * Legacy data: before the Open Code server pool, its data and cache dirs were
- * the engine home itself. Sessions now live under `pool/<scope>/`, and nothing
- * opens the old `opencode/opencode.db` (or its snapshots and logs) again. The
- * config files beside them — agents, commands, plugins — are still read and are
- * not touched.
+ * Legacy data: before the Open Code 1 server pool, its data and cache dirs were
+ * the engine home itself, and nothing opens the old `opencode/opencode.db` (or
+ * its snapshots and logs) again. The config files beside them — agents,
+ * commands, plugins — are still read and are not touched. Open Code 2 keeps its
+ * data under `v2/`; on its first start the Open Code 1 pool (`pool/<scope>/`)
+ * hands its sessions over and is set aside as `legacy-v1/`, whole.
  */
 
 import fs from 'node:fs/promises';
@@ -61,7 +62,11 @@ async function existing(paths: string[]): Promise<string[]> {
 	return found;
 }
 
-/** Folders `$XDG_CACHE_HOME` has pointed at: the Open Code home and every pool scope. */
+/**
+ * Folders `$XDG_CACHE_HOME` has pointed at for the agent's own commands: the
+ * Open Code home and every Open Code 1 pool scope. Open Code 2 never hands its
+ * XDG dirs to the agent, and a pool already set aside is reclaimed whole.
+ */
 async function openCodeCacheHomes(): Promise<string[]> {
 	const home = getEngineUserConfigDir('opencode');
 	const homes = [home];
@@ -88,17 +93,19 @@ export async function toolCachePaths(): Promise<string[]> {
 }
 
 export async function legacyEnginePaths(): Promise<string[]> {
-	const dir = join(getEngineUserConfigDir('opencode'), 'opencode');
-	return existing(OPENCODE_LEGACY.map(name => join(dir, name)));
+	const home = getEngineUserConfigDir('opencode');
+	const dir = join(home, 'opencode');
+	return existing([...OPENCODE_LEGACY.map(name => join(dir, name)), join(home, 'legacy-v1')]);
 }
 
-/** Log files old enough to go, across every engine (including each Open Code scope's log dir). */
+/** Log files old enough to go, across every engine (including Open Code's own log dirs). */
 export async function staleLogFiles(now = Date.now()): Promise<{ path: string; bytes: number }[]> {
 	const dirs: string[] = [];
 	for (const [engine, names] of Object.entries(LOG_DIRS)) {
 		for (const name of names) dirs.push(join(getEngineUserConfigDir(engine), name));
 	}
 	for (const home of (await openCodeCacheHomes()).slice(1)) dirs.push(join(home, 'opencode', 'log'));
+	dirs.push(join(getEngineUserConfigDir('opencode'), 'v2', 'opencode', 'log'));
 
 	const files: { path: string; bytes: number }[] = [];
 	for (const dir of dirs) {

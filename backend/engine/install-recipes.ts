@@ -112,7 +112,9 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 		'@modelcontextprotocol/sdk',
 		'zod'
 	],
-	opencode: ['@opencode-ai/sdk'],
+	// OpenCode 2 runs in process: `@opencode/sdk` carries the whole host
+	// (server, core, client), so there is no separate CLI package any more.
+	opencode: ['@opencode/sdk'],
 	copilot: ['@github/copilot-sdk'],
 	codex: ['@openai/codex-sdk'],
 	qwen: ['@qwen-code/sdk'],

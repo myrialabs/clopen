@@ -28,9 +28,9 @@ async function pathExists(path: string): Promise<boolean> {
  * Write only when the bytes differ.
  *
  * This runs at every stream start, and a no-op rewrite still moves mtime. The
- * Open Code pool fingerprints these files to decide whether its baked config
- * changed, so an unconditional write made every single turn spawn a fresh
- * `opencode serve` process for a config that was byte-identical.
+ * Open Code host watches these files and reloads its config on every change, so
+ * an unconditional write made every single turn reload a config that was
+ * byte-identical (Open Code 1 spawned a whole new server for it).
  */
 async function writeFileIfChanged(filePath: string, content: string): Promise<void> {
 	try {

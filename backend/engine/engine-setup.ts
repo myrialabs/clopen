@@ -26,7 +26,7 @@ import type { ToolId } from './install-recipes';
 /** Primary SDK package clopen imports for each engine. */
 export const ENGINE_SDK: Record<EngineType, string> = {
 	'claude-code': '@anthropic-ai/claude-agent-sdk',
-	opencode: '@opencode-ai/sdk',
+	opencode: '@opencode/sdk',
 	copilot: '@github/copilot-sdk',
 	codex: '@openai/codex-sdk',
 	qwen: '@qwen-code/sdk',

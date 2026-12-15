@@ -1,34 +1,29 @@
 /**
- * Open Code → EngineOutput Converter
+ * Open Code → EngineOutput builders.
  *
- * Converts Open Code SDK messages and parts into EngineOutput (unified types)
- * with type-safe tool input normalization.
+ * Pure constructors for the unified messages the turn assembler (./turn.ts)
+ * emits, plus Open Code 2's tool vocabulary: tool names mapped to the canonical
+ * names the chat renders, and tool inputs normalized to the unified input types.
  *
  * Content blocks are split into separate messages:
- * - Consecutive text blocks → one message
- * - Each tool_use block → its own message
+ * - Consecutive text → one assistant message
+ * - Each tool_use → its own assistant message (+ its tool_result user message)
  */
 
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { toCanonicalToolName } from '$shared/types/unified';
-import type { Message as OCMessage, Part, ToolPart, AssistantMessage } from '@opencode-ai/sdk';
 import { TurnTally, callUsage } from '../usage-billing';
 import type {
 	EngineOutput,
 	UserMessage,
-	AssistantMessage as UnifiedAssistantMessage,
+	AssistantMessage,
 	ReasoningMessage,
 	TextDeltaEvent,
 	StreamLifecycleEvent,
 	SuccessResultEvent,
-	ErrorResultEvent,
 	SystemInitEvent,
 	TurnBilling,
-	TextBlock,
 	ToolUseBlock,
-	ToolResult,
-	AssistantContentBlock,
-	UserContentBlock,
 	TokenUsage,
 	StopReason,
 	BashInput,
@@ -45,52 +40,45 @@ import type {
 	TodoWriteInput,
 	PatchInput,
 	AgentInput,
+	SkillInput,
+	MessageEngine,
 } from '$shared/types/unified';
 
 // ============================================================
 // Types
 // ============================================================
 
-/** Raw tool input from OpenCode SDK (ToolPart.state.input) */
-type OCToolInput = ToolPart['state']['input'];
+/** Raw tool input as Open Code reports it. */
+export type OCToolInput = Record<string, unknown>;
 
-/**
- * Resolve tool input from ToolPart.
- * Pending tools may have empty input ({}) while data is in state.raw.
- * This ensures we always get the actual input even during progressive rendering.
- */
-export function getToolInput(toolPart: ToolPart): OCToolInput {
-	const input = toolPart.state.input;
-	// If input already has data, use it directly
-	if (Object.keys(input).length > 0) return input;
-
-	// Pending state has a raw JSON string — try parsing it
-	if (toolPart.state.status === 'pending') {
-		const raw = toolPart.state.raw;
-		if (raw) {
-			try {
-				const parsed = JSON.parse(raw);
-				if (typeof parsed === 'object' && parsed !== null) {
-					return parsed as OCToolInput;
-				}
-			} catch {
-				// Incomplete JSON during streaming — will get full input in next update
-			}
-		}
-	}
-
-	return input;
+/** The provider/model a turn runs on — stamped on every message it emits. */
+export interface TurnModel {
+	providerId: string;
+	modelId: string;
 }
 
-/**
- * Normalized tool input types (unified camelCase format).
- */
+/** Token counts as Open Code 2 reports them per step. */
+export interface OCTokens {
+	input: number;
+	output: number;
+	reasoning: number;
+	cache: { read: number; write: number };
+}
+
+/** One finished model call: what it used and what Open Code priced it at. */
+export interface OCStepUsage {
+	messageId: string;
+	modelId: string;
+	tokens: OCTokens;
+	cost: number;
+}
+
 type NormalizedToolInput =
 	| BashInput | ReadInput | EditInput | WriteInput
 	| GlobInput | GrepInput | WebFetchInput | WebSearchInput
 	| AskUserQuestionInput | TodoWriteInput
 	| ListMcpResourcesInput | ReadMcpResourceInput
-	| PatchInput | AgentInput
+	| PatchInput | AgentInput | SkillInput
 	| Record<string, unknown>;
 
 // ============================================================
@@ -98,16 +86,17 @@ type NormalizedToolInput =
 // ============================================================
 
 /**
- * OpenCode tool names → Claude Code tool names (for UI rendering)
+ * Open Code tool ids → canonical tool names (for UI rendering).
  *
- * Only maps tools that exist in OpenCode SDK:
- * bash, read, edit, write, glob, grep, webfetch, websearch,
- * question, todowrite, todoread, patch, list, skill, lsp
- *
- * @see https://opencode.ai/docs/tools
+ * Open Code 2's built-ins are shell, read, edit, write, glob, grep, webfetch,
+ * websearch, question, skill, subagent and todowrite, plus the MCP resource
+ * tools it exposes once Code Mode is off. The Open Code 1 names stay mapped:
+ * sessions carried over from it still hold them, and so do permission rules
+ * users wrote against them (see ./stream.ts).
  */
 export const TOOL_NAME_MAP: Record<string, string> = {
 	// File operations
+	'shell': 'Bash',
 	'bash': 'Bash',
 	'view': 'Read',
 	'read': 'Read',
@@ -132,20 +121,23 @@ export const TOOL_NAME_MAP: Record<string, string> = {
 	'todowrite': 'TodoWrite',
 	'todoread': 'TodoWrite',
 	// Agent / sub-agent
+	'subagent': 'Agent',
 	'task': 'Agent',
 	// User interaction
 	'question': 'AskUserQuestion',
 	// Code intelligence & utilities
 	'skill': 'Skill',
 	'lsp': 'Lsp',
-	// MCP (custom servers)
+	// MCP resources
 	'list_mcp_resources': 'ListMcpResources',
 	'read_mcp_resource': 'ReadMcpResource',
+	'opencode_list_mcp_resources': 'ListMcpResources',
+	'opencode_read_mcp_resource': 'ReadMcpResource',
 };
 
-/** Map Open Code tool name to canonical UI tool name. */
+/** Map an Open Code tool name to the canonical UI tool name. */
 export function mapToolName(openCodeToolName: string): string {
-	// Check if this is a custom MCP tool (resolves via single source in backend/mcp)
+	// A Clopen MCP tool (resolves via the single source in backend/mcp)
 	const mcpName = resolveOpenCodeToolName(openCodeToolName);
 	if (mcpName) return mcpName;
 
@@ -158,31 +150,34 @@ export function mapToolName(openCodeToolName: string): string {
 // Tool Input Normalizer Helpers
 // ============================================================
 
-/** Get string value, checking both snake_case and camelCase keys */
-function str(raw: OCToolInput, snakeCase: string, camelCase: string, fallback = ''): string {
-	const val = raw[snakeCase] ?? raw[camelCase];
-	return val != null ? String(val) : fallback;
+/** First present value among `keys`. */
+function pick(raw: OCToolInput, ...keys: string[]): unknown {
+	for (const key of keys) {
+		if (raw[key] != null) return raw[key];
+	}
+	return undefined;
 }
 
-/** Get optional number from either key variant */
-function optNum(raw: OCToolInput, snakeCase: string, camelCase: string): number | undefined {
-	const val = raw[snakeCase] ?? raw[camelCase];
-	return val != null ? Number(val) : undefined;
+function str(raw: OCToolInput, ...keys: string[]): string {
+	const val = pick(raw, ...keys);
+	return val != null ? String(val) : '';
 }
 
-/** Get optional boolean from either key variant */
-function optBool(raw: OCToolInput, snakeCase: string, camelCase: string): boolean | undefined {
-	const val = raw[snakeCase] ?? raw[camelCase];
-	return val != null ? Boolean(val) : undefined;
-}
-
-/** Get optional string from either key variant */
-function optStr(raw: OCToolInput, snakeCase: string, camelCase: string): string | undefined {
-	const val = raw[snakeCase] ?? raw[camelCase];
+function optStr(raw: OCToolInput, ...keys: string[]): string | undefined {
+	const val = pick(raw, ...keys);
 	return val != null ? String(val) : undefined;
 }
 
-/** Convert camelCase string to snake_case */
+function optNum(raw: OCToolInput, ...keys: string[]): number | undefined {
+	const val = pick(raw, ...keys);
+	return val != null ? Number(val) : undefined;
+}
+
+function optBool(raw: OCToolInput, ...keys: string[]): boolean | undefined {
+	const val = pick(raw, ...keys);
+	return val != null ? Boolean(val) : undefined;
+}
+
 function camelToSnake(s: string): string {
 	return s.replace(/[A-Z]/g, letter => `_${letter.toLowerCase()}`);
 }
@@ -192,190 +187,169 @@ function camelToSnake(s: string): string {
 // ============================================================
 
 function normalizeReadInput(raw: OCToolInput): ReadInput {
-	const result: ReadInput = {
-		filePath: str(raw, 'file_path', 'filePath'),
-	};
-	const offset = optNum(raw, 'offset', 'offset');
+	const result: ReadInput = { filePath: str(raw, 'path', 'filePath', 'file_path') };
+	const offset = optNum(raw, 'offset');
 	if (offset != null) result.offset = offset;
-	const limit = optNum(raw, 'limit', 'limit');
+	const limit = optNum(raw, 'limit');
 	if (limit != null) result.limit = limit;
 	return result;
 }
 
 function normalizeEditInput(raw: OCToolInput): EditInput {
 	const result: EditInput = {
-		filePath: str(raw, 'file_path', 'filePath'),
-		oldString: str(raw, 'old_string', 'oldString'),
-		newString: str(raw, 'new_string', 'newString'),
+		filePath: str(raw, 'path', 'filePath', 'file_path'),
+		oldString: str(raw, 'oldString', 'old_string'),
+		newString: str(raw, 'newString', 'new_string'),
 	};
-	const replaceAll = optBool(raw, 'replace_all', 'replaceAll');
+	const replaceAll = optBool(raw, 'replaceAll', 'replace_all');
 	if (replaceAll != null) result.replaceAll = replaceAll;
 	return result;
 }
 
 function normalizeWriteInput(raw: OCToolInput): WriteInput {
 	return {
-		filePath: str(raw, 'file_path', 'filePath'),
-		content: str(raw, 'content', 'content'),
+		filePath: str(raw, 'path', 'filePath', 'file_path'),
+		content: str(raw, 'content'),
 	};
 }
 
 function normalizeBashInput(raw: OCToolInput): BashInput {
-	const result: BashInput = {
-		command: str(raw, 'command', 'command'),
-	};
-	const timeout = optNum(raw, 'timeout', 'timeout');
+	const result: BashInput = { command: str(raw, 'command') };
+	const timeout = optNum(raw, 'timeout');
 	if (timeout != null) result.timeout = timeout;
-	const description = optStr(raw, 'description', 'description');
+	const description = optStr(raw, 'description');
 	if (description != null) result.description = description;
-	const runInBackground = optBool(raw, 'run_in_background', 'runInBackground');
+	const runInBackground = optBool(raw, 'background', 'runInBackground', 'run_in_background');
 	if (runInBackground != null) result.runInBackground = runInBackground;
 	return result;
 }
 
 function normalizeGlobInput(raw: OCToolInput): GlobInput {
-	const result: GlobInput = {
-		pattern: str(raw, 'pattern', 'pattern'),
-	};
-	const path = optStr(raw, 'path', 'path');
+	const result: GlobInput = { pattern: str(raw, 'pattern') };
+	const path = optStr(raw, 'path');
 	if (path != null) result.path = path;
 	return result;
 }
 
 function normalizeGrepInput(raw: OCToolInput): GrepInput {
-	const result: GrepInput = {
-		pattern: str(raw, 'pattern', 'pattern'),
-	};
-	const path = optStr(raw, 'path', 'path');
+	const result: GrepInput = { pattern: str(raw, 'pattern') };
+	const path = optStr(raw, 'path');
 	if (path != null) result.path = path;
-	// OpenCode uses 'include' for file filter
-	const glob = optStr(raw, 'glob', 'glob') ?? optStr(raw, 'include', 'include');
+	// Open Code filters files with `include`
+	const glob = optStr(raw, 'glob', 'include');
 	if (glob != null) result.glob = glob;
-	const outputMode = optStr(raw, 'output_mode', 'outputMode') as GrepInput['outputMode'];
+	const outputMode = optStr(raw, 'outputMode', 'output_mode') as GrepInput['outputMode'];
 	if (outputMode != null) result.outputMode = outputMode;
-	const type = optStr(raw, 'type', 'type');
+	const type = optStr(raw, 'type');
 	if (type != null) result.type = type;
-	const headLimit = optNum(raw, 'head_limit', 'headLimit');
+	const headLimit = optNum(raw, 'headLimit', 'head_limit', 'limit');
 	if (headLimit != null) result.headLimit = headLimit;
-	const offset = optNum(raw, 'offset', 'offset');
+	const offset = optNum(raw, 'offset');
 	if (offset != null) result.offset = offset;
-	const multiline = optBool(raw, 'multiline', 'multiline');
+	const multiline = optBool(raw, 'multiline');
 	if (multiline != null) result.multiline = multiline;
-	const caseInsensitive = optBool(raw, '-i', 'caseInsensitive');
+	const caseSensitive = optBool(raw, 'caseSensitive');
+	const caseInsensitive = optBool(raw, 'caseInsensitive', '-i') ?? (caseSensitive != null ? !caseSensitive : undefined);
 	if (caseInsensitive != null) result.caseInsensitive = caseInsensitive;
-	const beforeContext = optNum(raw, '-B', 'beforeContext');
+	const beforeContext = optNum(raw, 'beforeContext', '-B');
 	if (beforeContext != null) result.beforeContext = beforeContext;
-	const afterContext = optNum(raw, '-A', 'afterContext');
+	const afterContext = optNum(raw, 'afterContext', '-A');
 	if (afterContext != null) result.afterContext = afterContext;
-	const context = optNum(raw, '-C', 'context');
+	const context = optNum(raw, 'context', '-C');
 	if (context != null) result.context = context;
-	const lineNumbers = optBool(raw, '-n', 'lineNumbers');
+	const lineNumbers = optBool(raw, 'lineNumbers', '-n');
 	if (lineNumbers != null) result.lineNumbers = lineNumbers;
 	return result;
 }
 
 function normalizeWebFetchInput(raw: OCToolInput): WebFetchInput {
 	return {
-		url: str(raw, 'url', 'url'),
-		// OpenCode uses 'format', unified uses 'prompt'
-		prompt: str(raw, 'prompt', 'prompt') || str(raw, 'format', 'format'),
+		url: str(raw, 'url'),
+		// Open Code asks for a `format`; the unified input carries a `prompt`
+		prompt: str(raw, 'prompt') || str(raw, 'format'),
 	};
 }
 
 function normalizeWebSearchInput(raw: OCToolInput): WebSearchInput {
-	const result: WebSearchInput = {
-		query: str(raw, 'query', 'query'),
-	};
-	const allowedDomains = raw.allowed_domains ?? raw.allowedDomains;
-	if (Array.isArray(allowedDomains) && allowedDomains.length) {
-		result.allowedDomains = allowedDomains as string[];
-	}
-	const blockedDomains = raw.blocked_domains ?? raw.blockedDomains;
-	if (Array.isArray(blockedDomains) && blockedDomains.length) {
-		result.blockedDomains = blockedDomains as string[];
-	}
+	const result: WebSearchInput = { query: str(raw, 'query') };
+	const allowedDomains = pick(raw, 'allowedDomains', 'allowed_domains');
+	if (Array.isArray(allowedDomains) && allowedDomains.length) result.allowedDomains = allowedDomains as string[];
+	const blockedDomains = pick(raw, 'blockedDomains', 'blocked_domains');
+	if (Array.isArray(blockedDomains) && blockedDomains.length) result.blockedDomains = blockedDomains as string[];
 	return result;
 }
 
 function normalizeAskUserQuestionInput(raw: OCToolInput): AskUserQuestionInput {
-	return {
-		questions: (raw.questions ?? []) as AskUserQuestionInput['questions'],
-	};
+	return { questions: (raw.questions ?? []) as AskUserQuestionInput['questions'] };
 }
 
 function normalizeListMcpResourcesInput(raw: OCToolInput): ListMcpResourcesInput {
 	const result: ListMcpResourcesInput = {};
-	const server = optStr(raw, 'server', 'server');
+	const server = optStr(raw, 'server');
 	if (server != null) result.server = server;
 	return result;
 }
 
 function normalizeReadMcpResourceInput(raw: OCToolInput): ReadMcpResourceInput {
-	return {
-		server: str(raw, 'server', 'server'),
-		uri: str(raw, 'uri', 'uri'),
-	};
+	return { server: str(raw, 'server'), uri: str(raw, 'uri') };
 }
 
 function normalizeTodoWriteInput(raw: OCToolInput): TodoWriteInput {
+	const todos = Array.isArray(raw.todos) ? raw.todos as Array<Record<string, unknown>> : [];
 	return {
-		todos: (raw.todos ?? []) as TodoWriteInput['todos'],
+		todos: todos.map(todo => ({
+			content: String(todo.content ?? ''),
+			// Open Code also has `cancelled`; the list shows it as done.
+			status: todo.status === 'cancelled' ? 'completed' : (todo.status as TodoWriteInput['todos'][number]['status']) ?? 'pending',
+			activeForm: String(todo.activeForm ?? todo.content ?? ''),
+		})),
 	};
 }
 
 /**
- * Handle both OpenCode's `patch` tool (`{ file_path, patch }`) and OpenAI
- * GPT-5's `apply_patch` (`{ patch_text }`). For apply_patch we extract the
- * first file path from the V4A header so the Patch tool header has something
- * meaningful; the full patch body still shows every file.
+ * Handle both Open Code's `patch` tool (`{ file_path, patch }`) and OpenAI
+ * GPT-5's `apply_patch` (`{ patch_text }`). For apply_patch the first file path
+ * comes from the V4A header so the Patch tool header has something meaningful;
+ * the full patch body still shows every file.
  */
 function normalizePatchInput(raw: OCToolInput): PatchInput {
-	const patchText = str(raw, 'patch_text', 'patchText');
-	const patchBody = patchText || str(raw, 'patch', 'patch');
-	const explicitPath = str(raw, 'file_path', 'filePath');
-
-	let filePath = explicitPath;
+	const patchBody = str(raw, 'patchText', 'patch_text') || str(raw, 'patch');
+	let filePath = str(raw, 'path', 'filePath', 'file_path');
 	if (!filePath && patchBody) {
 		const match = patchBody.match(/^\*\*\*\s+(?:Add|Update|Delete)\s+File:\s*(.+)$/m);
 		if (match) filePath = match[1].trim();
 	}
-
 	return { filePath, patch: patchBody };
 }
 
 /**
- * OpenCode's `task` tool dispatches a named sub-agent. Some providers (e.g.
- * GLM/z.ai via opencode) emit already-snake_case args like `subagent_type`.
- * Map those to the unified `AgentInput` so the Agent tool component renders
- * consistently with Claude's `Task` and Copilot's `task`.
+ * Open Code's `subagent` tool (`task` in Open Code 1) dispatches a named agent.
+ * Some providers emit snake_case args like `subagent_type`; all map to the
+ * unified `AgentInput` so the Agent block renders like Claude's.
  */
 function normalizeAgentInput(raw: OCToolInput): AgentInput {
-	return {
-		prompt: str(raw, 'prompt', 'prompt') || str(raw, 'task', 'task') || str(raw, 'instruction', 'instruction'),
-		description: str(raw, 'description', 'description'),
-		subagentType: optStr(raw, 'subagent_type', 'subagentType')
-			?? optStr(raw, 'agent_type', 'agentType')
-			?? optStr(raw, 'agent', 'agent')
-			?? optStr(raw, 'name', 'name')
-			?? 'general-purpose',
+	const input: AgentInput = {
+		prompt: str(raw, 'prompt', 'task', 'instruction'),
+		description: str(raw, 'description'),
+		subagentType: optStr(raw, 'agent', 'subagentType', 'subagent_type', 'agentType', 'agent_type', 'name') ?? 'general',
 	};
+	const model = optStr(raw, 'model');
+	if (model) input.model = model;
+	const resume = optStr(raw, 'sessionID');
+	if (resume) input.resume = resume;
+	return input;
 }
 
-// ============================================================
-// Normalizer Dispatcher
-// ============================================================
+function normalizeSkillInput(raw: OCToolInput): SkillInput {
+	return { skill: str(raw, 'id', 'skill', 'name') };
+}
 
-/**
- * Normalize OpenCode tool input → Claude Code tool input format.
- * Handles camelCase → snake_case conversion and field name differences.
- */
-function normalizeToolInput(claudeToolName: string, raw: OCToolInput): NormalizedToolInput {
-	// Custom MCP tools (mcp__*) — pass input through as-is
-	if (claudeToolName.startsWith('mcp__')) {
-		return raw as NormalizedToolInput;
-	}
+/** Normalize Open Code tool input → the unified input of its canonical tool. */
+export function normalizeToolInput(canonicalName: string, raw: OCToolInput): NormalizedToolInput {
+	// MCP tools — input passes through as-is
+	if (canonicalName.startsWith('mcp__')) return raw;
 
-	switch (claudeToolName) {
+	switch (canonicalName) {
 		case 'Read': return normalizeReadInput(raw);
 		case 'Edit': return normalizeEditInput(raw);
 		case 'Write': return normalizeWriteInput(raw);
@@ -390,25 +364,46 @@ function normalizeToolInput(claudeToolName: string, raw: OCToolInput): Normalize
 		case 'TodoWrite': return normalizeTodoWriteInput(raw);
 		case 'Patch': return normalizePatchInput(raw);
 		case 'Agent': return normalizeAgentInput(raw);
+		case 'Skill': return normalizeSkillInput(raw);
 		default: {
 			// Unknown tool: generic camelCase → snake_case key normalization
-			const normalized: Record<string, string | number | boolean> = {};
-			for (const [key, value] of Object.entries(raw)) {
-				normalized[camelToSnake(key)] = value as string | number | boolean;
-			}
-			return normalized as NormalizedToolInput;
+			const normalized: Record<string, unknown> = {};
+			for (const [key, value] of Object.entries(raw)) normalized[camelToSnake(key)] = value;
+			return normalized;
 		}
 	}
 }
 
+/** Parse a streamed tool-input JSON string; `{}` while it is still incomplete. */
+export function parseToolInput(text: string | undefined): OCToolInput {
+	if (!text) return {};
+	try {
+		const parsed = JSON.parse(text);
+		return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as OCToolInput : {};
+	} catch {
+		return {};
+	}
+}
+
 // ============================================================
-// Tool Error Detection
+// Tool Output
 // ============================================================
 
+/** Open Code 2 tool output content: text, or a file it produced. */
+export type OCToolContent =
+	| { type: 'text'; text: string }
+	| { type: 'file'; uri: string; mime: string; name?: string };
+
+/** A tool's output as the text the chat shows. */
+export function toolContentText(content: readonly OCToolContent[] | undefined): string {
+	return (content ?? [])
+		.map(item => item.type === 'text' ? item.text : `[file: ${item.name ?? item.uri}]`)
+		.join('\n');
+}
+
 /**
- * Common error prefixes in tool output content.
- * OpenCode SDK may mark a tool as 'completed' even when the output is an error
- * (e.g. "Error: File not found"). These patterns detect such cases.
+ * Output patterns that mean a tool failed even though it reported success
+ * (e.g. "Error: File not found" as plain output).
  */
 const ERROR_CONTENT_PATTERNS = [
 	/^Error:\s/i,
@@ -419,23 +414,16 @@ const ERROR_CONTENT_PATTERNS = [
 	/^Permission denied/i,
 ];
 
-/**
- * Determine if a tool result should be marked as is_error.
- * Returns true when the tool part status is 'error', OR when the output
- * content matches a known error pattern (for tools that complete with error output).
- */
-function isToolError(status: string, content: string): boolean {
-	if (status === 'error') return true;
-	if (!content || status !== 'completed') return false;
+export function looksLikeToolError(content: string): boolean {
 	return ERROR_CONTENT_PATTERNS.some(pattern => pattern.test(content));
 }
 
 // ============================================================
-// Stop Reason Mapping
+// Usage
 // ============================================================
 
-/** Map OpenCode finish reason → unified StopReason */
-function mapStopReason(finish: string | undefined): StopReason | null {
+/** Map Open Code's finish reason → unified StopReason */
+export function mapStopReason(finish: string | undefined): StopReason | null {
 	switch (finish) {
 		case 'tool-calls': return 'tool_use';
 		case 'stop': return 'end_turn';
@@ -444,8 +432,7 @@ function mapStopReason(finish: string | undefined): StopReason | null {
 	}
 }
 
-/** Map OpenCode tokens → unified TokenUsage */
-function mapUsage(tokens: { input?: number; output?: number; cache?: { write?: number; read?: number } } | undefined): TokenUsage | null {
+export function mapUsage(tokens: OCTokens | undefined): TokenUsage | null {
 	if (!tokens) return null;
 	return {
 		inputTokens: tokens.input || 0,
@@ -455,307 +442,39 @@ function mapUsage(tokens: { input?: number; output?: number; cache?: { write?: n
 	};
 }
 
-// ============================================================
-// Public Converters
-// ============================================================
-
 /**
- * Convert Open Code user message → UserMessage (unified)
+ * What the turn spent. Open Code reports each step (each model call) with its
+ * own tokens and the USD it priced it at, so the turn is the sum of all of
+ * them — a subagent's included, since it ran on the user's account too. Open
+ * Code counts reasoning apart from output; it is billed as output, so it is
+ * added in.
  */
-export function convertUserMessage(
-	ocMessage: OCMessage,
-	ocParts: Part[],
-	sessionId: string
-): UserMessage {
-	const content: UserContentBlock[] = [];
-
-	for (const part of ocParts) {
-		if (part.type === 'text') {
-			content.push({ type: 'text', text: part.text || '' });
-		}
-	}
-
-	if (content.length === 0) {
-		content.push({ type: 'text', text: '' });
-	}
-
-	return {
-		type: 'user',
-		createdAt: new Date().toISOString(),
-		messageId: ocMessage.id || crypto.randomUUID(),
-		sessionId,
-		parent: { messageId: null, sessionId: null, toolUseId: null },
-		engine: { type: 'opencode' as const, provider: '', model: { id: '', name: '' }, account: { id: 0, name: '' } },
-		content,
-		synthetic: false,
-	};
-}
-
-/**
- * Convert Open Code assistant message + parts → EngineOutput[]
- *
- * Follows the Claude Code pattern: every tool_use block is emitted with
- * `result: null`, and completed/errored tools emit a separate UserMessage
- * with the tool_result so the frontend has a single stitching path.
- *
- * Splits content into separate messages:
- * - Consecutive text blocks → one assistant message
- * - Each tool_use block → its own assistant message (+ optional tool_result user message)
- */
-export function convertAssistantMessages(
-	ocMessage: OCMessage,
-	ocParts: Part[],
-	sessionId: string
-): EngineOutput[] {
-	// 1. Parse parts into (block, optional trailing tool_result) entries.
-	type Entry =
-		| { kind: 'text'; block: TextBlock }
-		| { kind: 'tool'; block: ToolUseBlock; result: ToolResult | null };
-	const entries: Entry[] = [];
-
-	for (const part of ocParts) {
-		if (part.type === 'text') {
-			entries.push({ kind: 'text', block: { type: 'text', text: part.text || '' } as TextBlock });
-		} else if (part.type === 'tool') {
-			const toolPart = part as ToolPart;
-			const claudeName = mapToolName(toolPart.tool || 'unknown');
-			const resolvedInput = getToolInput(toolPart);
-			const normalizedInput = normalizeToolInput(claudeName, resolvedInput);
-			const toolUseId = toolPart.callID || toolPart.id || crypto.randomUUID();
-
-			let result: ToolResult | null = null;
-			if (toolPart.state.status === 'completed') {
-				const output = toolPart.state.output || '';
-				result = {
-					type: 'tool_result',
-					toolUseId,
-					content: output,
-					isError: isToolError('completed', output),
-				};
-			} else if (toolPart.state.status === 'error') {
-				result = {
-					type: 'tool_result',
-					toolUseId,
-					content: toolPart.state.error || 'Tool execution failed',
-					isError: true,
-				};
-			}
-
-			entries.push({
-				kind: 'tool',
-				block: {
-					type: 'tool_use',
-					id: toolUseId,
-					name: claudeName,
-					input: normalizedInput,
-					result: null,
-					subActivities: [],
-					skillPrompt: null,
-					interrupted: false,
-				} as ToolUseBlock,
-				result,
-			});
-		} else if (part.type === 'subtask') {
-			const subtaskPart = part as { id?: string; prompt?: string; description?: string; agent?: string };
-			entries.push({
-				kind: 'tool',
-				block: {
-					type: 'tool_use',
-					id: subtaskPart.id || crypto.randomUUID(),
-					name: 'Agent',
-					input: {
-						prompt: subtaskPart.prompt || '',
-						description: subtaskPart.description || '',
-						subagentType: subtaskPart.agent || 'general-purpose',
-					},
-					result: null,
-					subActivities: [],
-					skillPrompt: null,
-					interrupted: false,
-				} as ToolUseBlock,
-				result: null,
-			});
-		}
-		// Skip: reasoning, step-start, step-finish, snapshot, patch, agent, retry, compaction
-	}
-
-	// 2. Collapse consecutive text entries into groups; each tool entry is its own group.
-	type Group =
-		| { kind: 'text'; blocks: TextBlock[] }
-		| { kind: 'tool'; entry: Extract<Entry, { kind: 'tool' }> };
-	const groups: Group[] = [];
-	let textBuf: TextBlock[] = [];
-
-	for (const entry of entries) {
-		if (entry.kind === 'text') {
-			textBuf.push(entry.block);
-		} else {
-			if (textBuf.length > 0) {
-				groups.push({ kind: 'text', blocks: textBuf });
-				textBuf = [];
-			}
-			groups.push({ kind: 'tool', entry });
-		}
-	}
-	if (textBuf.length > 0) groups.push({ kind: 'text', blocks: textBuf });
-	if (groups.length === 0) groups.push({ kind: 'text', blocks: [{ type: 'text', text: '' } as TextBlock] });
-
-	// 3. Build unified messages from groups.
-	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
-	const providerID = assistantMsg?.providerID || '';
-	const modelID = assistantMsg?.modelID || '';
-	const mappedStop = mapStopReason(assistantMsg?.finish);
-	const usage = mapUsage(assistantMsg?.tokens);
-
-	const messages: EngineOutput[] = [];
-	const baseId = ocMessage.id || crypto.randomUUID();
-
-	for (let i = 0; i < groups.length; i++) {
-		const isLast = i === groups.length - 1;
-		const group = groups[i];
-		const hasToolUse = group.kind === 'tool';
-
-		let stopReason: StopReason | null;
-		if (isLast) {
-			stopReason = mappedStop;
-		} else if (hasToolUse) {
-			stopReason = 'tool_use';
-		} else {
-			stopReason = null;
-		}
-
-		const content: AssistantContentBlock[] = group.kind === 'text' ? group.blocks : [group.entry.block];
-
-		const msg: UnifiedAssistantMessage = {
-			type: 'assistant',
-			createdAt: new Date().toISOString(),
-			messageId: i === 0 ? baseId : crypto.randomUUID(),
-			sessionId,
-			parent: { messageId: null, sessionId: null, toolUseId: null },
-			engine: { type: 'opencode' as const, provider: providerID, model: { id: modelID, name: '' }, account: { id: 0, name: '' } },
-			content,
-			stopReason,
-			usage: isLast ? usage : null,
-		};
-		messages.push(msg);
-
-		// For completed/errored tools, emit a paired tool_result user message —
-		// matches the Claude Code adapter's contract.
-		if (group.kind === 'tool' && group.entry.result) {
-			const result = group.entry.result;
-			const toolResultMsg: UserMessage = {
-				type: 'user',
-				createdAt: new Date().toISOString(),
-				messageId: crypto.randomUUID(),
-				sessionId,
-				parent: { messageId: null, sessionId: null, toolUseId: null },
-				engine: { type: 'opencode' as const, provider: providerID, model: { id: modelID, name: '' }, account: { id: 0, name: '' } },
-				content: [result],
-				synthetic: true,
-			};
-			messages.push(toolResultMsg);
-		}
-	}
-
-	return messages;
-}
-
-/**
- * Convert text parts that have not yet been finalized.
- *
- * OpenCode can append a tool part to the same assistant message while the
- * preceding text is still represented by a live stream placeholder. Flushing
- * that text before emitting the tool preserves the source part order. Tracking
- * part IDs prevents the normal message/session finalizer from emitting it a
- * second time later.
- */
-export function convertPendingTextParts(
-	ocMessage: OCMessage,
-	ocParts: Part[],
-	sessionId: string,
-	emittedTextPartIds: Set<string>,
-): EngineOutput[] {
-	const pendingTextParts = ocParts.filter(part =>
-		part.type === 'text' && !emittedTextPartIds.has(part.id)
-	);
-
-	for (const part of pendingTextParts) {
-		emittedTextPartIds.add(part.id);
-	}
-
-	const visibleTextParts = pendingTextParts.filter(part =>
-		part.type === 'text' && Boolean(part.text)
-	);
-
-	return visibleTextParts.length > 0
-		? convertAssistantMessages(ocMessage, visibleTextParts, sessionId)
-		: [];
-}
-
-/**
- * Convert Open Code result/completion → ResultEvent
- */
-export function convertResultMessage(
-	ocMessage: OCMessage,
-	sessionId: string,
-	turnMessages: OCMessage[] = [ocMessage]
-): EngineOutput {
-	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
-	const billing = buildOpenCodeBilling(turnMessages);
-
-	if (assistantMsg?.error) {
-		return {
-			type: 'result',
-			subtype: 'error_during_execution',
-			sessionId,
-			errors: [JSON.stringify(assistantMsg.error)],
-			...(billing ? { billing } : {}),
-		} as ErrorResultEvent;
-	}
-
-	return {
-		type: 'result',
-		subtype: 'success',
-		sessionId,
-		numTurns: 1,
-		usage: mapUsage(assistantMsg?.tokens) || {
-			inputTokens: 0, outputTokens: 0,
-			cacheCreationInputTokens: 0, cacheReadInputTokens: 0,
-		},
-		stopReason: assistantMsg?.finish || null,
-		...(billing ? { billing } : {}),
-	} as SuccessResultEvent;
-}
-
-/**
- * What the turn spent. OpenCode writes one assistant message per step (each
- * model call), each with its own tokens and the USD OpenCode priced it at, so
- * the turn is the sum of all of them — not just the last. OpenCode counts
- * reasoning apart from output; it is billed as output, so it is added in.
- */
-export function buildOpenCodeBilling(turnMessages: OCMessage[]): TurnBilling | undefined {
+export function buildOpenCodeBilling(steps: readonly OCStepUsage[]): TurnBilling | undefined {
 	const tally = new TurnTally();
-	for (const message of turnMessages) {
-		if (message.role !== 'assistant') continue;
-		const m = message as AssistantMessage;
-		const tokens = m.tokens;
-		if (!tokens) continue;
-		const reasoning = tokens.reasoning || 0;
-		tally.add(callUsage(m.modelID || 'unknown', {
-			input: tokens.input,
-			output: (tokens.output || 0) + reasoning,
-			cacheRead: tokens.cache?.read,
-			cacheWrite: tokens.cache?.write,
+	for (const step of steps) {
+		const reasoning = step.tokens.reasoning || 0;
+		tally.add(callUsage(step.modelId || 'unknown', {
+			input: step.tokens.input,
+			output: (step.tokens.output || 0) + reasoning,
+			cacheRead: step.tokens.cache?.read,
+			cacheWrite: step.tokens.cache?.write,
 			reasoning,
-			costUsd: typeof m.cost === 'number' ? m.cost : null,
-		}), m.id);
+			costUsd: Number.isFinite(step.cost) ? step.cost : null,
+		}), step.messageId);
 	}
 	return tally.isEmpty ? undefined : { scope: 'turn', entries: tally.entries() };
 }
 
-/**
- * Convert Open Code system/init event → SystemInitEvent
- */
+// ============================================================
+// Builders
+// ============================================================
+
+function engineOf(model: TurnModel): MessageEngine {
+	return { type: 'opencode', provider: model.providerId, model: { id: model.modelId, name: '' }, account: { id: 0, name: '' } };
+}
+
+const ROOT_PARENT = { messageId: null, sessionId: null, toolUseId: null };
+
 export function convertSystemInitMessage(sessionId: string, model: string): SystemInitEvent {
 	return {
 		type: 'system_init',
@@ -767,77 +486,61 @@ export function convertSystemInitMessage(sessionId: string, model: string): Syst
 	};
 }
 
-/**
- * Convert Open Code text delta → TextDeltaEvent
- */
-export function convertPartialTextDelta(
+export function convertStreamStart(sessionId: string, reasoning = false): StreamLifecycleEvent {
+	return { type: 'stream_event', event: 'start', sessionId, reasoning };
+}
+
+export function convertStreamStop(sessionId: string, reasoning = false): StreamLifecycleEvent {
+	return { type: 'stream_event', event: 'stop', sessionId, reasoning };
+}
+
+export function convertPartialTextDelta(text: string, sessionId: string, reasoning = false): TextDeltaEvent {
+	return { type: 'stream_event', event: 'delta', sessionId, text, reasoning };
+}
+
+/** Finished text of one model call as an assistant message. */
+export function convertTextMessage(
 	text: string,
+	model: TurnModel,
 	sessionId: string,
-): TextDeltaEvent {
-	return {
-		type: 'stream_event',
-		event: 'delta',
-		sessionId,
-		text,
-		reasoning: false,
-	};
-}
-
-/**
- * Convert Open Code stream start → StreamLifecycleEvent
- */
-export function convertStreamStart(sessionId: string): StreamLifecycleEvent {
-	return {
-		type: 'stream_event',
-		event: 'start',
-		sessionId,
-		reasoning: false,
-	};
-}
-
-/**
- * Convert Open Code stream stop → StreamLifecycleEvent
- */
-export function convertStreamStop(sessionId: string): StreamLifecycleEvent {
-	return {
-		type: 'stream_event',
-		event: 'stop',
-		sessionId,
-		reasoning: false,
-	};
-}
-
-/**
- * Convert a single tool part → AssistantMessage with tool_use only (no result).
- * Used for progressive tool rendering.
- */
-export function convertToolUseOnly(
-	toolPart: ToolPart,
-	ocMessage: OCMessage,
-	sessionId: string,
-	parentToolUseId?: string,
-): UnifiedAssistantMessage {
-	const claudeName = mapToolName(toolPart.tool || 'unknown');
-	const resolvedInput = getToolInput(toolPart);
-	const normalizedInput = normalizeToolInput(claudeName, resolvedInput);
-	const toolUseId = toolPart.callID || toolPart.id || crypto.randomUUID();
-
-	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
-	const provId = assistantMsg?.providerID || '';
-	const mdlId = assistantMsg?.modelID || '';
-
+	stopReason: StopReason | null = null,
+	usage: TokenUsage | null = null,
+): AssistantMessage {
 	return {
 		type: 'assistant',
 		createdAt: new Date().toISOString(),
 		messageId: crypto.randomUUID(),
 		sessionId,
-		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId || null },
-		engine: { type: 'opencode' as const, provider: provId, model: { id: mdlId, name: '' }, account: { id: 0, name: '' } },
+		parent: ROOT_PARENT,
+		engine: engineOf(model),
+		content: [{ type: 'text', text }],
+		stopReason,
+		usage,
+	};
+}
+
+/** A tool call as an assistant message holding only the tool_use (result follows separately). */
+export function convertToolUse(
+	callId: string,
+	toolName: string,
+	input: OCToolInput,
+	model: TurnModel,
+	sessionId: string,
+	parentToolUseId?: string,
+): AssistantMessage {
+	const name = mapToolName(toolName || 'unknown');
+	return {
+		type: 'assistant',
+		createdAt: new Date().toISOString(),
+		messageId: crypto.randomUUID(),
+		sessionId,
+		parent: { ...ROOT_PARENT, toolUseId: parentToolUseId || null },
+		engine: engineOf(model),
 		content: [{
 			type: 'tool_use',
-			id: toolUseId,
-			name: claudeName,
-			input: normalizedInput,
+			id: callId,
+			name,
+			input: normalizeToolInput(name, input),
 			result: null,
 			subActivities: [],
 			skillPrompt: null,
@@ -848,142 +551,61 @@ export function convertToolUseOnly(
 	};
 }
 
-/**
- * Convert reasoning text → ReasoningMessage
- */
-export function convertReasoningMessage(
-	reasoningText: string,
-	ocMessage: OCMessage,
-	sessionId: string,
-	parentToolUseId?: string,
-): ReasoningMessage {
-	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
-	const provId = assistantMsg?.providerID || '';
-	const mdlId = assistantMsg?.modelID || '';
-
-	return {
-		type: 'reasoning',
-		createdAt: new Date().toISOString(),
-		messageId: crypto.randomUUID(),
-		sessionId,
-		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId || null },
-		engine: { type: 'opencode' as const, provider: provId, model: { id: mdlId, name: '' }, account: { id: 0, name: '' } },
-		text: reasoningText,
-	};
-}
-
-/**
- * Convert reasoning delta → TextDeltaEvent (reasoning: true)
- */
-export function convertPartialReasoningDelta(
-	text: string,
-	sessionId: string,
-): TextDeltaEvent {
-	return {
-		type: 'stream_event',
-		event: 'delta',
-		sessionId,
-		text,
-		reasoning: true,
-	};
-}
-
-/**
- * Convert reasoning stream start → StreamLifecycleEvent (reasoning: true)
- */
-export function convertReasoningStreamStart(sessionId: string): StreamLifecycleEvent {
-	return {
-		type: 'stream_event',
-		event: 'start',
-		sessionId,
-		reasoning: true,
-	};
-}
-
-/**
- * Convert reasoning stream stop → StreamLifecycleEvent (reasoning: true)
- */
-export function convertReasoningStreamStop(sessionId: string): StreamLifecycleEvent {
-	return {
-		type: 'stream_event',
-		event: 'stop',
-		sessionId,
-		reasoning: true,
-	};
-}
-
-/**
- * Convert a subtask part → AssistantMessage with Agent tool_use.
- */
-export function convertSubtaskToolUseOnly(
-	subtaskPart: { id: string; prompt: string; description: string; agent: string },
-	ocMessage: OCMessage,
-	sessionId: string,
-): UnifiedAssistantMessage {
-	const assistantMsg = ocMessage.role === 'assistant' ? ocMessage as AssistantMessage : null;
-	const provId = assistantMsg?.providerID || '';
-	const mdlId = assistantMsg?.modelID || '';
-
-	return {
-		type: 'assistant',
-		createdAt: new Date().toISOString(),
-		messageId: crypto.randomUUID(),
-		sessionId,
-		parent: { messageId: null, sessionId: null, toolUseId: null },
-		engine: { type: 'opencode' as const, provider: provId, model: { id: mdlId, name: '' }, account: { id: 0, name: '' } },
-		content: [{
-			type: 'tool_use',
-			id: subtaskPart.id || crypto.randomUUID(),
-			name: 'Agent',
-			input: {
-				prompt: subtaskPart.prompt || '',
-				description: subtaskPart.description || '',
-				subagentType: subtaskPart.agent || 'general-purpose',
-			},
-			result: null,
-			subActivities: [],
-			skillPrompt: null,
-			interrupted: false,
-		} as ToolUseBlock],
-		stopReason: 'tool_use',
-		usage: null,
-	};
-}
-
-/**
- * Convert a completed/errored tool part → UserMessage with tool_result content.
- */
-export function convertToolResultOnly(
-	toolPart: ToolPart,
+/** A tool's outcome as a user message carrying the tool_result. */
+export function convertToolResult(
+	callId: string,
+	content: string,
+	isError: boolean,
+	model: TurnModel,
 	sessionId: string,
 	parentToolUseId?: string,
 ): UserMessage {
-	const toolUseId = toolPart.callID || toolPart.id || crypto.randomUUID();
-
-	let content: string;
-	if (toolPart.state.status === 'completed') {
-		content = toolPart.state.output || '';
-	} else if (toolPart.state.status === 'error') {
-		content = toolPart.state.error || 'Tool execution failed';
-	} else {
-		content = '';
-	}
-
-	const hasError = isToolError(toolPart.state.status, content);
-
 	return {
 		type: 'user',
 		createdAt: new Date().toISOString(),
 		messageId: crypto.randomUUID(),
 		sessionId,
-		parent: { messageId: null, sessionId: null, toolUseId: parentToolUseId || null },
-		engine: { type: 'opencode' as const, provider: '', model: { id: '', name: '' }, account: { id: 0, name: '' } },
-		content: [{
-			type: 'tool_result',
-			toolUseId,
-			content,
-			isError: hasError,
-		}],
+		parent: { ...ROOT_PARENT, toolUseId: parentToolUseId || null },
+		engine: engineOf(model),
+		content: [{ type: 'tool_result', toolUseId: callId, content, isError }],
 		synthetic: true,
 	};
+}
+
+export function convertReasoningMessage(
+	text: string,
+	model: TurnModel,
+	sessionId: string,
+	parentToolUseId?: string,
+): ReasoningMessage {
+	return {
+		type: 'reasoning',
+		createdAt: new Date().toISOString(),
+		messageId: crypto.randomUUID(),
+		sessionId,
+		parent: { ...ROOT_PARENT, toolUseId: parentToolUseId || null },
+		engine: engineOf(model),
+		text,
+	};
+}
+
+/** The turn's result: what the last step stopped on, and what every step spent. */
+export function convertResultMessage(
+	sessionId: string,
+	lastStep: { finish?: string; tokens?: OCTokens } | null,
+	steps: readonly OCStepUsage[],
+): EngineOutput {
+	const billing = buildOpenCodeBilling(steps);
+	return {
+		type: 'result',
+		subtype: 'success',
+		sessionId,
+		numTurns: 1,
+		usage: mapUsage(lastStep?.tokens) || {
+			inputTokens: 0, outputTokens: 0,
+			cacheCreationInputTokens: 0, cacheReadInputTokens: 0,
+		},
+		stopReason: lastStep?.finish || null,
+		...(billing ? { billing } : {}),
+	} as SuccessResultEvent;
 }

@@ -122,8 +122,8 @@ describe('on-demand engine CLIs', () => {
 	const cliEntries = Object.entries(ENGINE_CLI).map(([tool, spec]) => ({ tool: tool as ToolId, spec }));
 
 	test('the registry is non-empty', () => {
-		// Open Code is the one engine that needs a CLI; an emptied registry would
-		// make every check below vacuous and re-open the bug it exists to prevent.
+		// Codex and Claude Code locate a CLI; an emptied registry would make every
+		// check below vacuous and re-open the bug it exists to prevent.
 		expect(cliEntries.length).toBeGreaterThan(0);
 	});
 
@@ -161,10 +161,9 @@ describe('on-demand engine CLIs', () => {
 		// `required` decides whether a missing binary makes Settings → Stack report
 		// the engine as not installed. Marking a bundled CLI required would flip a
 		// working engine to "not installed" the moment our own path guess drifts
-		// from the SDK's; leaving Open Code's optional would restore the original
-		// bug, where an unspawnable engine reported itself ready.
+		// from the SDK's. Open Code 2 runs in process, so no engine needs one now.
 		const required = cliEntries.filter(({ spec }) => spec.required).map(({ tool }) => tool);
-		expect(required).toEqual(['opencode']);
+		expect(required).toEqual([]);
 	});
 
 	test('the managed dir trusts every CLI postinstall', () => {
@@ -183,7 +182,7 @@ describe('on-demand engine CLIs', () => {
 		const dir = mkdtempSync(join(tmpdir(), 'clopen-stack-'));
 		writeFileSync(
 			join(dir, 'package.json'),
-			JSON.stringify({ name: 'clopen-stack-engines', private: true, version: '0.0.0', dependencies: { '@opencode-ai/sdk': '1.18.34' } })
+			JSON.stringify({ name: 'clopen-stack-engines', private: true, version: '0.0.0', dependencies: { '@opencode/sdk': '2.5.1' } })
 		);
 
 		ensureStackProject(dir);
@@ -192,7 +191,7 @@ describe('on-demand engine CLIs', () => {
 			dependencies?: Record<string, string>;
 			trustedDependencies?: string[];
 		};
-		expect(merged.dependencies).toEqual({ '@opencode-ai/sdk': '1.18.34' });
+		expect(merged.dependencies).toEqual({ '@opencode/sdk': '2.5.1' });
 		for (const pkg of engineCliTrustedPackages()) {
 			expect(merged.trustedDependencies).toContain(pkg);
 		}
@@ -217,8 +216,15 @@ describe('stack dir pruning', () => {
 
 	test('a package clopen stopped installing is stale', () => {
 		// e.g. a CLI that used to be pinned beside its SDK until the SDK bundled it.
-		const dir = stackDir({ '@acme/retired-engine-cli': '1.0.0', '@opencode-ai/sdk': '1.18.34', 'opencode-ai': '1.18.34' });
+		const dir = stackDir({ '@acme/retired-engine-cli': '1.0.0', '@opencode/sdk': '2.5.1' });
 		expect(staleStackDependencies(dir, knownStackEnginePackages())).toEqual(['@acme/retired-engine-cli']);
+	});
+
+	test('the Open Code 1.x packages are stale once Open Code 2 runs in process', () => {
+		// The 1.x client and its CLI weigh well over 100 MB together; an upgraded
+		// machine must shed them on the next engine install.
+		const dir = stackDir({ '@opencode-ai/sdk': '1.18.34', 'opencode-ai': '1.18.34', '@opencode/sdk': '2.5.1' });
+		expect(staleStackDependencies(dir, knownStackEnginePackages()).sort()).toEqual(['@opencode-ai/sdk', 'opencode-ai']);
 	});
 
 	test('modules bun.lock no longer resolves are swept, with their bin links', () => {

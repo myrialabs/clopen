@@ -212,8 +212,8 @@ function unsupported(): ArtifactResolution {
 
 /**
  * Engines whose runtime reads artifacts through a channel that is SHARED across
- * sessions and NOT reliably re-read per turn — a persistent server/client
- * (OpenCode `opencode serve`, Codex/Copilot long-lived clients) and/or a shared
+ * sessions and NOT reliably re-read per turn — a persistent host/client
+ * (the OpenCode in-process host, Codex/Copilot long-lived clients) and/or a shared
  * global memory file. For these, an on-disk/global-file filter can't express a
  * per-session Profile choice (it leaks across concurrent sessions and/or is
  * served stale), so the adapter ALSO advertises the profile-scoped set
@@ -247,7 +247,7 @@ export function readsGlobalMemoryFile(engine: ArtifactEngine): boolean {
  * Engines that can actually DELEGATE to a Clopen-managed subagent, and so may be
  * told the subagents exist:
  *   - `claude`   — native `agents/` directory;
- *   - `opencode` — agents baked inline into each per-Profile server;
+ *   - `opencode` — agents inline in the host config, narrowed per session;
  *   - `cursor`   — native `agents` config on `Agent.create`;
  *   - `cline` / `pi` — an in-process `Agent` dispatch tool (see each adapter's
  *     `agent-tool.ts`).

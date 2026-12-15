@@ -633,7 +633,9 @@ Returns MCP configuration for Open Code engine (remote HTTP MCP server).
 import { getOpenCodeMcpConfig } from '$backend/mcp';
 
 const mcpConfig = getOpenCodeMcpConfig();
-// Returns: { 'clopen-mcp': { type: 'remote', url: 'http://localhost:9151/mcp?engine=opencode', ... } }
+// Returns: { 'clopen-mcp': { type: 'remote', url: 'http://localhost:9151/mcp?engine=opencode', codemode: false, ... } }
+// `codemode: false` keeps the tools direct (`clopen-mcp_<tool>`) instead of
+// behind Open Code 2's Code Mode `execute` tool.
 ```
 
 ##### Who is calling: the bridge URL carries the caller
@@ -653,7 +655,7 @@ lifetime allows, and `handleMcpRequest` binds that for the MCP session:
 | ------------- | --------------------------------------- | ------------ |
 | Copilot, Cursor, Pi, Qwen | `engine`, `project`, `session` | — built per stream |
 | Codex         | `engine`, `project`                     | one client per project, shared by its chat sessions |
-| Open Code     | `engine`                                | one pooled server per Profile, shared across projects |
+| Open Code     | `engine`                                | one in-process host config, shared by every project |
 
 A caller that names only its project resolves the chat session to the most
 recent stream *in that project*; a caller that names only its engine resolves to

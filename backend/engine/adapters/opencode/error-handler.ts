@@ -1,71 +1,55 @@
 /**
- * Open Code SDK error handler.
+ * Open Code error handler.
  *
  * Mirrors the Claude/Codex/Qwen pattern: swallow abort errors and surface a
- * sanitised message. OpenCode's `session.error` event carries a structured
- * `{ name, data }` payload from the SDK — `formatSessionError` extracts a
- * human-readable string from it before the adapter throws.
+ * sanitised message. Open Code 2 reports a failed step or turn as a structured
+ * error — `{ type, message, status?, response?: { body } }` — and an API call it
+ * rejects as an Error carrying a `_tag`. Both are turned into one readable line
+ * here, in the same `<message> (status N) [provider: id]` form the shared
+ * provider-error helpers (shared/utils/engine-status.ts) parse.
  */
 
-import type { EventSessionError } from '@opencode-ai/sdk';
+import type { SessionStructuredError } from '@opencode/client';
+
+/** The provider's own words from a response body, when it has some. */
+function bodyMessage(body: string): string | null {
+	try {
+		const parsed = JSON.parse(body) as { error?: { message?: string } | string; message?: string };
+		if (typeof parsed.error === 'string') return parsed.error;
+		return parsed.error?.message || parsed.message || null;
+	} catch {
+		return body.trim() || null;
+	}
+}
 
 /**
- * Extract a human-readable error message from an OpenCode `session.error` event.
+ * One readable line for a structured Open Code error.
  *
- * OpenCode SDK errors follow `{ name: string, data: { message, statusCode?,
- * providerID?, responseBody? } }`. We don't prepend the error class name (e.g.
- * "APIError") since those are SDK implementation details.
+ * Open Code's own `message` is preferred: it is written for a person ("Free
+ * usage limit reached. Connect a provider…"), while the response body is the
+ * provider's raw reply.
  */
-export function formatSessionError(errorProps: EventSessionError['properties']): string {
-	const { error } = errorProps;
+export function formatSessionError(error: SessionStructuredError | undefined, providerId?: string): string {
 	if (!error) return 'Unknown Open Code error';
+	let message = error.message || (error.response?.body ? bodyMessage(error.response.body) : null) || error.type || 'Unknown Open Code error';
+	if (error.status) message += ` (status ${error.status})`;
+	if (providerId) message += ` [provider: ${providerId}]`;
+	return message;
+}
 
-	const errObj = error as Record<string, any>;
-	const name = errObj.name || '';
-	const dataMsg = errObj.data?.message || '';
-	const statusCode = errObj.data?.statusCode;
-	const providerID = errObj.data?.providerID;
-	const responseBody = errObj.data?.responseBody;
-
-	let errorMsg = 'Unknown Open Code error';
-	if (dataMsg) {
-		errorMsg = dataMsg;
-	} else if (responseBody) {
-		try {
-			const body = typeof responseBody === 'string' ? JSON.parse(responseBody) : responseBody;
-			errorMsg = body?.error?.message || body?.message || String(responseBody);
-		} catch {
-			errorMsg = String(responseBody);
-		}
-	} else if (name) {
-		errorMsg = name;
-	} else if (typeof error === 'string') {
-		errorMsg = error;
-	} else {
-		errorMsg = JSON.stringify(error);
-	}
-
-	if (statusCode) {
-		errorMsg += ` (status ${statusCode})`;
-	}
-	if (providerID) {
-		errorMsg += ` [provider: ${providerID}]`;
-	}
-	return errorMsg;
+/** Whether an error says the turn was stopped on purpose. */
+export function isAbortError(error: unknown): boolean {
+	if (!(error instanceof Error)) return false;
+	return error.name === 'AbortError' || /aborted|interrupted/i.test(error.message);
 }
 
 /**
  * Swallow expected abort errors; re-throw everything else unchanged.
  *
- * OpenCode's catch handler is intentionally thin — `session.error` events are
- * already pre-formatted into Error objects upstream, so we don't need a second
- * normalisation pass here.
+ * Errors reaching here are already readable — the stream turns Open Code's
+ * structured errors into Error messages before throwing them.
  */
 export function handleStreamError(error: unknown): void {
-	if (error instanceof Error) {
-		if (error.name === 'AbortError' || error.message.includes('aborted')) {
-			return;
-		}
-	}
+	if (isAbortError(error)) return;
 	throw error;
 }
