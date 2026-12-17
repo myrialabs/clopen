@@ -36,11 +36,23 @@ import { getQwenRuntimeDir } from './session-store';
  * minute or more of extra model calls on the user's key, with the chat stuck
  * on "working" the whole time. It also writes memories into the CLI's own
  * store, which no other engine reads; Clopen owns memory for every engine.
+ *
+ * `agents.defaultBackground` became `true` in the 0.30 CLI (SDK 0.1.56): every
+ * sub-agent the model starts would run in the background unless it asked
+ * otherwise. Clopen keeps the earlier behaviour, which is also how Claude Code
+ * behaves under the SDK: a sub-agent runs inline, and goes to the background
+ * only when the model passes `run_in_background: true` (an explicit value
+ * outranks this default). Qwen reports background agents only by their start
+ * and end, with no way for the host to read or stop them, so making that the
+ * path for every sub-agent would hide their progress.
  */
 const QWEN_SYSTEM_SETTINGS = {
 	memory: {
 		enableManagedAutoMemory: false,
 		enableManagedAutoDream: false,
+	},
+	agents: {
+		defaultBackground: false,
 	},
 };
 

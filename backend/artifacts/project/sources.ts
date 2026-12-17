@@ -19,7 +19,8 @@
  * `.claude/*`, `CLAUDE.md` and `.mcp.json` but NOT `.agents/skills` (the string
  * only appears in its config importer); Codex 0.159, Copilot and Pi read
  * `.agents/skills`; Copilot also reads `.github/skills`/`.claude/skills`.
- * Re-checked 2026-12: Qwen 0.1.17 reads `.agents/skills` too (it was bridged
+ * Re-checked 2026-12: Qwen 0.1.56 (CLI 0.30.5) reads `.agents/skills` too, as
+ * 0.1.17 already did (it was bridged
  * as well, so it saw those skills twice). OpenCode 2.5 reads `.agents/skills`,
  * `.claude/skills` and `.opencode/skills`, the user's `~/.agents` and `~/.claude`
  * included, and listed a skill the user had switched off. Clopen switches its
