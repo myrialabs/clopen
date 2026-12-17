@@ -1,7 +1,7 @@
 /**
  * Engine config revision — the signal that replaced the "Restart Server" button.
  *
- * Open Code is the only engine that runs as a persistent host, and that host
+ * OpenCode is the only engine that runs as a persistent host, and that host
  * keeps its MCP set, provider list and agent registry until its config file is
  * rewritten. Every other engine reads its config per turn and needs nothing
  * from this module.
@@ -17,7 +17,7 @@
  *    impossible because the cache key came from the database.
  *
  * 2. `startEngineConfigWatcher()` — polls the counter so a change can also be
- *    ACTED on: rewrite the Open Code config, tell open clients to refetch models.
+ *    ACTED on: rewrite the OpenCode config, tell open clients to refetch models.
  *    Polling looks unfashionable next to an event bus, but the alternatives are
  *    worse here. SQLite triggers cannot call into JS, and hooking the WS
  *    dispatch would only catch writes that arrive over WS — missing seeders,

@@ -51,7 +51,7 @@ export type StreamEvent =
  *
  * Engines report spend in two shapes and the adapter says which:
  *   - `turn`    — the entries cover this turn only (Copilot, OpenCode, Pi,
- *                 Cline, Cursor once the adapter sums the turn's calls).
+ *                 Cline, Grok Build once the adapter sums the turn's calls).
  *   - `session` — running totals for the engine session, carried across
  *                 resume and fork (Claude `modelUsage`, Codex
  *                 `turn.completed.usage`, Qwen `result.usage`). The
@@ -188,12 +188,12 @@ export interface NotificationEvent {
  * (empty once everything finished).
  *
  * Some engines start a turn on their own when such work finishes, after the
- * turn that started it already ended (Claude Code; Open Code with background
+ * turn that started it already ended (Claude Code; OpenCode with background
  * sub-agents enabled). Others hold their completion signal until it is done
  * (Qwen Code holds `result`, Copilot holds `session.idle`). Claude Code,
  * Copilot and Qwen Code (its agents and monitors — its background shells are
  * not reported to an SDK host) emit this; Codex, Pi and Cline have no such
- * work, and Cursor and Open Code do not report theirs. An adapter that emits it
+ * work, and Grok Build and OpenCode do not report theirs. An adapter that emits it
  * must keep its stream — and its channel back to Clopen for tools and
  * permissions — open until the list is empty and the engine is idle. Every
  * device lists the work above the composer while the stream runs.
@@ -263,7 +263,7 @@ export interface BackgroundTaskOutput {
  * Every SDK retries on its own, and every one of them says so in its own
  * dialect — Claude `system/api_retry`, Codex "Reconnecting… n/m", Qwen
  * `system/retry`, Copilot `model.turn_retry`, Pi `auto_retry_start`, Cline
- * `status-notice`, Open Code `session.status: retry`. Dropping those left the
+ * `status-notice`, OpenCode `session.status: retry`. Dropping those left the
  * user looking at a spinner for minutes, so adapters translate them into this
  * one shape (build it with `engineRetryStatus` from `$shared/utils/engine-status`)
  * and the chat shows "Rate limited, retrying (attempt 3 of 10) in 17s".
@@ -287,7 +287,7 @@ export interface EngineRetryStatus {
  * Nothing at all has come from the engine for `ENGINE_SILENCE_MS` while the
  * turn is not waiting on a tool, the user, or background work. Never emitted
  * by an adapter: the stream manager derives it, so it also covers the SDKs
- * that retry or hang without saying anything (Cursor, a provider that never
+ * that retry or hang without saying anything (Grok Build, a provider that never
  * answers).
  */
 export interface EngineSilentStatus {

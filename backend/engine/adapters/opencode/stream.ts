@@ -1,7 +1,7 @@
 /**
- * Open Code Engine Adapter
+ * OpenCode Engine Adapter
  *
- * Wraps the in-process Open Code 2 host (./host.ts) into the AIEngine
+ * Wraps the in-process OpenCode 2 host (./host.ts) into the AIEngine
  * interface. Every turn is a session on that one host: this file creates or
  * forks it, narrows it to the turn's Profile and permission policy, sends the
  * prompt and answers what the session asks (permissions, questions), while
@@ -48,8 +48,8 @@ import { debug } from '$shared/utils/logger';
 type PermissionRule = { action: string; resource: string; effect: 'allow' | 'deny' | 'ask' };
 
 /**
- * Open Code 2 built-in tools a policy can block. `shell` was `bash` and
- * `subagent` was `task` in Open Code 1; rules written against those names keep
+ * OpenCode 2 built-in tools a policy can block. `shell` was `bash` and
+ * `subagent` was `task` in OpenCode 1; rules written against those names keep
  * matching (see {@link LEGACY_TOOL_NAMES}).
  */
 const BUILTIN_TOOLS = [
@@ -65,8 +65,8 @@ const LEGACY_TOOL_NAMES: Record<string, string[]> = {
 };
 
 /**
- * Whether a permission policy blocks an Open Code tool. Matched under the raw
- * Open Code id (`shell`), its Open Code 1 name (`bash`) and its canonical
+ * Whether a permission policy blocks an OpenCode tool. Matched under the raw
+ * OpenCode id (`shell`), its OpenCode 1 name (`bash`) and its canonical
  * `mapToolName` form (`Bash`, `mcp__server__tool`), so a rule written in any of
  * them takes effect. Deny wins; a non-empty allowlist blocks anything not
  * matched under any name.
@@ -146,7 +146,7 @@ async function sessionPermissions(input: {
 	return rules;
 }
 
-/** A turn's prompt as Open Code 2 takes it: one text, and the files beside it. */
+/** A turn's prompt as OpenCode 2 takes it: one text, and the files beside it. */
 function toPromptInput(prompt: UserMessage, preamble = ''): { text: string; files: Array<{ uri: string; name?: string }> } {
 	const texts: string[] = preamble ? [preamble] : [];
 	const files: Array<{ uri: string; name?: string }> = [];
@@ -165,9 +165,9 @@ async function interruptSession(host: OpenCodeHost, sessionId: string): Promise<
 			host.sessions.interrupt({ sessionID: sessionId }),
 			new Promise<void>(resolve => setTimeout(resolve, 5000))
 		]);
-		debug.log('engine', 'Open Code session interrupted:', sessionId);
+		debug.log('engine', 'OpenCode session interrupted:', sessionId);
 	} catch (error) {
-		debug.warn('engine', 'Failed to interrupt Open Code session (non-fatal):', error);
+		debug.warn('engine', 'Failed to interrupt OpenCode session (non-fatal):', error);
 	}
 }
 
@@ -214,7 +214,7 @@ export class OpenCodeEngine implements AIEngine {
 		if (this._isInitialized) return;
 		await ensureHost();
 		this._isInitialized = true;
-		debug.log('engine', 'Open Code engine instance initialized (shared host)');
+		debug.log('engine', 'OpenCode engine instance initialized (shared host)');
 	}
 
 	/** Stop this instance's runs. The host is shared and outlives it. */
@@ -222,7 +222,7 @@ export class OpenCodeEngine implements AIEngine {
 		await this.stopRuns(this.runs.all());
 		this.pendingQuestions.clear();
 		this._isInitialized = false;
-		debug.log('engine', 'Open Code engine instance disposed');
+		debug.log('engine', 'OpenCode engine instance disposed');
 	}
 
 	async getAvailableModels(): Promise<EngineModel[]> {
@@ -248,7 +248,7 @@ export class OpenCodeEngine implements AIEngine {
 			await syncSkills('opencode', profileId);
 			await syncEngineArtifacts('opencode', profileId);
 
-			// Repository artifacts Open Code doesn't read natively (it reads AGENTS.md
+			// Repository artifacts OpenCode doesn't read natively (it reads AGENTS.md
 			// and `.opencode` agents/commands itself; its own skill discovery is off,
 			// see config.ts `NATIVE_SKILLS_OFF`, so every skill folder is bridged).
 			// Project subagents and approved `.agents/mcp.json` servers join the host
@@ -286,15 +286,15 @@ export class OpenCodeEngine implements AIEngine {
 				try {
 					const forked = await host.sessions.fork({ sessionID: resume });
 					sessionId = forked.id;
-					debug.log('engine', `Forked Open Code session: ${resume} → ${sessionId}`);
+					debug.log('engine', `Forked OpenCode session: ${resume} → ${sessionId}`);
 				} catch (error) {
-					debug.warn('engine', 'Failed to fork Open Code session, resuming it instead:', error);
+					debug.warn('engine', 'Failed to fork OpenCode session, resuming it instead:', error);
 					sessionId = resume;
 				}
 				await host.sessions.update({ sessionID: sessionId, permissions });
 				await host.sessions.switchModel({ sessionID: sessionId, model });
 			} else {
-				// Titled: an untitled session makes Open Code spend a model call naming it.
+				// Titled: an untitled session makes OpenCode spend a model call naming it.
 				const session = await host.sessions.create({ location: { directory: projectPath }, title: 'Clopen chat', model, permissions });
 				sessionId = session.id;
 			}
@@ -332,7 +332,7 @@ export class OpenCodeEngine implements AIEngine {
 				}
 			};
 			const steerNow = () => {
-				void sendSteer().catch(error => debug.error('engine', 'Open Code steer failed:', error));
+				void sendSteer().catch(error => debug.error('engine', 'OpenCode steer failed:', error));
 			};
 			run.inbox.onOffer(steerNow);
 			// Offered while the session was still being set up.
@@ -342,13 +342,13 @@ export class OpenCodeEngine implements AIEngine {
 				if (controller.signal.aborted) break;
 
 				if (event.type === 'permission.asked' && turn.owns(event.data.sessionID)) {
-					// Clopen approves what its policy allows; Open Code would otherwise wait.
+					// Clopen approves what its policy allows; OpenCode would otherwise wait.
 					const source = event.data.source;
 					const tool = (source && turn.toolName(event.data.sessionID, source.messageID, source.id)) || event.data.action;
 					const blocked = isOpenCodeToolBlocked(policy, tool);
 					if (blocked) debug.log('permissions', `⛔ Blocked tool "${tool}" (Clopen permission policy)`);
 					host.permission.reply({ sessionID: event.data.sessionID, requestID: event.data.id, decision: blocked ? 'reject' : 'once' })
-						.catch(error => debug.error('engine', 'Failed to answer an Open Code permission request:', error));
+						.catch(error => debug.error('engine', 'Failed to answer an OpenCode permission request:', error));
 					continue;
 				}
 
@@ -383,14 +383,14 @@ export class OpenCodeEngine implements AIEngine {
 					return;
 				}
 				yield* turn.finish();
-				// A message sent meanwhile that Open Code has not taken yet starts the next turn.
+				// A message sent meanwhile that OpenCode has not taken yet starts the next turn.
 				if (deliveries.size === 0 && !run.inbox.hasPending) return;
 				yield* turn.next();
 			}
 
 			// The event stream ended without the turn ending — the host went away.
 			if (!controller.signal.aborted) {
-				throw new Error('Open Code stopped before the reply finished. Send the message again.');
+				throw new Error('OpenCode stopped before the reply finished. Send the message again.');
 			}
 		} catch (error) {
 			handleStreamError(error);
@@ -440,7 +440,7 @@ export class OpenCodeEngine implements AIEngine {
 	}
 
 	/**
-	 * Answer a pending AskUserQuestion. Open Code 2 asks through a form whose
+	 * Answer a pending AskUserQuestion. OpenCode 2 asks through a form whose
 	 * fields are the questions (the question text is the field description,
 	 * the header its title); `answers` is keyed by question text.
 	 */
@@ -467,9 +467,9 @@ export class OpenCodeEngine implements AIEngine {
 		try {
 			const host = await ensureHost();
 			await host.sessions.form.reply({ sessionID: pending.sessionId, formID: pending.formId, answer });
-			debug.log('engine', `Open Code question answered (form ${pending.formId})`);
+			debug.log('engine', `OpenCode question answered (form ${pending.formId})`);
 		} catch (error) {
-			debug.error('engine', 'Failed to answer an Open Code question:', error);
+			debug.error('engine', 'Failed to answer an OpenCode question:', error);
 		}
 	}
 
@@ -485,9 +485,9 @@ export class OpenCodeEngine implements AIEngine {
 					return;
 				}
 			}
-			debug.warn('engine', `No pending Open Code question for tool call ${toolUseId}`);
+			debug.warn('engine', `No pending OpenCode question for tool call ${toolUseId}`);
 		} catch (error) {
-			debug.error('engine', 'Failed to find a pending Open Code question:', error);
+			debug.error('engine', 'Failed to find a pending OpenCode question:', error);
 		}
 	}
 

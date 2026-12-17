@@ -27,7 +27,7 @@
 	import { qwenAccountsStore, type QwenAccountItem } from '$frontend/stores/features/qwen-accounts.svelte';
 	import { piAccountsStore, type PiAccountItem } from '$frontend/stores/features/pi-accounts.svelte';
 	import { clineAccountsStore, type ClineAccountItem } from '$frontend/stores/features/cline-accounts.svelte';
-	import { cursorAccountsStore, type CursorAccountItem } from '$frontend/stores/features/cursor-accounts.svelte';
+	import { grokBuildAccountsStore, type GrokBuildAccountItem } from '$frontend/stores/features/grok-build-accounts.svelte';
 	import { opencodeProvidersStore, type OpenCodeProviderItem, type OpenCodeAccountItem } from '$frontend/stores/features/opencode-providers.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
@@ -114,7 +114,7 @@
 	// at the store reference resolved by `accountsForEngine`.)
 	// ════════════════════════════════════════════
 
-	type SimpleAccount = ClaudeAccountItem | CopilotAccountItem | CodexAccountItem | QwenAccountItem | PiAccountItem | ClineAccountItem | CursorAccountItem;
+	type SimpleAccount = ClaudeAccountItem | CopilotAccountItem | CodexAccountItem | QwenAccountItem | PiAccountItem | ClineAccountItem | GrokBuildAccountItem;
 
 	const accountsForEngine = $derived<SimpleAccount[]>(
 		chatModelState.engine === 'claude-code'
@@ -129,8 +129,8 @@
 							? piAccountsStore.accounts
 							: chatModelState.engine === 'cline'
 								? clineAccountsStore.accounts
-								: chatModelState.engine === 'cursor'
-									? cursorAccountsStore.accounts
+								: chatModelState.engine === 'grok-build'
+									? grokBuildAccountsStore.accounts
 									: []
 	);
 
@@ -151,7 +151,7 @@
 			: chatModelState.engine === 'qwen' ? 'Qwen Code Account'
 			: chatModelState.engine === 'pi' ? 'Pi Account'
 			: chatModelState.engine === 'cline' ? 'Cline Account'
-			: chatModelState.engine === 'cursor' ? 'Cursor Account'
+			: chatModelState.engine === 'grok-build' ? 'Grok Build Account'
 			: 'Claude Account'
 	);
 
@@ -162,7 +162,7 @@
 		|| chatModelState.engine === 'qwen'
 		|| chatModelState.engine === 'pi'
 		|| chatModelState.engine === 'cline'
-		|| chatModelState.engine === 'cursor'
+		|| chatModelState.engine === 'grok-build'
 	);
 	const hasEngineAccounts = $derived(accountsForEngine.length > 0);
 
@@ -181,8 +181,8 @@
 			piAccountsStore.fetch();
 		} else if (engine === 'cline') {
 			clineAccountsStore.fetch();
-		} else if (engine === 'cursor') {
-			cursorAccountsStore.fetch();
+		} else if (engine === 'grok-build') {
+			grokBuildAccountsStore.fetch();
 		}
 	});
 
@@ -192,7 +192,7 @@
 		const accounts = accountsForEngine;
 		const currentId = chatModelState.accountId;
 
-		if ((engine === 'claude-code' || engine === 'copilot' || engine === 'codex' || engine === 'qwen' || engine === 'pi' || engine === 'cline' || engine === 'cursor') && accounts.length > 0) {
+		if ((engine === 'claude-code' || engine === 'copilot' || engine === 'codex' || engine === 'qwen' || engine === 'pi' || engine === 'cline' || engine === 'grok-build') && accounts.length > 0) {
 			untrack(() => {
 				// If no account set, or current account not found in list, use active account
 				const hasValidAccount = currentId !== null && accounts.some(a => a.id === currentId);
@@ -243,7 +243,7 @@
 	 *
 	 * - Codex: switching swaps `~/.codex/auth.json` server-side so the next
 	 *   subprocess (and the model-listing path) picks up the right blob.
-	 * - Qwen / Cursor: models are discovered against the active account's
+	 * - Qwen / Grok Build: models are discovered against the active account's
 	 *   endpoint / API key, so the catalog is refreshed too.
 	 * - Pi / Cline: multi-provider — the (union) catalog follows the account.
 	 * - Claude Code / Copilot: nothing server-side; the per-stream `accountId`
@@ -270,10 +270,10 @@
 				await clineAccountsStore.refresh();
 				await modelStore.refreshModels('cline');
 				return;
-			case 'cursor':
-				await ws.http('engine:cursor-accounts-switch', { id });
-				await cursorAccountsStore.refresh();
-				await modelStore.refreshModels('cursor');
+			case 'grok-build':
+				await ws.http('engine:grok-build-accounts-switch', { id });
+				await grokBuildAccountsStore.refresh();
+				await modelStore.refreshModels('grok-build');
 				return;
 			default:
 				return;

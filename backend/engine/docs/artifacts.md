@@ -80,7 +80,7 @@ growing separate calls (see the file taxonomy in §2.6).
 | Export | Role |
 |--------|------|
 | `syncEngineArtifacts(engine, profileId?)` | Strips legacy Command artifacts, then materializes Subagents and Instructions for the engine. **Global scope only** — writing project-scoped instructions into a repo's `CLAUDE.md` / `AGENTS.md` touches the working tree, which must be an explicit user action, never silent at stream start. |
-| `buildArtifactsPromptContext(engine, profileId?)` | Returns the combined, profile-scoped preamble that **prompt-scoped engines** (OpenCode / Codex / Copilot / Cline / Cursor) inject into each turn's prompt. |
+| `buildArtifactsPromptContext(engine, profileId?)` | Returns the combined, profile-scoped preamble that **prompt-scoped engines** (OpenCode / Codex / Copilot / Cline / Grok Build) inject into each turn's prompt. |
 
 > **Sequential, not `Promise.all`.** On synthetic engines these calls write into
 > the same `AGENTS.md`; running them concurrently would race the
@@ -93,7 +93,7 @@ because they read artifacts through a channel shared across sessions and not
 reliably re-read per turn — the prompt is the one genuinely per-session channel.
 
 `engine` decides whether **Instructions** ride along in that preamble.
-`readsGlobalMemoryFile()` is false for Cline and Cursor: both are in-process SDKs
+`readsGlobalMemoryFile()` is false for Cline and Grok Build: both are in-process SDKs
 that build their own system prompt and resolve ambient rules from the workspace,
 so an `AGENTS.md` written into their isolated config dir is a file nothing opens.
 For them the prompt is the only channel — before this, Instructions silently

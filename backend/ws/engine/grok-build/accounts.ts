@@ -1,12 +1,12 @@
 /**
- * Cursor Account Management Handlers
+ * Grok Build Account Management Handlers
  *
- * Auth model: API-key only. The user pastes a Cursor API key (user key from the
+ * Auth model: API-key only. The user pastes a Grok Build API key (user key from the
  * dashboard, or a team service-account key); no PTY / device flow. The key is
  * validated with `Cursor.me({ apiKey })` before it is stored as a JSON credential
- * (`{ "apiKey": "…" }`) on engine_accounts under provider slug 'cursor'.
+ * (`{ "apiKey": "…" }`) on engine_accounts under provider slug 'grok-build'.
  *
- * Switching/deleting the active account disposes the project-scoped CursorEngine
+ * Switching/deleting the active account disposes the project-scoped GrokBuildEngine
  * instances so the next stream picks up the new credential.
  */
 
@@ -15,12 +15,12 @@ import { createRouter } from '$shared/utils/ws-server';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { engineQueries } from '../../../database/queries';
 import { disposeAllProjectEnginesByType } from '../../../engine';
-import { serializeCursorCredential } from '../../../engine/adapters/cursor/credential';
+import { serializeGrokBuildCredential } from '../../../engine/adapters/grok-build/credential';
 import { debug } from '$shared/utils/logger';
 
-async function disposeCursorEngines(): Promise<void> {
+async function disposeGrokBuildEngines(): Promise<void> {
 	try {
-		await disposeAllProjectEnginesByType('cursor');
+		await disposeAllProjectEnginesByType('grok-build');
 	} catch {
 		/* engine may not be initialised — ignore */
 	}
@@ -35,21 +35,21 @@ async function disposeCursorEngines(): Promise<void> {
  */
 async function validateApiKey(apiKey: string): Promise<void> {
 	try {
-		const { Cursor } = await loadEngineSdk<typeof import('@cursor/sdk')>('cursor', '@cursor/sdk');
+		const { Cursor } = await loadEngineSdk<typeof import('@cursor/sdk')>('grok-build', '@cursor/sdk');
 		await Cursor.me({ apiKey });
 	} catch (error) {
 		const status = (error as { status?: number })?.status;
 		const name = (error as Error)?.name;
 		if (name === 'AuthenticationError' || status === 401) {
-			throw new Error('Invalid Cursor API key. Check the key from cursor.com/dashboard and try again.');
+			throw new Error('Invalid Grok Build API key. Check the key from grok.com/dashboard/api-keys and try again.');
 		}
-		debug.warn('engine', `Cursor key validation non-fatal (${name ?? 'error'} ${status ?? ''}) — accepting key`);
+		debug.warn('engine', `Grok Build key validation non-fatal (${name ?? 'error'} ${status ?? ''}) — accepting key`);
 	}
 }
 
-export const cursorAccountsHandler = createRouter()
+export const grokBuildAccountsHandler = createRouter()
 
-	.http('engine:cursor-accounts-list', {
+	.http('engine:grok-build-accounts-list', {
 		data: t.Object({}),
 		response: t.Object({
 			accounts: t.Array(t.Object({
@@ -60,7 +60,7 @@ export const cursorAccountsHandler = createRouter()
 			}))
 		})
 	}, async () => {
-		const provider = engineQueries.getProviderBySlug('cursor', 'cursor');
+		const provider = engineQueries.getProviderBySlug('grok-build', 'grok-build');
 		if (!provider) return { accounts: [] };
 		const accounts = engineQueries.getAccountsByProvider(provider.id);
 		return {
@@ -73,7 +73,7 @@ export const cursorAccountsHandler = createRouter()
 		};
 	})
 
-	.http('engine:cursor-accounts-add', {
+	.http('engine:grok-build-accounts-add', {
 		data: t.Object({
 			name: t.String({ minLength: 1 }),
 			apiKey: t.String({ minLength: 1 })
@@ -87,18 +87,18 @@ export const cursorAccountsHandler = createRouter()
 			})
 		})
 	}, async ({ data }) => {
-		const provider = engineQueries.getProviderBySlug('cursor', 'cursor');
+		const provider = engineQueries.getProviderBySlug('grok-build', 'grok-build');
 		if (!provider) {
-			throw new Error('Cursor provider not found in database');
+			throw new Error('Grok Build provider not found in database');
 		}
 
 		const apiKey = data.apiKey.trim();
 		await validateApiKey(apiKey);
 
-		const account = engineQueries.createAccount(provider.id, data.name.trim(), serializeCursorCredential({ apiKey }));
+		const account = engineQueries.createAccount(provider.id, data.name.trim(), serializeGrokBuildCredential({ apiKey }));
 
 		if (account.is_active === 1) {
-			await disposeCursorEngines();
+			await disposeGrokBuildEngines();
 		}
 
 		return {
@@ -111,26 +111,26 @@ export const cursorAccountsHandler = createRouter()
 		};
 	})
 
-	.http('engine:cursor-accounts-switch', {
+	.http('engine:grok-build-accounts-switch', {
 		data: t.Object({ id: t.Number() }),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data }) => {
 		engineQueries.switchAccount(data.id);
-		await disposeCursorEngines();
+		await disposeGrokBuildEngines();
 		return { success: true };
 	})
 
-	.http('engine:cursor-accounts-delete', {
+	.http('engine:grok-build-accounts-delete', {
 		data: t.Object({ id: t.Number() }),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data }) => {
-		const active = engineQueries.getActiveAccountForEngine('cursor');
+		const active = engineQueries.getActiveAccountForEngine('grok-build');
 		engineQueries.deleteAccount(data.id);
-		if (active?.id === data.id) await disposeCursorEngines();
+		if (active?.id === data.id) await disposeGrokBuildEngines();
 		return { success: true };
 	})
 
-	.http('engine:cursor-accounts-rename', {
+	.http('engine:grok-build-accounts-rename', {
 		data: t.Object({ id: t.Number(), name: t.String({ minLength: 1 }) }),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data }) => {
@@ -140,14 +140,14 @@ export const cursorAccountsHandler = createRouter()
 
 	// Replace the stored API key for an account. When the edited account is the
 	// active one, drop engine instances so the next stream picks up the key.
-	.http('engine:cursor-accounts-update-key', {
+	.http('engine:grok-build-accounts-update-key', {
 		data: t.Object({ id: t.Number(), apiKey: t.String({ minLength: 1 }) }),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data }) => {
 		const apiKey = data.apiKey.trim();
 		await validateApiKey(apiKey);
-		engineQueries.updateAccountCredential(data.id, serializeCursorCredential({ apiKey }));
-		const active = engineQueries.getActiveAccountForEngine('cursor');
-		if (active?.id === data.id) await disposeCursorEngines();
+		engineQueries.updateAccountCredential(data.id, serializeGrokBuildCredential({ apiKey }));
+		const active = engineQueries.getActiveAccountForEngine('grok-build');
+		if (active?.id === data.id) await disposeGrokBuildEngines();
 		return { success: true };
 	});

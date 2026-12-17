@@ -56,12 +56,12 @@ See `backend/ws/engine/claude/accounts.ts` for the state-machine details
 | `engine:opencode-models-dev-list`           | Cached catalog (auto-fetches if absent)       |
 | `engine:opencode-models-dev-fetch`          | Force refetch                                 |
 
-There is no restart route. Open Code 2 runs in process and reloads its
+There is no restart route. OpenCode 2 runs in process and reloads its
 `opencode.json` the moment it changes, so a provider or account change is
 applied by rewriting that file (`backend/engine/hot-reload.ts`, driven by the
 engine config revision) and announced with `engine:config-changed`, on which
 the client refetches the model list. The "Restart Server" button and its
-`engine:opencode-server-restart` route belonged to Open Code 1, whose
+`engine:opencode-server-restart` route belonged to OpenCode 1, whose
 `opencode serve` process froze its config at boot.
 
 **When a new engine needs a config change applied:** if it caches credentials
@@ -102,7 +102,7 @@ Surfaced in Settings as the **Stack** panel. `backend/ws/stack/`:
 | Event                              | Purpose                                     |
 |------------------------------------|---------------------------------------------|
 | `stack:status`              | Detect a single tool: `{ status, recipe, activeSession }` |
-| `stack:status-all`          | Hardcoded list `['git','claude','opencode','copilot','codex','qwen','pi','cline','cursor','chrome']` (host tools + on-demand engine SDKs) |
+| `stack:status-all`          | Hardcoded list `['git','claude','opencode','copilot','codex','qwen','pi','cline','grok-build','chrome']` (host tools + on-demand engine SDKs) |
 | `stack:install-start`       | Spawn the recipe via `install-runner`       |
 | `stack:install-cancel`      |                                             |
 | `stack:install-session`     | Snapshot session (for re-attach)            |
@@ -142,11 +142,11 @@ Each engine owns its model catalog in `backend/engine/adapters/<engine>/models.t
 | `claude-code` | static       | hardcoded `CLAUDE_CODE_MODELS` array                |
 | `codex`       | static       | hardcoded `CODEX_MODELS` array                      |
 | `copilot`     | dynamic      | `client.listModels()` via `fetchCopilotModels`      |
-| `opencode`    | dynamic      | host `model.list` (live, refreshed by Open Code) via `fetchOpenCodeModels` |
+| `opencode`    | dynamic      | host `model.list` (live, refreshed by OpenCode) via `fetchOpenCodeModels` |
 | `qwen`        | dynamic      | OpenAI-compatible `/models` via `fetchQwenModels`   |
 | `pi`          | dynamic      | pi-ai runtime catalog via `fetchPiModels`           |
 | `cline`       | dynamic      | `Llms.getModelsForProvider()` per stored account, via `fetchClineModels` |
-| `cursor`      | dynamic      | `Cursor.models.list()` via `fetchCursorModels` (falls back to `CURSOR_FALLBACK_MODEL_IDS`) |
+| `grok-build`      | dynamic      | `Cursor.models.list()` via `fetchGrokBuildModels` (falls back to `GROK_BUILD_FALLBACK_MODEL_IDS`) |
 
 Failure-mode contract (dynamic engines): return `EngineModel[]` — never
 `null`, never a stale or curated stand-in (see §2.6). Either use `[]` as the
@@ -158,7 +158,7 @@ New dynamic fetchers must do one of the two.
 `models.ts` is also where a model advertises its reasoning knob
 (`capabilities.reasoningControl` — §2.4a). Dynamic catalogs derive the level
 list from the SDK payload (Copilot's `supportedReasoningEfforts`, Pi's
-`getSupportedThinkingLevels`, Cursor's model parameters); static catalogs
+`getSupportedThinkingLevels`, Grok Build's model parameters); static catalogs
 attach a shared constant. Because the registry is what `resolveGenerationTarget`
 reads, `registerModels(...)` here is also what keeps one-shot
 `generateStructured` calls from having to re-fetch a catalog.

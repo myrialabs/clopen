@@ -2,7 +2,7 @@
  * Engine Router
  *
  * Main entry point for AI engine management WebSocket handlers.
- * Merges Claude Code and Open Code engine routers.
+ * Merges Claude Code and OpenCode engine routers.
  */
 
 import { t } from 'elysia';
@@ -14,7 +14,7 @@ import { codexEngineRouter } from './codex';
 import { qwenEngineRouter } from './qwen';
 import { piEngineRouter } from './pi';
 import { clineEngineRouter } from './cline';
-import { cursorEngineRouter } from './cursor';
+import { grokBuildEngineRouter } from './grok-build';
 
 export const engineRouter = createRouter()
 	.merge(claudeCodeEngineRouter)
@@ -24,7 +24,7 @@ export const engineRouter = createRouter()
 	.merge(qwenEngineRouter)
 	.merge(piEngineRouter)
 	.merge(clineEngineRouter)
-	.merge(cursorEngineRouter)
+	.merge(grokBuildEngineRouter)
 
 	// ─── Server → client events ───
 

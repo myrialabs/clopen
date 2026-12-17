@@ -50,7 +50,7 @@ Connectors section.
 
 ## Custom (Internal) MCP Tools
 
-Custom MCP tools add specialized functionality to all AI engines (**Claude Code**, **Open Code**, **Codex**, **Copilot**, …). Servers are defined once and shared across every engine via a single-source-of-truth architecture.
+Custom MCP tools add specialized functionality to all AI engines (**Claude Code**, **OpenCode**, **Codex**, **Copilot**, …). Servers are defined once and shared across every engine via a single-source-of-truth architecture.
 
 ## 📚 Table of Contents
 
@@ -69,7 +69,7 @@ Custom MCP tools add specialized functionality to all AI engines (**Claude Code*
 ## Overview
 
 **What is Custom MCP Tools?**
-System for adding custom tools to AI engines with type-safe TypeScript definitions. Tools are defined once using `defineServer()` and automatically available to both Claude Code (in-process) and Open Code (remote HTTP MCP server).
+System for adding custom tools to AI engines with type-safe TypeScript definitions. Tools are defined once using `defineServer()` and automatically available to both Claude Code (in-process) and OpenCode (remote HTTP MCP server).
 
 **Features:**
 - Single source of truth — define tools once, use in every engine
@@ -81,7 +81,7 @@ System for adding custom tools to AI engines with type-safe TypeScript definitio
   `loadEngineSdk`. Non-Claude engines never touch the Claude SDK; they already
   use the remote HTTP bridge (`createRemoteMcpServer`).
 - In-process execution for Claude Code via `createSdkMcpServer` (loaded on demand)
-- Remote HTTP MCP server (Streamable HTTP) for Open Code, Codex, and
+- Remote HTTP MCP server (Streamable HTTP) for OpenCode, Codex, and
   Copilot via `createRemoteMcpServer` mounted at `/mcp`
 - All engines execute handlers in-process (no subprocess, no bridge)
 - Type-safe with TypeScript
@@ -295,7 +295,7 @@ servers/browser-automation/
 6. UI displays result (CustomMcpTool.svelte)
 ```
 
-**Open Code (remote HTTP MCP server):**
+**OpenCode (remote HTTP MCP server):**
 ```
 1. Server Definition (servers/weather/index.ts)
    └─> Same defineServer() — single source of truth
@@ -304,16 +304,16 @@ servers/browser-automation/
    └─> createRemoteMcpServer() registers tools from allServers
    └─> Mounted at /mcp on the main Elysia server
         ↓
-3. Open Code engine (opencode/stream.ts)
+3. OpenCode engine (opencode/stream.ts)
    └─> Uses getOpenCodeMcpConfig() → { type: 'remote', url: '/mcp?engine=opencode' }
         ↓
-4. Open Code connects via Streamable HTTP transport
+4. OpenCode connects via Streamable HTTP transport
    └─> Sends JSON-RPC tool calls to /mcp endpoint
         ↓
 5. remote-server.ts handles the request
    └─> Executes handler in-process (same context as main server)
         ↓
-6. Response flows back: HTTP → Open Code
+6. Response flows back: HTTP → OpenCode
         ↓
 7. UI displays result (CustomMcpTool.svelte)
 ```
@@ -342,7 +342,7 @@ Final configuration combining user config with server instances.
 **`remote-server.ts`**
 Remote HTTP MCP server mounted at `/mcp` on the main Elysia server.
 Uses `WebStandardStreamableHTTPServerTransport` for the MCP protocol.
-Open Code connects to it via `type: 'remote'` config. Each session gets
+OpenCode connects to it via `type: 'remote'` config. Each session gets
 its own transport and `McpServer` instance. Handles session lifecycle
 (create, route, close) and graceful shutdown.
 
@@ -627,7 +627,7 @@ isMcpTool("Bash");  // false
 ```
 
 #### `getOpenCodeMcpConfig()`
-Returns MCP configuration for Open Code engine (remote HTTP MCP server).
+Returns MCP configuration for OpenCode engine (remote HTTP MCP server).
 
 ```typescript
 import { getOpenCodeMcpConfig } from '$backend/mcp';
@@ -635,7 +635,7 @@ import { getOpenCodeMcpConfig } from '$backend/mcp';
 const mcpConfig = getOpenCodeMcpConfig();
 // Returns: { 'clopen-mcp': { type: 'remote', url: 'http://localhost:9151/mcp?engine=opencode', codemode: false, ... } }
 // `codemode: false` keeps the tools direct (`clopen-mcp_<tool>`) instead of
-// behind Open Code 2's Code Mode `execute` tool.
+// behind OpenCode 2's Code Mode `execute` tool.
 ```
 
 ##### Who is calling: the bridge URL carries the caller
@@ -653,9 +653,9 @@ lifetime allows, and `handleMcpRequest` binds that for the MCP session:
 
 | Engine        | Query string                            | Why not more |
 | ------------- | --------------------------------------- | ------------ |
-| Copilot, Cursor, Pi, Qwen | `engine`, `project`, `session` | — built per stream |
+| Copilot, Grok Build, Pi, Qwen | `engine`, `project`, `session` | — built per stream |
 | Codex         | `engine`, `project`                     | one client per project, shared by its chat sessions |
-| Open Code     | `engine`                                | one in-process host config, shared by every project |
+| OpenCode     | `engine`                                | one in-process host config, shared by every project |
 
 A caller that names only its project resolves the chat session to the most
 recent stream *in that project*; a caller that names only its engine resolves to
@@ -672,7 +672,7 @@ the separator they use to join the namespace and the bare tool name:
 
 | Engine    | Tool name shape                  | Separator |
 | --------- | -------------------------------- | --------- |
-| Open Code | `clopen-mcp_open_new_tab`        | `_`       |
+| OpenCode | `clopen-mcp_open_new_tab`        | `_`       |
 | Copilot   | `clopen-mcp-open_new_tab`        | `-`       |
 | Codex     | `open_new_tab` (bare)            | n/a       |
 
@@ -1252,7 +1252,7 @@ schema: {
 
 ---
 
-## Engine Integration (Open Code, Codex, Copilot, …)
+## Engine Integration (OpenCode, Codex, Copilot, …)
 
 ### How It Works
 

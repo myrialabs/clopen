@@ -1,43 +1,43 @@
 /**
- * Cursor Accounts Store
+ * Grok Build Accounts Store
  *
- * Shared reactive store for Cursor accounts (one API key per account).
- * Used by AIEnginesSettings (and any future Cursor-aware UI) to stay in sync.
- * Fetches from backend via `engine:cursor-accounts-list`.
+ * Shared reactive store for Grok Build accounts (one API key per account).
+ * Used by AIEnginesSettings (and any future Grok Build-aware UI) to stay in sync.
+ * Fetches from backend via `engine:grok-build-accounts-list`.
  */
 
 import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
 import { createCachedLoad } from '$frontend/stores/utils/cached-load.svelte';
 
-export interface CursorAccountItem {
+export interface GrokBuildAccountItem {
 	id: number;
 	name: string;
 	isActive: boolean;
 	createdAt: string;
 }
 
-let accounts = $state<CursorAccountItem[]>([]);
-const cache = createCachedLoad('Cursor accounts');
+let accounts = $state<GrokBuildAccountItem[]>([]);
+const cache = createCachedLoad('Grok Build accounts');
 
-export const cursorAccountsStore = {
+export const grokBuildAccountsStore = {
 	get accounts() { return accounts; },
 	get loaded() { return cache.loaded; },
 
 	/** Fetch accounts from backend. Idempotent — skips only if already loaded. */
-	async fetch(): Promise<CursorAccountItem[]> {
+	async fetch(): Promise<GrokBuildAccountItem[]> {
 		await cache.ensure(load);
 		return accounts;
 	},
 
 	/** Force re-fetch accounts from backend. */
-	async refresh(): Promise<CursorAccountItem[]> {
+	async refresh(): Promise<GrokBuildAccountItem[]> {
 		await cache.refresh(load);
 		return accounts;
 	},
 
 	/** Update accounts list directly (avoids round-trip to backend). */
-	set(newAccounts: CursorAccountItem[]) {
+	set(newAccounts: GrokBuildAccountItem[]) {
 		accounts = newAccounts;
 		cache.markLoaded();
 	},
@@ -58,7 +58,7 @@ export const cursorAccountsStore = {
  * the session.
  */
 async function load(): Promise<void> {
-	const result = await ws.http('engine:cursor-accounts-list', {});
+	const result = await ws.http('engine:grok-build-accounts-list', {});
 	accounts = result.accounts;
-	debug.log('settings', `Cursor accounts loaded: ${accounts.length}`);
+	debug.log('settings', `Grok Build accounts loaded: ${accounts.length}`);
 }

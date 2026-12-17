@@ -23,7 +23,7 @@ import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { openCodeRemoteServer, type OpenCodeMcpServerConfig } from '../shared/opencode-config';
 import type { MCPHTTPServerConfig as CopilotMcpServerConfig } from '@microsoft/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
-import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
+import type { McpServerConfig as GrokBuildMcpServerConfig } from '@cursor/sdk';
 import type { McpServerConfig as PiMcpServerConfig } from '@earendil-works/pi-coding-agent';
 import { debug } from '$shared/utils/logger';
 import { mcpServerQueries } from '$backend/database/queries';
@@ -178,20 +178,20 @@ export function getClaudeExternalMcpConfig(profileFilter?: Set<string>, projectI
 	return out;
 }
 
-/** Open Code: a native remote entry pointing at the bridge proxy. */
+/** OpenCode: a native remote entry pointing at the bridge proxy. */
 export function getOpenCodeExternalMcpConfig(profileFilter?: Set<string>, projectId?: string | null): Record<string, OpenCodeMcpServerConfig> {
 	const out: Record<string, OpenCodeMcpServerConfig> = {};
 	for (const b of bridgesFor('opencode', profileFilter, projectId)) {
 		out[b.namespace] = openCodeRemoteServer(b.url, serviceAuthHeaders());
 	}
-	logBuilt('Open Code', out);
+	logBuilt('OpenCode', out);
 	return out;
 }
 
 /**
- * Open Code entries for the project's approved `.agents/mcp.json` ONLY. The
+ * OpenCode entries for the project's approved `.agents/mcp.json` ONLY. The
  * host config carries every project's entries it has served and denies them to
- * other projects' sessions (see the Open Code adapter's host.ts and stream.ts).
+ * other projects' sessions (see the OpenCode adapter's host.ts and stream.ts).
  */
 export function getOpenCodeProjectMcpConfig(projectId: string | null | undefined): Record<string, OpenCodeMcpServerConfig> {
 	const out: Record<string, OpenCodeMcpServerConfig> = {};
@@ -256,13 +256,13 @@ export function getPiExternalMcpConfig(profileFilter?: Set<string>, projectId?: 
 }
 
 /** Qwen Code: `CLIMcpServerConfig` Streamable-HTTP (`httpUrl`) at the bridge proxy. */
-/** Cursor: `McpServerConfig` (http variant) pointing at the bridge proxy. */
-export function getCursorExternalMcpConfig(profileFilter?: Set<string>, projectId?: string | null): Record<string, CursorMcpServerConfig> {
-	const out: Record<string, CursorMcpServerConfig> = {};
-	for (const b of bridgesFor('cursor', profileFilter, projectId)) {
+/** Grok Build: `McpServerConfig` (http variant) pointing at the bridge proxy. */
+export function getGrokBuildExternalMcpConfig(profileFilter?: Set<string>, projectId?: string | null): Record<string, GrokBuildMcpServerConfig> {
+	const out: Record<string, GrokBuildMcpServerConfig> = {};
+	for (const b of bridgesFor('grok-build', profileFilter, projectId)) {
 		out[b.namespace] = { type: 'http', url: b.url, headers: serviceAuthHeaders() };
 	}
-	logBuilt('Cursor', out);
+	logBuilt('Grok Build', out);
 	return out;
 }
 
@@ -289,7 +289,7 @@ export function getQwenExternalMcpConfig(profileFilter?: Set<string>, projectId?
  * the canonical `mcp__<slug>__<tool>` form.
  *
  * Non-Claude engines join the namespace key and the bare tool name with a
- * separator that varies by SDK (`_` for Open Code, `-` for Copilot). Because
+ * separator that varies by SDK (`_` for OpenCode, `-` for Copilot). Because
  * external namespaces are bare slugs that may themselves contain `-`, so splitting blindly is ambiguous
  * — so we iterate the known enabled namespaces and strip whichever matches.
  * Claude already emits `mcp__<slug>__<tool>`, handled by the internal
@@ -339,7 +339,7 @@ export function getEngineConfigsForServer(slug: string): Record<string, unknown>
 		opencode: () => getOpenCodeExternalMcpConfig() as Record<string, unknown>,
 		codex: () => getCodexExternalMcpConfig() as Record<string, unknown>,
 		copilot: () => getCopilotExternalMcpConfig() as Record<string, unknown>,
-		cursor: () => getCursorExternalMcpConfig() as Record<string, unknown>,
+		'grok-build': () => getGrokBuildExternalMcpConfig() as Record<string, unknown>,
 		pi: () => getPiExternalMcpConfig() as Record<string, unknown>,
 		qwen: () => getQwenExternalMcpConfig() as Record<string, unknown>
 	};

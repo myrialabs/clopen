@@ -11,7 +11,7 @@ export type { EngineModel, EngineType, EngineInfo };
 export const ENGINES: EngineInfo[] = [
 	{
 		type: 'opencode',
-		name: 'Open Code',
+		name: 'OpenCode',
 		description: 'Multi-provider AI models',
 		icon: TOOL_ICONS['opencode']
 	},
@@ -52,10 +52,10 @@ export const ENGINES: EngineInfo[] = [
 		icon: TOOL_ICONS['cline']
 	},
 	{
-		type: 'cursor',
-		name: 'Cursor',
-		description: 'Cursor Composer models',
-		icon: TOOL_ICONS['cursor']
+		type: 'grok-build',
+		name: 'Grok Build',
+		description: 'Grok Build models',
+		icon: TOOL_ICONS['grok-build']
 	}
 ];
 
@@ -164,7 +164,7 @@ function capabilityCount(model: EngineModel): number {
 }
 
 /**
- * Open Code's own free models, best first, by FAMILY — the brand at the start of
+ * OpenCode's own free models, best first, by FAMILY — the brand at the start of
  * the model id (`deepseek-v4.1-flash-free` → `deepseek`). Versions and suffixes
  * change with every release, so a full id would go stale; the family does not.
  * A family that is renamed (`hy4` → `hy5`) is a different model and drops out
@@ -173,7 +173,7 @@ function capabilityCount(model: EngineModel): number {
 export const FREE_MODEL_FAMILIES = ['deepseek', 'muse', 'mimo', 'hy4', 'big-pickle'] as const;
 
 /**
- * Where a model ranks in {@link FREE_MODEL_FAMILIES}, or -1. Only Open Code's
+ * Where a model ranks in {@link FREE_MODEL_FAMILIES}, or -1. Only OpenCode's
  * built-in provider counts, and only at no cost: a provider account whose
  * recorded price is 0, or a paid model of the same family, is not a free model.
  */
@@ -185,7 +185,7 @@ export function freeModelRank(model: EngineModel): number {
 }
 
 /**
- * Pick the default model from a list. Open Code's own free models come first,
+ * Pick the default model from a list. OpenCode's own free models come first,
  * in {@link FREE_MODEL_FAMILIES} order — whichever family is on offer right
  * now — so a first run works without an account and never lands on a paid
  * provider the user added. Otherwise the most capable model, counting reasoning

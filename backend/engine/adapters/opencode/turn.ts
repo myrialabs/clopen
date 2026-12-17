@@ -1,7 +1,7 @@
 /**
- * One Open Code turn, assembled from the host's event stream.
+ * One OpenCode turn, assembled from the host's event stream.
  *
- * Open Code 2 reports a turn as fine-grained events — `session.step.*` per model
+ * OpenCode 2 reports a turn as fine-grained events — `session.step.*` per model
  * call, `session.text.*` / `session.reasoning.*` per content block (addressed by
  * message id and ordinal), `session.tool.*` per call — for every session the
  * host runs. This class takes the whole stream, keeps what belongs to its
@@ -17,7 +17,7 @@
  *   has not been flushed yet.
  * - Subagents run in the background. The `subagent` tool returns at once ("the
  *   subagent is working in the background"); the child's own session runs, and
- *   when it goes idle Open Code wakes the parent again with its result. The tool
+ *   when it goes idle OpenCode wakes the parent again with its result. The tool
  *   result is held until the child finishes, so the Agent block ends with what
  *   the child produced, and the turn does not end while a child still runs.
  * - A turn can span several executions: a message sent mid-turn (steering) or a
@@ -89,7 +89,7 @@ function childToolUseId(sessionId: string, callId: string): string {
 	return `${sessionId}:${callId}`;
 }
 
-/** Tools whose result Open Code hands back before the work is done. */
+/** Tools whose result OpenCode hands back before the work is done. */
 const BACKGROUND_TOOLS = new Set(['subagent', 'task']);
 
 export class OpenCodeTurn {
@@ -274,7 +274,7 @@ export class OpenCodeTurn {
 					yield convertToolUse(childToolUseId(sessionID, id), call.name, input as OCToolInput, this.model, this.sessionId, child.callId);
 					break;
 				}
-				// Open Code keeps text and tool calls in one message: show the text
+				// OpenCode keeps text and tool calls in one message: show the text
 				// so far before the tool can replace its placeholder.
 				yield* this.flushReasoning();
 				yield* this.stopStream();
@@ -384,7 +384,7 @@ export class OpenCodeTurn {
 				this.rootBusy = false;
 				this._outcome = reason === 'user'
 					? { kind: 'interrupted' }
-					: { kind: 'failed', message: `Open Code stopped the turn (${reason}). Send the message again.` };
+					: { kind: 'failed', message: `OpenCode stopped the turn (${reason}). Send the message again.` };
 				break;
 			}
 		}
@@ -448,7 +448,7 @@ export class OpenCodeTurn {
 		yield* this.stopStream();
 		yield convertToolResult(child.callId, content, failed, this.model, this.sessionId);
 		yield* this.startStream();
-		// When the parent already went idle waiting on this child, Open Code wakes
+		// When the parent already went idle waiting on this child, OpenCode wakes
 		// it with the child's result; that run's end is the turn's end.
 	}
 }

@@ -6,10 +6,10 @@
  * message over only at a step boundary, and the model reads it at its next
  * step — but SDKs differ in how a message gets into a run:
  *
- * - Claude, Copilot, Pi and Open Code take input while a run goes; Qwen's
+ * - Claude, Copilot, Pi and OpenCode take input while a run goes; Qwen's
  *   process does too, once its turn is stopped. Their adapters feed the
  *   message to it.
- * - Codex, Cline and Cursor start a run per message. Their adapters stop the
+ * - Codex, Cline and Grok Build start a run per message. Their adapters stop the
  *   model request that has just started (nothing written yet — the boundary
  *   was the last tool result) and go on from the same session with the
  *   message: `restartingRuns` below.

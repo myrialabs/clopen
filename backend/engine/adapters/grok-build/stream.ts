@@ -1,10 +1,13 @@
 /**
- * Cursor Engine Adapter
+ * Grok Build Engine Adapter
  *
- * Wraps `@cursor/sdk` into the AIEngine interface. Key choices:
+ * Wraps `@cursor/sdk` into the AIEngine interface. Grok Build was called Cursor;
+ * its SDK kept the published names (`@cursor/sdk`, the `Cursor` namespace,
+ * `CURSOR_API_KEY`, `.cursor/`), so those stay while Clopen's own id is
+ * `grok-build`. Key choices:
  *
  *   1. **Local agents.** `Agent.create({ local: { cwd, store } })` runs the coding
- *      agent in-process against the project workspace. Cloud agents (Cursor VMs +
+ *      agent in-process against the project workspace. Cloud agents (Grok Build VMs +
  *      GitHub repos) don't fit Clopen's local-project workflow and can't take the
  *      in-process custom tools we need, so they're not used.
  *   2. **Native async-generator stream.** `agent.send()` returns a `Run` whose
@@ -16,35 +19,36 @@
  *      engine dir via a `JsonlLocalAgentStore` (never `~/.cursor`); every resume
  *      forks by copying the parent agent's checkpoints (README §10.10 / §10.19).
  *
- * MCP servers ride Cursor's native `mcpServers` config (the shared `clopen-mcp`
+ * MCP servers ride Grok Build's native `mcpServers` config (the shared `clopen-mcp`
  * bridge). AskUserQuestion is bridged as an in-process custom tool. Subagents map
- * to Cursor's native `agents` config.
+ * to Grok Build's native `agents` config.
  */
 
-import type { SDKAgent, Run, SDKUserMessage, SDKImage, AgentDefinition, SDKCustomTool, ModelSelection } from '@cursor/sdk';
+import type { SDKAgent, Run, SDKUserMessage, SDKImage, AgentDefinition, SDKCustomTool, ModelSelection, SDKJsonValue, SDKConnectionState } from '@cursor/sdk';
 import type { EngineOutput, EngineModel, MessageEngine, UserMessage } from '$shared/types/unified';
 import type { AIEngine, EngineQueryOptions, StructuredGenerationOptions, SteerDelivery } from '../../types';
 import { resolveOsPath } from '$backend/utils/paths';
 import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { debug } from '$shared/utils/logger';
+import { engineRetryStatus } from '$shared/utils/engine-status';
 import { engineQueries } from '$backend/database/queries/engine-queries';
 import { syncSkills } from '$backend/skills';
 import { syncEngineArtifacts, buildArtifactsPromptContext } from '$backend/engine/artifact-sync';
 import { resolveProjectBridge, type ProjectBridge } from '$backend/artifacts/project';
 import { artifactFilter } from '$backend/profiles';
 import { resolvePermissionsFromDb, excludedBuiltinTools } from '$backend/permissions';
-import { getCursorMcpConfig } from '../../../mcp';
+import { getGrokBuildMcpConfig } from '../../../mcp';
 import { subagentQueries } from '$backend/database/queries';
 import { readSubagentMd } from '$backend/subagents/store';
 import { buildJsonPrompt, extractJson, emptyGenerationError } from '../../structured-helpers';
 import { EngineRuns } from '../run-registry';
 import { RunInbox, restartingRuns } from '../steering';
-import { getActiveCursorAccount, resolveCursorApiKey } from './credential';
-import { getCursorStore } from './environment';
-import { forkCursorAgent } from './session-fork';
-import { fetchCursorModels } from './models';
+import { getActiveGrokBuildAccount, resolveGrokBuildApiKey } from './credential';
+import { getGrokBuildStore } from './environment';
+import { forkGrokBuildAgent } from './session-fork';
+import { fetchGrokBuildModels } from './models';
 import { createAskUserQuestionTool, formatAnswers, type PendingAsk } from './ask-question-tool';
-import { createCursorMessageConverter, CursorRunFailedError } from './message-converter';
+import { createGrokBuildMessageConverter, GrokBuildRunFailedError } from './message-converter';
 import { handleStreamError } from './error-handler';
 
 /** Strip YAML frontmatter from a subagent markdown doc, leaving the instructions. */
@@ -54,7 +58,7 @@ function stripFrontmatter(md: string): string {
 }
 
 /**
- * Minimal pushable queue merging Cursor's pull stream (`run.stream()`) with the
+ * Minimal pushable queue merging Grok Build's pull stream (`run.stream()`) with the
  * push emissions of the in-process AskUserQuestion custom tool into one ordered
  * async generator. The ask tool fires from inside the SDK's tool executor (a
  * separate async flow from the stream loop), so a plain `for await` can't carry
@@ -87,12 +91,12 @@ class EventQueue<T> {
 }
 
 /**
- * Build a Cursor `ModelSelection` from the base model id and the chosen
+ * Build a Grok Build `ModelSelection` from the base model id and the chosen
  * reasoning token. The token encodes the model-parameter id as
- * `"<paramId>::<value>"` (see cursor/models.ts). A plain id (no `::`) or an
+ * `"<paramId>::<value>"` (see grok-build/models.ts). A plain id (no `::`) or an
  * empty token yields the bare model with no params.
  */
-function buildCursorModelSelection(modelId: string, reasoningEffort?: string): ModelSelection {
+function buildGrokBuildModelSelection(modelId: string, reasoningEffort?: string): ModelSelection {
 	if (!reasoningEffort || !reasoningEffort.includes('::')) return { id: modelId };
 	const sep = reasoningEffort.indexOf('::');
 	const paramId = reasoningEffort.slice(0, sep);
@@ -105,9 +109,9 @@ function buildCursorModelSelection(modelId: string, reasoningEffort?: string): M
  * One stream in flight on this instance. This engine instance is shared by every
  * chat session of a project, so the run and agent belong here, not in instance
  * fields — those would hold only the most recently started stream, and
- * cancelling any chat would then cancel another chat's Cursor run.
+ * cancelling any chat would then cancel another chat's Grok Build run.
  */
-interface CursorRunState {
+interface GrokBuildRunState {
 	/** Identity of the run — the controller the caller passed to streamQuery. */
 	controller: AbortController;
 	run: Run | null;
@@ -116,12 +120,12 @@ interface CursorRunState {
 	inbox: RunInbox;
 }
 
-export class CursorEngine implements AIEngine {
-	readonly name = 'cursor' as const;
+export class GrokBuildEngine implements AIEngine {
+	readonly name = 'grok-build' as const;
 	private _isInitialized = false;
-	private runs = new EngineRuns<CursorRunState>();
+	private runs = new EngineRuns<GrokBuildRunState>();
 	/** Parked AskUserQuestion callbacks → the run that asked. */
-	private pendingAsks = new Map<string, PendingAsk & { owner: CursorRunState }>();
+	private pendingAsks = new Map<string, PendingAsk & { owner: GrokBuildRunState }>();
 
 	get isInitialized(): boolean { return this._isInitialized; }
 	get isActive(): boolean { return this.runs.isActive; }
@@ -129,7 +133,7 @@ export class CursorEngine implements AIEngine {
 	async initialize(): Promise<void> {
 		if (this._isInitialized) return;
 		this._isInitialized = true;
-		debug.log('engine', '✅ Cursor engine initialized');
+		debug.log('engine', '✅ Grok Build engine initialized');
 	}
 
 	async dispose(): Promise<void> {
@@ -139,12 +143,12 @@ export class CursorEngine implements AIEngine {
 	}
 
 	async getAvailableModels(): Promise<EngineModel[]> {
-		return fetchCursorModels();
+		return fetchGrokBuildModels();
 	}
 
 	/**
 	 * Build the `agents` config from Clopen's enabled subagents plus the
-	 * repository's own (Cursor-native). Clopen runs Cursor with its project
+	 * repository's own (Grok Build-native). Clopen runs Grok Build with its project
 	 * setting source off, so repo subagents only arrive this way; an installed
 	 * subagent wins a slug clash.
 	 */
@@ -164,52 +168,52 @@ export class CursorEngine implements AIEngine {
 
 	async *streamQuery(options: EngineQueryOptions): AsyncGenerator<EngineOutput, void, unknown> {
 		const { projectPath, prompt, resume, modelId, reasoningEffort, abortController, accountId } = options;
-		debug.log('chat', 'Cursor - Stream Query', { modelId, resume });
+		debug.log('chat', 'Grok Build - Stream Query', { modelId, resume });
 
-		// Cursor selects reasoning via a per-model parameter. The catalog encodes
-		// the chosen level as `"<paramId>::<value>"` (see cursor/models.ts); rebuild
+		// Grok Build selects reasoning via a per-model parameter. The catalog encodes
+		// the chosen level as `"<paramId>::<value>"` (see grok-build/models.ts); rebuild
 		// the `ModelSelection.params` entry here. Absent/malformed → base model.
-		const modelSelection = buildCursorModelSelection(modelId, reasoningEffort);
+		const modelSelection = buildGrokBuildModelSelection(modelId, reasoningEffort);
 
 		// ── Resolve account + API key ──
-		const account = (accountId != null ? engineQueries.getAccount(accountId) : null) ?? getActiveCursorAccount();
+		const account = (accountId != null ? engineQueries.getAccount(accountId) : null) ?? getActiveGrokBuildAccount();
 		if (!account) {
-			throw new Error('Cursor is not configured. Add an API key in Settings → Engines → Cursor.');
+			throw new Error('Grok Build is not configured. Add an API key in Settings → Engines → Grok Build.');
 		}
-		const apiKey = resolveCursorApiKey(account);
+		const apiKey = resolveGrokBuildApiKey(account);
 
 		const controller = abortController || new AbortController();
-		const runState: CursorRunState = { controller, run: null, agent: null, inbox: new RunInbox() };
+		const runState: GrokBuildRunState = { controller, run: null, agent: null, inbox: new RunInbox() };
 		this.runs.add(runState);
 		const resolvedProjectPath = resolveOsPath(projectPath);
 
 		// ── Active Profile scoping + artifact materialization ──
 		const profileId = options.mcpContext?.profileId;
 		const mcpProfileFilter = artifactFilter(profileId, 'mcp') ?? undefined;
-		await syncSkills('cursor', profileId);
-		await syncEngineArtifacts('cursor', profileId);
-		// Cursor's own repo scan is gated on `settingSources`, which Clopen leaves
+		await syncSkills('grok-build', profileId);
+		await syncEngineArtifacts('grok-build', profileId);
+		// Grok Build's own repo scan is gated on `settingSources`, which Clopen leaves
 		// off — so every project artifact reaches it through Clopen.
-		const projectBridge = await resolveProjectBridge('cursor', resolvedProjectPath, options.mcpContext?.projectId);
+		const projectBridge = await resolveProjectBridge('grok-build', resolvedProjectPath, options.mcpContext?.projectId);
 
 		// ── Permissions → disallowedTools ──
-		// Cursor exposes no per-call permission hook, but `AgentOptions` takes a
+		// Grok Build exposes no per-call permission hook, but `AgentOptions` takes a
 		// `disallowedTools` list that is applied before the toolset is offered to
 		// the model — strictly stronger than a hook, since a blocked tool is never
 		// even visible. Names must come from the SDK's own vocabulary (see
-		// ENGINE_BUILTIN_TOOLS.cursor); an unknown one throws at Agent.create.
+		// ENGINE_BUILTIN_TOOLS['grok-build']); an unknown one throws at Agent.create.
 		// Not persisted on the agent, so it is passed to BOTH create and resume.
-		const permissions = resolvePermissionsFromDb('cursor', options.mcpContext?.projectId, profileId);
-		const disallowedTools = excludedBuiltinTools(permissions, 'cursor');
+		const permissions = resolvePermissionsFromDb('grok-build', options.mcpContext?.projectId, profileId);
+		const disallowedTools = excludedBuiltinTools(permissions, 'grok-build');
 		if (disallowedTools.length > 0) {
-			debug.log('engine', `Cursor permissions: withholding ${disallowedTools.length} tool(s) — ${disallowedTools.join(', ')}`);
+			debug.log('engine', `Grok Build permissions: withholding ${disallowedTools.length} tool(s) — ${disallowedTools.join(', ')}`);
 		}
 		const toolPolicy = disallowedTools.length > 0 ? { disallowedTools } : {};
 
 		// ── Output queue merging the pull stream with the ask tool's push emissions ──
 		// One per run (see runTurn); the ask tool pushes into the current one.
 		const queueHolder: { queue: EventQueue<EngineOutput> | null } = { queue: null };
-		const converterHolder: { current: ReturnType<typeof createCursorMessageConverter> | null } = { current: null };
+		const converterHolder: { current: ReturnType<typeof createGrokBuildMessageConverter> | null } = { current: null };
 
 		// ── Tools: AskUserQuestion (in-process custom tool) + MCP (native config) ──
 		const askTool: SDKCustomTool = createAskUserQuestionTool({
@@ -222,14 +226,14 @@ export class CursorEngine implements AIEngine {
 			},
 		});
 		const customTools: Record<string, SDKCustomTool> = { AskUserQuestion: askTool };
-		const mcpServers = getCursorMcpConfig(mcpProfileFilter, options.mcpContext);
+		const mcpServers = getGrokBuildMcpConfig(mcpProfileFilter, options.mcpContext);
 		const agents = await this.buildAgents(projectBridge);
 
-		const { Agent } = await loadEngineSdk<typeof import('@cursor/sdk')>('cursor', '@cursor/sdk');
-		const store = await getCursorStore(projectPath);
+		const { Agent } = await loadEngineSdk<typeof import('@cursor/sdk')>('grok-build', '@cursor/sdk');
+		const store = await getGrokBuildStore(projectPath);
 		const engineMeta: MessageEngine = {
-			type: 'cursor',
-			provider: 'cursor',
+			type: 'grok-build',
+			provider: 'grok-build',
 			model: { id: modelId, name: modelId },
 			account: { id: account.id, name: account.name },
 		};
@@ -240,9 +244,9 @@ export class CursorEngine implements AIEngine {
 		let forkedAgentId: string | undefined;
 		if (resume) {
 			try {
-				forkedAgentId = await forkCursorAgent(store, resume);
+				forkedAgentId = await forkGrokBuildAgent(store, resume);
 			} catch (error) {
-				debug.warn('engine', `Cursor fork failed (${error instanceof Error ? error.message : String(error)}), starting fresh`);
+				debug.warn('engine', `Grok Build fork failed (${error instanceof Error ? error.message : String(error)}), starting fresh`);
 			}
 		}
 
@@ -274,19 +278,20 @@ export class CursorEngine implements AIEngine {
 		runState.agent = agent;
 		const sessionId = agent.agentId;
 
-		const converter = createCursorMessageConverter({ engine: engineMeta, sessionId });
+		const converter = createGrokBuildMessageConverter({ engine: engineMeta, sessionId });
 		converterHolder.current = converter;
 
 		// Build a user turn (text + image attachments).
 		//
 		// The artifact context rides the user message, as on every prompt-scoped
-		// engine. `systemPrompt` (1.0.37+) is not used: it replaces Cursor's whole
-		// harness prompt, is server-gated (`InvalidArgument` without access) and
-		// must be re-passed on every resume — revisit if it becomes additive and
-		// generally available. It is rebuilt per turn on purpose: the active Profile
-		// can change mid-session, and a stale advertisement is worse than a repeated one.
-		const artifacts = buildArtifactsPromptContext('cursor', profileId, projectBridge);
-		const toCursorMessage = (turnPrompt: UserMessage, withArtifacts: boolean): SDKUserMessage => {
+		// engine. `systemPrompt` is not used: since 1.6 it can append instead of
+		// replacing the harness prompt (`{ append }`), but it is still enabled per
+		// account — without access the first send fails with `InvalidArgument` —
+		// and must be re-passed on every resume. Revisit once it is generally
+		// available. It is rebuilt per turn on purpose: the active Profile can
+		// change mid-session, and a stale advertisement is worse than a repeated one.
+		const artifacts = buildArtifactsPromptContext('grok-build', profileId, projectBridge);
+		const toGrokBuildMessage = (turnPrompt: UserMessage, withArtifacts: boolean): SDKUserMessage => {
 			const promptText = turnPrompt.content.filter(b => b.type === 'text').map(b => (b.type === 'text' ? b.text : '')).join('\n');
 			const text = withArtifacts && artifacts ? `${artifacts}\n\n${promptText}` : promptText;
 			const images: SDKImage[] = [];
@@ -296,12 +301,12 @@ export class CursorEngine implements AIEngine {
 			return { text, ...(images.length ? { images } : {}) };
 		};
 
-		// One Cursor run per message. A message sent mid-turn cancels the run at
+		// One Grok Build run per message. A message sent mid-turn cancels the run at
 		// a step boundary and sends to the same agent — its store holds every
 		// finished step — so every message goes alike, attachments included
 		// (`run.steer` takes text only, and may turn a message away).
 		//
-		// Cursor's `run.stream()` yields each text/thinking chunk as its own
+		// Grok Build's `run.stream()` yields each text/thinking chunk as its own
 		// SDKMessage; the converter streams every chunk live as a transient
 		// stream_event AND accumulates it, flushing ONE consolidated reasoning /
 		// assistant message per block. The pull stream + the ask tool's push
@@ -309,17 +314,35 @@ export class CursorEngine implements AIEngine {
 		const runTurn = async function* (turnPrompt: UserMessage, signal: AbortSignal): AsyncGenerator<EngineOutput, void, unknown> {
 			const queue = new EventQueue<EngineOutput>();
 			queueHolder.queue = queue;
-			const run = await agent.send(toCursorMessage(turnPrompt, turnPrompt === prompt), {
+			const run = await agent.send(toGrokBuildMessage(turnPrompt, turnPrompt === prompt), {
 				model: modelSelection,
 				// Sub-agent (Task) steps aren't in `run.stream()` — they ride
 				// `tool-call-delta.taskUpdate` here. Stream each completed sub-agent
 				// tool call live as a child of the Agent block (parent.toolUseId).
 				onDelta: ({ update }) => {
-					const u = update as { type?: string; callId?: string; taskUpdate?: unknown };
+					const u = update as { type?: string; callId?: string; taskUpdate?: unknown; summary?: unknown };
+					const c = converterHolder.current;
+					if (!c) return;
 					if (u.type === 'tool-call-delta' && u.taskUpdate && u.callId) {
-						const c = converterHolder.current;
-						if (c) for (const out of c.emitSubagentActivity(u.callId, u.taskUpdate)) queue.push(out);
+						for (const out of c.emitSubagentActivity(u.callId, u.taskUpdate)) queue.push(out);
+					} else if (u.type === 'summary' && typeof u.summary === 'string') {
+						// The text of a context compaction; the stream's `summary`
+						// message only says it happened (see the converter).
+						for (const out of c.noteSummaryText(u.summary)) queue.push(out);
 					}
+				},
+				// The SDK retries a dropped or stalled connection on its own and
+				// keeps the message stream quiet meanwhile; say so instead of
+				// leaving the chat on a bare spinner. `connected` needs nothing:
+				// the output that follows clears the status.
+				local: {
+					onConnectionStateChange: (state: SDKConnectionState) => {
+						if (state.state !== 'reconnecting') return;
+						queue.push(engineRetryStatus(sessionId, {
+							attempt: state.attempt,
+							error: state.trigger?.stallAborted ? 'No response from the provider' : 'Connection problem',
+						}));
+					},
 				},
 			});
 			runState.run = run;
@@ -342,7 +365,7 @@ export class CursorEngine implements AIEngine {
 					queue.close();
 				} catch (error) {
 					// The partial answer first, then the error that ended the run.
-					if (error instanceof CursorRunFailedError) for (const out of error.pending) queue.push(out);
+					if (error instanceof GrokBuildRunFailedError) for (const out of error.pending) queue.push(out);
 					queue.fail(error);
 				}
 			})();
@@ -374,7 +397,7 @@ export class CursorEngine implements AIEngine {
 	}
 
 	/** Drop a finished run and the asks only it could answer. */
-	private forgetRun(runState: CursorRunState): void {
+	private forgetRun(runState: GrokBuildRunState): void {
 		this.runs.remove(runState);
 		for (const [id, pending] of this.pendingAsks) {
 			if (pending.owner === runState) this.pendingAsks.delete(id);
@@ -394,7 +417,7 @@ export class CursorEngine implements AIEngine {
 	 * Tear down the given runs. `cancel` passes the one run it was asked to
 	 * stop; `dispose` passes them all. Nothing else may reach this.
 	 */
-	private async stopRuns(targets: CursorRunState[]): Promise<void> {
+	private async stopRuns(targets: GrokBuildRunState[]): Promise<void> {
 		for (const runState of targets) {
 			// Release the parked AskUserQuestion callbacks of THIS run so it can
 			// settle. Another run's parked ask is left alone — it is still live and
@@ -428,7 +451,7 @@ export class CursorEngine implements AIEngine {
 	resolveUserAnswer(toolUseId: string, answers: Record<string, string>): boolean {
 		const pending = this.pendingAsks.get(toolUseId);
 		if (!pending) {
-			debug.warn('engine', `Cursor resolveUserAnswer: no pending question for ${toolUseId}`);
+			debug.warn('engine', `Grok Build resolveUserAnswer: no pending question for ${toolUseId}`);
 			return false;
 		}
 		pending.resolve(formatAnswers(pending.questions, answers));
@@ -437,30 +460,54 @@ export class CursorEngine implements AIEngine {
 	}
 
 	/**
-	 * One-shot structured JSON generation. Cursor local agents always expose the
-	 * built-in coding tools, so we instruct the model to answer with JSON only and
-	 * parse the final result text.
+	 * One-shot structured JSON generation. Local agents always expose the
+	 * built-in coding tools, so the prompt asks for JSON only either way.
+	 *
+	 * When the schema is an object, it also goes as `outputSchema`: the server
+	 * holds the reply to it and the SDK hands back the parsed value. Only some
+	 * model families accept it (Claude, GPT, Grok); on any other the run fails
+	 * before the model is called, so that failure re-runs the prompt without it.
+	 * A reply that misses the schema still has its text, which is parsed the
+	 * prompt-only way.
 	 */
 	async generateStructured<T = unknown>(options: StructuredGenerationOptions): Promise<T> {
 		const { prompt, modelId, schema, projectPath, accountId } = options;
 
-		const account = (accountId != null ? engineQueries.getAccount(accountId) : null) ?? getActiveCursorAccount();
-		if (!account) throw new Error('Cursor is not configured.');
-		const apiKey = resolveCursorApiKey(account);
+		const account = (accountId != null ? engineQueries.getAccount(accountId) : null) ?? getActiveGrokBuildAccount();
+		if (!account) throw new Error('Grok Build is not configured.');
+		const apiKey = resolveGrokBuildApiKey(account);
 
-		const { Agent } = await loadEngineSdk<typeof import('@cursor/sdk')>('cursor', '@cursor/sdk');
+		const { Agent } = await loadEngineSdk<typeof import('@cursor/sdk')>('grok-build', '@cursor/sdk');
 		const agent = await Agent.create({
 			apiKey,
 			model: { id: modelId },
-			local: { cwd: resolveOsPath(projectPath), store: await getCursorStore(projectPath) },
+			local: { cwd: resolveOsPath(projectPath), store: await getGrokBuildStore(projectPath) },
 		});
+		const jsonPrompt = buildJsonPrompt(prompt, schema);
 		try {
-			const run = await agent.send(buildJsonPrompt(prompt, schema));
+			if (schema.type === 'object') {
+				try {
+					const run = await agent.send(jsonPrompt, { outputSchema: schema as Record<string, SDKJsonValue> });
+					const result = await run.wait();
+					if (result.status === 'finished' && result.structuredOutput !== undefined) return result.structuredOutput as T;
+					if (isStructuredOutputMiss(result.error?.code) && result.result?.trim()) return extractJson<T>(result.result);
+					debug.log('engine', `Grok Build outputSchema not used (${result.error?.code ?? result.status}) — retrying prompt-only`);
+				} catch (error) {
+					if (options.abortController?.signal.aborted) throw error;
+					debug.log('engine', `Grok Build outputSchema rejected (${error instanceof Error ? error.message : String(error)}) — retrying prompt-only`);
+				}
+			}
+			const run = await agent.send(jsonPrompt);
 			const result = await run.wait();
-			if (!result.result?.trim()) throw emptyGenerationError('Cursor');
+			if (!result.result?.trim()) throw emptyGenerationError('Grok Build');
 			return extractJson<T>(result.result);
 		} finally {
 			try { agent.close(); } catch { /* ignore */ }
 		}
 	}
+}
+
+/** The run answered, but not in the shape `outputSchema` asked for. */
+function isStructuredOutputMiss(code: string | undefined): boolean {
+	return code === 'structured_output_not_json' || code === 'structured_output_schema_mismatch';
 }

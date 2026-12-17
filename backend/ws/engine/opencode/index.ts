@@ -1,7 +1,7 @@
 /**
- * Open Code Engine Router
+ * OpenCode Engine Router
  *
- * Combines Open Code engine handlers.
+ * Combines OpenCode engine handlers.
  */
 
 import { createRouter } from '$shared/utils/ws-server';

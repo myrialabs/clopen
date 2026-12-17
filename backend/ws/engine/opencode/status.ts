@@ -1,7 +1,7 @@
 /**
- * Open Code Engine Status Handler
+ * OpenCode Engine Status Handler
  *
- * Detects Open Code installation and reports status.
+ * Detects OpenCode installation and reports status.
  */
 
 import { t } from 'elysia';
@@ -19,7 +19,7 @@ export const openCodeStatusHandler = createRouter()
 			backendOS: t.Union([t.Literal('windows'), t.Literal('macos'), t.Literal('linux')])
 		})
 	}, async () => {
-		debug.log('engine', 'Checking Open Code status...');
+		debug.log('engine', 'Checking OpenCode status...');
 
 		const sdkVersion = readEngineSdkVersion('@opencode/sdk');
 

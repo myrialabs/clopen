@@ -18,7 +18,7 @@ import { parseCodexCredential } from '$backend/engine/adapters/codex/credential'
 import { parsePiCredential } from '$backend/engine/adapters/pi/credential';
 import { parseClineCredential } from '$backend/engine/adapters/cline/credential';
 import { parseQwenCredential } from '$backend/engine/adapters/qwen/credential';
-import { parseCursorCredential } from '$backend/engine/adapters/cursor/credential';
+import { parseGrokBuildCredential } from '$backend/engine/adapters/grok-build/credential';
 import { parseCredentialMap } from '$backend/engine/adapters/opencode/config';
 import type { EngineType } from '$shared/types/unified';
 import type { QuotaSourceId, UsageBillingKind } from '$shared/types/usage';
@@ -66,7 +66,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 	'dashscope-intl': 'Alibaba DashScope',
 	'dashscope-cn': 'Alibaba DashScope (China)',
 	fireworks: 'Fireworks',
-	cursor: 'Cursor',
+	'grok-build': 'Grok Build',
 	cline: 'Cline',
 	google: 'Google',
 	groq: 'Groq',
@@ -126,11 +126,11 @@ function describe(engine: EngineType, account: EngineAccount, providerRow: Engin
 				source: 'github-copilot',
 				baseUrl: null,
 			};
-		case 'cursor':
+		case 'grok-build':
 			return {
 				...base,
-				provider: 'cursor',
-				providerLabel: 'Cursor',
+				provider: 'grok-build',
+				providerLabel: 'Grok Build',
 				auth: 'api_key',
 				billingKind: 'subscription',
 				source: 'none',
@@ -211,7 +211,7 @@ export function listUsageAccounts(): UsageAccount[] {
 
 /** How a turn on this account is paid for — decides whether its USD is "API-equivalent". */
 export function billingKindFor(engine: EngineType, accountId: number | null | undefined): UsageBillingKind {
-	if (!accountId) return engine === 'claude-code' || engine === 'copilot' || engine === 'cursor' ? 'subscription' : 'api';
+	if (!accountId) return engine === 'claude-code' || engine === 'copilot' || engine === 'grok-build' ? 'subscription' : 'api';
 	return describeUsageAccount(engine, accountId)?.billingKind ?? 'api';
 }
 
@@ -251,8 +251,8 @@ export function apiKeyOf(usageAccount: UsageAccount): string | null {
 		}
 		case 'cline':
 			return parseClineCredential(account.credential)?.apiKey ?? null;
-		case 'cursor':
-			return parseCursorCredential(account.credential)?.apiKey ?? null;
+		case 'grok-build':
+			return parseGrokBuildCredential(account.credential)?.apiKey ?? null;
 		case 'codex': {
 			const cred = parseCodexCredential(account.credential);
 			return cred?.kind === 'api_key' ? cred.apiKey : null;

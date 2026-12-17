@@ -31,7 +31,7 @@ function claudePairs(qs: Question[], a: Answers): string {
 const opencode = (qs: Question[], a: Answers) =>
 	`User has answered your questions: ${qs.map(({ question }) => `"${question}"="${a[question] || 'Unanswered'}"`).join(', ')}. You can now continue with the user's answers in mind.`;
 
-// Clopen's own adapters (Cline, Cursor, Pi, Qwen): every submitted answer.
+// Clopen's own adapters (Cline, Grok Build, Pi, Qwen): every submitted answer.
 const clopen = (qs: Question[], a: Answers) =>
 	`User has answered your questions: ${qs.map(({ question }) => `"${question}"="${a[question]}"`).join(', ')}. You can now continue with the user's answers in mind.`;
 

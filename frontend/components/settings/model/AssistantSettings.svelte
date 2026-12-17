@@ -43,7 +43,7 @@
 	}
 
 	// The default engine (OpenCode) has a dynamic catalog with no fixed model id.
-	// Once its models load, auto-select the default (Open Code's own free model,
+	// Once its models load, auto-select the default (OpenCode's own free model,
 	// by family order) so a first-time user starts with a selection that works.
 	$effect(() => {
 		if (settings.selectedEngine === 'opencode' && !settings.selectedModelId) {

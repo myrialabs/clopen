@@ -49,7 +49,7 @@ Thanks for considering a contribution. This guide covers the development environ
   - [Qwen Code](https://github.com/QwenLM/qwen-code) by Alibaba Qwen
   - [Pi](https://github.com/earendil-works/pi) by Earendil Works
   - [Cline](https://github.com/cline/cline) by Cline Bot Inc.
-  - [Cursor](https://cursor.com) by Anysphere
+  - [Grok Build](https://docs.grok.com/build) (formerly Cursor)
 
 Engines install on demand via **Settings → Stack** after first launch (into a clopen-managed directory, not your global setup).
 

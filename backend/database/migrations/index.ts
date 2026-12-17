@@ -96,6 +96,7 @@ import * as migration094 from './094_create_attachment_refs';
 import * as migration095 from './095_skills_in_shared_folder';
 import * as migration096 from './096_session_file_history';
 import * as migration097 from './097_create_agent_processes';
+import * as migration098 from './098_rename_cursor_to_grok_build';
 
 // Export all migrations in order
 export const migrations = [
@@ -682,6 +683,12 @@ export const migrations = [
 		description: migration097.description,
 		up: migration097.up,
 		down: migration097.down
+	},
+	{
+		id: '098',
+		description: migration098.description,
+		up: migration098.up,
+		down: migration098.down
 	}
 ];
 

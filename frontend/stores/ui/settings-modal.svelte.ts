@@ -138,7 +138,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 		icon: 'lucide:circuit-board',
 		description: 'Accounts and providers',
 		group: 'infrastructure',
-		keywords: ['claude', 'codex', 'copilot', 'cursor', 'opencode', 'qwen', 'pi', 'gemini', 'openai', 'anthropic', 'api key', 'login', 'sign in', 'account', 'provider', 'subscription', 'oauth']
+		keywords: ['claude', 'codex', 'copilot', 'grok', 'grok build', 'cursor', 'opencode', 'qwen', 'pi', 'gemini', 'openai', 'anthropic', 'api key', 'login', 'sign in', 'account', 'provider', 'subscription', 'oauth']
 	},
 	{
 		id: 'usage',

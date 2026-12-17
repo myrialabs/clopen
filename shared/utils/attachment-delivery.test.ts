@@ -35,7 +35,7 @@ describe('deliversInline', () => {
 	it('needs the engine to carry it', () => {
 		expect(inline('claude-code', 'application/pdf')).toBe(true);
 		expect(inline('codex', 'application/pdf')).toBe(false);
-		expect(inline('cursor', 'image/png')).toBe(true);
+		expect(inline('grok-build', 'image/png')).toBe(true);
 		expect(inline('qwen', 'image/png')).toBe(false);
 		expect(inline('claude-code', 'audio/mpeg')).toBe(false);
 	});

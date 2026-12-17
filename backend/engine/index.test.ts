@@ -131,7 +131,7 @@ describe('engine loading', () => {
 
 	test('every engine loads and is wired to its own adapter', async () => {
 		// The loader table is eight hand-written lines of `new (await
-		// import(…)).XEngine()`. Mapping a key to the wrong class — 'cursor' to
+		// import(…)).XEngine()`. Mapping a key to the wrong class — 'grok-build' to
 		// ClineEngine — type-checks perfectly and would silently route a user's
 		// chat through the wrong SDK. `name` is each adapter's own declaration of
 		// what it is, so comparing it against the key catches exactly that.

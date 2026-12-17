@@ -50,11 +50,11 @@ describe('scanProject coverage', () => {
 		expect(skill.coverage.codex).toBe('native');
 		expect(skill.coverage.pi).toBe('native');
 		expect(skill.coverage.qwen).toBe('native');
-		// Claude Code does not read .agents/skills; Cursor runs with its project source off.
+		// Claude Code does not read .agents/skills; Grok Build runs with its project source off.
 		expect(skill.coverage.claude).toBe('bridged');
-		// Open Code runs with external skills off (it is the switch for ~/.agents/skills too).
+		// OpenCode runs with external skills off (it is the switch for ~/.agents/skills too).
 		expect(skill.coverage.opencode).toBe('bridged');
-		expect(skill.coverage.cursor).toBe('bridged');
+		expect(skill.coverage['grok-build']).toBe('bridged');
 		expect(skill.coverage.cline).toBe('bridged');
 	});
 
@@ -114,10 +114,10 @@ describe('resolveProjectBridge', () => {
 		expect(codex.skills).toHaveLength(0);
 		expect(codex.agentsMd).toBeNull();
 
-		const cursor = await resolveProjectBridge('cursor', root);
-		expect(cursor.skills.map(s => s.slug)).toEqual(['release']);
-		expect(cursor.agentsMd).toBe('Use bun.');
-		const context = buildProjectPromptContext(cursor);
+		const grokBuild = await resolveProjectBridge('grok-build', root);
+		expect(grokBuild.skills.map(s => s.slug)).toEqual(['release']);
+		expect(grokBuild.agentsMd).toBe('Use bun.');
+		const context = buildProjectPromptContext(grokBuild);
 		expect(context).toContain('Project Skills');
 		expect(context).toContain(join(root, '.agents/skills/release/SKILL.md'));
 		expect(context).toContain('Use bun.');

@@ -50,7 +50,7 @@ describe('projectContextService bridge identity', () => {
 			projectId: 'project-a',
 			chatSessionId: 'session-a'
 		});
-		expect(projectContextService.getContextForEngine('cursor')).toBeUndefined();
+		expect(projectContextService.getContextForEngine('grok-build')).toBeUndefined();
 	});
 
 	test('an unidentified caller still falls back to the most recent stream', () => {

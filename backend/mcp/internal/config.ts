@@ -8,7 +8,7 @@
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { MCPHTTPServerConfig } from '@microsoft/copilot-sdk';
 import type { CLIMcpServerConfig as QwenMcpServerConfig } from '@qwen-code/sdk';
-import type { McpServerConfig as CursorMcpServerConfig } from '@cursor/sdk';
+import type { McpServerConfig as GrokBuildMcpServerConfig } from '@cursor/sdk';
 import type { McpServerConfig as PiMcpServerConfig } from '@earendil-works/pi-coding-agent';
 import type { ServerConfig, ParsedMcpToolName, ServerName } from './types';
 import type { McpExecutionContext } from '../../engine/types';
@@ -312,7 +312,7 @@ export function getEnabledToolsForServer(serverName: string): string[] {
 }
 
 /**
- * Open Code tool ids (`clopen-mcp_<tool>`) for INTERNAL connectors EXCLUDED by an
+ * OpenCode tool ids (`clopen-mcp_<tool>`) for INTERNAL connectors EXCLUDED by an
  * active Profile — every globally-enabled internal server whose slug is NOT in the
  * profile's connector set. Denied in that session's permission rules so those
  * tools are withheld from THIS session, even though the shared host is
@@ -386,7 +386,7 @@ export function syncInternalServers(): void {
 }
 
 // ============================================================================
-// Open Code Tool Name Resolution (single source of truth)
+// OpenCode Tool Name Resolution (single source of truth)
 // ============================================================================
 
 /**
@@ -394,7 +394,7 @@ export function syncInternalServers(): void {
  *
  * Different SDKs prepend the MCP server config key (`clopen-mcp`) to tool
  * names with different separators:
- *   - Open Code:  "clopen-mcp_open_new_tab"          (underscore)
+ *   - OpenCode:  "clopen-mcp_open_new_tab"          (underscore)
  *   - Copilot:    "clopen-mcp-open_new_tab"          (hyphen)
  *   - Codex:      "open_new_tab"                     (no prefix; mcpServerName carried separately)
  *   - Qwen Code:  "mcp__clopen-mcp__open_new_tab"    (already mcp-prefixed using OUR namespace key)
@@ -454,11 +454,11 @@ export function resolveOpenCodeToolName(toolName: string): string | null {
  * The query string closes that. Each config says as much as its own lifetime
  * allows, and the bridge binds whatever it is told:
  *
- * - `project` + `session` — the caller named outright. Copilot, Cursor, Pi and
+ * - `project` + `session` — the caller named outright. Copilot, Grok Build, Pi and
  *   Qwen build their config per stream, so both are true for the whole MCP session.
  * - `project` alone — Codex, whose client (and therefore this URL) is built
  *   once per project and reused by every chat session in it.
- * - `engine` alone — Open Code, whose URL sits in the one host config every
+ * - `engine` alone — OpenCode, whose URL sits in the one host config every
  *   project shares. All it can honestly say is which engine is asking.
  */
 function internalBridgeUrl(engine: EngineType, context?: McpExecutionContext): string {
@@ -471,16 +471,16 @@ function internalBridgeUrl(engine: EngineType, context?: McpExecutionContext): s
 }
 
 // ============================================================================
-// Open Code MCP Configuration
+// OpenCode MCP Configuration
 // ============================================================================
 
 /**
- * Get MCP configuration for Open Code engine.
+ * Get MCP configuration for OpenCode engine.
  *
- * Open Code connects to a remote MCP HTTP server running in the main Clopen
+ * OpenCode connects to a remote MCP HTTP server running in the main Clopen
  * process. Tool handlers execute in-process — no subprocess.
  *
- * This is the Open Code equivalent of Claude Code's in-process MCP servers.
+ * This is the OpenCode equivalent of Claude Code's in-process MCP servers.
  */
 export function getOpenCodeMcpConfig(profileFilter?: Set<string>): Record<string, OpenCodeMcpServerConfig> {
 	// Drop the internal bridge entirely when an active profile excludes every
@@ -491,11 +491,11 @@ export function getOpenCodeMcpConfig(profileFilter?: Set<string>): Record<string
 	}
 
 	// No caller binding: this URL sits in the one host config every project and
-	// chat session shares (see the Open Code adapter's host.ts), so the engine
+	// chat session shares (see the OpenCode adapter's host.ts), so the engine
 	// marker is all it can honestly carry.
 	const url = internalBridgeUrl('opencode');
 
-	debug.log('mcp', `📦 Open Code MCP: remote server at ${url}`);
+	debug.log('mcp', `📦 OpenCode MCP: remote server at ${url}`);
 
 	return {
 		'clopen-mcp': openCodeRemoteServer(url, { Authorization: `Bearer ${getMcpServiceToken()}` }),
@@ -523,7 +523,7 @@ type CodexMcpServerConfig = {
  * Get MCP configuration for Codex engine.
  *
  * Codex's CLI accepts an `mcp_servers.<name>.url` config that points at any
- * Streamable HTTP MCP endpoint. We reuse the SAME `/mcp` URL Open Code
+ * Streamable HTTP MCP endpoint. We reuse the SAME `/mcp` URL OpenCode
  * already consumes — no new HTTP server, no per-engine bridge. Tool handlers
  * execute in-process in the Clopen backend.
  *
@@ -533,7 +533,7 @@ type CodexMcpServerConfig = {
  * "auto-approve all MCP" switch — it only exposes per-tool
  * `mcp_servers.<name>.tools.<tool>.approval_mode`. We enumerate every
  * enabled tool here and set `approval_mode = "approve"` so the subprocess
- * runs them without asking. Open Code achieves the same outcome by replying
+ * runs them without asking. OpenCode achieves the same outcome by replying
  * to permission events at runtime — Codex requires the decision up-front.
  *
  * The shape returned here is flattened by the Codex SDK into
@@ -580,7 +580,7 @@ export function getCodexMcpConfig(
  * The Copilot SDK accepts a `mcpServers` map on both `SessionConfig` and
  * `ResumeSessionConfig` and supports the streamable-HTTP transport directly
  * (`MCPHTTPServerConfig` with `type: 'http'`). We reuse the SAME `/mcp` URL
- * Open Code and Codex already consume — no new HTTP server, no per-engine
+ * OpenCode and Codex already consume — no new HTTP server, no per-engine
  * bridge. Tool handlers execute in-process in the Clopen backend.
  *
  * Approval: Copilot already auto-approves every tool call via
@@ -626,29 +626,29 @@ export function getCopilotMcpConfig(
 }
 
 // ============================================================================
-// Cursor MCP Configuration
+// Grok Build MCP Configuration
 // ============================================================================
 
 /**
- * Get MCP configuration for the Cursor engine.
+ * Get MCP configuration for the Grok Build engine.
  *
- * The Cursor SDK (`@cursor/sdk`) accepts a `mcpServers` map whose HTTP variant is
+ * The Grok Build SDK (`@cursor/sdk`) accepts a `mcpServers` map whose HTTP variant is
  * `{ type: 'http', url, headers? }`. We reuse the SAME in-process `/mcp` bridge
- * Open Code, Codex, Copilot and Qwen already consume — no new HTTP server, no
+ * OpenCode, Codex, Copilot and Qwen already consume — no new HTTP server, no
  * per-engine bridge (README §10.12). The service-token bearer authorises the hop.
  */
-export function getCursorMcpConfig(
+export function getGrokBuildMcpConfig(
 	profileFilter?: Set<string>,
 	context?: McpExecutionContext
-): Record<string, CursorMcpServerConfig> {
+): Record<string, GrokBuildMcpServerConfig> {
 	const enabledServers = activeInternalServerNames(profileFilter);
 	if (enabledServers.length === 0) {
 		return {};
 	}
 
-	const url = internalBridgeUrl('cursor', context);
+	const url = internalBridgeUrl('grok-build', context);
 
-	debug.log('mcp', `📦 Cursor MCP: remote server at ${url}`);
+	debug.log('mcp', `📦 Grok Build MCP: remote server at ${url}`);
 
 	return {
 		'clopen-mcp': {
@@ -706,7 +706,7 @@ export function getPiMcpConfig(
  *
  * The Qwen Code SDK / CLI accepts a `mcpServers` map keyed by server name with
  * a `CLIMcpServerConfig` value that supports the Streamable-HTTP transport via
- * `httpUrl`. We reuse the SAME `/mcp` URL Open Code, Codex and Copilot already
+ * `httpUrl`. We reuse the SAME `/mcp` URL OpenCode, Codex and Copilot already
  * consume — no new HTTP server, no per-engine bridge. Tool handlers run
  * in-process in the Clopen backend (README §10.12).
  *

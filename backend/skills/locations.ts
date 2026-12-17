@@ -31,7 +31,7 @@ export type SkillLocationId =
 	| 'copilot'
 	| 'qwen'
 	| 'pi'
-	| 'cursor';
+	| 'grok-build';
 
 export interface SkillLocation {
 	id: SkillLocationId;
@@ -42,7 +42,7 @@ export interface SkillLocation {
 }
 
 export const SKILL_LOCATION_IDS: readonly SkillLocationId[] = [
-	'agents', 'clopen', 'claude', 'codex', 'opencode', 'copilot', 'qwen', 'pi', 'cursor'
+	'agents', 'clopen', 'claude', 'codex', 'opencode', 'copilot', 'qwen', 'pi', 'grok-build'
 ];
 
 /** `~/.agents/skills` — shared by every tool, and where Clopen writes. */
@@ -70,7 +70,7 @@ export function skillLocations(): SkillLocation[] {
 		{ id: 'copilot', label: 'Copilot', dirs: [join(home, '.copilot', 'skills')] },
 		{ id: 'qwen', label: 'Qwen Code', dirs: [join(home, '.qwen', 'skills')] },
 		{ id: 'pi', label: 'Pi', dirs: [join(home, '.pi', 'agent', 'skills')] },
-		{ id: 'cursor', label: 'Cursor', dirs: [join(home, '.cursor', 'skills')] }
+		{ id: 'grok-build', label: 'Grok Build', dirs: [join(home, '.cursor', 'skills')] }
 	];
 }
 

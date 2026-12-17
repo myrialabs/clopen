@@ -26,7 +26,7 @@
   <img src="https://clopen.myrialabs.dev/images/workspace.webp" alt="Clopen workspace overview" />
 </p>
 
-All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, and Cursor. Chat, terminal, git, browser preview, database client, and remote access from any device — plus Skills, Subagents, Commands, and MCP connectors to extend every engine.
+All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, and Grok Build. Chat, terminal, git, browser preview, database client, and remote access from any device — plus Skills, Subagents, Commands, and MCP connectors to extend every engine.
 
 ---
 
@@ -56,7 +56,7 @@ All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copi
 
 A complete development environment designed around AI-assisted workflows, built to disappear into the background and just work.
 
-- **Multi-Engine Support** — Switch between Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Cursor as your AI engine, per session
+- **Multi-Engine Support** — Switch between Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Grok Build as your AI engine, per session
 - **Multi-Account Per Engine** — Manage multiple accounts per engine (personal, work, or team) and switch between them instantly per chat session
 - **Reasoning Effort Control** — Dial a model's thinking level right from the chat input, using that engine's own levels. Set a default per model in Settings, and the choice is remembered and synced across your devices
 - **Integrated Terminal** — Multi-tab xterm.js terminal with full keyboard control and complete ANSI/VT support, right inside your workspace
@@ -81,7 +81,7 @@ A complete development environment designed around AI-assisted workflows, built 
 ### Prerequisites
 
 - [Bun.js](https://bun.sh/) v1.2.12+
-- At least one supported AI engine — [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), or [Cursor](https://cursor.com). All install on demand from **Settings → Stack** after first launch (nothing is bundled into the clopen install), then sign in from **Settings → Engines**
+- At least one supported AI engine — [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), or [Grok Build](https://docs.grok.com/build). All install on demand from **Settings → Stack** after first launch (nothing is bundled into the clopen install), then sign in from **Settings → Engines**
 
 ### Installation
 
@@ -188,7 +188,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [DECISIONS.md](DECISIO
 | Styling | Tailwind CSS v4 |
 | Database | SQLite with migrations |
 | Terminal | PtyKit (bun-pty) |
-| AI Engines | Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, Cursor |
+| AI Engines | Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, Grok Build |
 | DB Client | Postgres, MySQL, SQLite, MongoDB, Redis (+ SSH tunnel) |
 
 ---
@@ -234,7 +234,7 @@ MIT License - see [LICENSE](LICENSE) for details.
 - [Qwen Code](https://github.com/QwenLM/qwen-code) by Alibaba Qwen
 - [Pi](https://github.com/earendil-works/pi) by Earendil Works
 - [Cline](https://github.com/cline/cline) by Cline Bot Inc.
-- [Cursor](https://cursor.com) by Anysphere
+- [Grok Build](https://docs.grok.com/build) (formerly Cursor)
 - [Bun](https://bun.sh/) runtime
 - [Svelte](https://svelte.dev/) framework
 

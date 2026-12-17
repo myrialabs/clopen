@@ -115,7 +115,7 @@ export async function getEnabledMcpServers(context?: McpExecutionContext, profil
 }
 
 /**
- * Open Code MCP config: internal `clopen-mcp` remote bridge + external servers.
+ * OpenCode MCP config: internal `clopen-mcp` remote bridge + external servers.
  * Project servers are NOT included — see {@link getOpenCodeProjectMcpConfig}.
  */
 export function getOpenCodeMcpConfig(profileFilter?: Set<string>) {
@@ -141,11 +141,11 @@ export function getCopilotMcpConfig(profileFilter?: Set<string>, context?: McpEx
 	};
 }
 
-/** Cursor MCP config: internal `clopen-mcp` remote bridge + external servers. */
-export function getCursorMcpConfig(profileFilter?: Set<string>, context?: McpExecutionContext) {
+/** Grok Build MCP config: internal `clopen-mcp` remote bridge + external servers. */
+export function getGrokBuildMcpConfig(profileFilter?: Set<string>, context?: McpExecutionContext) {
 	return {
-		...internal.getCursorMcpConfig(profileFilter, context),
-		...external.getCursorExternalMcpConfig(profileFilter, context?.projectId)
+		...internal.getGrokBuildMcpConfig(profileFilter, context),
+		...external.getGrokBuildExternalMcpConfig(profileFilter, context?.projectId)
 	};
 }
 
@@ -175,11 +175,11 @@ export function resolveOpenCodeToolName(toolName: string): string | null {
 }
 
 /**
- * Open Code tool ids to DISABLE for INTERNAL connectors excluded by an active
+ * OpenCode tool ids to DISABLE for INTERNAL connectors excluded by an active
  * Profile, denied per session (concurrency-safe). All internal tools ride the
  * single `clopen-mcp` bridge, which is all-or-nothing at the MCP-config level,
  * so per-connector scoping must happen per tool here. EXTERNAL connectors are
- * an MCP entry each and are denied whole (`<namespace>_*`, see the Open Code
+ * an MCP entry each and are denied whole (`<namespace>_*`, see the OpenCode
  * adapter's `sessionPermissions`). `undefined` filter (profile doesn't
  * constrain connectors) → none.
  */

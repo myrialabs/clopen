@@ -1,8 +1,8 @@
 /**
- * Cursor fork-on-resume.
+ * Grok Build fork-on-resume.
  *
  * Clopen's multi-branch checkpoints require every resumed turn to fork so the
- * source branch's history is never mutated (README §10.10). Cursor has no native
+ * source branch's history is never mutated (README §10.10). Grok Build has no native
  * fork — `Agent.resume(agentId)` continues the SAME agent in place — so we fork by
  * copying the parent agent's persisted state under a fresh `agentId`:
  *
@@ -33,10 +33,10 @@ async function listAllCheckpointBlobIds(store: JsonlLocalAgentStore, agentId: st
 	return ids;
 }
 
-export async function forkCursorAgent(store: JsonlLocalAgentStore, parentAgentId: string): Promise<string | undefined> {
+export async function forkGrokBuildAgent(store: JsonlLocalAgentStore, parentAgentId: string): Promise<string | undefined> {
 	const parent = await store.agents.get({ agentId: parentAgentId });
 	if (!parent) {
-		debug.warn('engine', `Cursor fork: parent agent ${parentAgentId} not found on disk, starting fresh`);
+		debug.warn('engine', `Grok Build fork: parent agent ${parentAgentId} not found on disk, starting fresh`);
 		return undefined;
 	}
 
@@ -63,6 +63,6 @@ export async function forkCursorAgent(store: JsonlLocalAgentStore, parentAgentId
 		},
 	});
 
-	debug.log('engine', `Cursor resumed agent ${parentAgentId} → fork ${newAgentId} (${blobIds.length} checkpoint blob(s))`);
+	debug.log('engine', `Grok Build resumed agent ${parentAgentId} → fork ${newAgentId} (${blobIds.length} checkpoint blob(s))`);
 	return newAgentId;
 }

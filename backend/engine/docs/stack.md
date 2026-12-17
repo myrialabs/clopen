@@ -14,11 +14,11 @@ Two kinds of `ToolId` live here:
   the machine's PATH via the platform's package manager. Detected by resolving
   the binary + running `--version`.
 - **Engine SDKs** (`claude`, `opencode`, `copilot`, `codex`, `qwen`, `pi`,
-  `cline`, `cursor`) — npm packages clopen installs **on demand** into the
+  `cline`, `grok-build`) — npm packages clopen installs **on demand** into the
   managed stack dir `~/.clopen/stack/engines` (`getStackEnginesDir()`), NOT the
   user's global bun store and NOT a global CLI on PATH. Their exact versions are
   pinned in `package.json` (the single source of truth). `pi`, `cline`, and
-  `cursor` are now installable here too (they were previously read-only
+  `grok-build` are now installable here too (they were previously read-only
   InfoCards).
 
 ### 7.1 Anatomy of a `Recipe`

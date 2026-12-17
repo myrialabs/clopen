@@ -26,7 +26,7 @@
  *              the repo's `.agents/skills`/`.claude/skills`, which the project
  *              bridge then delivers) and the skills go in the prompt, the one
  *              channel its shared server can scope per session.
- *   - Cline, Cursor read no skill folder as Clopen runs them → the prompt.
+ *   - Cline, Grok Build read no skill folder as Clopen runs them → the prompt.
  *
  * Nothing here throws: a stream never fails because skills couldn't be set up.
  */
@@ -44,7 +44,7 @@ import { getSharedSkillsDir } from './locations';
 export type SkillEngine = ArtifactEngine;
 
 /** Engines whose skills reach the model only through the prompt preamble. */
-const PROMPT_ENGINES: readonly ArtifactEngine[] = ['opencode', 'cline', 'cursor'];
+const PROMPT_ENGINES: readonly ArtifactEngine[] = ['opencode', 'cline', 'grok-build'];
 
 function buildSkillsPreamble(items: SkillEntry[]): string {
 	if (items.length === 0) return '';

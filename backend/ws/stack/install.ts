@@ -27,7 +27,7 @@ const TOOL_UNION = t.Union([
 	t.Literal('qwen'),
 	t.Literal('pi'),
 	t.Literal('cline'),
-	t.Literal('cursor'),
+	t.Literal('grok-build'),
 	t.Literal('chrome'),
 ]);
 

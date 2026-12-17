@@ -1,7 +1,7 @@
 /**
- * Open Code host configuration.
+ * OpenCode host configuration.
  *
- * Open Code 2 runs as ONE in-process host (see ./host.ts) that reads its config
+ * OpenCode 2 runs as ONE in-process host (see ./host.ts) that reads its config
  * from `opencode.json` in its config dir and reloads it the moment the file
  * changes — providers, MCP servers and agents included, no restart. This module
  * builds that file's content from Clopen's database, so the database stays the
@@ -56,8 +56,8 @@ export function parseCredentialMap(credential: string): Record<string, string> |
  * Provider settings for the env vars models.dev names, for the providers whose
  * secrets are more than one key.
  *
- * Open Code 1 ran as a child process and was handed these as environment
- * variables. Open Code 2 runs inside Clopen, where setting them would hand every
+ * OpenCode 1 ran as a child process and was handed these as environment
+ * variables. OpenCode 2 runs inside Clopen, where setting them would hand every
  * provider key to every other engine and terminal Clopen starts — so each one is
  * written as the provider setting it stands for instead. Names not listed here
  * fall back by suffix in {@link settingForEnv}.
@@ -88,7 +88,7 @@ function settingForEnv(envName: string): string | null {
 
 /**
  * Catalog providers (models.dev) with an active account, as V1-shape `provider`
- * entries whose `options` carry the credentials. Open Code 2 reads the V1 shape
+ * entries whose `options` carry the credentials. OpenCode 2 reads the V1 shape
  * and maps `options` to its provider `settings`.
  */
 function buildCatalogProviders(): { enabled: string[]; providers: Record<string, unknown> } {
@@ -260,10 +260,10 @@ async function buildCustomProviders(): Promise<Record<string, unknown>> {
  * What the internal `clopen-mcp` bridge exposes, as a short stable hash.
  *
  * The bridge is ONE config entry — one URL, one token — so toggling an internal
- * connector changes no byte of the config, and Open Code would keep the tool
+ * connector changes no byte of the config, and OpenCode would keep the tool
  * list it read when it connected (the bridge binds its tool set at MCP-session
  * initialize and never sends `list_changed`). Carrying the exposed set in the
- * bridge URL makes a toggle a config change, which Open Code answers by
+ * bridge URL makes a toggle a config change, which OpenCode answers by
  * reconnecting.
  */
 function internalBridgeExposure(): string {
@@ -290,14 +290,14 @@ export interface ProjectExtras {
 }
 
 /**
- * Open Code tools Clopen does not offer.
+ * OpenCode tools Clopen does not offer.
  *
  * `execute` is Code Mode: it hides tools behind scripts the chat cannot show,
  * and with it off its namespaces surface as plain tools — automation already
- * off, and Open Code's own session/worktree/model management and media
- * generation, which would act on Open Code's state behind Clopen's back. MCP
+ * off, and OpenCode's own session/worktree/model management and media
+ * generation, which would act on OpenCode's state behind Clopen's back. MCP
  * resource listing and reading stay: they are the counterparts of the tools
- * other engines get. `skill` loads Open Code's own skills, and Open Code is
+ * other engines get. `skill` loads OpenCode's own skills, and OpenCode is
  * given none (see {@link NATIVE_SKILLS_OFF}).
  */
 export const WITHHELD_TOOLS = [
@@ -313,13 +313,13 @@ export const WITHHELD_TOOLS = [
 ];
 
 /**
- * Open Code finds skills on its own — its built-ins, and every `skills` folder
+ * OpenCode finds skills on its own — its built-ins, and every `skills` folder
  * under `~/.agents`, `~/.claude` and the repository's `.agents`, `.claude` and
  * `.opencode` — and lists them in the system prompt. None of that may reach a
  * session: Clopen gives OpenCode its skills in the prompt, per Profile and as
  * switched on in Settings → Skills (repository skills through the project
  * bridge), so a natively found skill was offered even after the user switched
- * it off. The skills from `~/.agents`/`~/.claude` are added by an Open Code
+ * it off. The skills from `~/.agents`/`~/.claude` are added by an OpenCode
  * plugin that runs after Clopen's, so a plugin `skill.transform` cannot remove
  * them; the `skill.use` policy is what the prompt's skill list is filtered by.
  */
@@ -350,14 +350,14 @@ export async function buildHostConfig(extras: Iterable<ProjectExtras> = []): Pro
 	Object.assign(agents, await buildOpenCodeAgentCatalog());
 
 	return {
-		// Every provider but the ones Clopen enabled is off, as with Open Code 1.
+		// Every provider but the ones Clopen enabled is off, as with OpenCode 1.
 		enabled_providers: catalog.enabled,
 		...(Object.keys({ ...catalog.providers, ...custom }).length > 0 && { provider: { ...catalog.providers, ...custom } }),
 		...(Object.keys(mcp).length > 0 && { mcp: { servers: mcp } }),
 		...(Object.keys(agents).length > 0 && { agent: agents }),
 		permissions: WITHHELD_TOOLS.map(action => ({ action, resource: '*', effect: 'deny' })),
 		policies: [NATIVE_SKILLS_OFF],
-		// Clopen renders TodoWrite; Open Code 2 ships it off.
+		// Clopen renders TodoWrite; OpenCode 2 ships it off.
 		experimental: { todo: true },
 		automations: false,
 		share: 'disabled',

@@ -9,9 +9,9 @@
  * UI badge and the runtime behaviour from disagreeing.
  *
  * `native` describes the engine AS CLOPEN RUNS IT, not the engine's CLI in the
- * abstract. Cursor is the clearest case: its SDK scans `.agents/skills`,
+ * abstract. Grok Build is the clearest case: its SDK scans `.agents/skills`,
  * `.cursor/rules` and friends only when `settingSources` enables the project
- * source, and Clopen leaves that unset — so Cursor reads nothing here and every
+ * source, and Clopen leaves that unset — so Grok Build reads nothing here and every
  * project artifact reaches it through Clopen. Cline is in the same position
  * because Clopen drives its stateless `Agent`, not the rule-loading core.
  *

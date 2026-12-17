@@ -151,7 +151,7 @@ export function resolveBranchEngine(chatSessionId: string): EngineType | null {
  * (shared/utils/attachment-delivery.ts — the model accepts it AND the adapter
  * carries it), and what it cannot take inline is saved under `root` so the
  * engine can still open it. Trusting the catalog alone would silently vaporise
- * history: Codex, Cursor, Pi and Cline have no document path at all, and Qwen
+ * history: Codex, Grok Build, Pi and Cline have no document path at all, and Qwen
  * none for anything.
  */
 function attachmentRoute(engine: EngineType, modelId: string, root: string, chatSessionId: string): AttachmentRoute {

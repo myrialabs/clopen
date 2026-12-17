@@ -60,7 +60,7 @@ export function attachSubmittedAnswers(
 
 /** Closings engines appended after the answer list, each anchored to the end of the result. */
 const KNOWN_CLOSINGS: readonly RegExp[] = [
-	// OpenCode and Clopen's own adapters (Cline, Cursor, Pi, Qwen)
+	// OpenCode and Clopen's own adapters (Cline, Grok Build, Pi, Qwen)
 	/\. You can now continue with the user's answers in mind\.\s*$/,
 	// Claude Code — every answer matched an offered option
 	/\. You can now continue with these answers in mind\.\s*$/,

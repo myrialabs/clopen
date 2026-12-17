@@ -3,10 +3,10 @@
  *
  * Stores both the Claude SDK server instance AND raw tool definitions
  * so the same source can be used for Claude Code (in-process) and
- * Open Code (remote HTTP MCP via @modelcontextprotocol/sdk).
+ * OpenCode (remote HTTP MCP via @modelcontextprotocol/sdk).
  *
  * Claude Code: createSdkMcpServer() → in-process MCP server
- * Open Code:   createRemoteMcpServer() → HTTP MCP server (same process, same handlers)
+ * OpenCode:   createRemoteMcpServer() → HTTP MCP server (same process, same handlers)
  */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -42,7 +42,7 @@ type ToolHandler<TSchema extends Record<string, z.ZodType<any>> | undefined> =
  * Raw tool definition — schema, description, and handler.
  * Single source of truth used by:
  * - Claude Code: in-process via createSdkMcpServer
- * - Open Code: remote HTTP MCP via createRemoteMcpServer (in-process handlers)
+ * - OpenCode: remote HTTP MCP via createRemoteMcpServer (in-process handlers)
  */
 export interface RawToolDef {
 	description: string;
@@ -142,7 +142,7 @@ export function buildServerRegistries<
 }
 
 // ============================================================================
-// Remote MCP Server for Open Code (HTTP transport, in-process execution)
+// Remote MCP Server for OpenCode (HTTP transport, in-process execution)
 // ============================================================================
 
 /**
@@ -151,7 +151,7 @@ export function buildServerRegistries<
  * `context` is the calling stream, named by the query string its engine's
  * config builder put on the bridge URL — the HTTP equivalent of the
  * `McpExecutionContext` the in-process engines bind directly. `engine` alone is
- * the fallback for a config that cannot name the caller (Open Code's pooled
+ * the fallback for a config that cannot name the caller (OpenCode's pooled
  * server), and is resolved per call rather than pinned, because the stream it
  * refers to changes while the MCP session stays open.
  */
@@ -164,7 +164,7 @@ export interface RemoteMcpCaller {
  * Create a McpServer instance (from @modelcontextprotocol/sdk) with tools registered
  * from the same RawToolDef definitions used by Claude Code.
  *
- * This is the Open Code equivalent of createSdkMcpServer() for Claude Code.
+ * This is the OpenCode equivalent of createSdkMcpServer() for Claude Code.
  * Handlers execute directly in-process — no subprocess, no bridge.
  *
  * @param servers - Server definitions from defineServer()

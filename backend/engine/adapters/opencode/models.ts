@@ -1,7 +1,7 @@
 /**
- * Open Code dynamic model discovery.
+ * OpenCode dynamic model discovery.
  *
- * Open Code 2 builds its catalog from models.dev plus whatever Clopen configured,
+ * OpenCode 2 builds its catalog from models.dev plus whatever Clopen configured,
  * and keeps it current on its own: it refreshes models.dev in the background and
  * announces every change with `model.updated`. So the list is always read live
  * from the host, never cached here and never replaced by a stand-in.
@@ -12,7 +12,7 @@
  * wait is a real failure and is thrown with the reason, so the picker can say
  * what went wrong and offer a retry instead of showing a list that is wrong.
  *
- * (Open Code 1 computed the catalog once per server start, so a long-running
+ * (OpenCode 1 computed the catalog once per server start, so a long-running
  * server kept offering free models that had since been retired — every one of
  * them then failed as "model not available" until Clopen restarted.)
  */
@@ -29,7 +29,7 @@ const CATALOG_WAIT_MS = 15_000;
 /**
  * The AI SDK package whose attachment behaviour a model's provider shares.
  *
- * Open Code 2 talks to providers through its own implementations
+ * OpenCode 2 talks to providers through its own implementations
  * (`@opencode/ai/providers/<name>`), or through an AI SDK package written as
  * `aisdk:<package>`. Clopen decides which files reach a model inline from a table
  * keyed by AI SDK package (shared/utils/attachment-delivery.ts); the native
@@ -48,7 +48,7 @@ export function attachmentTransport(pkg: string | undefined): string | undefined
 }
 
 /**
- * A model's reasoning variants as a picker control. Open Code 2 expresses
+ * A model's reasoning variants as a picker control. OpenCode 2 expresses
  * reasoning effort as named model variants (`low`, `medium`, `high`, …) chosen
  * per session; a model without variants has no knob.
  */
@@ -141,11 +141,11 @@ export async function fetchOpenCodeModels(): Promise<EngineModel[]> {
 	}
 	if (models.length === 0) {
 		throw new Error(
-			'Open Code could not load its model list. Check the network connection and the providers in ' +
-			'Settings → Engines → Open Code, then try again.'
+			'OpenCode could not load its model list. Check the network connection and the providers in ' +
+			'Settings → Engines → OpenCode, then try again.'
 		);
 	}
-	debug.log('engine', `Open Code offers ${models.length} models`);
+	debug.log('engine', `OpenCode offers ${models.length} models`);
 	return models.map(toEngineModel);
 }
 

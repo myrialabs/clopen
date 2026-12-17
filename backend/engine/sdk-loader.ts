@@ -29,7 +29,7 @@ export type EngineSdkId =
 	| 'opencode'
 	| 'pi'
 	| 'cline'
-	| 'cursor';
+	| 'grok-build';
 
 /**
  * Thrown when an engine's SDK package cannot be resolved at runtime — i.e. the

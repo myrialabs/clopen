@@ -1,7 +1,7 @@
 /**
- * Cursor SDK → Unified Type Converter.
+ * Grok Build SDK → Unified Type Converter.
  *
- * `run.stream()` yields discrete `SDKMessage`s (Cursor's stream carries complete
+ * `run.stream()` yields discrete `SDKMessage`s (Grok Build's stream carries complete
  * messages; token-level deltas ride the optional `onDelta` callback, not used
  * here). We translate each into `EngineOutput`:
  *
@@ -12,8 +12,10 @@
  *   tool_call  → tool_use AssistantMessage (running, if not already surfaced) +
  *                tool_result UserMessage (completed / error)
  *   usage      → captured for the final ResultEvent
+ *   summary    → CompactBoundaryMessage + the summary as a synthetic user
+ *                message, once the compaction completed (see noteSummaryText)
  *
- * Cursor built-in tool names (`read`, `edit`, `shell`, …) are canonicalised to the
+ * Grok Build built-in tool names (`read`, `edit`, `shell`, …) are canonicalised to the
  * unified PascalCase names so the shared tool UI renders identically to the other
  * engines. MCP tools route through `resolveOpenCodeToolName()` to recover their
  * `mcp__<server>__<tool>` form.
@@ -25,6 +27,7 @@ import type {
 	UserMessage,
 	AssistantMessage,
 	ReasoningMessage,
+	CompactBoundaryMessage,
 	ToolUseBlock,
 	UserContentBlock,
 	StreamLifecycleEvent,
@@ -35,7 +38,7 @@ import type {
 	AskUserQuestion,
 } from '$shared/types/unified';
 import { toCanonicalToolName } from '$shared/types/unified';
-import type { SDKMessage, RunResult, TokenUsage as CursorTokenUsage } from '@cursor/sdk';
+import type { SDKMessage, RunResult, TokenUsage as GrokBuildTokenUsage } from '@cursor/sdk';
 import { resolveOpenCodeToolName } from '../../../mcp';
 import { callUsage } from '../usage-billing';
 
@@ -43,7 +46,7 @@ import { callUsage } from '../usage-billing';
 // Tool name + input normalisation
 // ============================================================
 
-const CURSOR_TOOL_NAME_MAP: Record<string, string> = {
+const GROK_BUILD_TOOL_NAME_MAP: Record<string, string> = {
 	read: 'Read',
 	write: 'Write',
 	edit: 'Edit',
@@ -54,7 +57,7 @@ const CURSOR_TOOL_NAME_MAP: Record<string, string> = {
 	task: 'Agent',
 	update_todos: 'TodoWrite',
 	updatetodos: 'TodoWrite',
-	// Cursor's `create_plan` records a markdown plan; the ExitPlanMode tool
+	// Grok Build's `create_plan` records a markdown plan; the ExitPlanMode tool
 	// component renders `input.plan`, so it's the right unified home.
 	create_plan: 'ExitPlanMode',
 	createplan: 'ExitPlanMode',
@@ -62,16 +65,16 @@ const CURSOR_TOOL_NAME_MAP: Record<string, string> = {
 	fetch: 'WebFetch',
 };
 
-function mapCursorToolName(rawName: string): string {
+function mapGrokBuildToolName(rawName: string): string {
 	if (rawName.startsWith('mcp__')) return rawName;
 	const resolved = resolveOpenCodeToolName(rawName);
 	if (resolved) return resolved;
-	const mapped = CURSOR_TOOL_NAME_MAP[rawName.toLowerCase()] ?? rawName;
+	const mapped = GROK_BUILD_TOOL_NAME_MAP[rawName.toLowerCase()] ?? rawName;
 	return toCanonicalToolName(mapped);
 }
 
 /**
- * Cursor routes BOTH real MCP servers AND our in-process `customTools` through a
+ * Grok Build routes BOTH real MCP servers AND our in-process `customTools` through a
  * single wrapper tool named `mcp`, with args `{ providerIdentifier, toolName, args }`:
  *   - real MCP  → `{ providerIdentifier: 'clopen-mcp', toolName: 'open_new_tab', args: {…} }`
  *   - customTool→ `{ providerIdentifier: 'custom-user-tools', toolName: 'AskUserQuestion', args: {…} }`
@@ -82,29 +85,29 @@ function isMcpWrapper(name: string, args: Record<string, unknown>): args is { to
 	return name === 'mcp' && typeof args.toolName === 'string';
 }
 
-function canonicalCursorTool(name: string, args: Record<string, unknown>): string {
+function canonicalGrokBuildTool(name: string, args: Record<string, unknown>): string {
 	if (isMcpWrapper(name, args)) {
 		const bare = args.toolName;
 		return resolveOpenCodeToolName(bare) ?? toCanonicalToolName(bare);
 	}
-	return mapCursorToolName(name);
+	return mapGrokBuildToolName(name);
 }
 
-function cursorToolInput(name: string, args: Record<string, unknown>, result?: unknown): Record<string, unknown> {
+function grokBuildToolInput(name: string, args: Record<string, unknown>, result?: unknown): Record<string, unknown> {
 	if (isMcpWrapper(name, args)) {
 		const inner = (args.args && typeof args.args === 'object' ? args.args : {}) as Record<string, unknown>;
 		// Real MCP tools pass their args through unchanged; custom/unknown tools
 		// (e.g. AskUserQuestion) go through the per-tool normaliser.
 		return resolveOpenCodeToolName(args.toolName) ? inner : normaliseToolInput(toCanonicalToolName(args.toolName), inner, result);
 	}
-	return normaliseToolInput(mapCursorToolName(name), args, result);
+	return normaliseToolInput(mapGrokBuildToolName(name), args, result);
 }
 
 function snakeToCamel(str: string): string {
 	return str.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 }
 
-/** Map a Cursor todo status (`inProgress`/`cancelled`/…) to the unified UI status. */
+/** Map a Grok Build todo status (`inProgress`/`cancelled`/…) to the unified UI status. */
 function mapTodoStatus(status: unknown): 'pending' | 'in_progress' | 'completed' {
 	switch (status) {
 		case 'inProgress':
@@ -119,7 +122,7 @@ function mapTodoStatus(status: unknown): 'pending' | 'in_progress' | 'completed'
 }
 
 /**
- * Freeze a snapshot of tool args. Cursor mutates some arg objects in place across
+ * Freeze a snapshot of tool args. Grok Build mutates some arg objects in place across
  * a tool's streaming lifecycle (notably the `update_todos` list, whose statuses
  * flip to "completed" as work progresses) — persisting a live reference captures
  * that later state, so a just-created todo renders as already done. A structural
@@ -139,7 +142,7 @@ function cloneArgs(raw: unknown): Record<string, unknown> {
 }
 
 /**
- * Extract a unified-diff string from a Cursor tool result (`edit` success carries
+ * Extract a unified-diff string from a Grok Build tool result (`edit` success carries
  * `value.diffString`).
  */
 function extractDiffString(result: unknown): string | null {
@@ -167,7 +170,7 @@ function parseUnifiedDiff(diff: string): { oldString: string; newString: string 
 /**
  * Light per-tool input normalisation into the shared canonical shape. `result`
  * (present at tool completion) is used for tools whose ARGS don't carry the
- * user-visible payload — Cursor's `edit` args hold only `path`; the before/after
+ * user-visible payload — Grok Build's `edit` args hold only `path`; the before/after
  * lives in the result's `diffString`.
  */
 function normaliseToolInput(canonical: string, raw: Record<string, unknown>, result?: unknown): Record<string, unknown> {
@@ -181,7 +184,7 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>, res
 			};
 		case 'Edit': {
 			const filePath = String(raw.path ?? raw.file_path ?? raw.filePath ?? '');
-			// Cursor edit args carry only `path`; recover old/new from the result diff.
+			// Grok Build edit args carry only `path`; recover old/new from the result diff.
 			const diff = extractDiffString(result);
 			if (diff) return { filePath, ...parseUnifiedDiff(diff) };
 			return {
@@ -204,7 +207,7 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>, res
 		case 'Glob':
 			return { pattern: String(raw.globPattern ?? raw.pattern ?? raw.glob ?? raw.query ?? '') };
 		case 'Agent': {
-			// Cursor's `task` args carry `subagentType` as an OBJECT
+			// Grok Build's `task` args carry `subagentType` as an OBJECT
 			// (`{ kind: 'custom', name: 'code-reviewer' }`); the unified AgentInput
 			// wants a plain string.
 			const st = raw.subagentType;
@@ -228,7 +231,7 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>, res
 		case 'ExitPlanMode':
 			return { plan: String(raw.plan ?? '') };
 		case 'TodoWrite': {
-			// Cursor todo statuses are `pending | inProgress | completed | cancelled`;
+			// Grok Build todo statuses are `pending | inProgress | completed | cancelled`;
 			// the unified/UI shape wants `pending | in_progress | completed`.
 			const todos = (Array.isArray(raw.todos) ? raw.todos : []).map((t) => {
 				const o = (t && typeof t === 'object' ? t : {}) as Record<string, unknown>;
@@ -255,7 +258,7 @@ function normaliseToolInput(canonical: string, raw: Record<string, unknown>, res
 // Helper mappers
 // ============================================================
 
-function mapUsage(raw: CursorTokenUsage | null | undefined): TokenUsage {
+function mapUsage(raw: GrokBuildTokenUsage | null | undefined): TokenUsage {
 	return {
 		inputTokens: raw?.inputTokens ?? 0,
 		outputTokens: raw?.outputTokens ?? 0,
@@ -264,7 +267,7 @@ function mapUsage(raw: CursorTokenUsage | null | undefined): TokenUsage {
 	};
 }
 
-/** Read the text out of one Cursor/MCP content item (`{type:'text',text}`, Cursor's `{text:{text}}`, image → placeholder). */
+/** Read the text out of one Grok Build/MCP content item (`{type:'text',text}`, Grok Build's `{text:{text}}`, image → placeholder). */
 function contentItemText(item: unknown): string {
 	if (typeof item === 'string') return item;
 	const it = item as { type?: string; text?: unknown; image?: unknown };
@@ -276,7 +279,7 @@ function contentItemText(item: unknown): string {
 }
 
 /**
- * Extract plain text from a tool-call result. Cursor wraps results as
+ * Extract plain text from a tool-call result. Grok Build wraps results as
  * `{ status, value }`, where `value` is `{ content: [...] }` (text/image items,
  * incl. the nested `{text:{text}}` shape), `{ text }`, or `{ diffString }` (edit).
  * Falls back to MCP-standard `{content:[{type:'text',text}]}` and JSON.
@@ -285,7 +288,7 @@ function extractResultText(result: unknown): string {
 	if (result == null) return '';
 	if (typeof result === 'string') return result;
 	const r = result as { value?: unknown; success?: unknown; content?: unknown; text?: unknown };
-	// Cursor wraps top-level tool results as `{status,value}` and sub-agent tool
+	// Grok Build wraps top-level tool results as `{status,value}` and sub-agent tool
 	// results as `{success:{…}}`; unwrap either.
 	const value = (r.value ?? r.success ?? r) as { content?: unknown; text?: unknown; diffString?: unknown };
 
@@ -312,49 +315,58 @@ function extractResultText(result: unknown): string {
 // Converter
 // ============================================================
 
-export interface CursorConverterOptions {
+export interface GrokBuildConverterOptions {
 	engine: MessageEngine;
 	sessionId: string;
 }
 
-export interface CursorMessageConverter {
+export interface GrokBuildMessageConverter {
 	convert(message: SDKMessage): EngineOutput[];
 	finalize(result: RunResult): EngineOutput[];
 	/** Surface an AskUserQuestion tool_use with complete questions (from the custom tool's execute). */
 	emitAskUserQuestion(toolCallId: string, questions: AskUserQuestion[]): EngineOutput[];
 	/** Stream ONE sub-agent step live (from a `tool-call-delta.taskUpdate`) as a child of the Agent block. */
 	emitSubagentActivity(agentToolId: string, taskUpdate: unknown): EngineOutput[];
+	/** The text of a context compaction (an `onDelta` `summary` update). */
+	noteSummaryText(text: string): EngineOutput[];
 }
 
 /**
- * A Cursor run that ended with `status: 'error'`. Carries the outputs that
+ * A Grok Build run that ended with `status: 'error'`. Carries the outputs that
  * were still buffered so the caller can deliver the partial answer before the
  * error ends the turn.
  */
-export class CursorRunFailedError extends Error {
+export class GrokBuildRunFailedError extends Error {
 	constructor(message: string, readonly pending: EngineOutput[]) {
 		super(message);
-		this.name = 'CursorRunFailedError';
+		this.name = 'GrokBuildRunFailedError';
 	}
 }
 
-export function createCursorMessageConverter(options: CursorConverterOptions): CursorMessageConverter {
+export function createGrokBuildMessageConverter(options: GrokBuildConverterOptions): GrokBuildMessageConverter {
 	const { engine, sessionId } = options;
 	/** Tool-call ids already surfaced as a tool_use block (avoid duplicates). */
 	const emittedToolUse = new Set<string>();
 	/** Agent (task) tool ids whose sub-agent steps were streamed live via onDelta. */
 	const streamedSubagents = new Set<string>();
 	let lastUsage: TokenUsage | null = null;
-	/** Raw per-turn usage as Cursor reported it, for billing. */
-	let lastRawUsage: CursorTokenUsage | null = null;
+	/** Raw per-turn usage as Grok Build reported it, for billing. */
+	let lastRawUsage: GrokBuildTokenUsage | null = null;
 	let turns = 0;
 	// ── Live-typing + accumulation state ──
-	// Cursor's `run.stream()` yields each text/thinking CHUNK as its own
+	// Grok Build's `run.stream()` yields each text/thinking CHUNK as its own
 	// `assistant`/`thinking` SDKMessage (deltas, not snapshots). We stream each
 	// chunk live as a transient `stream_event` AND accumulate it into a buffer,
 	// flushing ONE consolidated `reasoning` / `assistant` message per block at a
 	// boundary (block switch, tool call, or turn end). Persisting each chunk
 	// separately was the bug behind dozens of fragmented one-word messages.
+	// ── Context compaction ──
+	// The stream's `summary` message says a compaction ran and how it ended,
+	// but carries no text; the text rides an `onDelta` `summary` update. Either
+	// can come first, so each waits for the other: a boundary written before the
+	// text arrives takes the text as soon as it does.
+	let pendingSummaryText: string | null = null;
+	let boundaryAwaitingText = false;
 	let textOpen = false;
 	let reasoningOpen = false;
 	let textBuffer = '';
@@ -455,7 +467,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 	}
 
 	/**
-	 * Cursor's `task` (Agent) tool runs the sub-agent internally and returns its
+	 * Grok Build's `task` (Agent) tool runs the sub-agent internally and returns its
 	 * FULL transcript in `result.value.conversationSteps[]` — the parent stream
 	 * never sees the sub-agent's individual steps. We replay those steps as child
 	 * messages tagged with `parent.toolUseId = <Agent block id>` so the frontend
@@ -479,7 +491,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 				const inner = (key ? tc[key] : undefined) as { args?: unknown; result?: unknown } | undefined;
 				const toolCallId = String(tc.toolCallId ?? crypto.randomUUID());
 				const bare = key ? key.replace(/ToolCall$/, '') : 'tool';
-				const canonical = mapCursorToolName(bare);
+				const canonical = mapGrokBuildToolName(bare);
 				const input = normaliseToolInput(canonical, (inner?.args && typeof inner.args === 'object' ? inner.args : {}) as Record<string, unknown>, inner?.result);
 				children.push(assistantMessage(toolUseBlock(toolCallId, canonical, input), true, agentToolId));
 				children.push(toolResultMessage(toolCallId, extractResultText(inner?.result), false, agentToolId));
@@ -495,7 +507,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 					type: 'system_init',
 					sessionId,
 					model: message.model?.id ?? engine.model.id,
-					engine: 'cursor',
+					engine: 'grok-build',
 					tools: message.tools ?? [],
 					mcpServers: [],
 				};
@@ -517,7 +529,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 					} else if (block.type === 'tool_use') {
 						// A tool call ends the current text/reasoning block — flush first.
 						out.push(...flushAll());
-						const canonical = mapCursorToolName(block.name);
+						const canonical = mapGrokBuildToolName(block.name);
 						emittedToolUse.add(block.id);
 						const input = normaliseToolInput(canonical, (block.input && typeof block.input === 'object' ? block.input : {}) as Record<string, unknown>);
 						out.push(assistantMessage(toolUseBlock(block.id, canonical, input), true));
@@ -533,9 +545,9 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 			case 'tool_call': {
 				// A tool call ends the current text/reasoning block — flush first.
 				const out: EngineOutput[] = flushAll();
-				// Freeze the args now — Cursor mutates some in place (e.g. update_todos).
+				// Freeze the args now — Grok Build mutates some in place (e.g. update_todos).
 				const args = cloneArgs(message.args);
-				const canonical = canonicalCursorTool(message.name, args);
+				const canonical = canonicalGrokBuildTool(message.name, args);
 				const terminal = message.status === 'completed' || message.status === 'error';
 
 				// `create_plan` proposes a plan FOR THE USER TO READ. Render it as normal
@@ -557,7 +569,7 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 				const skipToolUse = canonical === 'AskUserQuestion';
 				if (!emittedToolUse.has(message.call_id) && !skipToolUse && (!deferForResult || terminal)) {
 					emittedToolUse.add(message.call_id);
-					const input = cursorToolInput(message.name, args, terminal ? message.result : undefined);
+					const input = grokBuildToolInput(message.name, args, terminal ? message.result : undefined);
 					out.push(assistantMessage(toolUseBlock(message.call_id, canonical, input), true));
 				}
 
@@ -582,9 +594,69 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 				lastRawUsage = message.usage;
 				return [];
 
+			case 'summary':
+				return convertSummary(message.status, message.fallback === true);
+
 			default:
 				return [];
 		}
+	}
+
+	/**
+	 * A completed compaction → the same pair Claude and Copilot produce: a
+	 * `compact_boundary`, then the summary that replaced the history as a
+	 * synthetic user message (message-grouper folds it into the marker;
+	 * engine-handoff relies on that order). A failed one changed nothing and
+	 * writes nothing. A fallback (the model wrote no summary, a trimmed copy of
+	 * the transcript was kept) has no text to show, so it is the boundary alone.
+	 */
+	function convertSummary(status: 'running' | 'completed' | 'error', fallback: boolean): EngineOutput[] {
+		if (status !== 'completed') {
+			if (status === 'error') pendingSummaryText = null;
+			return [];
+		}
+		const out: EngineOutput[] = flushAll();
+		const boundary: CompactBoundaryMessage = {
+			type: 'compact_boundary',
+			createdAt: new Date().toISOString(),
+			messageId: crypto.randomUUID(),
+			sessionId,
+			parent: { messageId: null, sessionId: null, toolUseId: null },
+			engine,
+			trigger: 'auto',
+			// The SDK does not report the context size before the compaction.
+			preTokens: 0,
+		};
+		out.push(boundary);
+		const text = fallback ? null : pendingSummaryText;
+		pendingSummaryText = null;
+		if (text) out.push(summaryMessage(text));
+		else boundaryAwaitingText = !fallback;
+		return out;
+	}
+
+	function noteSummaryText(text: string): EngineOutput[] {
+		const trimmed = text.trim();
+		if (!trimmed) return [];
+		if (!boundaryAwaitingText) {
+			pendingSummaryText = trimmed;
+			return [];
+		}
+		boundaryAwaitingText = false;
+		return [summaryMessage(trimmed)];
+	}
+
+	function summaryMessage(text: string): UserMessage {
+		return {
+			type: 'user',
+			createdAt: new Date().toISOString(),
+			messageId: crypto.randomUUID(),
+			sessionId,
+			parent: { messageId: null, sessionId: null, toolUseId: null },
+			engine,
+			content: [{ type: 'text', text }],
+			synthetic: true,
+		};
 	}
 
 	function finalize(result: RunResult): EngineOutput[] {
@@ -594,10 +666,10 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 		// `status: 'error'`. Reporting that as success finished the turn with no
 		// answer and no explanation; throw so the turn fails with the cause.
 		if (result.status === 'error') {
-			throw new CursorRunFailedError(result.error?.message || 'Cursor run failed', out);
+			throw new GrokBuildRunFailedError(result.error?.message || 'Grok Build run failed', out);
 		}
 		if (result.usage) lastUsage = mapUsage(result.usage);
-		// The run's usage covers this send (one Clopen turn). Cursor counts
+		// The run's usage covers this send (one Clopen turn). Grok Build counts
 		// input without the cache; its cost is only reported per agent, later,
 		// so the turn is priced from the model list.
 		const raw = result.usage ?? lastRawUsage;
@@ -644,13 +716,13 @@ export function createCursorMessageConverter(options: CursorConverterOptions): C
 		const innerId = String(tu.callId ?? crypto.randomUUID());
 		const args = (tc.args && typeof tc.args === 'object' ? tc.args : {}) as Record<string, unknown>;
 		const name = tc.type ?? 'tool';
-		const canonical = canonicalCursorTool(name, args);
-		const input = cursorToolInput(name, args, tc.result);
+		const canonical = canonicalGrokBuildTool(name, args);
+		const input = grokBuildToolInput(name, args, tc.result);
 		return [
 			assistantMessage(toolUseBlock(innerId, canonical, input), true, agentToolId),
 			toolResultMessage(innerId, extractResultText(tc.result), false, agentToolId),
 		];
 	}
 
-	return { convert, finalize, emitAskUserQuestion, emitSubagentActivity };
+	return { convert, finalize, emitAskUserQuestion, emitSubagentActivity, noteSummaryText };
 }

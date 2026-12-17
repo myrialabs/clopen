@@ -23,7 +23,7 @@ import { resolveStaticCurlAsset } from '$backend/utils/static-curl';
 import { getStackEnginesDir, readEngineSdkVersion, getRequiredSdkVersion } from './sdk-loader';
 import { engineCliInstallArg, engineCliTrustedPackages, getEngineCliSpec, getRequiredEngineCliSpec, resolveEngineCli } from './engine-cli';
 
-export type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'cursor' | 'chrome';
+export type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome';
 
 export interface ManualInstruction {
 	label: string;
@@ -132,7 +132,7 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 		'@earendil-works/chord'
 	],
 	cline: ['@cline/sdk', '@cline/agents'],
-	cursor: ['@cursor/sdk'],
+	'grok-build': ['@cursor/sdk'],
 };
 
 /**
@@ -468,7 +468,7 @@ export async function getToolStatus(tool: ToolId): Promise<ToolStatus> {
 			return { tool, installed: true, version: sdkVersion, source: getStackEnginesDir(), requiredVersion, needsUpdate: sdkNeedsUpdate };
 		}
 
-		// Engines that cannot run without an external CLI (Open Code) count as
+		// Engines that cannot run without an external CLI (OpenCode) count as
 		// installed only when a runnable binary exists. Reporting the SDK alone is
 		// what let Stack show "installed" for an engine nothing could spawn.
 		const cli = await resolveEngineCli(tool);
@@ -631,7 +631,7 @@ function attachCurlRequirement(base: Recipe, toolLabel: string): boolean {
  * package.json (the single source of truth) into the clopen-managed stack dir
  * (`~/.clopen/stack/engines`), NOT the user's global bun store. Installing the
  * SDK also pulls whatever CLI binary the SDK bundles, plus — for engines whose
- * SDK bundles none (Open Code) — the separate package that carries the CLI.
+ * SDK bundles none (OpenCode) — the separate package that carries the CLI.
  * Versions are pinned, never floated to `latest`.
  */
 function resolveEngineRecipe(tool: ToolId): Recipe {
@@ -862,7 +862,7 @@ export async function resolveRecipe(tool: ToolId): Promise<Recipe> {
 		case 'qwen':
 		case 'pi':
 		case 'cline':
-		case 'cursor':
+		case 'grok-build':
 			return resolveEngineRecipe(tool);
 	}
 }

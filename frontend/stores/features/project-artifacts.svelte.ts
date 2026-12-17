@@ -12,7 +12,7 @@ import ws from '$frontend/utils/ws';
 import { debug } from '$shared/utils/logger';
 
 /** Engine keys the backend reports coverage for (config-dir slugs). */
-export type CoverageEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'cursor';
+export type CoverageEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'grok-build';
 export type EngineCoverage = 'native' | 'bridged' | 'none';
 export type CoverageMap = Record<string, string>;
 

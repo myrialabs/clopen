@@ -1,8 +1,8 @@
 /**
- * Open Code error handler.
+ * OpenCode error handler.
  *
  * Mirrors the Claude/Codex/Qwen pattern: swallow abort errors and surface a
- * sanitised message. Open Code 2 reports a failed step or turn as a structured
+ * sanitised message. OpenCode 2 reports a failed step or turn as a structured
  * error — `{ type, message, status?, response?: { body } }` — and an API call it
  * rejects as an Error carrying a `_tag`. Both are turned into one readable line
  * here, in the same `<message> (status N) [provider: id]` form the shared
@@ -23,15 +23,15 @@ function bodyMessage(body: string): string | null {
 }
 
 /**
- * One readable line for a structured Open Code error.
+ * One readable line for a structured OpenCode error.
  *
- * Open Code's own `message` is preferred: it is written for a person ("Free
+ * OpenCode's own `message` is preferred: it is written for a person ("Free
  * usage limit reached. Connect a provider…"), while the response body is the
  * provider's raw reply.
  */
 export function formatSessionError(error: SessionStructuredError | undefined, providerId?: string): string {
-	if (!error) return 'Unknown Open Code error';
-	let message = error.message || (error.response?.body ? bodyMessage(error.response.body) : null) || error.type || 'Unknown Open Code error';
+	if (!error) return 'Unknown OpenCode error';
+	let message = error.message || (error.response?.body ? bodyMessage(error.response.body) : null) || error.type || 'Unknown OpenCode error';
 	if (error.status) message += ` (status ${error.status})`;
 	if (providerId) message += ` [provider: ${providerId}]`;
 	return message;
@@ -46,7 +46,7 @@ export function isAbortError(error: unknown): boolean {
 /**
  * Swallow expected abort errors; re-throw everything else unchanged.
  *
- * Errors reaching here are already readable — the stream turns Open Code's
+ * Errors reaching here are already readable — the stream turns OpenCode's
  * structured errors into Error messages before throwing them.
  */
 export function handleStreamError(error: unknown): void {

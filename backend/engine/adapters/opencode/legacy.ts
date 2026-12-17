@@ -1,20 +1,20 @@
 /**
- * What Open Code 1 left behind, and carrying it into Open Code 2.
+ * What OpenCode 1 left behind, and carrying it into OpenCode 2.
  *
- * Open Code 1 ran as pooled `opencode serve` child processes, one data dir per
- * Profile scope (`pool/<scope>/opencode/opencode.db`). Open Code 2 runs in
+ * OpenCode 1 ran as pooled `opencode serve` child processes, one data dir per
+ * Profile scope (`pool/<scope>/opencode/opencode.db`). OpenCode 2 runs in
  * process with ONE database. On the first start after the upgrade:
  *
  * 1. Servers a crashed Clopen left running are stopped — they hold the very
  *    databases about to be moved.
- * 2. The default scope's database becomes Open Code 2's database (moved, not
- *    copied: it can be a gigabyte). Open Code 2 migrates it in place the first
- *    time it opens it, keeping every session id, so chats started on Open Code
+ * 2. The default scope's database becomes OpenCode 2's database (moved, not
+ *    copied: it can be a gigabyte). OpenCode 2 migrates it in place the first
+ *    time it opens it, keeping every session id, so chats started on OpenCode
  *    1 resume where they left off.
  * 3. Sessions of the other scopes are merged into it, then the old pool is set
  *    aside as `legacy-v1/` for Settings → Storage to reclaim.
  *
- * Every step is best-effort and logged: a failure leaves Open Code 2 starting
+ * Every step is best-effort and logged: a failure leaves OpenCode 2 starting
  * with whatever was carried over, never failing to start.
  */
 
@@ -26,25 +26,25 @@ import { settingsQueries } from '$backend/database/queries';
 import { getEngineUserConfigDir } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
 
-/** Open Code 1 kept its pooled servers here so a restart could reclaim them. */
+/** OpenCode 1 kept its pooled servers here so a restart could reclaim them. */
 const REGISTRY_DB_KEY = 'opencode.server.registry';
 /** Keys of the single-server builds before the pool. */
 const LEGACY_DB_KEYS = ['opencode.server.url', 'opencode.server.datadir'];
-/** Base64url of Open Code 1's unconstrained scope key (`mcp:*|agents:*`). */
+/** Base64url of OpenCode 1's unconstrained scope key (`mcp:*|agents:*`). */
 const DEFAULT_SCOPE_DIR = Buffer.from('mcp:*|agents:*').toString('base64url');
-/** Open Code 1 tables a session lives in, parents first. */
+/** OpenCode 1 tables a session lives in, parents first. */
 const SESSION_TABLES = ['project', 'session', 'message', 'part'];
 
 export function legacyPoolDir(): string {
 	return join(getEngineUserConfigDir('opencode'), 'pool');
 }
 
-/** Where the Open Code 1 pool is set aside once its sessions are carried over. */
+/** Where the OpenCode 1 pool is set aside once its sessions are carried over. */
 export function legacyArchiveDir(): string {
 	return join(getEngineUserConfigDir('opencode'), 'legacy-v1');
 }
 
-/** Open Code 1 session databases still in the pool, one per scope. */
+/** OpenCode 1 session databases still in the pool, one per scope. */
 export async function legacyDatabases(): Promise<{ scope: string; file: string }[]> {
 	let scopes: string[];
 	try {
@@ -89,7 +89,7 @@ async function isOpenCodeServer(pid: number): Promise<boolean> {
 }
 
 /**
- * Stop Open Code 1 servers a previous Clopen left running. Servers of another
+ * Stop OpenCode 1 servers a previous Clopen left running. Servers of another
  * Clopen that is still alive (an older build sharing this `app.db`) are its own
  * business and stay.
  */
@@ -115,9 +115,9 @@ export async function sweepLegacyServers(): Promise<void> {
 		if (!(await isOpenCodeServer(entry.pid))) continue;
 		try {
 			process.kill(entry.pid, 'SIGTERM');
-			debug.log('engine', `Open Code: stopped Open Code 1 server ${entry.url} (pid ${entry.pid}) left by a previous run`);
+			debug.log('engine', `OpenCode: stopped OpenCode 1 server ${entry.url} (pid ${entry.pid}) left by a previous run`);
 		} catch (error) {
-			debug.warn('engine', `Open Code: could not stop Open Code 1 server pid ${entry.pid}`, error);
+			debug.warn('engine', `OpenCode: could not stop OpenCode 1 server pid ${entry.pid}`, error);
 		}
 	}
 	if (stillOwned.length > 0) settingsQueries.set(REGISTRY_DB_KEY, JSON.stringify(stillOwned));
@@ -169,7 +169,7 @@ function mergeScope(target: string, source: string): number {
 }
 
 /**
- * Carry Open Code 1's sessions into `databasePath` — once, before Open Code 2
+ * Carry OpenCode 1's sessions into `databasePath` — once, before OpenCode 2
  * opens it for the first time.
  */
 export async function migrateLegacyData(databasePath: string): Promise<void> {
@@ -187,9 +187,9 @@ export async function migrateLegacyData(databasePath: string): Promise<void> {
 
 	try {
 		await moveDatabase(base.file, databasePath);
-		debug.log('engine', `Open Code: carried Open Code 1 sessions over from scope ${base.scope}`);
+		debug.log('engine', `OpenCode: carried OpenCode 1 sessions over from scope ${base.scope}`);
 	} catch (error) {
-		debug.warn('engine', 'Open Code: could not carry Open Code 1 sessions over; starting with a new database', error);
+		debug.warn('engine', 'OpenCode: could not carry OpenCode 1 sessions over; starting with a new database', error);
 		return;
 	}
 
@@ -198,9 +198,9 @@ export async function migrateLegacyData(databasePath: string): Promise<void> {
 		try {
 			checkpoint(entry.file);
 			const merged = mergeScope(databasePath, entry.file);
-			debug.log('engine', `Open Code: merged ${merged} Open Code 1 session(s) from scope ${entry.scope}`);
+			debug.log('engine', `OpenCode: merged ${merged} OpenCode 1 session(s) from scope ${entry.scope}`);
 		} catch (error) {
-			debug.warn('engine', `Open Code: could not merge Open Code 1 sessions from scope ${entry.scope}`, error);
+			debug.warn('engine', `OpenCode: could not merge OpenCode 1 sessions from scope ${entry.scope}`, error);
 		}
 	}
 
@@ -208,6 +208,6 @@ export async function migrateLegacyData(databasePath: string): Promise<void> {
 		await mkdir(legacyArchiveDir(), { recursive: true });
 		await rename(legacyPoolDir(), join(legacyArchiveDir(), `pool-${Date.now()}`));
 	} catch (error) {
-		debug.warn('engine', 'Open Code: could not set the Open Code 1 pool aside', error);
+		debug.warn('engine', 'OpenCode: could not set the OpenCode 1 pool aside', error);
 	}
 }

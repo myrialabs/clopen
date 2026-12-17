@@ -1,12 +1,20 @@
 <script lang="ts">
 	import ToolInstallCard from './ToolInstallCard.svelte';
 	import PreviewPackCard from './PreviewPackCard.svelte';
+	import { ENGINES, type EngineType } from '$shared/constants/engines';
 
 	interface Props {
 		showHeader?: boolean;
 	}
 
 	const { showHeader = true }: Props = $props();
+
+	// Engine cards take their name from ENGINES, so Stack never spells an engine
+	// differently from the rest of the app. Every Stack id is its engine type,
+	// except Claude Code's, which installs as the `claude` CLI.
+	function stackToolId(engine: EngineType) {
+		return engine === 'claude-code' ? 'claude' : engine;
+	}
 </script>
 
 <div class="space-y-6">
@@ -23,53 +31,13 @@
 	<section class="space-y-2.5">
 		<h4 class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Engines</h4>
 		<div class="space-y-2">
-			<ToolInstallCard
-				tool="opencode"
-				title="OpenCode"
-				description="Used by clopen to run the OpenCode engine."
-			/>
-
-			<ToolInstallCard
-				tool="claude"
-				title="Claude Code"
-				description="Used by clopen to run the Claude Code engine."
-			/>
-
-			<ToolInstallCard
-				tool="copilot"
-				title="GitHub Copilot CLI"
-				description="Used by clopen to run the GitHub Copilot engine."
-			/>
-
-			<ToolInstallCard
-				tool="codex"
-				title="Codex CLI"
-				description="Used by clopen to run the OpenAI Codex engine."
-			/>
-
-			<ToolInstallCard
-				tool="qwen"
-				title="Qwen Code CLI"
-				description="Used by clopen to run the Qwen Code engine."
-			/>
-
-			<ToolInstallCard
-				tool="pi"
-				title="Pi"
-				description="Used by clopen to run the Pi engine."
-			/>
-
-			<ToolInstallCard
-				tool="cline"
-				title="Cline"
-				description="Used by clopen to run the Cline engine."
-			/>
-
-			<ToolInstallCard
-				tool="cursor"
-				title="Cursor"
-				description="Used by clopen to run the Cursor engine."
-			/>
+			{#each ENGINES as engine (engine.type)}
+				<ToolInstallCard
+					tool={stackToolId(engine.type)}
+					title={engine.name}
+					description="Used by clopen to run the {engine.name} engine."
+				/>
+			{/each}
 		</div>
 	</section>
 
