@@ -62,6 +62,15 @@ const PI_BUILTIN_TOOLS = ['read', 'bash', 'edit', 'write', 'grep', 'find', 'ls']
 /** Auto-retry transient provider failures (socket close, 5xx, overload). */
 const PI_RETRY = { enabled: true, maxRetries: 3, baseDelayMs: 1000 } as const;
 
+/**
+ * Warm the prompt cache only while a run is active. Pi 1.10 defaults to
+ * `idle`, which also re-sends the prefix for up to 30 minutes between runs —
+ * billed requests Clopen never shows the user. Clopen ends the session after
+ * every turn, so `idle` should never fire here; pinning it keeps that true if
+ * the session lifetime ever changes.
+ */
+const PI_CACHE_WARMING = 'streaming' as const;
+
 /** Strip YAML frontmatter from a subagent markdown doc, leaving the instructions. */
 function stripFrontmatter(md: string): string {
 	const match = md.match(/^---\n[\s\S]*?\n---\n?/);
@@ -257,7 +266,7 @@ export class PiEngine implements AIEngine {
 						resourceLoader: subLoader,
 						tools: allowedBuiltins,
 						sessionManager: SessionManager.inMemory(resolvedProjectPath),
-						settingsManager: SettingsManager.inMemory({ retry: PI_RETRY, compaction: { enabled: false } }),
+						settingsManager: SettingsManager.inMemory({ retry: PI_RETRY, compaction: { enabled: false }, cacheWarming: PI_CACHE_WARMING }),
 					});
 					// Convert the sub-agent's events and route its messages into the
 					// parent Agent block as sub-activities (parent.toolUseId = the
@@ -330,7 +339,7 @@ export class PiEngine implements AIEngine {
 			customTools,
 			excludeTools: ['ask_question', ...deniedBuiltins],
 			sessionManager,
-			settingsManager: SettingsManager.inMemory({ retry: PI_RETRY, defaultTools: allowedBuiltins }),
+			settingsManager: SettingsManager.inMemory({ retry: PI_RETRY, defaultTools: allowedBuiltins, cacheWarming: PI_CACHE_WARMING }),
 		});
 		run.session = session;
 		// Fires `session_start`, which connects the MCP servers; the first prompt
@@ -510,7 +519,7 @@ export class PiEngine implements AIEngine {
 			thinkingLevel: 'off',
 			noTools: 'all',
 			sessionManager: SessionManager.inMemory(resolvedProjectPath),
-			settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false } }),
+			settingsManager: SettingsManager.inMemory({ compaction: { enabled: false }, retry: { enabled: false }, cacheWarming: PI_CACHE_WARMING }),
 		});
 
 		let resultText = '';
