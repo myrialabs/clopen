@@ -14,7 +14,7 @@ import { readRetryInfo } from './qwen/message-converter';
 import { convertTurnRetry, createStreamConverterState, recordCallFailure } from './copilot/message-converter';
 import { createPiMessageConverter } from './pi/message-converter';
 import { createClineMessageConverter } from './cline/message-converter';
-import { createCursorMessageConverter, CursorRunFailedError } from './cursor/message-converter';
+import { createGrokBuildMessageConverter, GrokBuildRunFailedError } from './grok-build/message-converter';
 
 const engine: MessageEngine = {
 	type: 'pi',
@@ -108,21 +108,21 @@ describe('adapters map their native retry signal to engine_status', () => {
 	});
 });
 
-describe('Cursor run results', () => {
+describe('Grok Build run results', () => {
 	test('a run that ends in error fails the turn instead of reporting success', () => {
-		const converter = createCursorMessageConverter({ engine, sessionId: 's' });
+		const converter = createGrokBuildMessageConverter({ engine, sessionId: 's' });
 		let thrown: unknown;
 		try {
 			converter.finalize({ id: 'r', status: 'error', error: { message: 'Rate limit exceeded' } } as never);
 		} catch (error) {
 			thrown = error;
 		}
-		expect(thrown).toBeInstanceOf(CursorRunFailedError);
+		expect(thrown).toBeInstanceOf(GrokBuildRunFailedError);
 		expect((thrown as Error).message).toBe('Rate limit exceeded');
 	});
 
 	test('a finished run still reports success', () => {
-		const converter = createCursorMessageConverter({ engine, sessionId: 's' });
+		const converter = createGrokBuildMessageConverter({ engine, sessionId: 's' });
 		const out = converter.finalize({ id: 'r', status: 'finished' } as never);
 		expect(out.at(-1)).toMatchObject({ type: 'result', subtype: 'success' });
 	});

@@ -6,7 +6,7 @@ streaming chat. The adapters today: **`claude`**
 **`copilot`** (`@microsoft/copilot-sdk`, runtime as a child process), **`codex`** (`@openai/codex-sdk`),
 **`qwen`** (`@qwen-code/sdk`), **`pi`**
 (`@earendil-works/pi-coding-agent`), **`cline`** (`@cline/sdk`), and
-**`cursor`** (`@cursor/sdk`). Every
+**`grok-build`** (`@cursor/sdk`). Every
 adapter follows the same shape so that the rest of the system outside this
 folder — `stream-manager`, MCP, DB, WebSocket, frontend chat, settings UI —
 stays **agnostic** to the underlying SDK.
@@ -56,7 +56,7 @@ stays **agnostic** to the underlying SDK.
 > (sub-agents) in [lessons-learned](./docs/lessons-learned.md) before adding a
 > similar engine.
 
-> **Delta-stream SDKs are another category.** `cursor` (`@cursor/sdk`) is
+> **Delta-stream SDKs are another category.** `grok-build` (`@cursor/sdk`) is
 > in-process with an on-disk store like `pi`, but its `run.stream()` emits each
 > text/thinking CHUNK as its own message (deltas, not snapshots), routes MCP +
 > custom tools through a single wrapper tool, streams sub-agents only via
@@ -67,7 +67,7 @@ stays **agnostic** to the underlying SDK.
 > trusting its `.d.ts`.
 
 > **In-process hosts are a category too.** `opencode` (`@opencode/sdk`, Open
-> Code 2) assembles the whole Open Code server inside Clopen and serves its API
+> Code 2) assembles the whole OpenCode server inside Clopen and serves its API
 > in memory — one host for every project and chat. It reloads its config file
 > the moment it changes, so Clopen keeps `opencode.json` equal to the database
 > instead of restarting anything, narrows each session to its Profile and
@@ -88,7 +88,7 @@ stays **agnostic** to the underlying SDK.
 > Storing a stream's handles on the instance is not a style question — it made
 > Stop in one chat abort another chat of the same project, made `isActive`
 > report idle while a stream was still running (so engine retirement disposed it
-> mid-answer), and (under Open Code 1) leaked a pooled server hold per
+> mid-answer), and (under OpenCode 1) leaked a pooled server hold per
 > overwritten stream.
 > Read **§10.26** in [lessons-learned](./docs/lessons-learned.md) and invariant 2
 > in [adapter-contract](./docs/adapter-contract.md) before adding state to an

@@ -39,7 +39,7 @@ const ENGINE_SCHEMA = t.Union([
 	t.Literal('qwen'),
 	t.Literal('pi'),
 	t.Literal('cline'),
-	t.Literal('cursor')
+	t.Literal('grok-build')
 ]);
 
 /** The branch the caller is looking at, when it did not name one. */

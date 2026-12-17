@@ -57,7 +57,7 @@ const ENGINE_LOADERS: Record<EngineType, () => Promise<AIEngine>> = {
 	qwen: async () => new (await import('./adapters/qwen')).QwenEngine(),
 	pi: async () => new (await import('./adapters/pi')).PiEngine(),
 	cline: async () => new (await import('./adapters/cline')).ClineEngine(),
-	cursor: async () => new (await import('./adapters/cursor')).CursorEngine(),
+	'grok-build': async () => new (await import('./adapters/grok-build')).GrokBuildEngine(),
 };
 
 /**

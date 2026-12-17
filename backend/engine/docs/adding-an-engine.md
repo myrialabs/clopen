@@ -48,7 +48,7 @@ blueprint for the next engine you add.
       (`{ levels, default }`) to each model that supports it — build the labels
       with `toReasoningOptions([...])` from `$shared/constants/engines`, and
       read the level list off the SDK payload when it reports one (Copilot, Pi,
-      Cursor) rather than hardcoding. Omit the field entirely when there is no
+      Grok Build) rather than hardcoding. Omit the field entirely when there is no
       knob; the picker then hides the control. See §2.4a.
 - [ ] (Optional) `backend/engine/adapters/newengine/presets.ts` if the
       engine needs provider/region/BYOK presets exposed to the UI.
@@ -122,7 +122,7 @@ mandatory files; optional files use the canonical names from §2.6.
       (`mcp`-style), and result envelopes (`{status,value}` / images). See
       **§10.20** for the full catalogue of these traps.
 - [ ] **Usage that arrives once per turn:** if the SDK emits a single `usage`
-      event after all messages (Codex, Cursor), assistant rows persist
+      event after all messages (Codex, Grok Build), assistant rows persist
       `usage:null` — add the engine to `stream-manager.ts::backfillUsageForStream`'s
       gate so the turn aggregate is written to every assistant row (see §10.20-I).
 - [ ] **Reasoning effort (if the SDK has a knob):** read `options.reasoningEffort`
@@ -254,7 +254,7 @@ handles the install.
   - **When an SDK is renamed** on a later bump, list the old name in
     `LEGACY_ENGINE_PACKAGES` (newest first). Without it, every machine that
     installed the engine under the old name sees it as "not installed" in
-    Stack, and a machine with no other engine gets Open Code bootstrapped over
+    Stack, and a machine with no other engine gets OpenCode bootstrapped over
     it. Listed, it reports as installed and out of date, the old package
     survives other engines' prunes, and the engine's own update removes it.
     Copilot (`@github/copilot-sdk` → `@microsoft/copilot-sdk`) is the example.

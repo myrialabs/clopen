@@ -4,7 +4,7 @@
   Spend across every engine, provider, model, account, project and chat;
   what every account's provider says is left; budgets; and the raw activity
   with CSV export. Amounts are USD. Subscription use (Claude, ChatGPT,
-  Copilot, Cursor sign-ins) is shown at API list prices and marked as such:
+  Copilot, Grok Build sign-ins) is shown at API list prices and marked as such:
   it is what the tokens are worth, not what was charged.
 -->
 

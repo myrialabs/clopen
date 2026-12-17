@@ -1,13 +1,13 @@
 /**
- * AskUserQuestion custom tool for Cursor.
+ * AskUserQuestion custom tool for Grok Build.
  *
- * Cursor exposes in-process callback tools via `local.customTools` (surfaced to
+ * Grok Build exposes in-process callback tools via `local.customTools` (surfaced to
  * the model as the `custom-user-tools` MCP server). We register a canonical
  * `AskUserQuestion` tool whose `execute` BLOCKS until the user answers through the
  * chat UI — the same contract Claude's `canUseTool` / Cline's custom ask tool
  * provide.
  *
- * The Cursor custom-tool context carries no abort signal, so a parked question is
+ * The Grok Build custom-tool context carries no abort signal, so a parked question is
  * released either by `resolveUserAnswer(toolCallId, answers)` (the user answered)
  * or by the engine's `cancel()` sweep over `pendingAsks`.
  */

@@ -70,7 +70,7 @@ describe('pickAccountQuota', () => {
 	test('without a choice, the active account on the same provider comes first', () => {
 		expect(pickAccountQuota(quotas, 'claude-code', null, 'anthropic')?.accountId).toBe(3);
 		expect(pickAccountQuota(quotas, 'claude-code', null, 'other')?.accountId).toBe(2);
-		expect(pickAccountQuota(quotas, 'cursor', null, '')).toBeNull();
+		expect(pickAccountQuota(quotas, 'grok-build', null, '')).toBeNull();
 	});
 });
 

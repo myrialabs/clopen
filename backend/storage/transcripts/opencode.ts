@@ -1,13 +1,13 @@
 /**
- * Open Code sessions: rows in Open Code 2's one database
+ * OpenCode sessions: rows in OpenCode 2's one database
  * (`v2/opencode/opencode.db`, table `session_v2`).
  *
- * Read with a read-only connection. Removed only through Open Code's own API
+ * Read with a read-only connection. Removed only through OpenCode's own API
  * (`sessions.remove`), never by writing to its database: the schema is Open
  * Code's, it migrates it, and the in-process host holds it open. A session's
  * bytes are not apportioned — that would mean grouping every row of a gigabyte
  * table — so the store reports its database size as a whole and sessions by
- * count. The database does not shrink when rows go; Open Code reuses the space.
+ * count. The database does not shrink when rows go; OpenCode reuses the space.
  *
  * Until the host first starts after the upgrade, sessions still sit in Open
  * Code 1's per-scope databases (`pool/<scope>/opencode/opencode.db`); they are
@@ -22,10 +22,10 @@ import { legacyDatabases, legacyPoolDir } from '$backend/engine/adapters/opencod
 import { debug } from '$shared/utils/logger';
 import type { TranscriptEntry, TranscriptRemoval, TranscriptStore } from './types';
 
-/** Group key of sessions still in an Open Code 1 database — listed, not removable. */
+/** Group key of sessions still in an OpenCode 1 database — listed, not removable. */
 const LEGACY_KEY = 'opencode-v1';
 
-/** Every Open Code session database on disk. */
+/** Every OpenCode session database on disk. */
 export async function openCodeDatabases(): Promise<{ file: string; legacy: boolean }[]> {
 	const found: { file: string; legacy: boolean }[] = [];
 	if (existsSync(openCodeDatabasePath())) found.push({ file: openCodeDatabasePath(), legacy: false });
@@ -46,7 +46,7 @@ function readSessions(file: string, legacy: boolean): SessionRow[] {
 		db = new Database(file, { readonly: true });
 		return db.prepare(`SELECT id, parent_id, directory, time_updated FROM ${legacy ? 'session' : 'session_v2'}`).all() as SessionRow[];
 	} catch (error) {
-		debug.warn('storage', `Could not read Open Code sessions from ${file}:`, error);
+		debug.warn('storage', `Could not read OpenCode sessions from ${file}:`, error);
 		return [];
 	} finally {
 		db?.close();
@@ -113,7 +113,7 @@ export const openCodeTranscripts: TranscriptStore = {
 				}
 			}
 		} catch (error) {
-			result.errors.push(`Open Code is unavailable: ${error instanceof Error ? error.message : String(error)}`);
+			result.errors.push(`OpenCode is unavailable: ${error instanceof Error ? error.message : String(error)}`);
 		}
 		return result;
 	}

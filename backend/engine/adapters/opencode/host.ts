@@ -1,21 +1,21 @@
 /**
- * The Open Code host.
+ * The OpenCode host.
  *
- * Open Code 2 runs INSIDE Clopen: `@opencode/sdk` assembles the whole Open Code
+ * OpenCode 2 runs INSIDE Clopen: `@opencode/sdk` assembles the whole OpenCode
  * server in this process and serves its API in memory, with no listener and no
  * child process. One host serves every project and every chat.
  *
- * What that replaced — Open Code 1 ran as pooled `opencode serve` processes, one
+ * What that replaced — OpenCode 1 ran as pooled `opencode serve` processes, one
  * per config signature, because each froze its config at boot; a settings change
  * meant spawning a new server, draining the old one, reaping orphans after a
- * crash and sweeping holders on a timer. Open Code 2 reloads its config file the
+ * crash and sweeping holders on a timer. OpenCode 2 reloads its config file the
  * moment it changes, so all of that collapses into: keep `opencode.json` equal to
  * what the database says (./config.ts), and wait for the host to say it read it.
  *
  * ── Isolation ───────────────────────────────────────────────────────────────
- * Open Code keeps config, data, cache and state under the XDG dirs, read ONCE
+ * OpenCode keeps config, data, cache and state under the XDG dirs, read ONCE
  * when its modules load. They are pointed at Clopen's engine dir for exactly that
- * moment (`importIsolated`) and restored right after, so the user's own Open Code
+ * moment (`importIsolated`) and restored right after, so the user's own OpenCode
  * installation is never read or written, and nothing else Clopen starts inherits
  * them. What the agent runs is isolated separately: every shell command gets
  * Clopen's clean spawn environment (the plugin below), never this process's own.
@@ -76,9 +76,9 @@ const projectExtras = new Map<string, ProjectExtras>();
 // ============================================================================
 
 /**
- * Load the SDK with Open Code's XDG dirs pointed at Clopen's engine dir.
+ * Load the SDK with OpenCode's XDG dirs pointed at Clopen's engine dir.
  *
- * Open Code resolves them when its modules are evaluated, so they only need to
+ * OpenCode resolves them when its modules are evaluated, so they only need to
  * hold during the import. Anything that reads the environment while the import
  * is in flight would see them; that window is one import long, once per process.
  */
@@ -105,7 +105,7 @@ async function importIsolated(): Promise<typeof import('@opencode/sdk')> {
  * A shell command's environment: Clopen's clean spawn environment plus whatever
  * the session set on top of it (the turn's git identity, the terminal markers).
  *
- * Open Code hands a command either the session's environment or, when the
+ * OpenCode hands a command either the session's environment or, when the
  * session has none (a subagent's child session), this process's own. Neither
  * may reach the agent as is: this process carries Clopen's server variables, and
  * a `bun test` the agent ran with them opened the real Clopen database instead of
@@ -147,10 +147,10 @@ async function createHost(): Promise<OpenCodeHost> {
 		plugins: [clopenPlugin()],
 		log: {
 			level: 'warn',
-			emit: entry => debug.warn('engine', `Open Code: ${entry.message}`, entry.attributes ?? '')
+			emit: entry => debug.warn('engine', `OpenCode: ${entry.message}`, entry.attributes ?? '')
 		}
 	});
-	debug.log('engine', `Open Code host ready (data: ${openCodeDataRoot()})`);
+	debug.log('engine', `OpenCode host ready (data: ${openCodeDataRoot()})`);
 	return created;
 }
 
@@ -183,10 +183,10 @@ export async function disposeOpenCodeHost(): Promise<void> {
 	bootedLocations.clear();
 	if (!closing) return;
 	await Promise.race([
-		closing.close().catch(error => debug.warn('engine', 'Open Code host did not close cleanly', error)),
+		closing.close().catch(error => debug.warn('engine', 'OpenCode host did not close cleanly', error)),
 		new Promise<void>(resolve => setTimeout(resolve, CLOSE_TIMEOUT_MS))
 	]);
-	debug.log('engine', 'Open Code host closed');
+	debug.log('engine', 'OpenCode host closed');
 }
 
 // ============================================================================
@@ -317,7 +317,7 @@ async function applyConfig(): Promise<void> {
 		if (!(await writeConfig())) return;
 		await awaitReload(events, targets);
 		if (controller.signal.aborted) {
-			debug.warn('engine', 'Open Code did not confirm the new config in time; continuing');
+			debug.warn('engine', 'OpenCode did not confirm the new config in time; continuing');
 		}
 	} catch (error) {
 		if (!controller.signal.aborted) throw error;
@@ -340,7 +340,7 @@ async function applyConfig(): Promise<void> {
  */
 export function syncHostConfig(): Promise<void> {
 	const run = syncChain.then(() => applyConfig());
-	syncChain = run.catch(error => debug.warn('engine', 'Open Code config sync failed', error));
+	syncChain = run.catch(error => debug.warn('engine', 'OpenCode config sync failed', error));
 	return run;
 }
 

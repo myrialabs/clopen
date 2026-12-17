@@ -19,7 +19,7 @@ afterAll(() => {
 	closeDatabase();
 });
 
-/** An Open Code event as the host emits it; only `type` and `data` matter here. */
+/** An OpenCode event as the host emits it; only `type` and `data` matter here. */
 function ev(type: string, data: Record<string, unknown>): HostEvent {
 	return { id: `evt_${type}`, created: 0, type, data } as unknown as HostEvent;
 }
@@ -114,7 +114,7 @@ describe('OpenCodeTurn', () => {
 			ev('session.tool.input.started', { sessionID: ROOT, assistantMessageID: 'msg_1', id: 'call_agent', name: 'subagent' }),
 			ev('session.tool.called', { sessionID: ROOT, assistantMessageID: 'msg_1', id: 'call_agent', input: { agent: 'general', description: 'Look', prompt: 'Find it' }, executed: false }),
 			ev('session.tool.progress', { sessionID: ROOT, assistantMessageID: 'msg_1', id: 'call_agent', metadata: { sessionID: CHILD, status: 'running' } }),
-			// Open Code answers the call at once; the Agent block must not end here.
+			// OpenCode answers the call at once; the Agent block must not end here.
 			ev('session.tool.success', { sessionID: ROOT, assistantMessageID: 'msg_1', id: 'call_agent', content: [{ type: 'text', text: 'working in the background' }], executed: false }),
 			ev('session.execution.succeeded', { sessionID: ROOT })
 		]);
@@ -139,7 +139,7 @@ describe('OpenCodeTurn', () => {
 		const agentResult = child.find(o => o.type === 'user' && o.content[0].type === 'tool_result' && o.content[0].toolUseId === 'call_agent');
 		expect(agentResult && agentResult.type === 'user' && agentResult.content[0]).toMatchObject({ content: 'Found it in a.txt.', isError: false });
 
-		// Open Code wakes the parent with the result; that run ends the turn.
+		// OpenCode wakes the parent with the result; that run ends the turn.
 		for (const event of [ev('session.execution.started', { sessionID: ROOT }), ev('session.execution.succeeded', { sessionID: ROOT })]) {
 			[...turn.handle(event)];
 		}
@@ -180,7 +180,7 @@ describe('OpenCodeTurn', () => {
 });
 
 describe('attachmentTransport', () => {
-	test('maps Open Code providers to the AI SDK package with the same attachment behaviour', () => {
+	test('maps OpenCode providers to the AI SDK package with the same attachment behaviour', () => {
 		expect(attachmentTransport('@opencode/ai/providers/openai-compatible')).toBe('@ai-sdk/openai-compatible');
 		expect(attachmentTransport('@opencode/ai/providers/anthropic')).toBe('@ai-sdk/anthropic');
 		expect(attachmentTransport('@opencode/ai/providers/google-vertex-chat')).toBe('@ai-sdk/google-vertex');

@@ -101,7 +101,7 @@ import { integrationHooksRoute } from './http/integration-hooks';
 // Import browser preview manager for graceful shutdown
 import { browserPreviewServiceManager } from './preview';
 
-// MCP remote server for Open Code custom tools
+// MCP remote server for OpenCode custom tools
 import { handleMcpRequest, handleExternalMcpRequest, handleProjectMcpRequest, closeMcpServer, completeAuthorization } from './mcp';
 import { completeBrowserFlow, failBrowserFlow } from './git-hosting';
 
@@ -231,7 +231,7 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	.get('/api/update/page', () => updatePageResponse())
 	.get('/api/update/status', ({ request }) => updateStatusResponse(request))
 
-	// MCP remote server endpoint for Open Code custom tools
+	// MCP remote server endpoint for OpenCode custom tools
 	// Handles GET (SSE stream), POST (JSON-RPC), DELETE (session close)
 	.all('/mcp', async ({ request, server }) => {
 		// MCP tool calls can run far longer than Bun's default 10s idle timeout.
@@ -664,7 +664,7 @@ async function gracefulShutdown(exitCode = 0) {
 		await connectionManager.closeAll();
 		// Engines next, because they own CHILD PROCESSES and open databases.
 		// Everything below is in-process cleanup that dies with us anyway, but an
-		// engine CLI we fail to kill outlives the restart, and the Open Code host
+		// engine CLI we fail to kill outlives the restart, and the OpenCode host
 		// should checkpoint its database before the 5s force-exit above fires.
 		stage = 'stopping engines';
 		await disposeAllEngines();

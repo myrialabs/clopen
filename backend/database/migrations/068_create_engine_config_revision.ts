@@ -8,7 +8,7 @@ export const description = 'Create engine_config_revision counter + triggers tha
  * changes.
  *
  * This exists because the "Restart Server" button was removed. That button was
- * a manual cache-invalidation lever: Open Code spawns `opencode serve` with its
+ * a manual cache-invalidation lever: OpenCode spawns `opencode serve` with its
  * MCP set, provider list and agent registry frozen into the process, so editing
  * any of them left the running server serving stale config until somebody
  * noticed and pressed restart. With no button left, nothing may depend on a
@@ -43,7 +43,7 @@ const WATCHED: { table: string; columns: string[] }[] = [
 		table: 'mcp_servers',
 		columns: ['slug', 'name', 'transport', 'command', 'args', 'env', 'url', 'headers', 'is_enabled', 'config_schema', 'oauth', 'tool_overrides'],
 	},
-	// Providers + accounts: Open Code receives these as OPENCODE_CONFIG_CONTENT
+	// Providers + accounts: OpenCode receives these as OPENCODE_CONFIG_CONTENT
 	// and env vars at spawn; every other engine reads them per turn.
 	{
 		table: 'engine_providers',

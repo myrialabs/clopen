@@ -70,7 +70,7 @@ export function buildSubagentsPromptContext(engine: ArtifactEngine, profileId?: 
 	return buildSubagentsPreamble(resolveEnabledSubagentsMeta(profileId));
 }
 
-/** One inline Open Code agent definition (an `AgentConfig` in its config content). */
+/** One inline OpenCode agent definition (an `AgentConfig` in its config content). */
 export interface OpenCodeInlineAgent {
 	description?: string;
 	mode: 'subagent';
@@ -79,9 +79,9 @@ export interface OpenCodeInlineAgent {
 }
 
 /**
- * Subagent rows as INLINE Open Code agent definitions, keyed by slug.
+ * Subagent rows as INLINE OpenCode agent definitions, keyed by slug.
  *
- * Open Code 2 runs as one in-process host whose agent registry is read from its
+ * OpenCode 2 runs as one in-process host whose agent registry is read from its
  * config, so every Profile shares it: the host is given every subagent Clopen
  * knows ({@link buildOpenCodeAgentCatalog}), and each session is narrowed to its
  * Profile's set by permission rules. {@link buildOpenCodeInlineAgents} is that
@@ -112,7 +112,7 @@ export async function buildOpenCodeInlineAgents(profileId?: number): Promise<Rec
 		.filter(r => !filter || filter.has(r.slug)));
 }
 
-/** Every subagent, enabled or not — what the shared Open Code host is configured with. */
+/** Every subagent, enabled or not — what the shared OpenCode host is configured with. */
 export async function buildOpenCodeAgentCatalog(): Promise<Record<string, OpenCodeInlineAgent>> {
 	return toOpenCodeAgents(subagentQueries.getAll());
 }

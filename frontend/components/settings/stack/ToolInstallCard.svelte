@@ -7,7 +7,7 @@
 	import { getToolIcon } from '$shared/constants/tool-icons';
 	import type { TerminalViewerHandle } from '@myrialabs/ptykit/client';
 
-	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'cursor' | 'chrome';
+	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome';
 	type SessionStatus = 'running' | 'success' | 'failed' | 'cancelled';
 
 	interface ManualInstruction {
@@ -68,7 +68,7 @@
 	// (single source of truth in package.json), so they are not independently
 	// updatable — hide the update-check affordance for them. Only host tools
 	// (git, chrome) self-update.
-	const PINNED_ENGINE_TOOLS = new Set<ToolId>(['claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'cursor']);
+	const PINNED_ENGINE_TOOLS = new Set<ToolId>(['claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'grok-build']);
 	const isPinnedEngine = $derived(PINNED_ENGINE_TOOLS.has(tool));
 
 	let status = $state<ToolStatusDTO | null>(null);

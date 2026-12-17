@@ -17,7 +17,7 @@ import { basename, dirname, join } from 'path';
 import { getClaudeUserConfigDir } from '$backend/engine/adapters/claude/environment';
 import { getQwenProjectDir } from '$backend/engine/adapters/qwen/session-store';
 import { getPiSessionDir } from '$backend/engine/adapters/pi/session-fork';
-import { getCursorStoreDir } from '$backend/engine/adapters/cursor/environment';
+import { getGrokBuildStoreDir } from '$backend/engine/adapters/grok-build/environment';
 import { resolveOsPath } from '$backend/utils/paths';
 import { debug } from '$shared/utils/logger';
 
@@ -43,7 +43,7 @@ const STORES: TranscriptStore[] = [
 	{ engine: 'Claude Code', dirFor: claudeProjectDir },
 	{ engine: 'Qwen Code', dirFor: getQwenProjectDir },
 	{ engine: 'Pi', dirFor: getPiSessionDir },
-	{ engine: 'Cursor', dirFor: getCursorStoreDir }
+	{ engine: 'Grok Build', dirFor: getGrokBuildStoreDir }
 ];
 
 /**

@@ -22,10 +22,10 @@ export type SkillSource = 'custom' | 'imported' | 'marketplace' | 'external';
 export type SkillTrigger = 'auto' | 'slash';
 
 /** Where a skill folder lives. */
-export type SkillLocationId = 'agents' | 'clopen' | 'claude' | 'codex' | 'opencode' | 'copilot' | 'qwen' | 'pi' | 'cursor';
+export type SkillLocationId = 'agents' | 'clopen' | 'claude' | 'codex' | 'opencode' | 'copilot' | 'qwen' | 'pi' | 'grok-build';
 
 /** An engine as the skill settings name it. */
-export type SkillEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'cursor';
+export type SkillEngine = 'claude' | 'codex' | 'copilot' | 'qwen' | 'opencode' | 'pi' | 'cline' | 'grok-build';
 
 export interface SkillCopy {
 	location: SkillLocationId;

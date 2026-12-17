@@ -3,7 +3,7 @@
  *
  * `materializeArtifacts` runs at every stream start. It used to rewrite each
  * enabled artifact unconditionally, which left the content identical but moved
- * the file's mtime — and the Open Code pool fingerprints exactly these files to
+ * the file's mtime — and the OpenCode pool fingerprints exactly these files to
  * decide whether its baked config changed. The result was a brand-new
  * `opencode serve` process for every single turn. These tests pin the property
  * that prevents it: no content change, no write.

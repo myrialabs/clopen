@@ -89,7 +89,7 @@ describe('on-demand engine SDKs', () => {
 			qwen: 'qwen',
 			pi: 'pi',
 			cline: 'cline',
-			cursor: 'cursor',
+			'grok-build': 'grok-build',
 		};
 
 		// The mapping ships in engine-setup (readiness and status both resolve a
@@ -161,7 +161,7 @@ describe('on-demand engine CLIs', () => {
 		// `required` decides whether a missing binary makes Settings → Stack report
 		// the engine as not installed. Marking a bundled CLI required would flip a
 		// working engine to "not installed" the moment our own path guess drifts
-		// from the SDK's. Open Code 2 runs in process, so no engine needs one now.
+		// from the SDK's. OpenCode 2 runs in process, so no engine needs one now.
 		const required = cliEntries.filter(({ spec }) => spec.required).map(({ tool }) => tool);
 		expect(required).toEqual([]);
 	});
@@ -220,7 +220,7 @@ describe('stack dir pruning', () => {
 		expect(staleStackDependencies(dir, knownStackEnginePackages())).toEqual(['@acme/retired-engine-cli']);
 	});
 
-	test('the Open Code 1.x packages are stale once Open Code 2 runs in process', () => {
+	test('the OpenCode 1.x packages are stale once OpenCode 2 runs in process', () => {
 		// The 1.x client and its CLI weigh well over 100 MB together; an upgraded
 		// machine must shed them on the next engine install.
 		const dir = stackDir({ '@opencode-ai/sdk': '1.18.34', 'opencode-ai': '1.18.34', '@opencode/sdk': '2.5.1' });

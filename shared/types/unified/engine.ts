@@ -15,7 +15,7 @@ export type { EngineType } from './common';
  * One selectable reasoning/thinking level for a model.
  *
  * `value` is the opaque wire token handed back to the engine adapter (usually a
- * native SDK level like `'medium'` or `'high'`; for Cursor it encodes the
+ * native SDK level like `'medium'` or `'high'`; for Grok Build it encodes the
  * model-parameter id as `"<paramId>::<value>"` so the adapter can rebuild a
  * `ModelSelection.params` entry). `label` is the human-facing text.
  */
@@ -27,7 +27,7 @@ export interface ReasoningOption {
 /**
  * Per-model reasoning/thinking-effort control. Present ONLY on models whose
  * engine exposes a runtime knob (Claude `effort`/`thinking`, Codex
- * `modelReasoningEffort`, Pi `thinkingLevel`, Copilot `reasoningEffort`, Cursor
+ * `modelReasoningEffort`, Pi `thinkingLevel`, Copilot `reasoningEffort`, Grok Build
  * model params). Absent → the UI hides the selector and the engine's own
  * default applies. Levels are native per engine (no cross-engine normalization).
  */
@@ -101,7 +101,7 @@ export interface EngineModel {
 
 // Engine metadata for UI display
 export interface EngineInfo {
-	type: 'claude-code' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'cursor';
+	type: 'claude-code' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build';
 	name: string;
 	description: string;
 	icon: {

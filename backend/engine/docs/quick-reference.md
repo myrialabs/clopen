@@ -11,12 +11,12 @@
 | Stateful per-stream converter               | `claude/message-converter.ts::createSdkMessageConverter`  |
 | Split one SDK message → N `EngineOutput`    | `opencode/turn.ts::OpenCodeTurn` (fine-grained events → turn), `copilot/message-converter.ts::convertAssistantMessage` |
 | Buffer until usage event arrives            | `copilot/message-converter.ts::flushPending` + `captureUsage` |
-| Accumulate per-chunk delta stream → 1 msg   | `cursor/message-converter.ts` (`appendText`/`appendReasoning`/`flushAll` — deltas, not snapshots; see §10.20-A) |
-| Unwrap a wrapper tool (MCP + custom tools)  | `cursor/message-converter.ts::canonicalCursorTool`/`cursorToolInput` (`mcp` wrapper → `mcp__server__tool` / AskUserQuestion; §10.20-C) |
-| Interactive tool args from `execute`, not stream | `cursor/ask-question-tool.ts` (`emit`) + `cursor/message-converter.ts::emitAskUserQuestion` (push queue; §10.20-D) |
-| Sub-agent streamed live via delta taskUpdate | `cursor/stream.ts` (`onDelta` `tool-call-delta.taskUpdate`) + `cursor/message-converter.ts::emitSubagentActivity`/`replaySubagent` (§10.20-E) |
-| Freeze mutable tool args before persist     | `cursor/message-converter.ts::cloneArgs` (`structuredClone`; §10.20-H) |
-| Usage backfill (once-per-turn engines)      | `backend/chat/stream-manager.ts::backfillUsageForStream` (Codex + Cursor; §10.20-I) |
+| Accumulate per-chunk delta stream → 1 msg   | `grok-build/message-converter.ts` (`appendText`/`appendReasoning`/`flushAll` — deltas, not snapshots; see §10.20-A) |
+| Unwrap a wrapper tool (MCP + custom tools)  | `grok-build/message-converter.ts::canonicalGrokBuildTool`/`grokBuildToolInput` (`mcp` wrapper → `mcp__server__tool` / AskUserQuestion; §10.20-C) |
+| Interactive tool args from `execute`, not stream | `grok-build/ask-question-tool.ts` (`emit`) + `grok-build/message-converter.ts::emitAskUserQuestion` (push queue; §10.20-D) |
+| Sub-agent streamed live via delta taskUpdate | `grok-build/stream.ts` (`onDelta` `tool-call-delta.taskUpdate`) + `grok-build/message-converter.ts::emitSubagentActivity`/`replaySubagent` (§10.20-E) |
+| Freeze mutable tool args before persist     | `grok-build/message-converter.ts::cloneArgs` (`structuredClone`; §10.20-H) |
+| Usage backfill (once-per-turn engines)      | `backend/chat/stream-manager.ts::backfillUsageForStream` (Codex + Grok Build; §10.20-I) |
 | Context window unknown → "?" not 100%       | `frontend/utils/context-manager.ts` (`unknown`) + `frontend/components/chat/widgets/ContextIndicator.svelte` (§10.20-J) |
 | Reasoning stream lifecycle                  | `opencode/turn.ts::flushReasoning`, `copilot/message-converter.ts::convertReasoningDelta` |
 | Per-stream state on a shared instance       | `adapters/run-registry.ts::EngineRuns` (+ each adapter's `XxxRun`; §10.26) |
@@ -34,13 +34,13 @@
 | Profile scoping (narrow active artifacts)   | `backend/profiles/service.ts::resolveActiveProfileId` + `artifactFilter` (see §8.4) |
 | Permission enforcement (runtime check)       | `backend/permissions/service.ts::resolvePermissionsFromDb` + `isToolAllowed` (see §8.4); Claude wires it into a `PreToolUse` hook in `claude/stream.ts` |
 | Auth-blob swap into shared CLI dotfile      | Pattern only (no implementation yet); see §3.3 callout + §10.13 |
-| Config changes without a restart            | `backend/engine/config-revision.ts` (revision), `backend/engine/hot-reload.ts` (applies it; Open Code rewrites `opencode.json`) |
-| `generateStructured` (no tools, JSON)       | `claude/stream.ts::generateStructured` (native `outputFormat`), `codex/stream.ts::generateStructured` (native `outputSchema`); `opencode` / `copilot` / `qwen` / `pi` / `cline` / `cursor` are prompt-engineered via `backend/engine/structured-helpers.ts` (`buildJsonPrompt` + `extractJson`). See §10.16 for the strict-schema + part-fallback gotchas. |
+| Config changes without a restart            | `backend/engine/config-revision.ts` (revision), `backend/engine/hot-reload.ts` (applies it; OpenCode rewrites `opencode.json`) |
+| `generateStructured` (no tools, JSON)       | `claude/stream.ts::generateStructured` (native `outputFormat`), `codex/stream.ts::generateStructured` (native `outputSchema`), `grok-build/stream.ts::generateStructured` (native `outputSchema` on Claude/GPT/Grok models, prompt-only re-run otherwise); `opencode` / `copilot` / `qwen` / `pi` / `cline` are prompt-engineered via `backend/engine/structured-helpers.ts` (`buildJsonPrompt` + `extractJson`). See §10.16 for the strict-schema + part-fallback gotchas. |
 | Resolve provider/account for a one-shot call | `backend/engine/resolve-model.ts::resolveGenerationTarget` — catalog is truth, caller's `providerSlug` is a hint (§10.16 point 3) |
 | Tolerant JSON extraction (fences, trailing prose, raw newlines) | `backend/engine/structured-helpers.ts::extractJson` + `structured-helpers.test.ts` |
 | Keep engine/provider/model from drifting apart | `frontend/utils/model-override.ts::modelFieldsOf` (spread it when persisting a generator override) |
 | Reasoning-effort levels a model offers      | `EngineModel.capabilities.reasoningControl` built in `<engine>/models.ts` via `toReasoningOptions` (`shared/constants/engines.ts`); §2.4a |
-| Apply the chosen reasoning level to the SDK | `claude/stream.ts` (`thinking` + `effort`), `codex/stream.ts` (`modelReasoningEffort`), `copilot/stream.ts` (`reasoningEffort`), `pi/stream.ts` (`thinkingLevel` + `clampThinkingLevel`), `cursor/stream.ts::buildCursorModelSelection` (`params[]`), `qwen/stream.ts` (`effort`); §10.22 |
+| Apply the chosen reasoning level to the SDK | `claude/stream.ts` (`thinking` + `effort`), `codex/stream.ts` (`modelReasoningEffort`), `copilot/stream.ts` (`reasoningEffort`), `pi/stream.ts` (`thinkingLevel` + `clampThinkingLevel`), `grok-build/stream.ts::buildGrokBuildModelSelection` (`params[]`), `qwen/stream.ts` (`effort`); §10.22 |
 | Per-session reasoning persistence + collab sync | `chat_sessions.reasoning_effort` (migration `065`), `sessionQueries.updateReasoning`, `chat:reasoning-sync` in `backend/ws/chat/stream.ts` |
 | Switch engine mid-session (carry the conversation) | `backend/chat/engine-handoff.ts::buildEngineHandoff` + `resolveBranchEngine`, wired in `backend/chat/stream-manager.ts` (suppress `resume`, prepend to the engine prompt only); frontend-and-chat §6.2a |
 | Is this SDK session id mine? (engine-aware resume) | `resolveBranchEngine` (backend, authoritative) + the `engine.type` guard in `frontend/services/chat/chat.service.ts`; also `backend/ws/snapshot/restore.ts` when restoring into another engine's region |

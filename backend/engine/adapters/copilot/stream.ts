@@ -469,7 +469,7 @@ export class CopilotEngine implements AIEngine {
 					includeSubAgentStreamingEvents: false,
 				},
 				// Custom MCP tools served from Clopen's in-process remote MCP HTTP
-				// endpoint (`/mcp`). Same `clopen-mcp` namespace and URL Open Code
+				// endpoint (`/mcp`). Same `clopen-mcp` namespace and URL OpenCode
 				// and Codex consume — see backend/engine/README.md §10.12.
 				...(Object.keys(mcpConfig).length > 0 && { mcp: { servers: mcpConfig } }),
 			};

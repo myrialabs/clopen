@@ -32,7 +32,7 @@ export const ENGINE_SDK: Record<EngineType, string> = {
 	qwen: '@qwen-code/sdk',
 	pi: '@earendil-works/pi-coding-agent',
 	cline: '@cline/sdk',
-	cursor: '@cursor/sdk',
+	'grok-build': '@cursor/sdk',
 };
 
 /**
@@ -48,7 +48,7 @@ export const TOOL_FOR_ENGINE: Record<EngineType, ToolId> = {
 	qwen: 'qwen',
 	pi: 'pi',
 	cline: 'cline',
-	cursor: 'cursor',
+	'grok-build': 'grok-build',
 };
 
 /**

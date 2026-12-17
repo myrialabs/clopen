@@ -8,7 +8,7 @@
  * belonging to a completely different engine.
  *
  * That drift is invisible on engines that ignore `providerSlug` (Claude, Codex,
- * Qwen, Copilot, Cursor — they key off `modelId` alone) and fatal on the ones
+ * Qwen, Copilot, Grok Build — they key off `modelId` alone) and fatal on the ones
  * that don't: OpenCode passes it as `model.providerID` (→ "OpenCode returned
  * empty response"), Pi and Cline look their account up by provider (→ "no
  * account for provider X").
@@ -121,7 +121,7 @@ export async function resolveGenerationTarget(
 	}
 
 	// The catalog answered and this model isn't in it. Engines whose model list is
-	// fetched live (OpenCode, Cline, Pi, Cursor) can drop a model between the day
+	// fetched live (OpenCode, Cline, Pi, Grok Build) can drop a model between the day
 	// it was saved and the day it is used, and passing the stale id through is
 	// exactly what produced an empty response with no explanation.
 	throw new Error(

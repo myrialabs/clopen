@@ -222,7 +222,7 @@ function unsupported(): ArtifactResolution {
  * fresh per-query CLI over an isolated/pruned dir, so the on-disk filter alone
  * already scopes correctly.
  */
-export const PROMPT_SCOPED_ENGINES: readonly ArtifactEngine[] = ['opencode', 'codex', 'copilot', 'cline', 'cursor'];
+export const PROMPT_SCOPED_ENGINES: readonly ArtifactEngine[] = ['opencode', 'codex', 'copilot', 'cline', 'grok-build'];
 export function isPromptScopedEngine(engine: ArtifactEngine): boolean {
 	return PROMPT_SCOPED_ENGINES.includes(engine);
 }
@@ -231,7 +231,7 @@ export function isPromptScopedEngine(engine: ArtifactEngine): boolean {
  * Engines whose runtime actually READS the global memory file this matrix would
  * write (`CLAUDE.md` / `QWEN.md` / `AGENTS.md` inside the isolated config dir).
  *
- * Cline and Cursor are in-process SDKs: they build their own system prompt and
+ * Cline and Grok Build are in-process SDKs: they build their own system prompt and
  * resolve ambient rules from the WORKSPACE, never from an engine config dir. A
  * managed block written there is a file nobody reads — and worse, it silently
  * swallowed Instructions, which had no other delivery channel for them. Both now
@@ -257,7 +257,7 @@ export function readsGlobalMemoryFile(engine: ArtifactEngine): boolean {
  * can delegate matching tasks to" with no way to do it — an invitation to
  * hallucinate a delegation. They are told nothing instead.
  */
-const SUBAGENT_CAPABLE_ENGINES: readonly ArtifactEngine[] = ['claude', 'opencode', 'cursor', 'cline', 'pi'];
+const SUBAGENT_CAPABLE_ENGINES: readonly ArtifactEngine[] = ['claude', 'opencode', 'grok-build', 'cline', 'pi'];
 export function canDelegateSubagents(engine: ArtifactEngine): boolean {
 	return SUBAGENT_CAPABLE_ENGINES.includes(engine);
 }

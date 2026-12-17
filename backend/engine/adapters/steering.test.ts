@@ -1,6 +1,6 @@
 /**
  * How a run takes in what the user sends mid-turn, for the engines that start
- * one run per message (Codex, Cline, Cursor, Pi).
+ * one run per message (Codex, Cline, Grok Build, Pi).
  */
 
 import { describe, it, expect } from 'bun:test';

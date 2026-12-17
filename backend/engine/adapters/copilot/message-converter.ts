@@ -209,7 +209,7 @@ export function mapCopilotToolName(rawName: string, mcpServerName?: string): str
 		// Tools served via our remote MCP HTTP endpoint (`clopen-mcp`) come
 		// back as `{ name: '<bare-tool>', mcpServerName: 'clopen-mcp' }`. Resolve
 		// the bare name to `mcp__<server>__<tool>` via the same registry helper
-		// Open Code uses so the UI renders the matching MCP tool component.
+		// OpenCode uses so the UI renders the matching MCP tool component.
 		const resolved = resolveOpenCodeToolName(rawName);
 		if (resolved) return resolved;
 		return `mcp__${mcpServerName}__${rawName}`;
@@ -446,7 +446,7 @@ function normalizeCoordinationInput(raw: RawToolArgs): Record<string, unknown> {
 /**
  * `apply_patch` → `PatchInput`. The freeform tool sends the patch as a bare
  * string; an object form (`input` / `patch` / `patch_text`) is read too. The
- * header names the first file touched — same rule as Open Code's — while the
+ * header names the first file touched — same rule as OpenCode's — while the
  * body still shows every file.
  */
 function normalizePatchInput(raw: unknown): PatchInput {

@@ -243,7 +243,7 @@ function callerFromRequest(request: Request): RemoteMcpCaller | undefined {
  * per-engine tool filter. That is correct because the identity in the URL is a
  * property of the engine session, not of a single tool call: a Codex turn gets
  * a fresh subprocess and therefore a fresh MCP session, while Copilot/Qwen/
- * Cursor keep one per chat session, which is exactly the scope of `session`.
+ * Grok Build keep one per chat session, which is exactly the scope of `session`.
  */
 export async function handleMcpRequest(request: Request): Promise<Response> {
 	const caller = callerFromRequest(request);

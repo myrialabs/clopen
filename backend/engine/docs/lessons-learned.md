@@ -413,7 +413,7 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    - Use the SDK's **exported type** for the return shape if one exists
      — e.g. Copilot's `MCPHTTPServerConfig` from `@microsoft/copilot-sdk`.
      Define a local type when the SDK doesn't export one (Codex), or when
-     the entry carries fields Clopen depends on (Open Code's
+     the entry carries fields Clopen depends on (OpenCode's
      `OpenCodeMcpServerConfig` in `backend/mcp/shared/opencode-config.ts`,
      which pins `codemode: false` — see §10.17).
    - Reuse the `'clopen-mcp'` namespace key. Don't invent a new one
@@ -428,7 +428,7 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    prefix and reverse-maps to `mcp__<server>__<tool>`. The same helper
    works for any engine that uses the same naming convention.
 
-   **Engines DO NOT agree on the prefix separator.** Open Code joins the
+   **Engines DO NOT agree on the prefix separator.** OpenCode joins the
    server-config key to the tool name with `_` (`clopen-mcp_open_new_tab`);
    Copilot joins with `-` (`clopen-mcp-open_new_tab`); Codex emits a bare
    tool name and carries the server name separately on the event payload.
@@ -466,7 +466,7 @@ When you add an engine whose CLI/SDK accepts a streamable-http MCP URL
    interchangeable:
    - Claude Code: `canUseTool` returns `{ behavior: 'allow' }` for all
      non-AskUserQuestion tools (already handled by the adapter).
-   - Open Code: replies `'once'` to `permission.asked` events at runtime
+   - OpenCode: replies `'once'` to `permission.asked` events at runtime
      (`host.permission.reply`); a tool the policy blocks is denied up front
      in the session's permission rules instead.
    - Codex: enumerates every enabled tool with `approval_mode: 'approve'`
@@ -489,7 +489,7 @@ What you must NOT do:
   on `projectContextService` exactly like the Claude in-process path.
 - ❌ A new namespace key in `getXxxMcpConfig()` (e.g. `'copilot-mcp'`).
   Always use `'clopen-mcp'` — `resolveOpenCodeToolName()` keys off it.
-- ❌ A local type alias when the SDK exports the type (Open Code,
+- ❌ A local type alias when the SDK exports the type (OpenCode,
   Copilot). Import `McpRemoteConfig` / `MCPHTTPServerConfig` directly.
 
 ### 10.13 Auth-blob swap into a shared CLI dotfile (vs. **per-account** isolated dirs)
@@ -539,7 +539,7 @@ clobber each other.
 ### 10.14 Long-lived server engines need a "Restart Server" UX
 
 If your engine boots a process or constructs an SDK client that **caches
-credentials** beyond a single stream (Open Code 1's `opencode serve`
+credentials** beyond a single stream (OpenCode 1's `opencode serve`
 subprocess, Copilot's `CopilotClient` constructor), then add / remove /
 switch account does NOT take effect until that cached state is rebuilt.
 The fix is the **Restart-Server pattern** documented in §4.2:
@@ -764,7 +764,7 @@ natively:
 | Qwen         | Prompt          | `query({ coreTools: [], maxSessionTurns: 1 })`, read `SDKResultMessageSuccess.result` |
 | Pi           | Prompt          | tool-less in-memory `createAgentSession`, parse final assistant text |
 | Cline        | Prompt          | tool-less `Agent`, parse final assistant text                |
-| Cursor       | Prompt          | `Agent.send(buildJsonPrompt(...))` → `run.wait().result` (local agents always carry the built-in tools, so the prompt is the only lever) |
+| Grok Build   | Native + Prompt | `Agent.send(buildJsonPrompt(...), { outputSchema })` → `RunResult.structuredOutput`; only Claude/GPT/Grok models take `outputSchema`, so a rejected run re-sends prompt-only and parses `run.wait().result` (local agents always carry the built-in tools) |
 
 **Test on a prompt-engineered engine.** Three of the four bugs in this
 section only reproduce off the native path. Claude Code is the worst
@@ -861,7 +861,7 @@ request, not just the await.
 
 **3. Never trust a caller-supplied `providerSlug`.** The adapters split
 again on whether they read it at all: Claude, Codex, Qwen, Copilot, and
-Cursor key off `modelId` alone, while OpenCode passes it as
+Grok Build key off `modelId` alone, while OpenCode passes it as
 `model.providerID` and Pi/Cline resolve their account by it. A client
 that persists engine/provider/model as separate fields and updates only
 some of them therefore fails on exactly three engines and silently
@@ -889,22 +889,22 @@ implement structured output, leave the property `undefined` and the WS
 route will surface `Engine "<name>" does not support structured
 generation` cleanly.
 
-### 10.17 Open Code 2 — one in-process host, config by file, sessions by permission rules
+### 10.17 OpenCode 2 — one in-process host, config by file, sessions by permission rules
 
-Open Code 2 (`@opencode/sdk`, from 2.5.1) is not a new version of the Open Code
-1 client: it is a different product. The SDK assembles the whole Open Code
+OpenCode 2 (`@opencode/sdk`, from 2.5.1) is not a new version of the OpenCode
+1 client: it is a different product. The SDK assembles the whole OpenCode
 server **inside Clopen** and serves its API in memory — no `opencode serve`, no
 port, no child process — through the same client surface as `@opencode/client`
 (`/api/*` contract, `session.text.*` / `session.tool.*` / `session.execution.*`
-events, forms for questions, `permissions[]` rules). Open Code 1's v1 API is not
+events, forms for questions, `permissions[]` rules). OpenCode 1's v1 API is not
 served at all. The adapter was rewritten for it (Dec 2026); what follows was
 verified against the 2.5.1 host with a local OpenAI-compatible mock and a copy
-of the Open Code 1 data of a working install. A real provider was not exercised
+of the OpenCode 1 data of a working install. A real provider was not exercised
 end to end (the free models' quota was exhausted at the time).
 
-**One host, config by file.** Open Code 2 re-reads its global `opencode.json`
+**One host, config by file.** OpenCode 2 re-reads its global `opencode.json`
 the moment it changes (`config.updated` per booted location, ~0.1 s later) —
-providers, MCP servers and agents included. That replaced the whole Open Code 1
+providers, MCP servers and agents included. That replaced the whole OpenCode 1
 server pool (config-signature keys, scope data dirs, draining, holder
 reconciliation, orphan sweeps). `config.ts` builds the file from the database;
 `host.ts` writes it only when the bytes differ and then waits until every
@@ -913,7 +913,7 @@ booted location has reloaded it — `config.updated`, then the catalog rebuilt
 are serialized and a caller waits for the previous write's reload even when
 its own content is unchanged: the model list the client refetches on
 `engine:config-changed` once came back without a provider just added, because
-it was read in the ~0.1–1 s before Open Code had reloaded the file the
+it was read in the ~0.1–1 s before OpenCode had reloaded the file the
 hot-reload had just written. The file carries provider keys: mode `0600`.
 
 **Per-Profile scoping moved from processes to permission rules.** The file
@@ -927,21 +927,21 @@ an excluded external connector goes whole. A `subagent` rule with an agent name
 as `resource` blocks the call but the agent stays listed in the tool
 description.
 
-**Code Mode must be off.** By default Open Code 2 exposes MCP tools only inside
+**Code Mode must be off.** By default OpenCode 2 exposes MCP tools only inside
 its Code Mode `execute` tool (the model writes `await tools.<server>.<tool>()`),
 which would turn every Clopen MCP call into an opaque script. Each MCP entry is
 written with `codemode: false` (tools then surface directly as
-`<server>_<tool>`, the Open Code 1 naming, so `resolveOpenCodeToolName` still
+`<server>_<tool>`, the OpenCode 1 naming, so `resolveOpenCodeToolName` still
 works), and `execute` is denied in the config's `permissions`. With `execute`
 denied its namespaces become direct tools — `classify`, `generate_image`,
-`opencode_session_*`, `opencode_worktree_*`, … — and those that act on Open Code
+`opencode_session_*`, `opencode_worktree_*`, … — and those that act on OpenCode
 state behind Clopen's back are denied too (`WITHHELD_TOOLS`). `automations:
 false`, `share: 'disabled'`, `update: 'disable'`. TodoWrite is off by default in
 2.x and is turned back on with `experimental.todo`.
 
 **Isolation has two halves.**
 
-- *Open Code's own files.* It resolves its XDG dirs once, when its modules are
+- *OpenCode's own files.* It resolves its XDG dirs once, when its modules are
   evaluated (`@opencode/util/global-roots`). `host.ts` points them at Clopen's
   engine dir for the length of the SDK import and restores them right after —
   anything reading the environment during that one import sees them. `config.
@@ -955,14 +955,14 @@ false`, `share: 'disabled'`, `update: 'disable'`. TodoWrite is off by default in
   turn's `GIT_CONFIG_*`, the terminal markers). Verified: a variable set in
   Clopen's environment no longer reaches the command.
 
-**Open Code's own skill discovery is off.** It lists, in the system prompt,
+**OpenCode's own skill discovery is off.** It lists, in the system prompt,
 its built-ins and every `skills` folder under the user's `~/.agents`/`~/.claude`
 and the repository's `.agents`/`.claude`/`.opencode` — so a skill switched off
 in Settings → Skills was still offered (found in real use: the model listed
 `publish-project-preview` after it had been disabled). Clopen delivers skills
 itself, in the prompt, per Profile and per the Skills settings, with repository
 folders through the project bridge. A plugin `skill.transform` does NOT remove
-them: the `~/.agents`/`~/.claude` skills are added by Open Code's own
+them: the `~/.agents`/`~/.claude` skills are added by OpenCode's own
 compatibility plugin after Clopen's runs (verified: the transform left an empty
 list, the prompt still listed both). What the prompt's list is filtered by is
 the `skill.use` policy, so the config carries `policies: [{ action: 'skill.use',
@@ -973,8 +973,8 @@ config and instructions.
 **The catalog loads asynchronously.** `model.list` for a freshly booted location
 returns `[]` for about a second, then `model.updated` / `models-dev.refreshed`
 fire. `fetchOpenCodeModels` waits for those (bounded) and throws a clear error if
-the list is still empty — never a stand-in list. Open Code 2 refreshes
-models.dev on its own; Open Code 1 computed the catalog once per server start,
+the list is still empty — never a stand-in list. OpenCode 2 refreshes
+models.dev on its own; OpenCode 1 computed the catalog once per server start,
 which is why a long-lived server kept offering free models that had been
 retired, every one of them then failing as "model not available".
 
@@ -985,7 +985,7 @@ connected stream), so `openEventStream` reads up to it before the caller acts.
 tool call after it — so `turn.ts` flushes from deltas at boundaries.
 **Subagents run in the background:** the `subagent` tool returns at once ("the
 subagent is working in the background"), the parent's execution can succeed,
-and when the child goes idle Open Code wakes the parent with a synthetic
+and when the child goes idle OpenCode wakes the parent with a synthetic
 `<background-result>` and runs it again. The Agent block's result is held until
 the child's job ends, and the turn ends only when the parent's execution ends
 with no child pending.
@@ -1004,20 +1004,20 @@ model call, no tools, nothing stored), then removes the session.
 `experimental.generate.text` cannot be used: it takes no location and resolves
 models where none are loaded.
 
-**Credentials.** Open Code 1 got provider keys as env vars. In process that would
+**Credentials.** OpenCode 1 got provider keys as env vars. In process that would
 hand them to every engine and terminal Clopen starts, so they go into the file as
 provider `options` (`apiKey`, or the provider setting a multi-secret env var
 stands for — `SETTING_FOR_ENV`). The single-key path is verified; the
 multi-secret mapping (Bedrock, Vertex, Azure, Cloudflare) is best-effort.
 
-**Open Code 1 data.** Open Code 2 migrates a v1 `opencode.db` in place on first
+**OpenCode 1 data.** OpenCode 2 migrates a v1 `opencode.db` in place on first
 open, ids preserved (224 real sessions in ~5 s; forking one afterwards carries
 its history). `legacy.ts` moves the default scope's database into place before
 the host first opens it, merges the other scopes' sessions into it, and sets the
 pool aside as `legacy-v1/`.
 
 **Every bump** must still diff the client's event union and re-run the probes
-above: the type union is the contract here (unlike Open Code 1, whose events
+above: the type union is the contract here (unlike OpenCode 1, whose events
 came from the binary), but blocking events (`permission.asked`, `form.created`)
 and background semantics only show at runtime.
 
@@ -1052,7 +1052,7 @@ What this means for a new adapter:
    shape. No stdio branch, no `oauth` flags, no third-party header forwarding —
    the proxy injects the upstream credential itself. Every existing builder is
    now identical bar the SDK field names
-   (`getClaude/OpenCode/Codex/Copilot/Cursor/Pi/QwenExternalMcpConfig`);
+   (`getClaude/OpenCode/Codex/Copilot/GrokBuild/Pi/QwenExternalMcpConfig`);
    mirror that.
 
 2. **Use the engine's real URL/header field** — same per-SDK caveats as the
@@ -1135,12 +1135,12 @@ Sharp edges, each of which silently defeats isolation if missed:
   uses paste-token auth, so those files are never written by our path.
 - **OpenCode honors all four XDG bases and appends `/opencode` to each.**
   Its config lands at `{clopenDir}/engine/opencode/user/opencode/…` (the extra
-  `opencode/` segment is the XDG app-name namespace — unavoidable). Open Code 2
+  `opencode/` segment is the XDG app-name namespace — unavoidable). OpenCode 2
   runs in process and reads XDG once, when its modules load, so the variables
   are set only for that import (§10.17); its data, cache and state go to
   `…/opencode/user/v2/`. Credentials + MCP config live in the generated
   `opencode.json`, so no auth file is carried over.
-- **(Open Code 1, historical) OpenCode reused a persisted server — guard reuse on the data dir.**
+- **(OpenCode 1, historical) OpenCode reused a persisted server — guard reuse on the data dir.**
   `opencode/server.ts` caches the live server's URL in the `settings` table
   (`opencode.server.url`) and reuses it across reconnects/restarts. A reused
   server keeps the env (and thus the data dir) it was **spawned** with, so a
@@ -1179,9 +1179,9 @@ still the auth-blob swap, **not** a dir per account.
 
 ---
 
-### 10.20 In-process SDK with a delta-stream, wrapped tools & no metadata (Cursor)
+### 10.20 In-process SDK with a delta-stream, wrapped tools & no metadata (Grok Build)
 
-The `cursor` adapter (`@cursor/sdk`) surfaced a whole class of gotchas that recur
+The `grok-build` adapter (`@cursor/sdk`) surfaced a whole class of gotchas that recur
 for any SDK whose stream is **delta-based**, whose tools are **wrapped/renamed**,
 and whose model catalog is **metadata-poor**. Every point below cost a round-trip
 of "user reports wrong UI → capture the real runtime shape → fix". **The meta-lesson:
@@ -1189,7 +1189,7 @@ never guess an SDK's runtime shapes from its `.d.ts`; capture them live** (write
 throwaway script that runs a real agent and `JSON.stringify`s each event/arg/result),
 using the **same model** the user runs — different models stream differently.
 
-**A. `run.stream()` yields per-chunk DELTAS, not snapshots.** Cursor emits a
+**A. `run.stream()` yields per-chunk DELTAS, not snapshots.** Grok Build emits a
 separate `assistant`/`thinking` SDKMessage for *each* text chunk. Persisting each
 as its own message produced 121 one-word rows for a "1+1=" reply and pushed the
 user message off-screen. Fix: **accumulate** chunks into ONE `reasoning` + ONE
@@ -1199,7 +1199,7 @@ Don't double-source: pick either `run.stream()` OR `onDelta`, not both, for the
 same content. (§10.4 is the sibling "buffer for usage" lesson.)
 
 **B. Tool arg field names are NOT what the `.d.ts` implies — and some payloads
-live in the RESULT, not the args.** Cursor `edit` args carry only `{path}`; the
+live in the RESULT, not the args.** Grok Build `edit` args carry only `{path}`; the
 before/after is in the result's `value.diffString` (parse the unified diff into
 `oldString`/`newString`). `glob`→`{globPattern}`, `write`→`{fileText}` (not
 `content`). Getting these wrong = empty tool inputs in the UI. **Capture real args
@@ -1207,7 +1207,7 @@ at runtime.** When the payload arrives only at completion, DEFER that tool's
 `tool_use` emission to the terminal event (like `edit`, `create_plan`).
 
 **C. MCP servers AND in-process custom tools may be delivered through ONE wrapper
-tool.** Cursor routes both through a tool literally named `mcp`, args
+tool.** Grok Build routes both through a tool literally named `mcp`, args
 `{providerIdentifier, toolName, args}` (`clopen-mcp` for real MCP,
 `custom-user-tools` for `local.customTools`). Unwrap it: `resolveOpenCodeToolName(toolName)`
 → `mcp__server__tool` (passthrough args) for real MCP, else `toCanonicalToolName(toolName)`
@@ -1223,7 +1223,7 @@ copy. `context.toolCallId` === the `tool_call` `call_id`, so `resolveUserAnswer`
 still matches, and the `running` event fires while `execute` blocks (dialog shows
 live, no deadlock). See §10.15 for the parent-routing half.
 
-**E. Sub-agent activity may be nowhere in `run.stream()`.** Cursor runs the
+**E. Sub-agent activity may be nowhere in `run.stream()`.** Grok Build runs the
 `task` sub-agent internally: its steps ride `onDelta` `tool-call-delta` events
 whose `taskUpdate` field is the sub-agent's inner InteractionUpdate; the outer
 `callId` === the `task` `call_id` === the Agent tool_use id. Stream each
@@ -1234,25 +1234,25 @@ whose `taskUpdate` field is the sub-agent's inner InteractionUpdate; the outer
 Make the synthesised Agent tool's `description` param **required** (Pi/Cline) so
 the model fills it; and in `AgentTool.svelte`, hide the description line when empty.
 
-**F. Some capabilities emit NO tool event at all.** Cursor's web search / web
+**F. Some capabilities emit NO tool event at all.** Grok Build's web search / web
 fetch run server-side — no `tool_call` in `run.stream()` or `onDelta`. They simply
 cannot be rendered as tools. Enumerate the SDK's real tool-type set before
 assuming a tool is "missing".
 
-**G. Tool RESULT shapes vary and may hide huge binaries.** Cursor wraps results as
+**G. Tool RESULT shapes vary and may hide huge binaries.** Grok Build wraps results as
 `{status, value:{content:[{text:{text}}]}}` (top-level) or `{success:{content}}`
 (sub-agent); images arrive as raw `Buffer` bytes. `extractResultText` must unwrap
 `value`/`success`, handle the nested `{text:{text}}` shape, and map images to a
 `[image]` placeholder (else you serialise a 500 KB PNG buffer into the row).
 
-**H. Mutable arg references corrupt persisted snapshots.** Cursor mutates some arg
+**H. Mutable arg references corrupt persisted snapshots.** Grok Build mutates some arg
 objects in place across a tool's lifecycle (notably `update_todos` — statuses flip
 to completed as work proceeds). Persisting a live reference makes a just-created
 todo render as done. **`structuredClone` the args at emit time.** Also map the
 SDK's status enum to the unified one (`inProgress`→`in_progress`, `cancelled`→
 `completed`) — a value mismatch renders in-progress as pending.
 
-**I. Usage that arrives once per turn needs backfill.** Cursor (like Codex) emits
+**I. Usage that arrives once per turn needs backfill.** Grok Build (like Codex) emits
 `usage` once after all messages, so assistant rows persist `usage:null`. Add the
 engine to `stream-manager.ts::backfillUsageForStream`'s gate so the turn's
 aggregate is written to every assistant row (survives refresh).
@@ -1261,7 +1261,7 @@ aggregate is written to every assistant row (survives refresh).
 (`limit.input:0`), do NOT hard-code one. `getContextUsage` returns `unknown:true`
 and `ContextIndicator.svelte` shows "?" + an explanation instead of a bogus 100%.
 
-**K. A "plan" tool is a user-facing checkpoint, not internal plumbing.** Cursor's
+**K. A "plan" tool is a user-facing checkpoint, not internal plumbing.** Grok Build's
 `create_plan` proposes a plan for the user to read, then ENDS the turn (approval
 gate, like Claude's ExitPlanMode). Render its `plan` text as a normal assistant
 markdown message, not a tool card; the user replies to continue.
@@ -1280,14 +1280,73 @@ Since 1.0.37 the package carries a `"bun"` export condition, so
 `Bun.resolveSync('@cursor/sdk', …)` in `sdk-loader.ts` loads the flat
 single-file build (`dist/bundled/index.js`) instead of the lazily-chunked ESM
 build, and `@connectrpc/connect-node` is no longer a dependency. The flat build
-is Cursor's supported Bun path (agent streams default to HTTP/1.1 under Bun).
+is Grok Build's supported Bun path (agent streams default to HTTP/1.1 under Bun).
 Its SQLite store uses `bun:sqlite`, but keep `JsonlLocalAgentStore`: the store
 location is Clopen's isolation choice (§10.19), not a runtime workaround.
 Ripgrep and the sandbox helper still come from the native
 `@cursor/sdk-<os>-<arch>` package; without it, search falls back to `rg` on
 `PATH`.
 
-> **Global fixes that came out of this** (apply to ALL engines, not just Cursor):
+Since 1.6.0 the protocol stack is bundled: the only runtime dependency left is
+`@statsig/js-client`, and `zod` is a peer (`^3.25 || ^4`) that Clopen's own
+`zod` satisfies.
+
+**M. A product rename is a data migration, not a label change.** Cursor became
+**Grok Build** (docs at docs.grok.com, keys at grok.com/dashboard/api-keys). The
+SDK deliberately kept its published names — `@cursor/sdk`, the `Cursor`
+namespace, `CURSOR_API_KEY`, the `.cursor/` folders the editor still reads — so
+those stay, while Clopen's engine id moved from `cursor` to `grok-build`.
+`@grok/agent-sdk` (formerly `@cursor/bdk`) is not a successor: it is a
+bots-as-a-project framework built *on top of* `@cursor/sdk`.
+
+The id was stored in far more places than the engine registry: the provider
+row, `chat_sessions`, the `engine` stamp inside every message's JSON, permission
+sets, transcript aliases, usage records/totals/budgets, quota cache keys, skill
+locations and engine lists, storage refs, subagent and MCP per-engine maps,
+every user's settings (`selectedEngine`, `engineModelMemory`, the commit and
+artifact generators), the memory model, and the isolated data folder
+(`{clopenDir}/engine/<id>`, which holds the agent store chats resume from).
+Migration 098 rewrites each one. Two rules it follows:
+
+- **Parse JSON and rewrite known fields; never text-replace.** `cursor` is also
+  a pagination key (`usage.backfill_progress` stores `{ cursor: 3988 }`). The
+  same trap bit the code rename: a blanket `cursor:` → `'grok-build':` turned a
+  `Progress.cursor` field into `'grok-build'`, and only the type checker caught it.
+- **Scope the big table through its parent.** Messages are rewritten only for
+  sessions whose `engine` is the renamed one, so the multi-GB `messages` table is
+  never scanned.
+
+The rename is forward-only: an older Clopen does not know `grok-build`.
+
+**N. 1.0.37 → 1.6.0 adapter changes.**
+
+- *Compaction.* A new `summary` SDKMessage (`running` → `completed` | `error`,
+  optional `fallback`) says a compaction ran but carries **no text**; the text is
+  an `onDelta` `summary` update. The SDK does not promise their order, so the
+  converter writes the `compact_boundary` on `completed` and attaches the text
+  whenever it arrives (before or after). A `fallback` kept a trimmed transcript
+  and has no summary to show; an `error` changed nothing. Before this, the
+  converter's `default` arm swallowed it.
+- *Reconnects.* `onConnectionStateChange` reports the SDK's own transport retry
+  (`reconnecting`, 1-based `attempt`, `trigger.stallAborted`). It is a **local
+  send option** — `send(msg, { local: { onConnectionStateChange } })` — not a
+  top-level `SendOptions` field; the top-level spelling does not type-check.
+  `connected` needs no event: the next output clears the status.
+- *Structured output.* `send({ outputSchema })` returns `RunResult.structuredOutput`,
+  but only Claude, GPT and Grok models accept it; any other model fails the run
+  with `InvalidArgument` before the model is called. `generateStructured` tries
+  it for object schemas and re-sends prompt-only when it is refused; a reply that
+  misses the schema (`structured_output_*` codes) still has its text.
+- *Errors.* `RateLimitError` carries `retryAfterMs` / `rateLimit.reset`, so the
+  message names when to retry; `FeatureUnavailableError` is new.
+- *Unchanged on purpose.* `systemPrompt` can now append (`{ append }`) but is
+  still enabled per account; `SteerAckOutcome` gained `{ outcome: 'queued' }`,
+  which does not matter because Clopen restarts the run instead of steering it.
+- *Verification.* Store API and module loading were checked under Bun against
+  1.6.0; no live run — no Grok Build key was available — so the compaction
+  order and the reconnect payloads come from the type definitions.
+
+> **Global fixes that came out of this** (apply to ALL engines, not just Grok Build):
 > the List tool renders its directory listing with `CodeBlock` (monospace), not
 > `TextMessage` (markdown); `AgentTool.svelte` hides an empty description line;
 > `ContextIndicator.svelte` handles an unknown max context. When an engine's data
@@ -1323,7 +1382,7 @@ Consequences for an adapter:
   own `node_modules` has the devDependency, so `import { query } from
   '@qwen-code/sdk'` resolves fine locally and only fails for end users, whose
   stack dir is the only copy. Three shipped adapters had exactly this — Qwen's
-  `stream.ts` (`query`), Open Code 1's `server.ts` (`createOpencodeClient`), and
+  `stream.ts` (`query`), OpenCode 1's `server.ts` (`createOpencodeClient`), and
   Pi's `models.ts` + `stream.ts` (`clampThinkingLevel`,
   `getSupportedThinkingLevels`) — all converted after the fact. A plain
   `await import('<pkg>')` is the same bug: it resolves from the process's own
@@ -1376,7 +1435,7 @@ The same lazy-load applies to the one non-adapter consumer of the Claude SDK:
 Five of the eight engines expose a reasoning/thinking knob and **no two
 call it the same thing**: Claude has `thinking` *and* `effort`, Codex has
 `modelReasoningEffort`, Copilot has `inference.reasoningEffort`, Pi
-has `thinkingLevel`, and Cursor has no dedicated field at all — it's one
+has `thinkingLevel`, and Grok Build has no dedicated field at all — it's one
 entry in a generic `ModelSelection.params[]`. Their vocabularies don't
 line up either (`minimal` exists only on Codex; `max`/`xhigh` only on
 some Claude models; Pi's set is per-model).
@@ -1399,7 +1458,7 @@ which is how OpenCode (and Qwen on endpoints that publish no
 capabilities) stays knob-less without a single engine name appearing in the
 frontend. Prefer deriving the level list from the SDK's own payload
 (Copilot's `supportedReasoningEfforts`, Pi's `getSupportedThinkingLevels`,
-Cursor's `ModelParameterDefinition`, Qwen's `/models` `supported_parameters`,
+Grok Build's `ModelParameterDefinition`, Qwen's `/models` `supported_parameters`,
 Cline's catalog `reasoningOptions`)
 over hardcoding; only static catalogs (Claude, Codex) spell it out.
 
@@ -1409,11 +1468,11 @@ persisted on a session whose model has since changed, or restored from a
 validates against its own set and falls back to the engine default
 instead of forwarding garbage to the SDK (`clampThinkingLevel` for Pi,
 `resolveClaudeReasoning` / `resolveCodexEffort` against the model's own
-levels, a literal `Set` for Copilot, a `::`-shape check for Cursor).
+levels, a literal `Set` for Copilot, a `::`-shape check for Grok Build).
 
-**Encode structure in the value, not in new fields.** Cursor needs a
+**Encode structure in the value, not in new fields.** Grok Build needs a
 parameter *id* alongside the level, so its tokens are
-`"<paramId>::<value>"` and `buildCursorModelSelection` splits them back
+`"<paramId>::<value>"` and `buildGrokBuildModelSelection` splits them back
 apart. That keeps `EngineQueryOptions` at one string no matter how
 baroque the next SDK's knob turns out to be. Resist adding a second
 field for the sixth engine.
@@ -1489,7 +1548,7 @@ unpredictable.
   with a verbatim copy of the message the engine is about to answer.
 - Attachments need **two** gates: `EngineModel.modalities.input` (what
   the model accepts) and what the adapter carries
-  (`shared/utils/attachment-delivery.ts`). They disagree — Codex, Cursor,
+  (`shared/utils/attachment-delivery.ts`). They disagree — Codex, Grok Build,
   Pi and Cline have no document path at all, and Qwen's SDK has no image
   or document block, so it dropped every one while the old table said it
   carried them. Copilot forwarded text only until its `blob` attachment
@@ -1562,7 +1621,7 @@ into a bug:
 import closure of `backend/index.ts` — following static imports only, the way
 the runtime evaluates them — and fails if any adapter's engine class is
 reachable, so smuggling the import into some other boot-path file is caught
-too. It also asserts each key loads *its own* adapter: mapping `cursor` to
+too. It also asserts each key loads *its own* adapter: mapping `grok-build` to
 `ClineEngine` type-checks with zero errors and would route a user's chat
 through the wrong SDK, and nothing but that check catches it.
 
@@ -1573,7 +1632,7 @@ through the wrong SDK, and nothing but that check catches it.
 The August 2026 pass moved all eleven engine packages to current (Claude
 0.3.158 → 0.3.229, Copilot beta.9 → 1.0.9 + CLI 1.0.55 → 1.0.79, Codex 0.135 →
 0.147, OpenCode 1.15.12 → 1.18.18, Pi 0.80.10 → 0.84.1, Cline 0.0.65 → 0.0.74,
-Cursor 1.0.24 → 1.0.27, Qwen 0.1.7 → 0.1.8). `bun run check` reported exactly
+Grok Build 1.0.24 → 1.0.27, Qwen 0.1.7 → 0.1.8). `bun run check` reported exactly
 two errors — and neither of them was one of the three real problems. What the
 type-checker cannot see is where the work is:
 
@@ -1886,7 +1945,7 @@ guide is `docs/v2-breaking-changes.md`. Saved sessions are unchanged.
   update only loads after a restart (the library stays mapped), and the agent's
   commands inherit Clopen's own environment — in process there is no per-client
   `env`, so `NODE_ENV=production` and `CLOPEN_DATA_DIR` would reach `bun test`
-  again (the bug Open Code's shell hook fixes; Copilot has no such hook). The
+  again (the bug OpenCode's shell hook fixes; Copilot has no such hook). The
   adapter passes `RuntimeConnection.forSpawnedStdio({ baseDirectory, env })`
   explicitly — that also overrides `COPILOT_SDK_DEFAULT_CONNECTION`. Verified
   under Bun: the spawned runtime starts in ~4 s and answers `ping` on protocol 4.
@@ -1925,7 +1984,7 @@ guide is `docs/v2-breaking-changes.md`. Saved sessions are unchanged.
   models (`gpt-6-luna` in practice), which edit through OpenAI's freeform
   `apply_patch`: the tool's `arguments` is the raw V4A patch **string**, not an
   object, and it rendered as `Unknown:apply_patch`. It maps to the canonical
-  `Patch` tool (same as Open Code and Cline), with the first `*** … File:`
+  `Patch` tool (same as OpenCode and Cline), with the first `*** … File:`
   header as `filePath`. Its permission request is `kind: "write"` with no
   `toolName`, so a Clopen `write` deny still blocks it.
 - **What Auto picked is reported — stamp it.** `session.auto_mode_resolved`
@@ -1938,7 +1997,7 @@ guide is `docs/v2-breaking-changes.md`. Saved sessions are unchanged.
   the only place the real model shows.
 - **The rename needs a migration path.** `LEGACY_ENGINE_PACKAGES` keeps a
   machine with only `@github/copilot-sdk` in its stack dir on "installed, needs
-  update" (and out of the Open Code bootstrap) until Stack's Update installs the
+  update" (and out of the OpenCode bootstrap) until Stack's Update installs the
   new package and the prune removes the old one.
 - **Verified live in part.** Signed-in turns on Copilot Free ran in the dev
   app: chat, file edits, shell, MCP browser tools, resume, and seven ask_user
@@ -2179,7 +2238,7 @@ Three details worth keeping:
 - **An owner that has already finished cancels nothing.** The tempting fallback
   — "not found, so stop what's left" — reproduces the bug exactly: the runs that
   are left belong to other chats. This is the case `run-registry.test.ts` pins.
-- **Release shared resources after the RPC, not before.** Open Code 1's pool
+- **Release shared resources after the RPC, not before.** OpenCode 1's pool
   hold was handed back only once `session.abort()` had returned; releasing first
   could let the server be reaped out from under that very call.
 
@@ -2327,8 +2386,8 @@ confirmed in the OpenCode server log of the affected install):
 | Copilot | `model.turn_retry` after `model.call_failure` | dropped → ~60s of spinner |
 | Pi | `auto_retry_start` | dropped |
 | Cline | `status-notice` (`provider_error_retry`) | dropped |
-| Cursor | none — retries are internal | a run that **returned** `status: 'error'` was reported as success: an empty, unexplained answer |
-| OpenCode | `session.status: retry` (Open Code 1); `session.retry.scheduled` (Open Code 2) | dropped; a dead server left the SSE client reconnecting forever |
+| Grok Build | none until SDK 1.6 (`onConnectionStateChange` since) | a run that **returned** `status: 'error'` was reported as success: an empty, unexplained answer |
+| OpenCode | `session.status: retry` (OpenCode 1); `session.retry.scheduled` (OpenCode 2) | dropped; a dead server left the SSE client reconnecting forever |
 
 Claude, Copilot and Pi already fail fast on a long `retry-after`; OpenCode and
 Qwen wait it out.
@@ -2345,7 +2404,7 @@ Qwen wait it out.
   presence and render in `LoadingIndicator.svelte`.
 - OpenCode and Qwen end the turn on a retry that cannot help
   (`retryGiveUpMessage`: exhausted quota, or a delay past 60s) and stop the
-  SDK session. Codex reconnect notices are statuses, not errors. Cursor's error
+  SDK session. Codex reconnect notices are statuses, not errors. Grok Build's error
   status throws. An OpenCode event stream that ends before the turn did is an
   error.
 - Memory: OpenCode `generateStructured` calls `sessions.generate` on a throwaway

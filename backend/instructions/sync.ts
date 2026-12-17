@@ -18,7 +18,7 @@ const MARKERS = markersFor('INSTRUCTIONS');
 
 /**
  * The global instruction block for PER-SESSION injection into the prompt of an
- * engine that reads no memory file (Cline, Cursor — in-process SDKs that build
+ * engine that reads no memory file (Cline, Grok Build — in-process SDKs that build
  * their own system prompt from the workspace).
  *
  * Those engines used to get the block written to an `AGENTS.md` inside their
@@ -44,7 +44,7 @@ export function buildInstructionsPromptContext(): string {
 export async function syncInstructions(engine: ArtifactEngine): Promise<void> {
 	try {
 		// Global scope → engine's isolated global memory file, but ONLY for engines
-		// that actually read one. Writing `AGENTS.md` into Cline's or Cursor's
+		// that actually read one. Writing `AGENTS.md` into Cline's or Grok Build's
 		// config dir produced a file no runtime opens, which is worse than doing
 		// nothing: it looked like Instructions were applied when they were not.
 		// Those engines receive the block through the prompt instead (see

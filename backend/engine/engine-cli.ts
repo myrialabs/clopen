@@ -8,9 +8,9 @@
  * nothing on a machine without a global install, and reported an engine as
  * missing that Settings → Stack had just installed:
  *
- *   - Open Code 1.x: `@opencode-ai/sdk` was an HTTP client with no binary at
+ *   - OpenCode 1.x: `@opencode-ai/sdk` was an HTTP client with no binary at
  *     all, so the adapter could not spawn `opencode serve` and NO model could be
- *     picked. Open Code 2 runs in process (`@opencode/sdk` carries the host), so
+ *     picked. OpenCode 2 runs in process (`@opencode/sdk` carries the host), so
  *     it has no entry here any more — a stale `opencode-ai` is pruned.
  *   - Codex and Claude Code: their SDKs bundle a CLI as an optional platform
  *     dependency and locate it themselves, so streaming works — but clopen's own
@@ -112,8 +112,8 @@ function claudeCandidates(modules: string): string[] {
 
 /**
  * Engines whose runtime needs an executable, and where to find it. Engines
- * absent from this registry run entirely in process (Open Code, Cline, Pi,
- * Cursor) or let their SDK spawn a bundled entrypoint clopen never has to
+ * absent from this registry run entirely in process (OpenCode, Cline, Pi,
+ * Grok Build) or let their SDK spawn a bundled entrypoint clopen never has to
  * locate (Copilot, Qwen, both resolved module-relative inside the stack dir).
  */
 export const ENGINE_CLI: Partial<Record<ToolId, EngineCliSpec>> = {

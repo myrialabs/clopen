@@ -78,7 +78,7 @@ const AI_SDK_TRANSPORT: Record<string, Transport> = {
 /**
  * What each adapter's prompt path carries. Qwen's SDK has no image or
  * document block for a user message, so nothing rides inline there; Codex,
- * Cursor, Pi and Cline take images only.
+ * Grok Build, Pi and Cline take images only.
  */
 function engineTransport(engine: EngineType, model: EngineModel | undefined): Transport {
 	switch (engine) {
@@ -86,7 +86,7 @@ function engineTransport(engine: EngineType, model: EngineModel | undefined): Tr
 		case 'copilot':
 			return IMAGE_PDF;
 		case 'codex':
-		case 'cursor':
+		case 'grok-build':
 		case 'pi':
 		case 'cline':
 			return IMAGE;

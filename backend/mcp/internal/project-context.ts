@@ -225,7 +225,7 @@ class ProjectContextService {
 	 * The execution context of the most recent stream running on `engine`.
 	 *
 	 * For the engines whose MCP bridge URL cannot carry the calling stream —
-	 * Open Code bakes its MCP config into a server that is pooled per Profile
+	 * OpenCode bakes its MCP config into a server that is pooled per Profile
 	 * and shared by every project — this is as precise as the bridge can be. It
 	 * is still strictly narrower than "the most recent stream anywhere", which
 	 * is what sent a tool call from the project the agent is working in to

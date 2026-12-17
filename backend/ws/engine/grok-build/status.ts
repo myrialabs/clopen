@@ -1,5 +1,5 @@
 /**
- * Cursor Engine Status Handler
+ * Grok Build Engine Status Handler
  *
  * Reports SDK availability and active account state. `@cursor/sdk` is bundled
  * with Clopen and runs its local agent in-process, so there is nothing to
@@ -13,8 +13,8 @@ import { debug } from '$shared/utils/logger';
 import { getBackendOS } from '../../../utils/os';
 import { readEngineSdkVersion } from '$backend/engine/sdk-loader';
 
-export const cursorStatusHandler = createRouter()
-	.http('engine:cursor-status', {
+export const grokBuildStatusHandler = createRouter()
+	.http('engine:grok-build-status', {
 		data: t.Object({}),
 		response: t.Object({
 			installed: t.Boolean(),
@@ -30,11 +30,11 @@ export const cursorStatusHandler = createRouter()
 			backendOS: t.Union([t.Literal('windows'), t.Literal('macos'), t.Literal('linux')])
 		})
 	}, async () => {
-		debug.log('engine', 'Checking Cursor status...');
+		debug.log('engine', 'Checking Grok Build status...');
 
-		const provider = engineQueries.getProviderBySlug('cursor', 'cursor');
+		const provider = engineQueries.getProviderBySlug('grok-build', 'grok-build');
 		const accounts = provider ? engineQueries.getAccountsByProvider(provider.id) : [];
-		const activeAccount = engineQueries.getActiveAccountForEngine('cursor');
+		const activeAccount = engineQueries.getActiveAccountForEngine('grok-build');
 
 		const sdkVersion = readEngineSdkVersion('@cursor/sdk');
 

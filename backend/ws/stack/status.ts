@@ -23,7 +23,7 @@ const TOOL_UNION = t.Union([
 	t.Literal('qwen'),
 	t.Literal('pi'),
 	t.Literal('cline'),
-	t.Literal('cursor'),
+	t.Literal('grok-build'),
 	t.Literal('chrome'),
 ]);
 
@@ -131,7 +131,7 @@ export const stackStatusHandler = createRouter()
 		})
 	}, async () => {
 		debug.log('path', 'stack:status-all');
-		const ids = ['git', 'claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'cursor', 'chrome'] as const;
+		const ids = ['git', 'claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'grok-build', 'chrome'] as const;
 		const tools = await Promise.all(ids.map(async (id) => {
 			const [status, recipe] = await Promise.all([
 				getToolStatus(id),

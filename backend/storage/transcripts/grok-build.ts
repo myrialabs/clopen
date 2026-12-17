@@ -1,6 +1,6 @@
 /**
- * Cursor agents: one `JsonlLocalAgentStore` per project under
- * `{clopenDir}/engine/cursor/user/agents/<encoded cwd>/`, four NDJSON files
+ * Grok Build agents: one `JsonlLocalAgentStore` per project under
+ * `{clopenDir}/engine/grok-build/user/agents/<encoded cwd>/`, four NDJSON files
  * shared by every agent in the project.
  *
  * Sizes are apportioned per agent from the lines that belong to it (run events
@@ -19,7 +19,7 @@ import { loadEngineSdk } from '$backend/engine/sdk-loader';
 import { measurePath, removePath } from '../fs-size';
 import type { TranscriptEntry, TranscriptRemoval, TranscriptStore } from './types';
 
-const root = () => join(getEngineUserConfigDir('cursor'), 'agents');
+const root = () => join(getEngineUserConfigDir('grok-build'), 'agents');
 
 async function readLines(file: string): Promise<string[]> {
 	try {
@@ -86,8 +86,8 @@ async function storeDirs(): Promise<string[]> {
 	}
 }
 
-export const cursorTranscripts: TranscriptStore = {
-	engine: 'cursor',
+export const grokBuildTranscripts: TranscriptStore = {
+	engine: 'grok-build',
 	roots: () => [root()],
 
 	async list(signal) {
@@ -98,7 +98,7 @@ export const cursorTranscripts: TranscriptStore = {
 			const projectKey = dir.slice(root().length + 1);
 			for (const [agentId, agent] of agents) {
 				entries.push({
-					engine: 'cursor',
+					engine: 'grok-build',
 					id: agentId,
 					paths: [dir],
 					bytes: agent.bytes,
@@ -141,7 +141,7 @@ export const cursorTranscripts: TranscriptStore = {
 
 			try {
 				const before = (await measurePath(dir)).bytes;
-				const { JsonlLocalAgentStore } = await loadEngineSdk<typeof import('@cursor/sdk')>('cursor', '@cursor/sdk');
+				const { JsonlLocalAgentStore } = await loadEngineSdk<typeof import('@cursor/sdk')>('grok-build', '@cursor/sdk');
 				const sdkStore = new JsonlLocalAgentStore(dir);
 				const runIds: string[] = [];
 				let cursor: string | undefined;
@@ -157,7 +157,7 @@ export const cursorTranscripts: TranscriptStore = {
 				result.freedBytes += Math.max(0, before - (await measurePath(dir)).bytes);
 				result.removed += ids.length;
 			} catch (error) {
-				result.errors.push(`Cursor store ${dir}: ${error instanceof Error ? error.message : String(error)}`);
+				result.errors.push(`Grok Build store ${dir}: ${error instanceof Error ? error.message : String(error)}`);
 			}
 		}
 		return result;

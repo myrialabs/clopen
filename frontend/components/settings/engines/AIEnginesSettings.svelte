@@ -11,7 +11,7 @@
 	import { qwenAccountsStore } from '$frontend/stores/features/qwen-accounts.svelte';
 	import { piAccountsStore } from '$frontend/stores/features/pi-accounts.svelte';
 	import { clineAccountsStore } from '$frontend/stores/features/cline-accounts.svelte';
-	import { cursorAccountsStore } from '$frontend/stores/features/cursor-accounts.svelte';
+	import { grokBuildAccountsStore } from '$frontend/stores/features/grok-build-accounts.svelte';
 	import { opencodeProvidersStore } from '$frontend/stores/features/opencode-providers.svelte';
 	import ClaudeCodePanel from './panels/ClaudeCodePanel.svelte';
 	import CopilotPanel from './panels/CopilotPanel.svelte';
@@ -19,7 +19,7 @@
 	import QwenPanel from './panels/QwenPanel.svelte';
 	import PiPanel from './panels/PiPanel.svelte';
 	import ClinePanel from './panels/ClinePanel.svelte';
-	import CursorPanel from './panels/CursorPanel.svelte';
+	import GrokBuildPanel from './panels/GrokBuildPanel.svelte';
 	import OpenCodePanel from './panels/OpenCodePanel.svelte';
 	import type {
 		ClaudeCodeStatus,
@@ -29,7 +29,7 @@
 		QwenStatus,
 		PiStatus,
 		ClineStatus,
-		CursorStatus,
+		GrokBuildStatus,
 	} from './panels/panel-types';
 
 	interface Props {
@@ -87,9 +87,9 @@
 	let isLoadingClineStatus = $state(true);
 	const clineAccounts = $derived(clineAccountsStore.accounts);
 
-	let cursorStatus = $state<CursorStatus | null>(null);
-	let isLoadingCursorStatus = $state(true);
-	const cursorAccounts = $derived(cursorAccountsStore.accounts);
+	let grokBuildStatus = $state<GrokBuildStatus | null>(null);
+	let isLoadingGrokBuildStatus = $state(true);
+	const grokBuildAccounts = $derived(grokBuildAccountsStore.accounts);
 
 	const ocProviders = $derived(opencodeProvidersStore.providers);
 
@@ -102,7 +102,7 @@
 		activeEngine === 'qwen' ? qwenStatus :
 		activeEngine === 'pi' ? piStatus :
 		activeEngine === 'cline' ? clineStatus :
-		cursorStatus
+		grokBuildStatus
 	);
 
 	async function refreshClaudeCodeStatus() {
@@ -192,15 +192,15 @@
 		isLoadingClineStatus = false;
 	}
 
-	async function refreshCursorStatus() {
-		isLoadingCursorStatus = true;
+	async function refreshGrokBuildStatus() {
+		isLoadingGrokBuildStatus = true;
 		try {
-			cursorStatus = await ws.http('engine:cursor-status', {});
-			if (cursorStatus?.installed) await cursorAccountsStore.refresh();
+			grokBuildStatus = await ws.http('engine:grok-build-status', {});
+			if (grokBuildStatus?.installed) await grokBuildAccountsStore.refresh();
 		} catch {
-			cursorStatus = null;
+			grokBuildStatus = null;
 		}
-		isLoadingCursorStatus = false;
+		isLoadingGrokBuildStatus = false;
 	}
 
 	onMount(async () => {
@@ -212,7 +212,7 @@
 			refreshQwenStatus(),
 			refreshPiStatus(),
 			refreshClineStatus(),
-			refreshCursorStatus(),
+			refreshGrokBuildStatus(),
 		]);
 	});
 </script>
@@ -240,7 +240,7 @@
 				eng.type === 'qwen' ? { installed: qwenStatus?.installed ?? null, count: qwenAccounts.length } :
 				eng.type === 'pi' ? { installed: piStatus?.installed ?? null, count: piAccounts.length } :
 				eng.type === 'cline' ? { installed: clineStatus?.installed ?? null, count: clineAccounts.length } :
-				{ installed: cursorStatus?.installed ?? null, count: cursorAccounts.length }}
+				{ installed: grokBuildStatus?.installed ?? null, count: grokBuildAccounts.length }}
 			{@const countLabel = `${stat.count} account${stat.count === 1 ? '' : 's'}`}
 			<button
 				type="button"
@@ -304,8 +304,8 @@
 			<PiPanel status={piStatus} isLoading={isLoadingPiStatus} onRefreshStatus={refreshPiStatus} />
 		{:else if activeEngine === 'cline'}
 			<ClinePanel status={clineStatus} isLoading={isLoadingClineStatus} onRefreshStatus={refreshClineStatus} />
-		{:else if activeEngine === 'cursor'}
-			<CursorPanel status={cursorStatus} isLoading={isLoadingCursorStatus} onRefreshStatus={refreshCursorStatus} />
+		{:else if activeEngine === 'grok-build'}
+			<GrokBuildPanel status={grokBuildStatus} isLoading={isLoadingGrokBuildStatus} onRefreshStatus={refreshGrokBuildStatus} />
 		{:else if activeEngine === 'opencode'}
 			<OpenCodePanel status={openCodeStatus} isLoading={isLoadingOpenCodeStatus} />
 		{/if}

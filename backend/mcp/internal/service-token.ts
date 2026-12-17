@@ -1,7 +1,7 @@
 /**
  * Internal MCP service token.
  *
- * The non-Claude engines (Open Code, Codex, Copilot, Qwen) reach the internal
+ * The non-Claude engines (OpenCode, Codex, Copilot, Qwen) reach the internal
  * tool bridge over HTTP at `http://localhost:<port>/mcp`. That endpoint is
  * auth-protected (`getAuthMode() === 'required'` is the DEFAULT), but the
  * engines run as detached SDKs/subprocesses with no user identity to present —

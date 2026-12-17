@@ -46,7 +46,7 @@ export async function syncEngineArtifacts(engine: ArtifactEngine, profileId?: nu
  *
  * `engine` decides whether Instructions ride along. Codex/Copilot/OpenCode read
  * the memory file `syncInstructions` writes, so adding them here would say the
- * same thing twice. Cline and Cursor read no such file — for them the prompt is
+ * same thing twice. Cline and Grok Build read no such file — for them the prompt is
  * the ONLY channel, and before this parameter existed their Instructions were
  * written to a file nothing opened and silently never applied.
  *

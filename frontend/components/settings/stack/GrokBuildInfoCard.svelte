@@ -3,7 +3,7 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ws from '$frontend/utils/ws';
 
-	// Cursor ships as an in-process SDK (@cursor/sdk), not a CLI — there is nothing
+	// Grok Build ships as an in-process SDK (@cursor/sdk), not a CLI — there is nothing
 	// to install, update, or check. This card is READ-ONLY: it surfaces the bundled
 	// version so Stack stays the single place engine runtimes are reported,
 	// without any install/refresh/update actions.
@@ -14,7 +14,7 @@
 
 	onMount(async () => {
 		try {
-			const res = await ws.http('engine:cursor-status', {});
+			const res = await ws.http('engine:grok-build-status', {});
 			installed = res.installed;
 			version = res.version;
 		} catch {
@@ -27,7 +27,7 @@
 <div class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 overflow-hidden">
 	<div class="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-700/50">
 		<div>
-			<h3 class="font-semibold text-slate-900 dark:text-slate-100">Cursor</h3>
+			<h3 class="font-semibold text-slate-900 dark:text-slate-100">Grok Build</h3>
 			<p class="text-xs text-slate-500 dark:text-slate-400">Bundled in-process SDK — no CLI to install</p>
 		</div>
 
@@ -64,7 +64,7 @@
 				<span class="font-mono truncate">@cursor/sdk</span>
 			</div>
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Cursor runs in-process as a library dependency, so there is nothing to install or update here — its version tracks Clopen's bundled package.
+				Grok Build runs in-process as a library dependency, so there is nothing to install or update here — its version tracks Clopen's bundled package.
 			</p>
 		{/if}
 	</div>

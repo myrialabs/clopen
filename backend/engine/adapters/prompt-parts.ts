@@ -6,7 +6,7 @@
  * item hand OpenAI-compatible providers a message with several text items,
  * and some reject that: Cloudflare Workers AI answers `@cf/openai/gpt-oss-20b`
  * with 400 "oneOf at '/' not met" for two text items and accepts one. Every
- * provider takes a single item, and Claude, Codex, Copilot, Cursor, Pi and
+ * provider takes a single item, and Claude, Codex, Copilot, Grok Build, Pi and
  * Cline already send the prompt's text as one string.
  */
 export function mergeAdjacentTextParts(parts: Array<{ type: string; text?: string }>): void {

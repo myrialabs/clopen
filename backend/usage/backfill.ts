@@ -5,7 +5,7 @@
  * behind it, so past spend can be recovered — approximately:
  *
  *   - One call often produced several saved messages (Claude saves a message
- *     per content block; Codex and Cursor stamped the turn's usage on every
+ *     per content block; Codex and Grok Build stamped the turn's usage on every
  *     message of the turn), each repeating the same usage. Consecutive
  *     repeats within a chat are counted once — on real data this turns
  *     28,165 Claude rows into 13,195 calls.

@@ -42,7 +42,7 @@ export function getContextUsage(messages: FrontendMessage[], contextWindow: numb
       + (lastUsage.cacheReadInputTokens || 0)
     : 0;
 
-  // The model didn't report a max context window (e.g. Cursor): we can show how
+  // The model didn't report a max context window (e.g. Grok Build): we can show how
   // many tokens were used, but not a percentage. Flag it so the UI renders "?".
   if (!contextWindow || contextWindow <= 0) {
     return { current, max: 0, percentage: 0, nearLimit: false, unknown: true };

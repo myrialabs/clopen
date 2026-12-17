@@ -43,7 +43,7 @@ Four invariants:
    That is not theoretical: it is how `cancel()` came to abort a different chat
    than the one the user stopped, how a finished stream made `isActive` report
    idle while another was still running (letting engine retirement dispose it
-   mid-answer), and how Open Code 1 leaked a pooled-server hold per
+   mid-answer), and how OpenCode 1 leaked a pooled-server hold per
    overwritten stream.
 
    So every adapter keeps a `private runs = new EngineRuns<XxxRun>()`
@@ -184,7 +184,7 @@ turn died on the first transient blip (§10.29). So:
    | `pi` | `auto_retry_start` | `errorMessage` |
    | `cline` | `status-notice`, `metadata.kind === 'provider_error_retry'` | `metadata.providerError` |
    | `opencode` | `session.status` `{ type: 'retry' }` | `message` |
-   | `cursor` | none — retries are hidden | — (covered by the silence watchdog) |
+   | `grok-build` | `onConnectionStateChange` `reconnecting` (per send, `local` options) | `trigger.stallAborted` → no response, else a connection problem |
 
 2. **A retry notice is never fatal.** If the SDK reports retries through an
    error-shaped event (Codex), recognise the notice and keep streaming; only the
@@ -206,7 +206,7 @@ turn died on the first transient blip (§10.29). So:
    or restarted), throw — do not let the turn finish as an empty success. Turn
    off SDK auto-reconnects that cannot replay what was missed (OpenCode passes
    `sseMaxRetryAttempts: 1`). Likewise a run that *returns* an error status
-   instead of throwing (Cursor `RunResult.status === 'error'`) must throw.
+   instead of throwing (Grok Build `RunResult.status === 'error'`) must throw.
 6. **Sub-agent retries stay inside the sub-agent.** `scopeToParentTool()` drops
    `engine_status` like every other turn-level output.
 
@@ -288,8 +288,8 @@ differ:
 | Claude | writing it to the held-open prompt (the CLI folds it in after the tool results) | its `--replay-user-messages` echo |
 | Copilot | `session.send({ mode: 'immediate' })` | the `user.message` carrying the id `send` returned |
 | Qwen | `query.interrupt()` mid-turn, then writing it as the next prompt of the same process | the write |
-| Open Code | `sessions.prompt({ delivery: 'steer' })` — Open Code hands it to the model at its next step, or starts the session again once idle | `session.inbox.delivered` for the prompt's inbox id |
-| Codex, Cline, Cursor, Pi | stopping the run's model request and running it from the same session (`restartingRuns`, `adapters/steering.ts`) | the next run starting |
+| OpenCode | `sessions.prompt({ delivery: 'steer' })` — OpenCode hands it to the model at its next step, or starts the session again once idle | `session.inbox.delivered` for the prompt's inbox id |
+| Codex, Cline, Grok Build, Pi | stopping the run's model request and running it from the same session (`restartingRuns`, `adapters/steering.ts`) | the next run starting |
 
 Keep what was handed over in a `RunInbox` on the run and close it when the run
 stops taking input, so a late delivery is refused rather than lost. A run
@@ -356,7 +356,7 @@ Rules:
   anything it doesn't recognise.
 - **Derive from the catalog when the SDK reports it.** Copilot reads
   `supportedReasoningEfforts` / `defaultReasoningEffort` off `Model`, Pi
-  reads `getSupportedThinkingLevels(model)`, Cursor reads the model's
+  reads `getSupportedThinkingLevels(model)`, Grok Build reads the model's
   `ModelParameterDefinition`. Only static catalogs (Claude, Codex) hardcode
   the list.
 - **The adapter clamps.** `streamQuery` must treat the incoming token as
@@ -371,12 +371,12 @@ Where each engine's knob lives:
 | `codex`       | `modelReasoningEffort` (thread option)  | per model from the static catalog: `low…xhigh`, `low…max` or `low…ultra` (`resolveCodexEffort` gates the value) |
 | `copilot`     | `inference.reasoningEffort`             | from `Model.supportedReasoningEfforts` (dynamic) |
 | `pi`          | agent `thinkingLevel`                   | from `getSupportedThinkingLevels(model)` (dynamic; `clampThinkingLevel` on apply) |
-| `cursor`      | `ModelSelection.params[]`               | from the model's reasoning-ish `ModelParameterDefinition` (dynamic) |
+| `grok-build`      | `ModelSelection.params[]`               | from the model's reasoning-ish `ModelParameterDefinition` (dynamic) |
 | `qwen`        | `effort` on `query()`                   | `low…xhigh` only when the `/models` entry lists `reasoning_effort` in `supported_parameters` (OpenRouter); hidden on DashScope/Fireworks |
 | `cline`       | `thinking` + `reasoningEffort` on `Agent` | per model from the catalog's `reasoningOptions` (dynamic): `off` (toggle or `none` effort), `auto`, the advertised `minimal…max` tiers, `on` for toggle-only; budget-only models get none (`resolveClineReasoning` gates the value) |
 | `opencode`    | — (none exposed)                        | no `reasoningControl` → selector hidden    |
 
-Cursor is the one engine whose token is **not** a bare level: it encodes the
+Grok Build is the one engine whose token is **not** a bare level: it encodes the
 model-parameter id as `"<paramId>::<value>"` so `stream.ts` can rebuild a
 `ModelSelection.params` entry without re-fetching the catalog. If a future SDK
 needs more than a level name, follow that shape rather than adding a new field

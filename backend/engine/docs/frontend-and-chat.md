@@ -71,7 +71,7 @@ Files:
 
 `StackSettings` renders one `ToolInstallCard` per tool — host tools
 (`git`, `chrome`, `cloudflared`) plus every engine SDK (`claude`, `opencode`,
-`copilot`, `codex`, `qwen`, `pi`, `cline`, `cursor`). `ToolInstallCard`:
+`copilot`, `codex`, `qwen`, `pi`, `cline`, `grok-build`). `ToolInstallCard`:
 
 1. Calls `stack:status` on mount.
 2. Renders: status (installed/version/source; engines also carry
@@ -257,7 +257,7 @@ Two further invariants the builder upholds:
 - **Attachments pass two independent gates** — `modalities.input` (what the
   *model* accepts) **and** what the adapter carries (for OpenCode, the AI SDK
   package its provider maps to — `opencode/models.ts::attachmentTransport`): `shared/utils/attachment-delivery.ts::deliversInline`,
-  the same rule a new message gets. They genuinely differ: Codex, Cursor, Pi
+  the same rule a new message gets. They genuinely differ: Codex, Grok Build, Pi
   and Cline have no document path at all and Qwen none for anything. What the
   target cannot carry inline is saved under the session's folder and named
   with its path, so the engine can still open it; only a file that cannot be

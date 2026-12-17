@@ -83,7 +83,7 @@ getProvidersWithAccounts(engineType?) // join used by endpoint listing
   4. Bind the first env var to `account.credential` (a JSON credential
      carries every one), remaining env vars from `provider.options` JSON
   5. Write each as the provider setting it stands for (`apiKey`, `region`,
-     … — `SETTING_FOR_ENV`) in the provider's `options`: Open Code runs in
+     … — `SETTING_FOR_ENV`) in the provider's `options`: OpenCode runs in
      process, so env vars would leak to every other engine and terminal
   6. Result: `enabled_providers` + `provider.<slug>.options` in the file the
      host reloads on change (see lessons-learned §10.17)

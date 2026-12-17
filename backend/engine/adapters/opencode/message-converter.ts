@@ -1,8 +1,8 @@
 /**
- * Open Code → EngineOutput builders.
+ * OpenCode → EngineOutput builders.
  *
  * Pure constructors for the unified messages the turn assembler (./turn.ts)
- * emits, plus Open Code 2's tool vocabulary: tool names mapped to the canonical
+ * emits, plus OpenCode 2's tool vocabulary: tool names mapped to the canonical
  * names the chat renders, and tool inputs normalized to the unified input types.
  *
  * Content blocks are split into separate messages:
@@ -48,7 +48,7 @@ import type {
 // Types
 // ============================================================
 
-/** Raw tool input as Open Code reports it. */
+/** Raw tool input as OpenCode reports it. */
 export type OCToolInput = Record<string, unknown>;
 
 /** The provider/model a turn runs on — stamped on every message it emits. */
@@ -57,7 +57,7 @@ export interface TurnModel {
 	modelId: string;
 }
 
-/** Token counts as Open Code 2 reports them per step. */
+/** Token counts as OpenCode 2 reports them per step. */
 export interface OCTokens {
 	input: number;
 	output: number;
@@ -65,7 +65,7 @@ export interface OCTokens {
 	cache: { read: number; write: number };
 }
 
-/** One finished model call: what it used and what Open Code priced it at. */
+/** One finished model call: what it used and what OpenCode priced it at. */
 export interface OCStepUsage {
 	messageId: string;
 	modelId: string;
@@ -86,11 +86,11 @@ type NormalizedToolInput =
 // ============================================================
 
 /**
- * Open Code tool ids → canonical tool names (for UI rendering).
+ * OpenCode tool ids → canonical tool names (for UI rendering).
  *
- * Open Code 2's built-ins are shell, read, edit, write, glob, grep, webfetch,
+ * OpenCode 2's built-ins are shell, read, edit, write, glob, grep, webfetch,
  * websearch, question, skill, subagent and todowrite, plus the MCP resource
- * tools it exposes once Code Mode is off. The Open Code 1 names stay mapped:
+ * tools it exposes once Code Mode is off. The OpenCode 1 names stay mapped:
  * sessions carried over from it still hold them, and so do permission rules
  * users wrote against them (see ./stream.ts).
  */
@@ -135,7 +135,7 @@ export const TOOL_NAME_MAP: Record<string, string> = {
 	'opencode_read_mcp_resource': 'ReadMcpResource',
 };
 
-/** Map an Open Code tool name to the canonical UI tool name. */
+/** Map an OpenCode tool name to the canonical UI tool name. */
 export function mapToolName(openCodeToolName: string): string {
 	// A Clopen MCP tool (resolves via the single source in backend/mcp)
 	const mcpName = resolveOpenCodeToolName(openCodeToolName);
@@ -235,7 +235,7 @@ function normalizeGrepInput(raw: OCToolInput): GrepInput {
 	const result: GrepInput = { pattern: str(raw, 'pattern') };
 	const path = optStr(raw, 'path');
 	if (path != null) result.path = path;
-	// Open Code filters files with `include`
+	// OpenCode filters files with `include`
 	const glob = optStr(raw, 'glob', 'include');
 	if (glob != null) result.glob = glob;
 	const outputMode = optStr(raw, 'outputMode', 'output_mode') as GrepInput['outputMode'];
@@ -265,7 +265,7 @@ function normalizeGrepInput(raw: OCToolInput): GrepInput {
 function normalizeWebFetchInput(raw: OCToolInput): WebFetchInput {
 	return {
 		url: str(raw, 'url'),
-		// Open Code asks for a `format`; the unified input carries a `prompt`
+		// OpenCode asks for a `format`; the unified input carries a `prompt`
 		prompt: str(raw, 'prompt') || str(raw, 'format'),
 	};
 }
@@ -299,7 +299,7 @@ function normalizeTodoWriteInput(raw: OCToolInput): TodoWriteInput {
 	return {
 		todos: todos.map(todo => ({
 			content: String(todo.content ?? ''),
-			// Open Code also has `cancelled`; the list shows it as done.
+			// OpenCode also has `cancelled`; the list shows it as done.
 			status: todo.status === 'cancelled' ? 'completed' : (todo.status as TodoWriteInput['todos'][number]['status']) ?? 'pending',
 			activeForm: String(todo.activeForm ?? todo.content ?? ''),
 		})),
@@ -307,7 +307,7 @@ function normalizeTodoWriteInput(raw: OCToolInput): TodoWriteInput {
 }
 
 /**
- * Handle both Open Code's `patch` tool (`{ file_path, patch }`) and OpenAI
+ * Handle both OpenCode's `patch` tool (`{ file_path, patch }`) and OpenAI
  * GPT-5's `apply_patch` (`{ patch_text }`). For apply_patch the first file path
  * comes from the V4A header so the Patch tool header has something meaningful;
  * the full patch body still shows every file.
@@ -323,7 +323,7 @@ function normalizePatchInput(raw: OCToolInput): PatchInput {
 }
 
 /**
- * Open Code's `subagent` tool (`task` in Open Code 1) dispatches a named agent.
+ * OpenCode's `subagent` tool (`task` in OpenCode 1) dispatches a named agent.
  * Some providers emit snake_case args like `subagent_type`; all map to the
  * unified `AgentInput` so the Agent block renders like Claude's.
  */
@@ -344,7 +344,7 @@ function normalizeSkillInput(raw: OCToolInput): SkillInput {
 	return { skill: str(raw, 'id', 'skill', 'name') };
 }
 
-/** Normalize Open Code tool input → the unified input of its canonical tool. */
+/** Normalize OpenCode tool input → the unified input of its canonical tool. */
 export function normalizeToolInput(canonicalName: string, raw: OCToolInput): NormalizedToolInput {
 	// MCP tools — input passes through as-is
 	if (canonicalName.startsWith('mcp__')) return raw;
@@ -389,7 +389,7 @@ export function parseToolInput(text: string | undefined): OCToolInput {
 // Tool Output
 // ============================================================
 
-/** Open Code 2 tool output content: text, or a file it produced. */
+/** OpenCode 2 tool output content: text, or a file it produced. */
 export type OCToolContent =
 	| { type: 'text'; text: string }
 	| { type: 'file'; uri: string; mime: string; name?: string };
@@ -422,7 +422,7 @@ export function looksLikeToolError(content: string): boolean {
 // Usage
 // ============================================================
 
-/** Map Open Code's finish reason → unified StopReason */
+/** Map OpenCode's finish reason → unified StopReason */
 export function mapStopReason(finish: string | undefined): StopReason | null {
 	switch (finish) {
 		case 'tool-calls': return 'tool_use';
@@ -443,7 +443,7 @@ export function mapUsage(tokens: OCTokens | undefined): TokenUsage | null {
 }
 
 /**
- * What the turn spent. Open Code reports each step (each model call) with its
+ * What the turn spent. OpenCode reports each step (each model call) with its
  * own tokens and the USD it priced it at, so the turn is the sum of all of
  * them — a subagent's included, since it ran on the user's account too. Open
  * Code counts reasoning apart from output; it is billed as output, so it is

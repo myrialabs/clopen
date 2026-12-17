@@ -44,7 +44,7 @@ const ENGINE_OF_HOME: Record<(typeof ENGINE_HOME_NAMES)[number], EngineType> = {
 	qwen: 'qwen',
 	opencode: 'opencode',
 	pi: 'pi',
-	cursor: 'cursor'
+	'grok-build': 'grok-build'
 };
 
 let lastReport: StorageReport | null = null;

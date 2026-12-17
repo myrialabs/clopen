@@ -7,7 +7,7 @@
 import type { EngineType } from '$shared/types/unified';
 import { debug } from '$shared/utils/logger';
 import { claudeTranscripts } from './claude';
-import { cursorTranscripts } from './cursor';
+import { grokBuildTranscripts } from './grok-build';
 import { codexTranscripts, copilotTranscripts, piTranscripts, qwenTranscripts } from './file-stores';
 import { openCodeTranscripts } from './opencode';
 import { findContained, groupByOwner, readChain, type ChainSummary, type RedundantTranscript } from './claude-dedupe';
@@ -23,7 +23,7 @@ export const transcriptStores: TranscriptStore[] = [
 	qwenTranscripts,
 	copilotTranscripts,
 	piTranscripts,
-	cursorTranscripts,
+	grokBuildTranscripts,
 	openCodeTranscripts
 ];
 
@@ -86,7 +86,7 @@ export function selectOrphans(entries: TranscriptEntry[], usage: TranscriptUsage
 			referenced.has(entry.id) || now - entry.mtimeMs < TRANSCRIPT_GRACE_MS
 		).map(entry => entry.id));
 
-		// A session's parent goes with it in Open Code (subagent sessions hang off
+		// A session's parent goes with it in OpenCode (subagent sessions hang off
 		// the session that spawned them), so anything above a kept one is kept.
 		const byId = new Map(list.map(entry => [entry.id, entry]));
 		for (const id of [...kept]) {

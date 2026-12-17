@@ -14,7 +14,7 @@ function model(id: string, input: Partial<typeof NONE>, reasoning = false, provi
 	};
 }
 
-/** One of Open Code's own models. */
+/** One of OpenCode's own models. */
 function builtin(id: string, cost = 0): EngineModel {
 	return model(id, {}, false, 'opencode', cost);
 }
@@ -38,7 +38,7 @@ describe('pickDefaultModel', () => {
 });
 
 describe('free models', () => {
-	it('picks Open Code\'s free models by family order, whichever is on offer', () => {
+	it('picks OpenCode\'s free models by family order, whichever is on offer', () => {
 		const catalog = [builtin('big-pickle'), builtin('hy4-flash-free'), builtin('mimo-v2.6-flash-free'), builtin('muse-ember-1.1-free'), builtin('deepseek-v4.1-flash-free')];
 		expect(pickDefaultModel(catalog)?.engine.model.id).toBe('deepseek-v4.1-flash-free');
 		expect(pickDefaultModel(catalog.slice(0, 4))?.engine.model.id).toBe('muse-ember-1.1-free');
@@ -58,7 +58,7 @@ describe('free models', () => {
 		expect(freeModelRank(builtin('mimosa-free'))).toBe(-1);
 	});
 
-	it('counts only Open Code\'s own models at no cost', () => {
+	it('counts only OpenCode\'s own models at no cost', () => {
 		expect(freeModelRank(model('deepseek-v4-flash', {}, false, 'alibaba', 0))).toBe(-1);
 		expect(freeModelRank(builtin('deepseek-v4.1-flash', 0.3))).toBe(-1);
 	});

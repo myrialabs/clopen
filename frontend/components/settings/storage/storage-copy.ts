@@ -50,7 +50,7 @@ export const ACTION_COPY: Record<CleanupActionId, { label: string; description: 
 	},
 	'legacy-engine-data': {
 		label: 'Legacy engine data',
-		description: 'Session stores an engine no longer reads since Clopen moved its data (today Open Code’s pre-pool store).',
+		description: 'Session stores an engine no longer reads since Clopen moved its data (today OpenCode’s pre-pool store).',
 		icon: 'lucide:archive'
 	},
 	'engine-logs': {

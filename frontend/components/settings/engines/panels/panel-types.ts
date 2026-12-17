@@ -58,7 +58,7 @@ export interface ClineStatus {
 	backendOS: BackendOS;
 }
 
-export interface CursorStatus {
+export interface GrokBuildStatus {
 	installed: boolean;
 	version: string | null;
 	activeAccount: { id: number; name: string } | null;

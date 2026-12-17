@@ -14,7 +14,7 @@ import {
 	retryStopMessage
 } from './engine-status';
 
-// What Cloudflare Workers AI answers through Open Code (captured live).
+// What Cloudflare Workers AI answers through OpenCode (captured live).
 const CLOUDFLARE_PLAN = 'Forbidden: {"errors":[{"message":"AiError: Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan: Model @cf/deepseek-ai/deepseek-v4.1-flash-1017 is not available on the Workers Free plan. Upgrade to access this model: https://dash.cloudflare.com/?to=/:account/workers/plans (fac3da7f-b395-41e2-a9a3-5af0e55bc99c)","code":5035}],"success":false,"result":{},"messages":[]}';
 const CLOUDFLARE_BAD_INPUT = 'Bad Request: {"errors":[{"message":"AiError: Bad input: Error: oneOf at \'/\' not met, 0 matches: required properties at \'/\' are \'prompt\'","code":5006}],"success":false,"result":{},"messages":[]}';
 
@@ -100,7 +100,7 @@ describe('isUsageLimitError', () => {
 
 describe('rejectedRequestKind', () => {
 	test('Cloudflare: plan restriction is a model problem, bad input a request problem', () => {
-		// Both bodies carry a 5xxx code ("5035", "5006") that Open Code mistakes for a 503.
+		// Both bodies carry a 5xxx code ("5035", "5006") that OpenCode mistakes for a 503.
 		expect(rejectedRequestKind(CLOUDFLARE_PLAN)).toBe('model');
 		expect(rejectedRequestKind(CLOUDFLARE_BAD_INPUT)).toBe('request');
 	});
