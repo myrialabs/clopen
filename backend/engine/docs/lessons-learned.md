@@ -2069,6 +2069,42 @@ CLI on every bump, not only when the changelog mentions it.**
   Fireworks publish no capability data, so no selector. When the CLI declines
   an effort, `Query.getInitialEffortStatus()` says why and the adapter logs it.
 
+**The December 2026 Qwen pass (0.1.17 → 0.1.56, bundled CLI 0.24.7 →
+0.30.5) changed one default and nothing else Clopen depends on.** The SDK's
+`SDKMessage` union is identical; the additions are `terminal_reason` on
+`result` and a `workflowMode` option with `Query.get/setWorkflowMode()`. Every
+CLI symbol the adapter leans on is still there and unchanged —
+`enableManagedAutoMemory`/`enableManagedAutoDream`,
+`QWEN_CODE_SYSTEM_SETTINGS_PATH`, `MAX_CAN_USE_TOOL_TIMEOUT_MS`,
+`parseAnswerQuestionIndex`, `--fork-session`, `sanitizeCwd`, the two Agent
+placeholder strings, and `PROJECT_SKILL_DIRS` (`.qwen`, `.agents`). The SDK
+still spawns the CLI on `process.execPath`, i.e. on Bun, and the 0.30.5 CLI
+starts there; its own deps moved to zod 4 and MCP SDK 1.32, which bun nests
+under the SDK.
+
+- **`agents.defaultBackground` is new and defaults to `true`.** Every
+  sub-agent without an explicit `run_in_background` would run in the
+  background. It does not break the run: in headless mode the CLI holds
+  `result` until `hasUnfinalizedTasks()` is false and feeds each completion
+  back as another round of the same turn — the old CLI already did, which is
+  why closing stdin after `result` never killed a background agent (on EOF the
+  session calls `abortTaskRegistries()` first, so it would). Clopen pins it to
+  `false` in its system settings anyway: that is the previous behaviour, it is
+  how Claude Code behaves under the SDK ("a subagent runs in the background
+  only if you pass `run_in_background: true`" — its terminal, desktop and IDE
+  surfaces are the ones that force background), and Qwen reports background
+  agents only by their bookends, with no host control to read or stop them.
+  An explicit `run_in_background` from the model still wins.
+- **New settings that default on but stay inert under Clopen.**
+  `model.catalogRefresh` downloads the models.dev catalog at most once a day —
+  Clopen reads `/models` itself, but the download is harmless and was left on.
+  `tools.workflowsEnabled` (the Workflow tool and its `workflow`/`ultracode`
+  keyword trigger) defaults off. The daemon-only additions (`qwen serve`
+  cleanup, transcript compaction, Generated UI) do not run in an SDK session.
+- **Diff the settings schema, not only the `.d.ts`.** The behavioural change
+  lived in the CLI's settings table (`type:"boolean",…,default:true`), which a
+  diff of default-true keys between the two bundles surfaced in one command.
+
 **The October 2026 Pi pass (0.84.1 → 1.1.0) traded the bespoke MCP bridge for
 Pi's own client.** `bun run check` found one error (`preflightResult` now
 receives a disposition string and is no longer called on rejection — the
