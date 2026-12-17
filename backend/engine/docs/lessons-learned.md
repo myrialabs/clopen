@@ -2183,6 +2183,37 @@ packages still release in lockstep with exact pins on each other, so only
   nothing, and compacts + retries a turn truncated at the output limit. The
   adapter's error mapping only sees what survives those retries.
 
+**The December 2026 Cline pass (0.0.92 → 0.2.3) also compiled clean on the
+first try, and needed no adapter change.** The jump to `0.2.x` is a version
+line, not an API break: the five packages still release in lockstep, and every
+`@cline/sdk` export the adapter loads (`Agent`, `createBuiltinTools`,
+`createTool`, `getClineDefaultSystemPrompt`, `Llms`, the provider auth and
+config helpers) is unchanged. Most of the changelog is about the hub daemon,
+plugins, cloud sessions and SSH remotes, which belong to `@cline/core`'s
+session runtime; Clopen drives the stateless `Agent` and never starts any of
+them. What does reach Clopen:
+
+- **`max` reasoning reaches the provider.** The gateway used to turn it into
+  `xhigh`, so the selector's `max` level was silently the same as Extra High.
+  Off is honoured on every provider whose catalog entry advertises it.
+- **Retries tightened.** Model requests retry at most 3 times (was 5), a
+  stream that drops after reasoning only is retried, and exhausted mid-stream
+  retries no longer multiply into a whole-turn retry. The `status-notice`
+  kind `provider_error_retry` the converter maps is unchanged.
+- **Compaction got cheaper and less eager.** Images count a flat 1600 tokens
+  instead of their base64 length, the post-compaction estimate no longer runs
+  ~7x high, and auto compaction is skipped when the model's input limit is
+  unknown. The Anthropic and Bedrock prompt cache now advances through tool
+  loops.
+- **The catalog dropped models.** OpenAI ids the upstream catalog marks
+  deprecated (`gpt-4o`, `gpt-4.1`, `gpt-5`, `gpt-5.1`, `o3`, …) are gone, and
+  dozens of providers changed their default model. A chat still pointing at a
+  dropped id keeps sending it: `getClineModelInfo` returns `undefined`, so
+  only the reasoning selector disappears, and whether the call succeeds is up
+  to the provider.
+- **`@cline/core` now depends on `ollama`** (local model management), adding
+  to the stack-dir install, not to anything Clopen loads on the chat path.
+
 ---
 
 ### 10.26 One engine instance, many chats — per-stream state cannot live on it
