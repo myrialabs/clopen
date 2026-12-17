@@ -118,9 +118,9 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 	copilot: ['@microsoft/copilot-sdk'],
 	codex: ['@openai/codex-sdk'],
 	qwen: ['@qwen-code/sdk'],
-	// Pi's packages ship in lockstep but depend on each other with `^` ranges,
-	// and 1.0.1 dropped the shrinkwrap that used to hold them together — pin
-	// every sibling so a later Pi release can't mix into this install.
+	// Pi's packages ship in lockstep. 1.0.1–1.2 tied them together with `^`
+	// ranges and no shrinkwrap; 1.3+ pins them exactly, but every sibling stays
+	// listed so a release that loosens them again can't mix into this install.
 	pi: [
 		'@earendil-works/pi-coding-agent',
 		'@earendil-works/pi-ai',
@@ -129,7 +129,7 @@ export const ENGINE_PACKAGES: Partial<Record<ToolId, string[]>> = {
 		'@earendil-works/pi-codemode',
 		'@earendil-works/pi-tui',
 		'@earendil-works/pi-telemetry',
-		'@earendil-works/chord'
+		'@earendil-works/pi-schema'
 	],
 	cline: ['@cline/sdk', '@cline/agents'],
 	'grok-build': ['@cursor/sdk'],

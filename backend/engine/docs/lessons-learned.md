@@ -2150,6 +2150,43 @@ breaking changes (`TranscriptContext`, canonical `SessionManager` context,
   pulls an `esbuild` whose postinstall Bun blocks, but no file in
   `pi-coding-agent/dist` imports `chord` at all.
 
+**The December 2026 Pi pass (1.1.0 → 1.10.0) compiled clean on the first
+try.** Every API Clopen calls is unchanged (`SessionManager.create/list/
+forkFrom/inMemory`, the `AgentSessionEvent` union, `LoginOptions`,
+`CreateAgentSessionOptions`, `createMcpExtension`, `clampThinkingLevel` /
+`getSupportedThinkingLevels`), and none of the breaking changes in between
+(`SessionManager.open`, `getShellConfig`, `showCacheMissNotices`, telemetry,
+`openrouter-images`, readonly `render()`, codemode `reachesTools`, …) touches
+it. What the compile hid:
+
+- **Cache warming went from "during a run" to "between runs".** 1.5.1 changed
+  the `cacheWarming` default from `streaming` to `idle`: Pi re-sends the prompt
+  prefix for up to 30 minutes after a run when it estimates ≥ $0.05 of avoided
+  cache-miss cost. Those are billed requests Clopen never shows. Clopen ends
+  the session after every turn, so `idle` should never fire, but every
+  `SettingsManager.inMemory` in `pi/stream.ts` now sets
+  `cacheWarming: 'streaming'` so that stays true if the session lifetime ever
+  changes. It is a global-only setting — `inMemory` writes its argument as the
+  global scope, which is why it takes effect there.
+- **The packaging moved twice.** Since 1.3 Pi pins its siblings exactly again
+  (no more `^`) and no longer depends on `chord`; since 1.5 `pi-ai`,
+  `pi-agent-core` and `pi-mcp` all import a new `@earendil-works/pi-schema`. `pi-schema` is now declared and
+  listed in `ENGINE_PACKAGES.pi`; `chord` is gone from both, and the post-install
+  prune (§10.28) removes it from existing stack dirs. Every sibling stays listed
+  even though they are pinned today, so a release that loosens them again
+  cannot mix into an install.
+- **Tool arguments are validated by `pi-schema`, not TypeBox** (1.5). A TypeBox
+  schema is still JSON Schema, so the `Agent` and `AskUserQuestion` tools
+  (`pi/agent-tool.ts`, `pi/ask-question-tool.ts`, plain
+  `Type.Object/String/Array/Boolean`) work unchanged. TypeBox-only features
+  (`Type.Refine`, codecs, `Format.Set`) would be silently ignored. Loosely typed
+  arguments are coerced before validation (`"true"` → `true`, one value → a
+  one-item array).
+- **New models are picked up without code.** The catalog is read from
+  `ModelRuntime` at runtime: GPT-6.3 Astra (`low`…`max`, no `off` — the
+  picker's level list and `clampThinkingLevel` already handle that),
+  `google-ai-ultra`, `qwen-token-plan-individual-cn`.
+
 **The October 2026 Cline pass (0.0.74 → 0.0.92) compiled clean on the first
 try** — every change to the public types is additive, and the five `@cline/*`
 packages still release in lockstep with exact pins on each other, so only
