@@ -90,7 +90,7 @@ export async function readOpenAiBilling(apiKey: string, base: string, label: str
 
 /** Fields that hold "what is left", most specific first, with the unit they are in. */
 const BALANCE_FIELDS: Array<[string, number]> = [
-	['available_balance', 1], ['availableBalance', 1], ['available', 1], ['balance_usd', 1], ['balance', 1],
+	['available_balance', 1], ['availableBalance', 1], ['available', 1], ['available_usd', 1], ['balance_usd', 1], ['balance', 1],
 	['remaining_balance', 1], ['remaining', 1], ['total_available', 1], ['current_balance', 1], ['credit_balance', 1],
 	['credits', 1], ['available_cents', 100], ['balance_cents', 100], ['balance_micro', 1_000_000],
 ];

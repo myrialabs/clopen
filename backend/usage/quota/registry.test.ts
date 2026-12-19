@@ -54,6 +54,12 @@ describe('guessBalance', () => {
 		expect(guessBalance({ data: { balance: 10, available_balance: 7 } })).toEqual({ amount: 7, currency: 'USD' });
 	});
 
+	test('Kunavo reports both the wallet and what remains after holds', () => {
+		expect(guessBalance({ balance_usd: 12.5, reserved_usd: 3.06, available_usd: 9.44 })).toEqual({ amount: 9.44, currency: 'USD' });
+		expect(guessBalance({ balance_usd: 10, reserved_usd: 10, available_usd: 0 })).toEqual({ amount: 0, currency: 'USD' });
+		expect(guessBalance({ balance_usd: 10 })).toEqual({ amount: 10, currency: 'USD' });
+	});
+
 	test('converts cents and micro units', () => {
 		expect(guessBalance({ available_cents: 1250 })).toEqual({ amount: 12.5, currency: 'USD' });
 		expect(guessBalance({ balance_micro: 12_340_000, currency: 'USD' })).toEqual({ amount: 12.34, currency: 'USD' });
