@@ -1,12 +1,10 @@
 /**
  * Which reader answers for which provider id, across the spellings the
- * engines use, and what a balance response is read as when no doc spells
- * its shape out.
+ * engines use.
  */
 
 import { describe, expect, test } from 'bun:test';
 import { NO_QUOTA_API, quotaSourceFor, sourceLabel } from './registry';
-import { guessBalance } from './balance-readers';
 import { parseKimiUsage } from './sources';
 
 describe('quotaSourceFor', () => {
@@ -42,31 +40,6 @@ describe('quotaSourceFor', () => {
 		expect(NO_QUOTA_API.groq).toContain('per model');
 		expect(NO_QUOTA_API.ollama).toContain('your own machine');
 		expect(NO_QUOTA_API.opencode).toContain('Zen');
-	});
-});
-
-describe('guessBalance', () => {
-	test('reads the documented ai& shape: a decimal string and a lower-case currency', () => {
-		expect(guessBalance({ balance: ' 42.75000000 ', currency: 'usd' })).toEqual({ amount: 42.75, currency: 'USD' });
-	});
-
-	test('prefers what is available over the gross balance, and looks under data', () => {
-		expect(guessBalance({ data: { balance: 10, available_balance: 7 } })).toEqual({ amount: 7, currency: 'USD' });
-	});
-
-	test('Kunavo reports both the wallet and what remains after holds', () => {
-		expect(guessBalance({ balance_usd: 12.5, reserved_usd: 3.06, available_usd: 9.44 })).toEqual({ amount: 9.44, currency: 'USD' });
-		expect(guessBalance({ balance_usd: 10, reserved_usd: 10, available_usd: 0 })).toEqual({ amount: 0, currency: 'USD' });
-		expect(guessBalance({ balance_usd: 10 })).toEqual({ amount: 10, currency: 'USD' });
-	});
-
-	test('converts cents and micro units', () => {
-		expect(guessBalance({ available_cents: 1250 })).toEqual({ amount: 12.5, currency: 'USD' });
-		expect(guessBalance({ balance_micro: 12_340_000, currency: 'USD' })).toEqual({ amount: 12.34, currency: 'USD' });
-	});
-
-	test('nothing balance-like is nothing, not zero', () => {
-		expect(guessBalance({ ok: true, user: 'x' })).toBeNull();
 	});
 });
 

@@ -11,6 +11,7 @@
  */
 
 import type { QuotaBalance, QuotaStat, QuotaWindow } from '$shared/types/usage';
+import { guessBalance, guessLimits } from './balance-shape';
 import { NeedsReauthError } from './credentials';
 import {
 	DAY,
@@ -88,31 +89,18 @@ export async function readOpenAiBilling(apiKey: string, base: string, label: str
 	return result(id, apiKey, { windows, balances, stats });
 }
 
-/** Fields that hold "what is left", most specific first, with the unit they are in. */
-const BALANCE_FIELDS: Array<[string, number]> = [
-	['available_balance', 1], ['availableBalance', 1], ['available', 1], ['available_usd', 1], ['balance_usd', 1], ['balance', 1],
-	['remaining_balance', 1], ['remaining', 1], ['total_available', 1], ['current_balance', 1], ['credit_balance', 1],
-	['credits', 1], ['available_cents', 100], ['balance_cents', 100], ['balance_micro', 1_000_000],
-];
-
-/** The first balance-like number in a response (also looked for under `data`). */
-export function guessBalance(json: unknown): { amount: number; currency: string } | null {
-	for (const source of [body(json), body(body(json).data)]) {
-		const currency = typeof source.currency === 'string' && source.currency ? source.currency.toUpperCase() : 'USD';
-		for (const [field, divisor] of BALANCE_FIELDS) {
-			const value = num(source[field]);
-			if (value !== null) return { amount: value / divisor, currency };
-		}
-	}
-	return null;
-}
-
-/** A provider whose balance route exists (401 to a bad key) but whose shape no doc spells out. */
+/** A provider without a reader of its own: its balance and spending limits, as far as `balance-shape` recognises them. */
 export async function readGuessedBalance(apiKey: string, url: string, label: string, id: string): Promise<SourceResult> {
 	const { body: json } = await request(url, { headers: bearer(apiKey), label });
 	const found = guessBalance(json);
-	if (!found) throw new Error(`${label} answered, but its balance format isn't recognized yet.`);
-	return result(id, apiKey, { balances: [{ id: 'balance', label: 'Balance', amount: found.amount, currency: found.currency }] });
+	const windows = guessLimits(json);
+	if (!found && !windows.length) throw new Error(`${label} answered, but its balance format isn't recognized yet.`);
+	return result(id, apiKey, {
+		windows,
+		balances: found ? [{ id: 'balance', label: 'Balance', amount: found.amount, currency: found.currency }] : [],
+		// A limit with room left must not hide an empty balance.
+		warning: found && found.amount <= 0 ? 'No balance left. Requests may be refused until it is topped up.' : null,
+	});
 }
 
 // ============================================================================

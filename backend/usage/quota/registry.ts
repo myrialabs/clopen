@@ -85,7 +85,7 @@ const OPENAI_BILLING: Record<string, [string, string]> = {
 	inferx: ['InferX', 'https://model.inferx.net/v1'],
 };
 
-/** Balance routes confirmed to exist whose response shape no doc spells out. */
+/** Balance routes read by the shared reader, which recognises the balance and spending limits in them. */
 const GUESSED_BALANCE: Record<string, [string, string]> = {
 	'hpc-ai': ['HPC-AI', 'https://api.hpc-ai.com/inference/v1/user/balance'],
 	tenstorrent: ['Tenstorrent', 'https://console.tenstorrent.com/v1/billing/balance'],
@@ -102,7 +102,7 @@ const GUESSED_BALANCE: Record<string, [string, string]> = {
 	unrestricted: ['Unrestricted', 'https://api.unrestricted.sh/v1/account'],
 	kunavo: ['Kunavo', 'https://api.kunavo.com/v1/balance'],
 	neuralwatt: ['Neuralwatt', 'https://api.neuralwatt.com/v1/billing/balance'],
-	impossibl: ['Impossibl', 'https://api.impossibl.com/v1/account'],
+	impossibl: ['Impossibl', 'https://api.impossibl.com/v1/billing'],
 	paraloncloud: ['ParalonCloud', 'https://paraloncloud.com/api/v1/balance'],
 	aipg: ['AI Power Grid', 'https://api.aipowergrid.io/v1/account/credits'],
 	runinfra: ['RunInfra', 'https://api.runinfra.ai/v1/credits'],
