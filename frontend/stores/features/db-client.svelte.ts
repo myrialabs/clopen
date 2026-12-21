@@ -10,7 +10,9 @@ import type {
 	DbClientHealth,
 	DbClientObjectDetails,
 	DbClientOverview,
+	DbClientQueryHistoryEntry,
 	DbClientQueryResult,
+	DbClientSavedQuery,
 	DbClientSchemaNode,
 	DbClientSchemaNodeType
 } from '$shared/types/db-client';
@@ -62,17 +64,33 @@ export interface DbClientActiveObject {
 	filter?: DbClientDataFilter | null;
 }
 
-export interface DbClientQueryDraft {
+/**
+ * One tab of the query editor.
+ *
+ * Tabs exist so that nothing the user typed is ever replaced behind their
+ * back: a shortcut ("SELECT from this table"), a history entry or a saved
+ * query opens in a tab of its own instead of over the one being worked on.
+ * Only `id`, `title`, `text` and `savedId` are persisted; the result of a run
+ * belongs to this page load.
+ */
+export interface DbClientQueryTab {
+	id: string;
+	title: string;
 	text: string;
 	result: DbClientQueryResult | null;
 	error: string | null;
 	running: boolean;
+	/** The result on screen is an EXPLAIN plan rather than rows of the query. */
+	explained: boolean;
+	/** The saved query this tab was opened from or saved as. */
+	savedId: string | null;
 }
 
 export interface DbClientConnectionView {
 	activeView: DbClientView;
 	activeObject: DbClientActiveObject | null;
-	query: DbClientQueryDraft;
+	queryTabs: DbClientQueryTab[];
+	activeQueryTabId: string;
 	openTables: DbClientActiveObject[];
 }
 
@@ -133,6 +151,7 @@ interface DbClientState {
 	// Bumped on every object (re)selection or history jump, so the data grid can
 	// re-evaluate a pre-applied filter exactly once per navigation.
 	navObjectTick: number;
+	savedQueries: Record<string, DbClientSavedQuery[]>;
 }
 
 const state = $state<DbClientState>({
@@ -149,23 +168,69 @@ const state = $state<DbClientState>({
 	schemaNonce: 0,
 	openedDatabase: {},
 	navHistory: {},
-	navObjectTick: 0
+	navObjectTick: 0,
+	savedQueries: {}
 });
+
+function newTabId(): string {
+	return crypto.randomUUID();
+}
+
+function blankTab(title: string, text = ''): DbClientQueryTab {
+	return { id: newTabId(), title, text, result: null, error: null, running: false, explained: false, savedId: null };
+}
+
+/** "Query N" with the lowest N no open tab is already called. */
+function nextTabTitle(tabs: DbClientQueryTab[]): string {
+	const used = new Set(tabs.map((t) => t.title));
+	let n = 1;
+	while (used.has(`Query ${n}`)) n++;
+	return `Query ${n}`;
+}
+
+/**
+ * Where to put the cursor when a tab's editor mounts, keyed by tab id. Plain
+ * Map: it is consumed once by the editor and must not drive reactivity.
+ */
+const pendingCursors = new Map<string, number>();
 
 function detailsKey(connId: string, opts: { database?: string; schema?: string; name: string }): string {
 	return `${connId}::${opts.database ?? ''}::${opts.schema ?? ''}::${opts.name}`;
 }
 
 function emptyView(): DbClientConnectionView {
+	const tab = blankTab('Query 1');
 	return {
 		activeView: 'overview',
 		activeObject: null,
-		query: { text: '', result: null, error: null, running: false },
+		queryTabs: [tab],
+		activeQueryTabId: tab.id,
 		openTables: []
 	};
 }
 
-const VIEW_STORAGE_VERSION = 1;
+/** v2 replaced the single query text with tabs; v1 is still read and converted. */
+const VIEW_STORAGE_VERSION = 2;
+
+interface StoredQueryTab {
+	id?: unknown;
+	title?: unknown;
+	text?: unknown;
+	savedId?: unknown;
+}
+
+function restoreTabs(raw: unknown): DbClientQueryTab[] {
+	if (!Array.isArray(raw)) return [];
+	const tabs: DbClientQueryTab[] = [];
+	for (const entry of raw as StoredQueryTab[]) {
+		if (!entry || typeof entry.text !== 'string') continue;
+		const tab = blankTab(typeof entry.title === 'string' && entry.title ? entry.title : nextTabTitle(tabs), entry.text);
+		if (typeof entry.id === 'string' && entry.id) tab.id = entry.id;
+		tab.savedId = typeof entry.savedId === 'string' ? entry.savedId : null;
+		tabs.push(tab);
+	}
+	return tabs;
+}
 const viewSaveTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 
 function viewStorageKey(connId: string): string {
@@ -183,7 +248,8 @@ function writeView(connId: string): void {
 				v: VIEW_STORAGE_VERSION,
 				activeView: view.activeView,
 				activeObject: view.activeObject,
-				query: { text: view.query.text },
+				queryTabs: view.queryTabs.map((t) => ({ id: t.id, title: t.title, text: t.text, savedId: t.savedId })),
+				activeQueryTabId: view.activeQueryTabId,
 				openTables: view.openTables,
 				openedDatabase: state.openedDatabase[connId] ?? null
 			})
@@ -228,20 +294,37 @@ function loadView(connId: string): DbClientConnectionView | null {
 		const serialized = localStorage.getItem(viewStorageKey(connId));
 		if (!serialized) return null;
 		const parsed = JSON.parse(serialized) as { v?: number; openedDatabase?: string | null };
-		// Drop data written by an older, incompatible shape.
-		if (parsed.v !== VIEW_STORAGE_VERSION) return null;
-		
-		const r = parsed as Partial<DbClientConnectionView> & { openedDatabase?: string | null };
+		// Drop data written by an unknown shape; v1 is converted below.
+		if (parsed.v !== 1 && parsed.v !== VIEW_STORAGE_VERSION) return null;
+
+		const r = parsed as {
+			activeView?: DbClientView;
+			activeObject?: DbClientActiveObject | null;
+			openTables?: DbClientActiveObject[];
+			openedDatabase?: string | null;
+			queryTabs?: unknown;
+			activeQueryTabId?: unknown;
+			query?: { text?: unknown };
+		};
 		const base = emptyView();
-		
+
 		if (r.openedDatabase !== undefined) {
 			state.openedDatabase = { ...state.openedDatabase, [connId]: r.openedDatabase };
 		}
-		
+
+		// v1 kept one query text; it becomes the first tab so nothing typed is lost.
+		let tabs = restoreTabs(r.queryTabs);
+		if (tabs.length === 0 && typeof r.query?.text === 'string') tabs = [blankTab('Query 1', r.query.text)];
+		if (tabs.length === 0) tabs = base.queryTabs;
+		const activeQueryTabId = tabs.some((t) => t.id === r.activeQueryTabId)
+			? (r.activeQueryTabId as string)
+			: tabs[0].id;
+
 		return {
 			activeView: r.activeView ?? base.activeView,
 			activeObject: r.activeObject ?? null,
-			query: { text: typeof r.query?.text === 'string' ? r.query.text : '', result: null, error: null, running: false },
+			queryTabs: tabs,
+			activeQueryTabId,
 			openTables: Array.isArray(r.openTables) ? r.openTables : []
 		};
 	} catch (e) {
@@ -523,28 +606,117 @@ export const dbClientStore = {
 		saveView(connId);
 	},
 
-	setQueryText(connId: string, text: string): void {
+	// ── Query tabs ───────────────────────────────────────────────────────
+
+	getActiveQueryTab(connId: string): DbClientQueryTab {
 		const view = ensureView(connId);
-		view.query.text = text;
+		return view.queryTabs.find((t) => t.id === view.activeQueryTabId) ?? view.queryTabs[0];
+	},
+
+	/**
+	 * Open `text` in a tab of its own and show the query editor.
+	 *
+	 * An empty, unsaved active tab is replaced rather than kept beside the new
+	 * one — it holds nothing to lose, and a row of blank tabs is noise.
+	 * `cursor` is an offset into `text` where typing should continue, e.g.
+	 * just after `WHERE `.
+	 */
+	openQueryTab(connId: string, opts: { text?: string; title?: string; cursor?: number; savedId?: string | null } = {}): string {
+		const view = ensureView(connId);
+		const active = view.queryTabs.find((t) => t.id === view.activeQueryTabId);
+		const reuse = active && !active.text.trim() && !active.savedId && !active.running;
+		const remaining = reuse ? view.queryTabs.filter((t) => t.id !== active.id) : view.queryTabs;
+		const tab = blankTab(opts.title?.trim() || nextTabTitle(remaining), opts.text ?? '');
+		tab.savedId = opts.savedId ?? null;
+		if (opts.cursor !== undefined) pendingCursors.set(tab.id, opts.cursor);
+		if (reuse) {
+			const index = view.queryTabs.indexOf(active);
+			view.queryTabs = [...view.queryTabs.slice(0, index), tab, ...view.queryTabs.slice(index + 1)];
+		} else {
+			view.queryTabs = [...view.queryTabs, tab];
+		}
+		view.activeQueryTabId = tab.id;
+		view.activeView = 'query';
+		saveView(connId);
+		return tab.id;
+	},
+
+	/** The cursor offset a freshly opened tab asked for, handed out once. */
+	takePendingCursor(tabId: string): number | undefined {
+		const offset = pendingCursors.get(tabId);
+		pendingCursors.delete(tabId);
+		return offset;
+	},
+
+	setActiveQueryTab(connId: string, tabId: string): void {
+		const view = ensureView(connId);
+		if (!view.queryTabs.some((t) => t.id === tabId)) return;
+		view.activeQueryTabId = tabId;
+		saveView(connId);
+	},
+
+	closeQueryTab(connId: string, tabId: string): void {
+		const view = ensureView(connId);
+		const index = view.queryTabs.findIndex((t) => t.id === tabId);
+		if (index === -1) return;
+		const rest = view.queryTabs.filter((t) => t.id !== tabId);
+		pendingCursors.delete(tabId);
+		if (rest.length === 0) {
+			const tab = blankTab('Query 1');
+			view.queryTabs = [tab];
+			view.activeQueryTabId = tab.id;
+		} else {
+			view.queryTabs = rest;
+			if (view.activeQueryTabId === tabId) view.activeQueryTabId = rest[Math.min(index, rest.length - 1)].id;
+		}
+		saveView(connId);
+	},
+
+	closeOtherQueryTabs(connId: string, keepId: string): void {
+		const view = ensureView(connId);
+		const keep = view.queryTabs.find((t) => t.id === keepId);
+		if (!keep) return;
+		view.queryTabs = [keep];
+		view.activeQueryTabId = keep.id;
+		saveView(connId);
+	},
+
+	renameQueryTab(connId: string, tabId: string, title: string): void {
+		const tab = ensureView(connId).queryTabs.find((t) => t.id === tabId);
+		const next = title.trim();
+		if (!tab || !next) return;
+		tab.title = next;
+		saveView(connId);
+	},
+
+	linkQueryTab(connId: string, tabId: string, savedId: string | null, title?: string): void {
+		const tab = ensureView(connId).queryTabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		tab.savedId = savedId;
+		if (title?.trim()) tab.title = title.trim();
+		saveView(connId);
+	},
+
+	setQueryText(connId: string, text: string, tabId?: string): void {
+		const view = ensureView(connId);
+		const tab = view.queryTabs.find((t) => t.id === (tabId ?? view.activeQueryTabId));
+		if (!tab) return;
+		tab.text = text;
 		scheduleSaveView(connId);
 	},
 
-	setQueryResult(connId: string, result: DbClientQueryResult | null): void {
-		const view = ensureView(connId);
-		view.query.result = result;
+	/** Results land on the tab that ran, even if the user moved to another one meanwhile. */
+	setQueryOutcome(
+		connId: string,
+		tabId: string,
+		patch: Partial<Pick<DbClientQueryTab, 'result' | 'error' | 'running' | 'explained'>>
+	): void {
+		const tab = ensureView(connId).queryTabs.find((t) => t.id === tabId);
+		if (!tab) return;
+		Object.assign(tab, patch);
 	},
 
-	setQueryError(connId: string, error: string | null): void {
-		const view = ensureView(connId);
-		view.query.error = error;
-	},
-
-	setQueryRunning(connId: string, running: boolean): void {
-		const view = ensureView(connId);
-		view.query.running = running;
-	},
-
-	async list(): Promise<DbClientConnection[]> {
+		async list(): Promise<DbClientConnection[]> {
 		state.isLoading = true;
 		state.error = null;
 		try {
@@ -580,6 +752,7 @@ export const dbClientStore = {
 		delete state.views[id];
 		delete state.openedDatabase[id];
 		delete state.navHistory[id];
+		delete state.savedQueries[id];
 		filterAppliedTicks.delete(id);
 		if (state.activeConnectionId === id) state.activeConnectionId = null;
 	},
@@ -652,13 +825,86 @@ export const dbClientStore = {
 
 	// ── Query execution ──────────────────────────────────────────────────
 
-	async executeRead(connId: string, query: string, opts?: { database?: string; limit?: number }): Promise<DbClientQueryResult> {
+	/**
+	 * Run a read. `history: false` for reads the UI builds itself (a grid page,
+	 * a row count) so they do not bury what the user typed in the history.
+	 */
+	async executeRead(
+		connId: string,
+		query: string,
+		opts?: { database?: string; limit?: number; params?: unknown[]; history?: boolean }
+	): Promise<DbClientQueryResult> {
 		return (await ws.http('db-client:execute-read', {
 			connectionId: connId,
 			query,
+			params: opts?.params,
 			database: opts?.database,
-			limit: opts?.limit
+			limit: opts?.limit,
+			history: opts?.history
 		})) as DbClientQueryResult;
+	},
+
+	/** The plan the database would use for `query`, as rows. */
+	async explain(connId: string, query: string, opts?: { database?: string }): Promise<DbClientQueryResult> {
+		return (await ws.http('db-client:explain', {
+			connectionId: connId,
+			query,
+			database: opts?.database
+		})) as DbClientQueryResult;
+	},
+
+	// ── History & saved queries ──────────────────────────────────────────
+
+	async listHistory(connId: string, opts?: { search?: string; limit?: number; offset?: number }): Promise<{ items: DbClientQueryHistoryEntry[]; total: number }> {
+		return (await ws.http('db-client:history:list', {
+			connectionId: connId,
+			search: opts?.search,
+			limit: opts?.limit,
+			offset: opts?.offset
+		})) as { items: DbClientQueryHistoryEntry[]; total: number };
+	},
+
+	async deleteHistoryEntry(connId: string, id: string): Promise<void> {
+		await ws.http('db-client:history:delete', { connectionId: connId, id });
+	},
+
+	async clearHistory(connId: string): Promise<void> {
+		await ws.http('db-client:history:clear', { connectionId: connId });
+	},
+
+	get savedQueries(): Record<string, DbClientSavedQuery[]> {
+		return state.savedQueries;
+	},
+
+	async loadSavedQueries(connId: string): Promise<DbClientSavedQuery[]> {
+		const list = (await ws.http('db-client:saved:list', { connectionId: connId })) as DbClientSavedQuery[];
+		state.savedQueries = { ...state.savedQueries, [connId]: list };
+		return list;
+	},
+
+	async createSavedQuery(connId: string, name: string, query: string): Promise<DbClientSavedQuery> {
+		const saved = (await ws.http('db-client:saved:create', { connectionId: connId, name, query })) as DbClientSavedQuery;
+		state.savedQueries = { ...state.savedQueries, [connId]: [saved, ...(state.savedQueries[connId] ?? [])] };
+		return saved;
+	},
+
+	async updateSavedQuery(connId: string, id: string, patch: { name?: string; query?: string }): Promise<DbClientSavedQuery> {
+		const saved = (await ws.http('db-client:saved:update', { connectionId: connId, id, ...patch })) as DbClientSavedQuery;
+		const rest = (state.savedQueries[connId] ?? []).filter((q) => q.id !== id);
+		state.savedQueries = { ...state.savedQueries, [connId]: [saved, ...rest] };
+		return saved;
+	},
+
+	async deleteSavedQuery(connId: string, id: string): Promise<void> {
+		await ws.http('db-client:saved:delete', { connectionId: connId, id });
+		state.savedQueries = {
+			...state.savedQueries,
+			[connId]: (state.savedQueries[connId] ?? []).filter((q) => q.id !== id)
+		};
+		// A tab opened from it stays, but no longer claims to be that saved query.
+		for (const tab of state.views[connId]?.queryTabs ?? []) {
+			if (tab.savedId === id) tab.savedId = null;
+		}
 	},
 
 	async executeWrite(connId: string, query: string, opts?: { database?: string }): Promise<DbClientQueryResult> {
@@ -793,6 +1039,25 @@ export const dbClientStore = {
 
 	async dropTable(connId: string, name: string, opts?: { database?: string; schema?: string }): Promise<{ ok: boolean; ddl: string }> {
 		return (await ws.http('db-client:structure:drop-table', {
+			connectionId: connId,
+			name,
+			database: opts?.database,
+			schema: opts?.schema
+		})) as { ok: boolean; ddl: string };
+	},
+
+	async createView(connId: string, name: string, query: string, opts?: { database?: string; schema?: string }): Promise<{ ok: boolean; ddl: string }> {
+		return (await ws.http('db-client:structure:create-view', {
+			connectionId: connId,
+			name,
+			query,
+			database: opts?.database,
+			schema: opts?.schema
+		})) as { ok: boolean; ddl: string };
+	},
+
+	async dropView(connId: string, name: string, opts?: { database?: string; schema?: string }): Promise<{ ok: boolean; ddl: string }> {
+		return (await ws.http('db-client:structure:drop-view', {
 			connectionId: connId,
 			name,
 			database: opts?.database,

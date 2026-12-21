@@ -14,6 +14,7 @@ import '../../db-client/integrations';
 import { connectionsHandler } from './connections';
 import { schemaHandler } from './schema';
 import { queryHandler } from './query';
+import { libraryHandler } from './library';
 import { structureHandler } from './structure';
 import { ioHandler } from './io';
 import { accountsHandler } from './accounts';
@@ -24,6 +25,7 @@ export const dbClientRouter = createRouter()
 	.merge(connectionsHandler)
 	.merge(schemaHandler)
 	.merge(queryHandler)
+	.merge(libraryHandler)
 	.merge(structureHandler)
 	.merge(ioHandler)
 	.merge(accountsHandler)

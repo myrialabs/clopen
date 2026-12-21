@@ -1,13 +1,13 @@
 /**
- * Git Row Menu Store
+ * Row Menu Store
  *
- * Every row in the Git panel — a changed file, a branch, a commit, a stash —
- * carries one list of actions. The row shows what fits as buttons, and the
- * whole list opens as a menu from ⋯, a right-click or a long-press. Rows are
- * spread over several components and an 8000-line panel, so the menu that
- * shows the list lives here, opened by whichever row asked last. The Files
- * panel opens the same menu for its ignore choices, so it is mounted once
- * for the whole workspace.
+ * A row that can be acted on — a changed file or a branch in the Git panel, a
+ * table or a connection in DB Client, a cell in its data grid — carries one
+ * list of actions. The row shows what fits as buttons, and the whole list
+ * opens as a menu from ⋯, a right-click or a long-press. Rows are spread over
+ * many components, so the menu that shows the list lives here, opened by
+ * whichever row asked last, and is mounted once for the whole workspace: one
+ * look, one keyboard model and one bottom sheet on a phone, everywhere.
  */
 
 import type { IconName } from '$shared/types/ui/icons';
@@ -60,7 +60,34 @@ export function findRowAction(entries: RowActionEntry[], id: string): RowAction 
 	return null;
 }
 
-interface GitRowMenuState {
+/**
+ * Drop separators that separate nothing — at either end, or next to another —
+ * and headings left with nothing under them. A row hands its whole list to
+ * the menu after some of it is already showing as buttons, so the structure
+ * around what was removed is left behind.
+ */
+export function tidyRowEntries(entries: RowActionEntry[]): RowActionEntry[] {
+	const out: RowActionEntry[] = [];
+	for (const entry of entries) {
+		const isBreak = 'separator' in entry || 'heading' in entry;
+		const last = out[out.length - 1];
+		if (isBreak && (!last || 'separator' in last || 'heading' in last)) {
+			// A heading replaces a dangling separator or heading before it.
+			if (last && 'heading' in entry) out[out.length - 1] = entry;
+			else if (!last && 'heading' in entry) out.push(entry);
+			continue;
+		}
+		out.push(entry);
+	}
+	while (out.length > 0) {
+		const last = out[out.length - 1];
+		if ('separator' in last || 'heading' in last) out.pop();
+		else break;
+	}
+	return out;
+}
+
+interface RowMenuState {
 	actions: RowActionEntry[];
 	title: string;
 	x: number;
@@ -68,7 +95,7 @@ interface GitRowMenuState {
 	isOpen: boolean;
 }
 
-export const gitRowMenu = $state<GitRowMenuState>({
+export const rowMenu = $state<RowMenuState>({
 	actions: [],
 	title: '',
 	x: 0,
@@ -76,13 +103,14 @@ export const gitRowMenu = $state<GitRowMenuState>({
 	isOpen: false
 });
 
-export function openGitRowMenu(actions: RowActionEntry[], title: string, x: number, y: number): void {
-	if (actions.length === 0) return;
-	gitRowMenu.actions = actions;
-	gitRowMenu.title = title;
-	gitRowMenu.x = x;
-	gitRowMenu.y = y;
-	gitRowMenu.isOpen = true;
+export function openRowMenu(actions: RowActionEntry[], title: string, x: number, y: number): void {
+	const tidy = tidyRowEntries(actions);
+	if (tidy.length === 0) return;
+	rowMenu.actions = tidy;
+	rowMenu.title = title;
+	rowMenu.x = x;
+	rowMenu.y = y;
+	rowMenu.isOpen = true;
 }
 
 /**
@@ -96,13 +124,13 @@ export function rowContextMenu(event: MouseEvent, actions: RowActionEntry[], tit
 	// From the keyboard the event has no pointer position; open at the row.
 	if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof HTMLElement) {
 		const rect = event.currentTarget.getBoundingClientRect();
-		openGitRowMenu(actions, title, rect.left + 24, rect.bottom);
+		openRowMenu(actions, title, rect.left + 24, rect.bottom);
 		return;
 	}
-	openGitRowMenu(actions, title, event.clientX, event.clientY);
+	openRowMenu(actions, title, event.clientX, event.clientY);
 }
 
-export function closeGitRowMenu(): void {
-	gitRowMenu.isOpen = false;
-	gitRowMenu.actions = [];
+export function closeRowMenu(): void {
+	rowMenu.isOpen = false;
+	rowMenu.actions = [];
 }

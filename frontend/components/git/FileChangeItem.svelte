@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathLabel from './PathLabel.svelte';
-	import RowActions from './RowActions.svelte';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getGitStatusLabel, getGitStatusColor } from '$frontend/utils/git-status';
 	import type { GitFileChange } from '$shared/types/git';
@@ -12,7 +12,7 @@
 	import { toAbsolutePath } from '$frontend/utils/ai-change-index';
 	import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 	import { captureToChat } from '$frontend/services/chat/mentions';
-	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { showInfo } from '$frontend/stores/ui/notification.svelte';
 	import { blameAction, historyAction, ignoreMenuAction } from '$frontend/services/git/path-actions';

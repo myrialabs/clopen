@@ -13,7 +13,7 @@ import { debug } from '$shared/utils/logger';
 import { baseNameOf, extensionOf, ignoreEntryFor, type IgnorePatternKind } from '$shared/utils/gitignore-pattern';
 import type { GitIgnoreRule } from '$shared/types/git';
 import type { FileNode } from '$shared/types/filesystem';
-import { openGitRowMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+import { openRowMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 import { showError, showInfo, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
 import { openFileHistory } from '$frontend/stores/ui/file-history.svelte';
 import { setBlameFullFile } from '$frontend/stores/ui/blame.svelte';
@@ -257,7 +257,7 @@ export async function readFilesGitInfo(file: FileNode): Promise<FilesGitInfo | n
 /** The ignore choices — "Add to .gitignore" or "Stop tracking & ignore" — as a menu at a point. */
 export function openIgnoreChoices(info: FilesGitInfo, title: string, x: number, y: number): void {
 	const action = ignoreMenuAction({ ...info.target, tracked: info.tracked });
-	openGitRowMenu(action.children ?? [], `${action.label} · ${title}`, x, y);
+	openRowMenu(action.children ?? [], `${action.label} · ${title}`, x, y);
 }
 
 /** Take a path out of the index when a rule already ignores it. */

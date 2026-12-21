@@ -227,17 +227,27 @@ export class PostgresAdapter implements DbClientDriverAdapter {
 		// last-browsed database.
 		if (!this.hasConfiguredDb && !opts?.database) {
 			const rows = (await sql.unsafe(
-				`SELECT COUNT(*) AS dbs, SUM(pg_database_size(datname)) AS size
-				 FROM pg_database WHERE datistemplate = false`
+				// The size of a database this user may not connect to is an error,
+				// not a null — asking for it would fail the whole overview.
+				`SELECT datname AS name,
+				   CASE WHEN has_database_privilege(datname, 'CONNECT') THEN pg_database_size(datname) END AS size
+				 FROM pg_database WHERE datistemplate = false ORDER BY datname`
 			)) as Array<Record<string, unknown>>;
-			const r = rows[0] ?? {};
+			// Table counts would need a connection into each database.
+			const databases = rows.map((r) => ({
+				name: String(r.name),
+				sizeBytes: r.size === null || r.size === undefined ? null : Number(r.size),
+				tableCount: null,
+				system: false
+			}));
 			return {
 				serverVersion: verRows[0]?.v ?? null,
 				latencyMs,
-				sizeBytes: r.size === null || r.size === undefined ? null : Number(r.size),
+				sizeBytes: databases.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0),
 				tableCount: null,
 				viewCount: null,
-				extra: [{ label: 'Databases', value: String(r.dbs === null || r.dbs === undefined ? 0 : Number(r.dbs)) }]
+				extra: [],
+				databases
 			};
 		}
 

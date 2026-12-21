@@ -60,13 +60,20 @@ export const queryHandler = createRouter()
 			query: t.String({ minLength: 1 }),
 			params: t.Optional(t.Array(t.Any())),
 			database: t.Optional(t.String()),
-			limit: t.Optional(t.Number())
+			limit: t.Optional(t.Number()),
+			/**
+			 * False for reads the UI builds itself — a page of the data grid, a
+			 * row count. History is for what the user typed; a grid that
+			 * recorded every page turn would bury it.
+			 */
+			history: t.Optional(t.Boolean())
 		}),
 		response: t.Any()
 	}, async ({ data, conn }) => {
 		const userId = ws.getUserId(conn);
 		const connection = requireDbClientConnection(data.connectionId);
 		const adapter = await connectionManager.get(data.connectionId);
+		const record = data.history !== false;
 		try {
 			const result = await runSafely({
 				driver: connection.driver,
@@ -77,7 +84,7 @@ export const queryHandler = createRouter()
 				database: data.database,
 				limit: data.limit
 			});
-			recordHistory({
+			if (record) recordHistory({
 				connectionId: data.connectionId,
 				userId,
 				query: data.query,
@@ -105,7 +112,7 @@ export const queryHandler = createRouter()
 			};
 			return top;
 		} catch (error) {
-			recordHistory({
+			if (record) recordHistory({
 				connectionId: data.connectionId,
 				userId,
 				query: data.query,

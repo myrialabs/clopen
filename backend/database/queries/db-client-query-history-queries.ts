@@ -91,9 +91,10 @@ export const dbClientQueryHistoryQueries = {
 		return result.changes;
 	},
 
-	deleteOne(id: string): void {
+	/** Scoped to the connection, so an id from another connection deletes nothing. */
+	deleteOne(id: string, connectionId: string): void {
 		const db = getDatabase();
-		db.prepare('DELETE FROM db_client_query_history WHERE id = ?').run(id);
+		db.prepare('DELETE FROM db_client_query_history WHERE id = ? AND connection_id = ?').run(id, connectionId);
 	},
 
 	prune(connectionId: string, keep: number): number {

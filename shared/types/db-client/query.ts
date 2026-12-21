@@ -97,6 +97,26 @@ export interface DbClientQueryHistoryEntry {
 	executedAt: string;
 }
 
+/** A query the user saved by name, kept until they delete it. */
+export interface DbClientSavedQuery {
+	id: string;
+	connectionId: string;
+	name: string;
+	query: string;
+	createdAt: string;
+	updatedAt: string;
+}
+
+/** One database on a server, as the connection's overview lists it. */
+export interface DbClientDatabaseSummary {
+	name: string;
+	/** Null when the server does not tell, or this user may not know. */
+	sizeBytes: number | null;
+	tableCount: number | null;
+	/** Belongs to the server itself (`mysql`, `admin`, …), not to the user. */
+	system: boolean;
+}
+
 export interface DbClientOverview {
 	serverVersion: string | null;
 	latencyMs: number | null;
@@ -104,6 +124,11 @@ export interface DbClientOverview {
 	tableCount: number | null;
 	viewCount: number | null;
 	extra: Array<{ label: string; value: string }>;
+	/**
+	 * Every database on the server. Present only for a whole connection — an
+	 * overview of one database leaves it out.
+	 */
+	databases?: DbClientDatabaseSummary[];
 }
 
 export interface DbClientObjectDetails {

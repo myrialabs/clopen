@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import RowActions from './RowActions.svelte';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
-	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { GitCommit } from '$shared/types/git';
 	import type { CommitCiStatus } from '$shared/types/git-hosting';
