@@ -24,6 +24,7 @@ const NestedRepoInfoSchema = t.Object({
 	path: t.String(),
 	relPath: t.String(),
 	isSubmodule: t.Boolean(),
+	canJoinParent: t.Optional(t.Boolean()),
 	info: t.Object({
 		current: t.String(),
 		local: t.Array(BranchSchema),

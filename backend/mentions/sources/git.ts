@@ -11,6 +11,7 @@ import { readFile } from 'fs/promises';
 import { join } from 'path';
 import type { MentionCandidate } from '$shared/types/mentions';
 import { buildContextDocument, countLines, type ContextSection } from '$shared/utils/context-document';
+import { execGitOnPaths } from '$backend/git/git-executor';
 import { assertSafeGitPathOperand, assertSafeGitRevish } from '$backend/git/git-spawn-validation';
 import { ago, gitText, rank, wants } from '../shared';
 import { refOptional, refString, type MentionContext, type MentionSource } from '../types';
@@ -233,7 +234,8 @@ export const gitSource: MentionSource = {
 				assertSafeGitPathOperand(path, 'diff path');
 				const diff = ref.untracked
 					? await gitText(['diff', '--no-index', '--', '/dev/null', path], root, 30_000, [1])
-					: await gitText(ref.staged ? ['diff', '--cached', '--', path] : ['diff', '--', path], root, 30_000);
+					: await execGitOnPaths(ref.staged ? ['diff', '--cached'] : ['diff'], [path], root)
+						.then((result) => result.stdout, () => null);
 				return {
 					documents: [buildContextDocument({
 						kind, label: path, detail: ref.staged ? 'staged' : ref.untracked ? 'untracked' : 'not staged',

@@ -10,7 +10,7 @@
 	import { copyText } from '$frontend/utils/clipboard';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
-	import { showError as notifyError, showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showError as notifyError, showInfo, showWarning } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -780,18 +780,34 @@
 	function setNestedRemoteSearchQuery(relPath: string, value: string) {
 		nestedRemoteSearchQueries = { ...nestedRemoteSearchQueries, [relPath]: value };
 	}
+	/** Switch Local/Remote for the whole view; a sub-repo can still be switched on its own. */
+	function setBranchesSubTab(value: 'local' | 'remote') {
+		branchesSubTab = value;
+		branchesSearchQuery = '';
+		nestedBranchesSubTabs = {};
+		if (value === 'local') {
+			showCreateBranchForm = false;
+			newBranchName = '';
+		}
+	}
 	function nestedBranchesSubTab(relPath: string): 'local' | 'remote' {
-		return nestedBranchesSubTabs[relPath] ?? 'local';
+		return nestedBranchesSubTabs[relPath] ?? branchesSubTab;
 	}
 	function setNestedBranchesSubTab(relPath: string, value: 'local' | 'remote') {
 		nestedBranchesSubTabs = { ...nestedBranchesSubTabs, [relPath]: value };
 		nestedSearchQueries = { ...nestedSearchQueries, [relPath]: '' };
 		nestedRemoteSearchQueries = { ...nestedRemoteSearchQueries, [relPath]: '' };
-		if (value === 'remote' && !nestedRemotesList[relPath]) {
-			const nested = branchInfo?.nested?.find(n => n.relPath === relPath);
-			if (nested) void loadNestedRemotes(nested);
-		}
 	}
+	// A sub-repo's remotes are read when its Remote tab first comes on screen,
+	// whichever way it got there: its own tab, the shared one, or being expanded.
+	$effect(() => {
+		if (activeView !== 'branches') return;
+		for (const nested of branchInfo?.nested ?? []) {
+			const isOpen = nestedReposCollapsed[nested.relPath] === false;
+			if (!isOpen || nestedBranchesSubTab(nested.relPath) !== 'remote' || nestedRemotesList[nested.relPath]) continue;
+			untrack(() => void loadNestedRemotes(nested));
+		}
+	});
 	function toggleNestedCreateForm(relPath: string) {
 		nestedShowCreateForm = { ...nestedShowCreateForm, [relPath]: !nestedShowCreateForm[relPath] };
 		if (!nestedShowCreateForm[relPath]) {
@@ -827,12 +843,9 @@
 	}
 	function nestedRemoteNames(nested: GitNestedRepoInfo): string[] {
 		const names = new Set<string>();
-		const q = nestedRemoteSearchQuery(nested.relPath);
 		for (const b of nested.info.remote) {
 			const slash = b.name.indexOf('/');
 			if (slash < 0) continue;
-			const short = b.name.substring(slash + 1);
-			if (q && !short.toLowerCase().includes(q.toLowerCase())) continue;
 			names.add(b.name.substring(0, slash));
 		}
 		return [...names];
@@ -923,10 +936,6 @@
 
 	function setNestedActiveRemote(name: string, relPath: string) {
 		nestedActiveRemotes = { ...nestedActiveRemotes, [relPath]: name };
-	}
-
-	function getNestedActiveRemote(relPath: string): string | undefined {
-		return nestedActiveRemotes[relPath];
 	}
 
 	async function handleNestedAddRemote(relPath: string) {
@@ -2253,6 +2262,28 @@
 		}, repoPath, branch);
 	}
 
+	/** Fast-forward a branch that is not checked out, without switching to it. */
+	async function updateBranchFromRemote(name: string, repoPath?: string) {
+		const pid = projectId;
+		await runGitOp(watchScope, 'isPulling', async () => {
+			try {
+				const result = await ws.http('git:update-branch', { projectId: pid, branch: name, remote: remoteFor(repoPath), repoPath });
+				await loadBranches();
+				if (result.behind > 0) {
+					showWarning('Branch Has Diverged', `${name} has ${result.ahead} commit(s) of its own and is ${result.behind} behind ${result.source}. Switch to it and pull to combine them.`);
+					return;
+				}
+				await refreshExpandedBranchCommits();
+				showInfo('Branch Updated', result.updated > 0
+					? `${name} moved forward ${result.updated} commit${result.updated > 1 ? 's' : ''} to match ${result.source}.`
+					: `${name} is already up to date with ${result.source}.`);
+			} catch (err) {
+				debug.error('git', 'Failed to update branch:', err);
+				showError('Update Failed', err instanceof Error ? err.message : 'Unknown error');
+			}
+		}, repoPath, name);
+	}
+
 	// Push the current branch from the branch list. If the branch has
 	// diverged from the remote (ahead AND behind, e.g. after undoing a
 	// pushed commit), a normal push would be rejected — offer a force
@@ -2357,6 +2388,43 @@
 		}, repoPath);
 	}
 
+	// Told once per folder: in a project that keeps sub-repos on purpose the
+	// answer is always the same, and Stage All is pressed all day.
+	const notedSkippedRepos = new Set<string>();
+
+	function noteSkippedRepos(skipped: string[], repoPath?: string) {
+		const base = repoPath ?? watchScope;
+		const fresh = skipped.filter(folder => !notedSkippedRepos.has(`${base}:${folder}`));
+		if (fresh.length === 0) return;
+		for (const folder of fresh) notedSkippedRepos.add(`${base}:${folder}`);
+		showWarning(
+			fresh.length === 1 ? 'One Folder Was Left Out' : `${fresh.length} Folders Were Left Out`,
+			`${fresh.join(', ')}: ${fresh.length === 1 ? 'it has its' : 'each has its'} own git repository. Everything else was staged; stage ${fresh.length === 1 ? 'that one' : 'those'} from ${fresh.length === 1 ? 'its' : 'their'} own section below.`
+		);
+	}
+
+	/** Make a sub-repo without commits an ordinary folder of the project. */
+	function joinParentRepo(nested: GitNestedRepoInfo) {
+		requestConfirm({
+			title: 'Make Part Of This Project',
+			message: `"${nested.relPath}" will become an ordinary folder, and its files can be committed with the project.\nNo file changes. Its own git data has no commits yet, and is moved to a backup rather than deleted.`,
+			type: 'warning',
+			confirmText: 'Make Part Of Project',
+			onConfirm: async () => {
+				await runGitOp(watchScope, 'isConfiguring', async () => {
+					try {
+						const { backupPath } = await ws.http('git:join-parent-repo', { projectId, repoPath: nested.path });
+						await loadAll();
+						showInfo('Folder Joined', `${nested.relPath} is now part of the project. Its old git data is in ${backupPath}`);
+					} catch (err) {
+						debug.error('git', 'Joining the parent repo failed:', err);
+						showError('Could Not Join Folder', err instanceof Error ? err.message : 'Unknown error');
+					}
+				}, nested.path);
+			}
+		});
+	}
+
 	// The three bulk actions take an optional `repoPath` so a nested sub-repo
 	// runs — and shows its spinner — independently of the outer repo. The busy
 	// flag lives in the shared git-op store keyed by (watchScope, repoPath), the
@@ -2372,7 +2440,8 @@
 		const pid = projectId;
 		await runGitOp(watchScope, 'isStaging', async () => {
 			try {
-				await ws.http('git:stage-all', { projectId: pid, repoPath });
+				const { skipped } = await ws.http('git:stage-all', { projectId: pid, repoPath });
+				noteSkippedRepos(skipped, repoPath);
 				await loadStatus();
 				if (activeTab && activeTab.section !== 'commit') {
 					await migrateActiveTabAfterStatusChange(activeTab.filePath);
@@ -3493,7 +3562,7 @@
 		if (!repoPath) return mainStagedFiles.length;
 		const nested = branchInfo?.nested?.find(n => n.path === repoPath);
 		if (!nested) return 0;
-		return gitStatus.staged.filter(f => f.path.startsWith(nested.relPath + '/')).length;
+		return nestedRepoFiles(nested.relPath, gitStatus.staged).length;
 	}
 
 	/** Whether the HEAD commit of a repo's current branch is already on its remote. */
@@ -4835,7 +4904,13 @@
 		const current = nested ? nested.info.current : branchInfo?.current;
 		const branching = busyReason('isBranching', repoPath);
 		const pushing = busyReason('isPushing', repoPath);
+		const pulling = busyReason('isPulling', repoPath);
 		const more = busyReason('isMoreBusy', repoPath);
+		// On a remote under its own name, or tracking a branch with another one.
+		const onRemote = pushed.has(branch.name) || !!branch.upstream;
+		// A sub-repo's remotes are only read once its Remote tab is opened; until
+		// then assume it has one, and let git say otherwise.
+		const hasRemote = nested ? nestedRemotesList[nested.relPath]?.length !== 0 : remotes.length > 0;
 		const copy: RowAction = { id: 'copy', label: 'Copy branch name', icon: 'lucide:copy', menuOnly: true, run: () => void copyBranchName(branch.name) };
 
 		if (!branch.isCurrent) {
@@ -4843,9 +4918,14 @@
 				{ id: 'switch', label: 'Switch to this branch', icon: 'lucide:arrow-right', primary: true, disabled: !!branching, title: branching ?? undefined,
 					run: () => nested ? void handleSwitchNestedBranch(nested, branch.name) : void switchBranch(branch.name) }
 			];
-			if (!pushed.has(branch.name)) {
-				list.push({ id: 'push', label: 'Push branch to remote', icon: 'lucide:upload', tone: 'emerald', busy: isOpOn('isPushing', branch.name, repoPath),
+			if (!pushed.has(branch.name) || branch.ahead > 0) {
+				list.push({ id: 'push', label: branch.ahead > 0 ? `Push (${branch.ahead} ahead)` : 'Push branch to remote', icon: 'lucide:upload', tone: 'emerald', busy: isOpOn('isPushing', branch.name, repoPath),
 					disabled: !!pushing, title: pushing ?? undefined, run: () => void handlePushBranch(branch.name, repoPath) });
+			}
+			if (hasRemote && onRemote) {
+				list.push({ id: 'update', label: branch.behind > 0 ? `Update from remote (${branch.behind} behind)` : 'Update from remote', icon: 'lucide:download', tone: 'blue',
+					menuOnly: branch.behind === 0, busy: isOpOn('isPulling', branch.name, repoPath), disabled: !!pulling, title: pulling ?? undefined,
+					run: () => void updateBranchFromRemote(branch.name, repoPath) });
 			}
 			list.push(
 				{ id: 'merge', label: `Merge into ${current ?? 'current branch'}`, icon: 'lucide:git-merge', tone: 'blue', disabled: !!more, title: more ?? undefined,
@@ -4860,20 +4940,29 @@
 		}
 
 		// The current branch: what it needs is to sync, so that is what stays on
-		// the row; Rename only when there is nothing to sync.
+		// the row; Rename only when there is nothing to sync. Everything else about
+		// syncing is always in the menu: "nothing to pull" is only as fresh as the
+		// last fetch, so it is no reason to take Pull away.
 		const pullAction = nested ? () => void handlePull(nested.path, getNestedSelectedRemote(nested)) : () => void handlePull();
 		const needsPush = !pushed.has(branch.name) || branch.ahead > 0;
 		const needsPull = branch.behind > 0;
+		const notOnRemote = onRemote ? undefined : 'This branch is not on a remote yet. Push it first.';
 		const list: RowAction[] = [];
-		if (needsPush) {
-			list.push({ id: 'push', label: branch.ahead > 0 ? `Push (${branch.ahead} ahead)` : `Push ${branch.name} to remote`, icon: 'lucide:upload', tone: 'emerald',
-				primary: true, busy: isOpOn('isPushing', branch.name, repoPath), disabled: !!pushing, title: pushing ?? undefined,
+		if (needsPush || hasRemote) {
+			list.push({ id: 'push', label: branch.ahead > 0 ? `Push (${branch.ahead} ahead)` : needsPush ? `Push ${branch.name} to remote` : 'Push', icon: 'lucide:upload', tone: 'emerald',
+				primary: needsPush, menuOnly: !needsPush, busy: isOpOn('isPushing', branch.name, repoPath), disabled: !!pushing, title: pushing ?? undefined,
 				run: () => void handlePushBranch(branch.name, repoPath) });
 		}
-		if (needsPull) {
-			const pulling = busyReason('isPulling', repoPath);
-			list.push({ id: 'pull', label: `Pull (${branch.behind} behind)`, icon: 'lucide:download', tone: 'blue', primary: true,
-				busy: isOpOn('isPulling', branch.name, repoPath), disabled: !!pulling, title: pulling ?? undefined, run: pullAction });
+		if (hasRemote) {
+			const fetching = busyReason('isFetching', repoPath);
+			list.push(
+				{ id: 'pull', label: needsPull ? `Pull (${branch.behind} behind)` : 'Pull', icon: 'lucide:download', tone: 'blue', primary: needsPull, menuOnly: !needsPull,
+					busy: isOpOn('isPulling', branch.name, repoPath), disabled: !!pulling || !!notOnRemote, title: pulling ?? notOnRemote, run: pullAction },
+				{ id: 'sync', label: 'Sync (pull, then push)', icon: 'lucide:arrow-down-up', menuOnly: true, disabled: !!pulling || !!notOnRemote, title: pulling ?? notOnRemote,
+					run: () => handleMoreAction('sync', undefined, repoPath) },
+				{ id: 'fetch', label: 'Fetch', icon: 'lucide:cloud-download', menuOnly: true, disabled: !!fetching, title: fetching ?? undefined,
+					run: () => void handleFetch(repoPath) }
+			);
 		}
 		list.push(
 			{ id: 'rename', label: 'Rename branch', icon: 'lucide:pen-line', tone: 'orange', primary: !needsPush && !needsPull, disabled: !!branching,
@@ -5025,6 +5114,7 @@
 					nestedLogSkip = {};
 					nestedLogHasMore = {};
 					nestedRemotesList = {};
+					nestedBranchesSubTabs = {};
 					expandedStashes = new Set();
 					stashFileState = {};
 					conflictFiles = [];
@@ -5408,8 +5498,17 @@
 		(branchInfo?.nested ?? []).map(n => n.relPath + '/')
 	);
 
+	/** Prefix of the innermost sub-repo a file is in; '' for the main repo. */
+	function owningRepoPrefix(filePath: string): string {
+		let owner = '';
+		for (const prefix of nestedRepoPrefixes) {
+			if (prefix.length > owner.length && filePath.startsWith(prefix)) owner = prefix;
+		}
+		return owner;
+	}
+
 	function isNestedFile(filePath: string): boolean {
-		return nestedRepoPrefixes.some(prefix => filePath.startsWith(prefix));
+		return owningRepoPrefix(filePath) !== '';
 	}
 
 	// Main-repo only (excludes nested subrepo files)
@@ -5420,7 +5519,7 @@
 	// Per nested repo files (filtered by their relPath prefix, paths stripped of prefix)
 	function nestedRepoFiles(relPath: string, files: GitFileChange[]): GitFileChange[] {
 		const prefix = relPath + '/';
-		return files.filter(f => f.path.startsWith(prefix));
+		return files.filter(f => owningRepoPrefix(f.path) === prefix);
 	}
 
 	// Total changes count
@@ -5580,7 +5679,7 @@
 	// Exported panel actions for PanelHeader
 	export const panelActions = {
 		init: handleInit,
-		openBranches: (sub: 'local' | 'remote') => { branchesSubTab = sub; switchToView('branches'); },
+		openBranches: (sub: 'local' | 'remote') => { setBranchesSubTab(sub); switchToView('branches'); },
 		getBranchInfo: () => branchInfo,
 		getIsRepo: () => isRepo,
 		setViewMode: (mode: 'list' | 'diff') => {
@@ -5716,6 +5815,20 @@
 				{#if nested.error}<span class="text-xs text-red-500 truncate" title={nested.error}>{nested.error}</span>{/if}
 			</div>
 		</div>
+
+		{#if nested.canJoinParent}
+			{@const joinBlocked = busyReason('isConfiguring', nested.path)}
+			<div class="mx-2 mb-2 flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 flex-shrink-0">
+				<span class="flex-1 min-w-40">This folder has its own git repository with no commits, so its files are not saved with the project.</span>
+				<button
+					type="button"
+					class="shrink-0 px-2.5 py-1.5 pointer-coarse:py-2.5 rounded-md font-medium border-none bg-amber-500/20 hover:bg-amber-500/30 text-amber-900 dark:text-amber-200 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+					onclick={() => joinParentRepo(nested)}
+					disabled={!!joinBlocked}
+					title={joinBlocked ?? undefined}
+				>Make part of this project</button>
+			</div>
+		{/if}
 
 		{#if !isCollapsed}
 			<!-- Drag handle -->
@@ -5974,7 +6087,7 @@
 							{#each nestedRemotes as remote (remote.name)}
 								{@const remoteName = remote.name}
 								{@const rbList = remoteBranches.filter(b => b.name.startsWith(remoteName + '/'))}
-								{@const isActiveRemote = remoteName === getNestedActiveRemote(nested.relPath)}
+								{@const isActiveRemote = remoteName === getNestedSelectedRemote(nested)}
 								{@const remoteRowActions = remoteActions(remote, isActiveRemote, nested.path, { onSetActive: () => setNestedActiveRemote(remoteName, nested.relPath), onEdit: () => { nestedEditingRemote = { ...nestedEditingRemote, [nested.relPath]: remoteName }; nestedEditRemoteNames = { ...nestedEditRemoteNames, [nested.relPath]: remoteName }; nestedEditRemoteUrls = { ...nestedEditRemoteUrls, [nested.relPath]: remote.fetchUrl || remote.pushUrl || '' }; }, onFetch: () => void handleNestedFetchRemote(remoteName, nested.relPath), onRemove: () => void handleNestedRemoveRemote(remoteName, nested.relPath) })}
 								{@const isEditing = nestedEditingRemote[nested.relPath] === remoteName}
 								<div>
@@ -7066,8 +7179,8 @@
 		<!-- Branches View -->
 		<div class="flex-1 flex flex-col pt-2 min-h-0">
 			<div class="flex gap-1 px-2 pb-2 flex-shrink-0">
-				<button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {branchesSubTab === 'local' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => { branchesSubTab = 'local'; showCreateBranchForm = false; newBranchName = ''; branchesSearchQuery = ''; }}>Local ({filteredLocalBranches.length})</button>
-				<button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {branchesSubTab === 'remote' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => { branchesSubTab = 'remote'; branchesSearchQuery = ''; }}>Remote ({remotes.length})</button>
+				<button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {branchesSubTab === 'local' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => setBranchesSubTab('local')}>Local ({filteredLocalBranches.length})</button>
+				<button type="button" class="px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {branchesSubTab === 'remote' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => setBranchesSubTab('remote')}>Remote ({filteredRemoteBranches.length})</button>
 			</div>
 			<div class="px-2 pb-2 flex-shrink-0">
 				<div class="flex items-center gap-2 py-1.5 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg">

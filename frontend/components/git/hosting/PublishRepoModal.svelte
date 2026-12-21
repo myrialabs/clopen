@@ -18,7 +18,7 @@
 	import ws from '$frontend/utils/ws';
 	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
-	import { showSuccess, showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showSuccess, showInfo, showWarning } from '$frontend/stores/ui/notification.svelte';
 	import type { HostOwner, HostTemplates, PublishRepoResult } from '$shared/types/git-hosting';
 
 	interface Props {
@@ -126,6 +126,9 @@
 			}, 5 * 60 * 1000);
 			if (result.pushed) showSuccess('Published', result.repo.fullName);
 			else showInfo('Repository created', result.pushMessage ?? `${result.repo.fullName} is ready to push.`);
+			if (result.skippedRepos.length > 0) {
+				showWarning('Some folders were not published', `${result.skippedRepos.join(', ')}: each has its own git repository, so its files are not in this one.`);
+			}
 			onPublished(result);
 			onClose();
 		} catch (err) {

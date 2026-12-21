@@ -21,17 +21,23 @@ import type {
 	GitBlameCommit
 } from '$shared/types/git';
 
+const GIT_ESCAPES: Record<string, string> = {
+	a: '\x07', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v', '\\': '\\', '"': '"'
+};
+
 /**
  * Unescape git backslash sequences (octal escapes, \n, \t, \\, \").
  * Used for paths that were inside git quotes.
+ *
+ * An octal escape is one BYTE of the UTF-8 name, not a character: `é` arrives as
+ * `\303\251`. So runs of them are collected and decoded together.
  */
 function unescapeGitPath(p: string): string {
-	return p
-		.replace(/\\([0-7]{3})/g, (_match, octal) => String.fromCharCode(parseInt(octal, 8)))
-		.replace(/\\n/g, '\n')
-		.replace(/\\t/g, '\t')
-		.replace(/\\\\/g, '\\')
-		.replace(/\\"/g, '"');
+	return p.replace(/(?:\\[0-7]{3})+|\\(.)/g, (match, escaped?: string) =>
+		escaped !== undefined
+			? GIT_ESCAPES[escaped] ?? escaped
+			: Buffer.from(match.slice(1).split('\\').map((octal) => parseInt(octal, 8))).toString('utf8')
+	);
 }
 
 /**
@@ -39,7 +45,7 @@ function unescapeGitPath(p: string): string {
  * Git quotes paths containing spaces, non-ASCII chars, etc.
  * e.g. `"public-2/myrialabs (1).jpeg"` → `public-2/myrialabs (1).jpeg`
  */
-function unquoteGitPath(p: string): string {
+export function unquoteGitPath(p: string): string {
 	if (p.startsWith('"') && p.endsWith('"')) {
 		return unescapeGitPath(p.slice(1, -1));
 	}
@@ -47,7 +53,10 @@ function unquoteGitPath(p: string): string {
 }
 
 /**
- * Parse `git status --porcelain=v1` output
+ * Parse `git status --porcelain=v1 -z` output.
+ *
+ * `-z` because it is the only form that prints names verbatim. The line-based
+ * one quotes them and joins a rename with ` -> `, which a file name may contain.
  */
 export function parseStatus(output: string): GitStatus {
 	const staged: GitFileChange[] = [];
@@ -55,22 +64,17 @@ export function parseStatus(output: string): GitStatus {
 	const untracked: GitFileChange[] = [];
 	const conflicted: GitFileChange[] = [];
 
-	const lines = output.split('\n').filter(Boolean);
+	const records = output.split('\0');
 
-	for (const line of lines) {
-		const indexStatus = line[0];
-		const workingStatus = line[1];
-		let path = line.substring(3);
-		let oldPath: string | undefined;
-
-		// Handle renames: "R  old -> new" (paths may be individually quoted)
-		const renameMatch = path.match(/^(.+?) -> (.+)$/);
-		if (renameMatch) {
-			oldPath = unquoteGitPath(renameMatch[1]);
-			path = unquoteGitPath(renameMatch[2]);
-		} else {
-			path = unquoteGitPath(path);
-		}
+	for (let i = 0; i < records.length; i++) {
+		const record = records[i];
+		if (!record) continue;
+		const indexStatus = record[0];
+		const workingStatus = record[1];
+		const path = record.substring(3);
+		// A rename or copy is followed by a record holding the old name alone.
+		const isRename = /[RC]/.test(indexStatus + workingStatus);
+		const oldPath = isRename ? records[++i] : undefined;
 
 		const change: GitFileChange = { path, indexStatus, workingStatus, oldPath };
 
@@ -223,14 +227,13 @@ export function parseDiff(output: string): GitFileDiff[] {
 		// Parse file paths — handle both quoted and unquoted forms
 		// Quoted: "a/path with spaces" "b/path with spaces"
 		// Unquoted: a/file b/file
+		// Each side is quoted on its own: renaming `x.txt` to `café.txt` quotes one.
 		let oldPath: string;
 		let newPath: string;
-		const isQuoted = headerLine.startsWith('"');
-		const quotedMatch = headerLine.match(/^"?a\/(.+?)"?\s+"?b\/(.+?)"?\s*$/);
-		if (quotedMatch) {
-			// Unescape octal sequences if the header was quoted
-			oldPath = isQuoted ? unescapeGitPath(quotedMatch[1]) : quotedMatch[1];
-			newPath = isQuoted ? unescapeGitPath(quotedMatch[2]) : quotedMatch[2];
+		const headerMatch = headerLine.match(/^("a\/(?:[^"\\]|\\.)*"|a\/.+?)\s+("b\/(?:[^"\\]|\\.)*"|b\/.+?)\s*$/);
+		if (headerMatch) {
+			oldPath = unquoteGitPath(headerMatch[1]).slice(2);
+			newPath = unquoteGitPath(headerMatch[2]).slice(2);
 		} else {
 			const pathMatch = headerLine.match(/a\/(.+?) b\/(.+)/);
 			if (!pathMatch) continue;

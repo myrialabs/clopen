@@ -3,7 +3,7 @@
  * High-level git operations built on top of executor and parser
  */
 
-import { execGit, isGitRepo, getGitRoot, type GitExecResult, type GitIdentityEnv } from './git-executor';
+import { execGit, execGitOnPaths, isGitRepo, getGitRoot, type GitExecResult, type GitIdentityEnv } from './git-executor';
 import { resolveBinary } from '../utils/cli';
 import { getCleanSpawnEnv } from '../utils/env';
 import {
@@ -19,12 +19,14 @@ import {
 	parseUnmergedStages,
 	parsePathLog,
 	parseBlamePorcelain,
+	unquoteGitPath,
 	PATH_LOG_FORMAT,
 	hasConflictMarkers
 } from './git-parser';
 import type {
 	GitStatus,
 	GitBranchInfo,
+	GitNestedRepoInfo,
 	GitOperation,
 	GitFileDiff,
 	GitCommitDiff,
@@ -43,7 +45,8 @@ import type {
 	GitPullResult,
 	GitForcePullPreview,
 	GitForcePullResult,
-	GitPruneCandidate
+	GitPruneCandidate,
+	GitUpdateBranchResult
 } from '$shared/types/git';
 import { naturalCompare } from '$shared/utils/compare';
 import { debug } from '$shared/utils/logger';
@@ -56,6 +59,7 @@ import {
 	assertSafeGitShowRef
 } from './git-spawn-validation';
 import { findNestedRepoPaths, findSubmodulePaths } from './nested-repos';
+import { isRepoWithoutHistory } from './embedded-repo';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
 
@@ -65,6 +69,10 @@ import { existsSync } from 'node:fs';
  * with an empty error.
  */
 export const NETWORK_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** Ahead/behind per pair of tips — see `fillAheadBehind`. */
+const aheadBehindCache = new Map<string, { ahead: number; behind: number }>();
+const AHEAD_BEHIND_CACHE_MAX = 2000;
 
 export class GitService {
 	/**
@@ -127,11 +135,49 @@ export class GitService {
 	// ============================================
 
 	async getStatus(cwd: string): Promise<GitStatus> {
-		const result = await execGit(['status', '--porcelain=v1', '-u'], cwd);
+		const result = await execGit(['status', '--porcelain=v1', '-z', '-u'], cwd);
 		if (result.exitCode !== 0) {
 			throw new Error(`git status failed: ${result.stderr}`);
 		}
 		return parseStatus(result.stdout);
+	}
+
+	/**
+	 * Status of a project: its own repository plus every repository inside it,
+	 * all paths relative to `root`.
+	 *
+	 * Each path is reported by exactly one repository — the innermost one that
+	 * contains it. An outer repo also sees the folder of an inner one (as a
+	 * single untracked entry, or file by file when it tracked them before the
+	 * inner repo existed), and those views would show up as duplicates.
+	 */
+	async getProjectStatus(root: string): Promise<GitStatus> {
+		// The walk does not depend on the status, and on Windows it is the
+		// dominant cost, so the two run together. A failed discovery must not
+		// cost the user the outer repo's status.
+		const [outer, nestedPaths] = await Promise.all([
+			this.getStatus(root),
+			findNestedRepoPaths(root).catch(() => [] as string[])
+		]);
+		if (nestedPaths.length === 0) return outer;
+
+		const prefixes = nestedPaths.map((repoPath) => `${path.relative(root, repoPath).replace(/\\/g, '/')}/`);
+		const statuses = await Promise.all(nestedPaths.map((repoPath) => this.getStatus(repoPath).catch(() => null)));
+
+		const merged: GitStatus = { staged: [], unstaged: [], untracked: [], conflicted: [] };
+		const add = (status: GitStatus, own: string) => {
+			const inner = prefixes.filter((prefix) => prefix !== own && prefix.startsWith(own));
+			for (const section of ['staged', 'unstaged', 'untracked', 'conflicted'] as const) {
+				for (const file of status[section]) {
+					const filePath = own + file.path;
+					if (inner.some((prefix) => filePath.startsWith(prefix))) continue;
+					merged[section].push({ ...file, path: filePath, oldPath: file.oldPath && own + file.oldPath });
+				}
+			}
+		};
+		add(outer, '');
+		statuses.forEach((status, i) => status && add(status, prefixes[i]));
+		return merged;
 	}
 
 	// ============================================
@@ -140,7 +186,7 @@ export class GitService {
 
 	async stageFile(cwd: string, filePath: string): Promise<void> {
 		assertSafeGitPathOperand(filePath, 'stage path');
-		const result = await execGit(['add', '--', filePath], cwd);
+		const result = await execGitOnPaths(['add'], [filePath], cwd);
 		if (result.exitCode !== 0) {
 			throw new Error(`git add failed: ${result.stderr}`);
 		}
@@ -150,8 +196,14 @@ export class GitService {
 	 * Stage everything. Git will happily record a conflicted file that still has
 	 * `<<<<<<<` in it as resolved, so we check first and refuse — committing the
 	 * markers is far more expensive to undo than this error is to read.
+	 *
+	 * Repositories embedded in this one are left out, and returned. They have
+	 * their own index, and adding them here never does what "stage everything"
+	 * means: without a commit git refuses and stages nothing at all, and with one
+	 * it records a bare pointer that no clone can follow. A submodule is not
+	 * affected — it is tracked, so its pointer moves as usual.
 	 */
-	async stageAll(cwd: string): Promise<void> {
+	async stageAll(cwd: string): Promise<{ skipped: string[] }> {
 		const unresolved = await this.findFilesWithLeftoverMarkers(cwd);
 		if (unresolved.length > 0) {
 			const shown = unresolved.slice(0, 5).join(', ');
@@ -160,10 +212,21 @@ export class GitService {
 				`Cannot stage everything: ${shown}${rest} still contain conflict markers. Resolve them first.`
 			);
 		}
-		const result = await execGit(['add', '-A'], cwd);
+		// With `-u` git lists untracked files one by one; the only entry that stays
+		// a directory is one it will not look into, a repository of its own.
+		const skipped = (await this.getStatus(cwd)).untracked
+			.filter((file) => file.path.endsWith('/'))
+			.map((file) => file.path.slice(0, -1));
+		// Status names paths from the top of the work tree, so both ends of the
+		// pathspec are anchored there too.
+		const except = skipped.length > 0
+			? ['--', ':/', ...skipped.map((repo) => `:(exclude,top,literal)${repo}`)]
+			: [];
+		const result = await execGit(['add', '-A', ...except], cwd);
 		if (result.exitCode !== 0) {
 			throw new Error(`git add -A failed: ${result.stderr}`);
 		}
+		return { skipped };
 	}
 
 	/** Unmerged paths whose working-tree text still has conflict markers in it. */
@@ -191,9 +254,9 @@ export class GitService {
 	async unstageFile(cwd: string, filePath: string): Promise<void> {
 		assertSafeGitPathOperand(filePath, 'unstage path');
 		// Try normal reset first, fall back to rm --cached for initial commit
-		const result = await execGit(['reset', 'HEAD', '--', filePath], cwd);
+		const result = await execGitOnPaths(['reset', 'HEAD'], [filePath], cwd);
 		if (result.exitCode !== 0) {
-			const fallback = await execGit(['rm', '--cached', '--', filePath], cwd); // filePath validated above
+			const fallback = await execGitOnPaths(['rm', '--cached'], [filePath], cwd); // filePath validated above
 			if (fallback.exitCode !== 0) {
 				throw new Error(`git unstage failed: ${result.stderr}`);
 			}
@@ -214,7 +277,7 @@ export class GitService {
 	async discardFile(cwd: string, filePath: string): Promise<void> {
 		assertSafeGitPathOperand(filePath, 'discard path');
 		// Check if file is untracked
-		const statusResult = await execGit(['status', '--porcelain=v1', '--', filePath], cwd);
+		const statusResult = await execGitOnPaths(['status', '--porcelain=v1'], [filePath], cwd);
 		const statusLine = statusResult.stdout.trim();
 
 		if (statusLine.startsWith('??')) {
@@ -224,7 +287,7 @@ export class GitService {
 			await unlink(join(cwd, filePath));
 		} else {
 			// Tracked file - restore it
-			const result = await execGit(['checkout', '--', filePath], cwd);
+			const result = await execGitOnPaths(['checkout'], [filePath], cwd);
 			if (result.exitCode !== 0) {
 				throw new Error(`git checkout failed: ${result.stderr}`);
 			}
@@ -249,7 +312,9 @@ export class GitService {
 
 		// Restore tracked files
 		const restore = await execGit(['checkout', '--', '.'], cwd);
-		if (restore.exitCode !== 0 && restore.stderr.trim()) {
+		// With nothing tracked yet (a new repo) git has nothing to restore and
+		// calls that an error; the untracked files below still have to go.
+		if (restore.exitCode !== 0 && restore.stderr.trim() && (await this.isTracked(cwd, '.'))) {
 			throw new Error(`git checkout failed: ${restore.stderr.trim()}`);
 		}
 		// Remove untracked files
@@ -306,22 +371,14 @@ export class GitService {
 	// ============================================
 
 	async getDiffUnstaged(cwd: string, filePath?: string): Promise<GitFileDiff[]> {
-		const args = ['diff'];
-		if (filePath) {
-			assertSafeGitPathOperand(filePath, 'diff path');
-			args.push('--', filePath);
-		}
-		const result = await execGit(args, cwd);
+		if (filePath) assertSafeGitPathOperand(filePath, 'diff path');
+		const result = await execGitOnPaths(['diff'], filePath ? [filePath] : [], cwd);
 		return parseDiff(result.stdout);
 	}
 
 	async getDiffStaged(cwd: string, filePath?: string): Promise<GitFileDiff[]> {
-		const args = ['diff', '--cached'];
-		if (filePath) {
-			assertSafeGitPathOperand(filePath, 'diff path');
-			args.push('--', filePath);
-		}
-		const result = await execGit(args, cwd);
+		if (filePath) assertSafeGitPathOperand(filePath, 'diff path');
+		const result = await execGitOnPaths(['diff', '--cached'], filePath ? [filePath] : [], cwd);
 		return parseDiff(result.stdout);
 	}
 
@@ -333,7 +390,7 @@ export class GitService {
 	async getDiffWorking(cwd: string, filePath: string): Promise<GitFileDiff[]> {
 		assertSafeGitPathOperand(filePath, 'diff path');
 		if (!(await this.hasCommits(cwd))) return this.getDiffStaged(cwd, filePath);
-		const result = await execGit(['diff', 'HEAD', '-M', '--', filePath], cwd);
+		const result = await execGitOnPaths(['diff', 'HEAD', '-M'], [filePath], cwd);
 		return parseDiff(result.stdout);
 	}
 
@@ -348,14 +405,14 @@ export class GitService {
 		// Narrowed to some paths (one file's history): both sides of a rename are
 		// passed, and -M pairs them up instead of showing a delete and an add.
 		for (const filePath of paths) assertSafeGitPathOperand(filePath, 'diff path');
-		const pathspec = paths.length > 0 ? ['-M', '--', ...paths] : [];
+		const renames = paths.length > 0 ? ['-M'] : [];
 		// Fetch the full commit message alongside the diff so the detail view can
 		// render the body. `%s\0%b` splits cleanly on NUL since a subject never
 		// contains one; the body is kept verbatim (it may span many lines).
 		const [result, messageResult] = await Promise.all([
 			hasParent
-				? execGit(['diff', `${commitHash}^`, commitHash, ...pathspec], cwd)
-				: execGit(['diff-tree', '-p', '--root', '--no-commit-id', commitHash, ...pathspec], cwd),
+				? execGitOnPaths(['diff', ...renames, `${commitHash}^`, commitHash], paths, cwd)
+				: execGitOnPaths(['diff-tree', '-p', ...renames, '--root', '--no-commit-id', commitHash], paths, cwd),
 			execGit(['log', '-1', '--format=%s%x00%b', commitHash], cwd)
 		]);
 
@@ -394,7 +451,20 @@ export class GitService {
 	// Branches
 	// ============================================
 
+	/**
+	 * Branches of a repository and of every repository inside it. The two are
+	 * read independently: the outer repo having no commits, or being mid-rebase,
+	 * says nothing about which repos live inside it.
+	 */
 	async getBranches(cwd: string, selectedRemote?: string): Promise<GitBranchInfo> {
+		const [info, nested] = await Promise.all([
+			this.readBranches(cwd, selectedRemote),
+			this.readNestedRepos(cwd, selectedRemote)
+		]);
+		return nested.length > 0 ? { ...info, nested } : info;
+	}
+
+	private async readBranches(cwd: string, selectedRemote?: string): Promise<GitBranchInfo> {
 		// `git for-each-ref` lets us pull the committer date alongside the
 		// short hash and subject in a single call per ref namespace, which
 		// the old `git branch -v` output doesn't expose. Format:
@@ -406,24 +476,41 @@ export class GitService {
 		// pipe-delimited fields without colliding with a `|` inside a subject.
 		const localFmt =
 			'%(HEAD)|%(refname:short)|%(objectname:short)|%(subject)|%(committerdate:iso8601)%1f%(upstream:short)';
-		const remoteFmt = '%(refname:short)|%(objectname:short)|%(subject)|%(committerdate:iso8601)';
+		// `lstrip=2` rather than `short`, which shortens the `origin/HEAD` pointer
+		// to a bare `origin` that no longer looks like a pointer and got counted
+		// as a branch.
+		const remoteFmt = '%(refname:lstrip=2)|%(objectname:short)|%(subject)|%(committerdate:iso8601)';
 		const [localResult, remoteResult, headRef] = await Promise.all([
 			execGit(['for-each-ref', `--format=${localFmt}`, 'refs/heads/'], cwd),
 			execGit(['for-each-ref', `--format=${remoteFmt}`, 'refs/remotes/'], cwd),
-			execGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd)
+			execGit(['rev-parse', '--abbrev-ref', 'HEAD'], cwd, { okExitCodes: [128] })
 		]);
-
-		// Handle empty repo (no commits yet) — for-each-ref returns empty
-		if (!localResult.stdout.trim()) {
-			// Try to get the initial branch name from HEAD
-			const headResult = await execGit(['symbolic-ref', '--short', 'HEAD'], cwd);
-			const initialBranch = headResult.exitCode === 0 ? headResult.stdout.trim() : 'main';
-			return { current: initialBranch, local: [], remote: [], ahead: 0, behind: 0, ...this.repoCapabilities(cwd) };
-		}
 
 		const branchInfo = parseBranches(localResult.stdout, remoteResult.stdout);
 		branchInfo.operation = await this.detectGitOperation(cwd);
 		Object.assign(branchInfo, this.repoCapabilities(cwd));
+
+		// Fill in upstreams that git cannot name. `gh pr checkout` on a fork PR
+		// writes the fork's URL into `branch.<name>.remote`, and a URL has no
+		// remote-tracking ref, so `%(upstream:short)` comes back empty even though
+		// the branch is very much tracking something.
+		for (const localBranch of branchInfo.local) {
+			if (localBranch.upstream) continue;
+			const configured = await this.readBranchTracking(cwd, localBranch.name);
+			if (configured) localBranch.upstream = `${configured.remote}/${configured.remoteBranch}`;
+		}
+		await this.fillAheadBehind(cwd, branchInfo);
+
+		// HEAD that does not resolve is on a branch without commits: a new repo, or
+		// a fresh orphan branch. It has a name but nothing to compare, and is not
+		// detached.
+		if (headRef.exitCode !== 0) {
+			const unborn = await execGit(['symbolic-ref', '--short', 'HEAD'], cwd, { okExitCodes: [128] });
+			if (unborn.exitCode === 0) {
+				branchInfo.current = unborn.stdout.trim();
+				return branchInfo;
+			}
+		}
 
 		// Resolve the current branch authoritatively instead of trusting the parsed
 		// `git branch -v` text: while HEAD is detached (rebase, bisect, or a detached
@@ -442,16 +529,6 @@ export class GitService {
 		branchInfo.detached = false;
 		branchInfo.current = headName;
 		for (const b of branchInfo.local) b.isCurrent = b.name === headName;
-
-		// Fill in upstreams that git cannot name. `gh pr checkout` on a fork PR
-		// writes the fork's URL into `branch.<name>.remote`, and a URL has no
-		// remote-tracking ref, so `%(upstream:short)` comes back empty even though
-		// the branch is very much tracking something.
-		for (const localBranch of branchInfo.local) {
-			if (localBranch.upstream) continue;
-			const configured = await this.readBranchTracking(cwd, localBranch.name);
-			if (configured) localBranch.upstream = `${configured.remote}/${configured.remoteBranch}`;
-		}
 
 		// Ahead/behind belongs against the branch's REAL upstream. Measuring it
 		// against `<selectedRemote>/<same name>` reported 0/0 whenever the branch
@@ -492,45 +569,84 @@ export class GitService {
 			}
 		}
 
-		// Discover nested git repos (submodules, gitignored embedded repos,
-		// worktrees) and aggregate their branch info so the Branches tab can
-		// render one collapsible group per sub-repo. Failures in a single
-		// nested repo must not break the outer result — we record the error
-		// on the entry and move on.
+		return branchInfo;
+	}
+
+	/**
+	 * How far each branch is from its own upstream.
+	 *
+	 * The answer is a pure function of two commits, and counting it walks history,
+	 * while the panel asks for branches several times a second. So it is
+	 * remembered per pair of tips and git is asked once, for the pairs that are new.
+	 */
+	private async fillAheadBehind(cwd: string, info: GitBranchInfo): Promise<void> {
+		const tips = new Map([...info.local, ...info.remote].map((b) => [b.name, b.lastCommit]));
+		const keyed = info.local.flatMap((branch) => {
+			const upstreamTip = branch.upstream ? tips.get(branch.upstream) : undefined;
+			if (!upstreamTip || upstreamTip === branch.lastCommit) return [];
+			return [{ branch, key: `${cwd}\0${branch.lastCommit}\0${upstreamTip}` }];
+		});
+
+		const missing = keyed.filter(({ key }) => !aheadBehindCache.has(key));
+		if (missing.length > 0) {
+			const result = await execGit(
+				['for-each-ref', '--format=%(refname:lstrip=2)%09%(upstream:track,nobracket)', ...missing.map(({ branch }) => `refs/heads/${branch.name}`)],
+				cwd
+			);
+			const tracks = new Map(
+				result.stdout.split('\n').filter(Boolean).map((line) => line.split('\t') as [string, string])
+			);
+			if (aheadBehindCache.size > AHEAD_BEHIND_CACHE_MAX) aheadBehindCache.clear();
+			for (const { branch, key } of missing) {
+				const track = tracks.get(branch.name);
+				if (track === undefined) continue;
+				aheadBehindCache.set(key, {
+					ahead: Number(/ahead (\d+)/.exec(track)?.[1] ?? 0),
+					behind: Number(/behind (\d+)/.exec(track)?.[1] ?? 0)
+				});
+			}
+		}
+		for (const { branch, key } of keyed) Object.assign(branch, aheadBehindCache.get(key));
+	}
+
+	/**
+	 * Every repository inside this one (submodules, embedded repos, worktrees)
+	 * with its branches, so the panel can give each a section of its own.
+	 * Failures in a single nested repo must not break the outer result — the
+	 * error is recorded on the entry and the rest go on.
+	 */
+	private async readNestedRepos(cwd: string, selectedRemote?: string): Promise<GitNestedRepoInfo[]> {
 		try {
 			const [nestedPaths, submodulePaths] = await Promise.all([
 				findNestedRepoPaths(cwd),
 				findSubmodulePaths(cwd)
 			]);
-			if (nestedPaths.length > 0) {
-				const nestedResults = await Promise.all(
-					nestedPaths.map(async (repoPath) => {
-						const relPath = path.relative(cwd, repoPath).replace(/\\/g, '/');
-						const isSubmodule = submodulePaths.has(relPath);
-						try {
-							const info = await this.getBranches(repoPath, selectedRemote);
-							return { path: repoPath, relPath, isSubmodule, info };
-						} catch (err) {
-							const message = err instanceof Error ? err.message : String(err);
-							return {
-								path: repoPath,
-								relPath,
-								isSubmodule,
-								info: { current: '', local: [], remote: [], ahead: 0, behind: 0 },
-								error: message
-							};
-						}
-					})
-				);
-				// Stable order for the UI (sorted by relPath).
-				nestedResults.sort((a, b) => naturalCompare(a.relPath, b.relPath));
-				branchInfo.nested = nestedResults;
-			}
+			const nested = await Promise.all(
+				nestedPaths.map(async (repoPath): Promise<GitNestedRepoInfo> => {
+					const relPath = path.relative(cwd, repoPath).replace(/\\/g, '/');
+					const isSubmodule = submodulePaths.has(relPath);
+					try {
+						const info = await this.readBranches(repoPath, selectedRemote);
+						const mayBeEmpty = !isSubmodule && info.local.length === 0 && info.remote.length === 0;
+						const canJoinParent = mayBeEmpty && (await isRepoWithoutHistory(repoPath));
+						return { path: repoPath, relPath, isSubmodule, info, ...(canJoinParent && { canJoinParent }) };
+					} catch (err) {
+						return {
+							path: repoPath,
+							relPath,
+							isSubmodule,
+							info: { current: '', local: [], remote: [], ahead: 0, behind: 0 },
+							error: err instanceof Error ? err.message : String(err)
+						};
+					}
+				})
+			);
+			// Stable order for the UI (sorted by relPath).
+			return nested.sort((a, b) => naturalCompare(a.relPath, b.relPath));
 		} catch (err) {
 			debug.warn('git', `Failed to enumerate nested repos: ${err instanceof Error ? err.message : String(err)}`);
+			return [];
 		}
-
-		return branchInfo;
 	}
 
 	async createBranch(cwd: string, name: string, startPoint?: string): Promise<void> {
@@ -686,9 +802,8 @@ export class GitService {
 			`--skip=${skip}`
 		];
 		if (!isDirectory) args.push('--follow');
-		args.push('--', filePath || '.');
 
-		const result = await execGit(args, cwd);
+		const result = await execGitOnPaths(args, [filePath || '.'], cwd);
 		if (result.exitCode !== 0) {
 			if (!(await this.hasCommits(cwd))) return { commits: [], hasMore: false };
 			throw new Error(`git log failed: ${result.stderr}`);
@@ -712,8 +827,7 @@ export class GitService {
 		assertSafeGitPathOperand(filePath, 'blame path');
 		const args = ['blame', '--porcelain'];
 		if (contents !== undefined) args.push('--contents', '-');
-		args.push('--', filePath);
-		const result = await execGit(args, cwd, { timeout: 20_000, stdin: contents, okExitCodes: [128] });
+		const result = await execGitOnPaths(args, [filePath], cwd, { timeout: 20_000, stdin: contents, okExitCodes: [128] });
 		if (result.exitCode !== 0) return null;
 		return parseBlamePorcelain(result.stdout);
 	}
@@ -721,14 +835,14 @@ export class GitService {
 	/** Whether the index holds the path, or (for a folder) anything under it. */
 	async isTracked(cwd: string, filePath: string): Promise<boolean> {
 		assertSafeGitPathOperand(filePath, 'path');
-		const result = await execGit(['ls-files', '-z', '--', filePath], cwd, 10_000);
+		const result = await execGitOnPaths(['ls-files', '-z'], [filePath], cwd, { timeout: 10_000 });
 		return result.exitCode === 0 && result.stdout.length > 0;
 	}
 
 	/** Remove a path from the index only — the files stay on disk. */
 	async untrackPath(cwd: string, filePath: string): Promise<void> {
 		assertSafeGitPathOperand(filePath, 'path');
-		const result = await execGit(['rm', '-r', '--cached', '--quiet', '--', filePath], cwd);
+		const result = await execGitOnPaths(['rm', '-r', '--cached', '--quiet'], [filePath], cwd);
 		if (result.exitCode !== 0) {
 			throw new Error(result.stderr.trim().replace(/^(fatal|error): /, '') || 'git rm --cached failed');
 		}
@@ -826,6 +940,35 @@ export class GitService {
 			return { success: false, message, reason: 'local-changes' };
 		}
 		return { success: false, message };
+	}
+
+	/**
+	 * Bring a branch that is NOT checked out up to date with its remote.
+	 *
+	 * Fast-forward only: anything else needs a merge, and a merge needs the
+	 * branch checked out. No working file is touched.
+	 */
+	async updateBranch(
+		cwd: string,
+		branch: string,
+		remote = 'origin',
+		identityEnv: GitIdentityEnv = {}
+	): Promise<GitUpdateBranchResult> {
+		assertSafeGitRevish(branch, 'branch name');
+		const source = await this.resolvePullSource(cwd, remote, branch);
+		const target = await this.fetchPullSource(cwd, source, identityEnv);
+		const local = `refs/heads/${branch}`;
+		const [ahead, behind] = await Promise.all([
+			this.countCommits(cwd, `${target}..${local}`),
+			this.countCommits(cwd, `${local}..${target}`)
+		]);
+		if (behind === 0 || ahead > 0) return { source: source.label, updated: 0, ahead, behind };
+		// `branch -f` refuses a branch that is checked out, here or in a worktree.
+		const moved = await execGit(['branch', '-f', branch, target], cwd);
+		if (moved.exitCode !== 0) {
+			throw new Error(moved.stderr.trim().replace(/^fatal: /, '') || 'git could not move the branch.');
+		}
+		return { source: source.label, updated: behind, ahead: 0, behind: 0 };
 	}
 
 	/** Full hash of HEAD, or null on an unborn branch. */
@@ -1277,7 +1420,7 @@ export class GitService {
 		const target = await this.getPushTarget(cwd, branch);
 
 		if (useUpstream && target.hasUpstream) {
-			const args = ['push'];
+			const args = ['push', ...(await this.trackedPushOperands(cwd, target))];
 			if (force) args.push('--force-with-lease');
 			return this.describePushResult(cwd, await execGit(args, cwd, { timeout: NETWORK_TIMEOUT_MS, env: identityEnv }));
 		}
@@ -1293,6 +1436,22 @@ export class GitService {
 		// overwrite and recording one is the point of a first push.
 		args.push('-u');
 		return this.describePushResult(cwd, await execGit(args, cwd, { timeout: NETWORK_TIMEOUT_MS, env: identityEnv }));
+	}
+
+	/**
+	 * What a push of an already-tracked branch has to name.
+	 *
+	 * Nothing for the checked-out branch: git resolves the destination itself.
+	 * But a bare `git push` always means the checked-out branch, so pushing any
+	 * other one that way sent the wrong commits and reported success.
+	 */
+	private async trackedPushOperands(cwd: string, target: GitPushTarget): Promise<string[]> {
+		const checkedOut = (await execGit(['branch', '--show-current'], cwd)).stdout.trim();
+		if (!target.branch || target.branch === checkedOut) return [];
+		if (target.isUrl) assertSafeGitRemoteUrl(target.remote);
+		else assertSafeGitRemoteName(target.remote);
+		assertSafeGitRevish(target.branch, 'push branch');
+		return [target.remote, `refs/heads/${target.branch}:refs/heads/${target.remoteBranch}`];
 	}
 
 	/** Point a branch at a different upstream — the way back from a wrong push. */
@@ -1357,7 +1516,7 @@ export class GitService {
 		// Same rule as `push`: a tracked branch goes where git says it goes.
 		const target = await this.getPushTarget(cwd, branch);
 		if (target.hasUpstream) {
-			return this.describePushResult(cwd, await execGit(['push', flag], cwd, { timeout: NETWORK_TIMEOUT_MS, env: identityEnv }));
+			return this.describePushResult(cwd, await execGit(['push', flag, ...(await this.trackedPushOperands(cwd, target))], cwd, { timeout: NETWORK_TIMEOUT_MS, env: identityEnv }));
 		}
 
 		assertSafeGitRemoteName(remote);
@@ -1705,7 +1864,7 @@ export class GitService {
 
 		if (resolution === 'reset') {
 			// Re-materialize the conflict so the user can start over.
-			const reset = await execGit(['checkout', '--merge', '--', filePath], cwd);
+			const reset = await execGitOnPaths(['checkout', '--merge'], [filePath], cwd);
 			if (reset.exitCode !== 0) {
 				throw new Error(`git checkout --merge failed: ${reset.stderr}`);
 			}
@@ -1713,7 +1872,7 @@ export class GitService {
 		}
 
 		if (resolution === 'delete') {
-			const removed = await execGit(['rm', '-f', '--', filePath], cwd);
+			const removed = await execGitOnPaths(['rm', '-f'], [filePath], cwd);
 			if (removed.exitCode !== 0) {
 				throw new Error(`git rm failed: ${removed.stderr}`);
 			}
@@ -1728,20 +1887,20 @@ export class GitService {
 			await writeFile(absolute, customContent, 'utf-8');
 		} else if (resolution === 'ours' || resolution === 'theirs') {
 			const stages = parseUnmergedStages(
-				(await execGit(['ls-files', '-u', '-z', '--', filePath], cwd)).stdout
+				(await execGitOnPaths(['ls-files', '-u', '-z'], [filePath], cwd)).stdout
 			);
 			const present = stages.get(filePath) ?? new Set<number>();
 			const wanted = resolution === 'ours' ? 2 : 3;
 			if (!present.has(wanted)) {
 				// That side deleted the path — "take ours" means "stay deleted".
-				const removed = await execGit(['rm', '-f', '--', filePath], cwd);
+				const removed = await execGitOnPaths(['rm', '-f'], [filePath], cwd);
 				if (removed.exitCode !== 0) {
 					throw new Error(`git rm failed: ${removed.stderr}`);
 				}
 				return;
 			}
 			const flag = resolution === 'ours' ? '--ours' : '--theirs';
-			const checkout = await execGit(['checkout', flag, '--', filePath], cwd);
+			const checkout = await execGitOnPaths(['checkout', flag], [filePath], cwd);
 			if (checkout.exitCode !== 0) {
 				throw new Error(`git checkout ${flag} failed: ${checkout.stderr}`);
 			}
@@ -2181,7 +2340,7 @@ export class GitService {
 		}
 		return result.stdout
 			.split('\n')
-			.map(line => line.replace(/^Would remove /, '').trim())
+			.map(line => unquoteGitPath(line.replace(/^Would remove /, '').trim()))
 			.filter(Boolean);
 	}
 

@@ -36,11 +36,15 @@ export const stagingHandler = createRouter()
 			projectId: t.String(),
 			repoPath: t.Optional(t.String())
 		}),
-		response: t.Object({ ok: t.Boolean() })
+		response: t.Object({
+			ok: t.Boolean(),
+			/** Folders left out because they are repositories of their own. */
+			skipped: t.Array(t.String())
+		})
 	}, async ({ data, conn }) => {
 		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
-		await withRepoLock(ctx, STAGE, () => gitService.stageAll(ctx.cwd));
-		return { ok: true };
+		const { skipped } = await withRepoLock(ctx, STAGE, () => gitService.stageAll(ctx.cwd));
+		return { ok: true, skipped };
 	})
 
 	.http('git:unstage', {
