@@ -14,7 +14,7 @@
  * looking at a sample rather than the complete change.
  */
 
-import { execGit } from '../../git/git-executor';
+import { execGit, execGitOnPaths } from '../../git/git-executor';
 import { assertSafeGitPathOperand } from '../../git/git-spawn-validation';
 
 export interface DiffBudget {
@@ -228,16 +228,9 @@ export async function buildBudgetedDiff(
 			continue;
 		}
 
-		const result = await execGit(
-			[
-				'diff',
-				...scope.args,
-				'--no-color',
-				`--unified=${budget.contextLines}`,
-				'-M',
-				'--',
-				filePath
-			],
+		const result = await execGitOnPaths(
+			['diff', ...scope.args, '--no-color', `--unified=${budget.contextLines}`, '-M'],
+			[filePath],
 			cwd
 		);
 		if (result.exitCode !== 0 || !result.stdout.trim()) continue;

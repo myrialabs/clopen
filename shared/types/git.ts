@@ -62,6 +62,17 @@ export interface GitBranch {
 	lastCommitDate?: string;
 }
 
+/** Outcome of updating a branch that is not checked out from its remote. */
+export interface GitUpdateBranchResult {
+	/** Where it was updated from, e.g. `origin/main`. */
+	source: string;
+	/** Commits it moved forward by. */
+	updated: number;
+	/** Both above zero when it has diverged, and was therefore left alone. */
+	ahead: number;
+	behind: number;
+}
+
 /** In-progress git operation that leaves the repo in a detached/transitional state */
 export type GitOperation = 'rebase' | 'merge' | 'cherry-pick' | 'revert' | 'bisect';
 
@@ -98,6 +109,11 @@ export interface GitNestedRepoInfo {
 	isSubmodule: boolean;
 	/** Branches inside this repo (same shape as the outer repo) */
 	info: GitBranchInfo;
+	/**
+	 * It has never held a commit, so it can become an ordinary folder of the
+	 * project without losing any history.
+	 */
+	canJoinParent?: boolean;
 	/** Populated when the nested repo could not be read (e.g. not initialized) */
 	error?: string;
 }

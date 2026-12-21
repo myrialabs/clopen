@@ -236,6 +236,8 @@ export interface PublishRepoResult {
 	pushed: boolean;
 	/** Why the push did not happen, when it did not. */
 	pushMessage: string | null;
+	/** Folders missing from the first commit because they are repositories of their own. */
+	skippedRepos: string[];
 }
 
 export interface ForkResult {

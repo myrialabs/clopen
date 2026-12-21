@@ -96,6 +96,32 @@ export const remoteHandler = createRouter()
 		);
 	})
 
+	// Fast-forward a branch that is not checked out.
+	.http('git:update-branch', {
+		data: t.Object({
+			projectId: t.String(),
+			branch: t.String({ minLength: 1 }),
+			remote: t.Optional(t.String()),
+			repoPath: t.Optional(t.String())
+		}),
+		response: t.Object({
+			source: t.String(),
+			updated: t.Number(),
+			ahead: t.Number(),
+			behind: t.Number()
+		})
+	}, async ({ data, conn }) => {
+		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
+		return withRepoLock(ctx, { category: 'pull', label: 'Update from remote', target: data.branch }, async () =>
+			gitService.updateBranch(
+				ctx.cwd,
+				data.branch,
+				data.remote,
+				await identityEnvForRemote(data.projectId, ctx.cwd, data.remote)
+			)
+		);
+	})
+
 	// What a force pull would throw away — fetched fresh, for the confirmation.
 	.http('git:force-pull-preview', {
 		data: t.Object({

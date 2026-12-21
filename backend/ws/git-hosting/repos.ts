@@ -154,7 +154,8 @@ export const repoHandler = createRouter()
 			repo: HOSTED_REPO_SCHEMA,
 			remoteName: t.String(),
 			pushed: t.Boolean(),
-			pushMessage: t.Union([t.String(), t.Null()])
+			pushMessage: t.Union([t.String(), t.Null()]),
+			skippedRepos: t.Array(t.String())
 		})
 	}, async ({ data, conn }) => {
 		debug.log('path', `git-hosting:publish ${data.owner}/${data.name}`);

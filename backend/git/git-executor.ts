@@ -156,6 +156,29 @@ export async function execGit(
 }
 
 /**
+ * Run a git command on exactly the given paths: `git <args> -- <paths>`.
+ *
+ * A path after `--` is a pathspec, not a file name, so git expands `[`, `*` and
+ * `?` in it. `git checkout -- [x].txt` also reverted `x.txt`, and names like
+ * `[id].ts` are ordinary in a SvelteKit or Next.js project. Every command that
+ * is handed a file the user picked goes through here.
+ *
+ * Not for `check-ignore`, which rejects literal pathspecs and does not expand
+ * patterns in the first place.
+ */
+export function execGitOnPaths(
+	args: string[],
+	paths: string[],
+	cwd: string,
+	options: GitExecOptions = {}
+): Promise<GitExecResult> {
+	return execGit([...args, '--', ...paths], cwd, {
+		...options,
+		env: { ...options.env, GIT_LITERAL_PATHSPECS: '1' }
+	});
+}
+
+/**
  * Check if a directory is a git repository
  */
 export async function isGitRepo(cwd: string): Promise<boolean> {

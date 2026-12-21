@@ -245,8 +245,9 @@ export const repoService = {
 			await writeFile(join(root, 'README.md'), `# ${name}\n${description ? `\n${description}\n` : ''}`);
 		}
 
+		let skippedRepos: string[] = [];
 		if (input.createFirstCommit && !(await hasCommits(root))) {
-			await gitService.stageAll(root);
+			({ skipped: skippedRepos } = await gitService.stageAll(root));
 			await gitService.commit(root, 'Initial commit', resolveGitEnv(projectId));
 		}
 
@@ -264,7 +265,7 @@ export const repoService = {
 		forgetRepoContext(projectId);
 
 		const push = await pushBranch(projectId, root, remoteName, url);
-		return { repo, remoteName, pushed: push.pushed, pushMessage: push.message };
+		return { repo, remoteName, pushed: push.pushed, pushMessage: push.message, skippedRepos };
 	},
 
 	/**

@@ -94,14 +94,13 @@ export const ignoredHandler = createRouter()
 
 			// Get ignored files (leaf paths)
 			const filesResult = await execGit(
-				['ls-files', '--others', '--ignored', '--exclude-standard'],
+				['ls-files', '--others', '--ignored', '--exclude-standard', '-z'],
 				root,
 				30_000
 			);
 			if (filesResult.exitCode === 0) {
 				const sep = root.includes('\\') ? '\\' : '/';
-				for (const line of filesResult.stdout.split('\n')) {
-					const relPath = line.trim();
+				for (const relPath of filesResult.stdout.split('\0')) {
 					if (!relPath) continue;
 					ignored.push(path.join(root, relPath.replace(/\//g, sep)));
 				}
@@ -109,15 +108,15 @@ export const ignoredHandler = createRouter()
 
 			// Get ignored directories (shown with --directory flag)
 			const dirsResult = await execGit(
-				['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'],
+				['ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z'],
 				root,
 				30_000
 			);
 			if (dirsResult.exitCode === 0) {
 				const seen = new Set(ignored);
 				const sep = root.includes('\\') ? '\\' : '/';
-				for (const line of dirsResult.stdout.split('\n')) {
-					const relPath = line.trim().replace(/\/$/, '');
+				for (const entry of dirsResult.stdout.split('\0')) {
+					const relPath = entry.replace(/\/$/, '');
 					if (!relPath) continue;
 					const absPath = path.join(root, relPath.replace(/\//g, sep));
 					if (!seen.has(absPath)) {
