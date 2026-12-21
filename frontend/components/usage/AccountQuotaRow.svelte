@@ -20,7 +20,7 @@
 		usageState,
 		windowUsedPercent
 	} from '$frontend/stores/features/usage.svelte';
-	import type { AccountQuota } from '$shared/types/usage';
+	import type { AccountQuota, QuotaBalance } from '$shared/types/usage';
 
 	interface Props {
 		quota: AccountQuota;
@@ -50,6 +50,10 @@
 	const toneText = $derived(
 		used === null ? 'text-slate-500' : used >= 90 ? 'text-red-600 dark:text-red-400' : used >= 75 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-700 dark:text-slate-300'
 	);
+
+	function balanceText(balance: QuotaBalance): string {
+		return balance.currency === 'USD' ? formatUsd(balance.amount, { precise: true }) : `${balance.amount.toLocaleString()} ${balance.currency}`;
+	}
 
 	function fix(e: MouseEvent) {
 		e.stopPropagation();
@@ -106,7 +110,15 @@
 					<Icon name="lucide:circle-alert" class="w-3.5 h-3.5" />
 					Unavailable
 				</span>
+			{:else if snapshot?.warning}
+				<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400" title={snapshot.warning}>
+					<Icon name="lucide:battery-warning" class="w-4 h-4" />
+					No credit
+				</span>
 			{:else if tightest && used !== null}
+				{#if firstBalance}
+					<span class="hidden @lg:inline text-xs tabular-nums text-slate-500 dark:text-slate-400" title={firstBalance.label}>{balanceText(firstBalance)}</span>
+				{/if}
 				<div class="hidden @md:block w-24">
 					<div class="h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
 						<div class="h-full rounded-full {toneBar}" style="width: {Math.min(100, used)}%"></div>
@@ -117,15 +129,10 @@
 					<Icon name={batteryIcon(used)} class="w-4 h-4" />
 					{Math.max(0, Math.round(100 - used))}% left
 				</span>
-			{:else if snapshot?.warning}
-				<span class="inline-flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400" title={snapshot.warning}>
-					<Icon name="lucide:battery-warning" class="w-4 h-4" />
-					No credit
-				</span>
 			{:else if firstBalance}
 				<span class="text-xs tabular-nums text-slate-700 dark:text-slate-300">
 					<span class="text-slate-500 dark:text-slate-400">{firstBalance.label}</span>
-					<span class="font-semibold ml-1">{firstBalance.currency === 'USD' ? formatUsd(firstBalance.amount, { precise: true }) : `${firstBalance.amount.toLocaleString()} ${firstBalance.currency}`}</span>
+					<span class="font-semibold ml-1">{balanceText(firstBalance)}</span>
 				</span>
 			{:else if snapshot?.status === 'unsupported'}
 				<span class="text-xs text-slate-400 dark:text-slate-500">No limits API</span>
