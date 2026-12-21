@@ -1,73 +1,108 @@
+<!--
+  The sidebar of an open connection: its databases, or the objects of the one
+  that is open.
+
+  Every row carries its actions the same three ways the Git panel's rows do —
+  a ⋯ button that is always there (a touchscreen has no hover and no right
+  click), a right-click, and a long-press where the browser turns that into
+  one — and they all open the same shared menu. What the actions ARE is
+  decided by the modal, which owns the dialogs they open.
+-->
+<script lang="ts" module>
+	export type CreateKind = 'table' | 'view' | 'function' | 'procedure';
+</script>
+
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import DriverIcon from '../shared/DriverIcon.svelte';
-	import { focusAndSelect } from '$frontend/utils/focus-and-select';
+	import { objectsLabel } from '../shared/driver-labels';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
+	import { openRowMenu, rowContextMenu, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
 	import { debug } from '$shared/utils/logger';
 	import type { DbClientSchemaNode } from '$shared/types/db-client';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
 		connectionId: string;
-		onContextMenu?: (e: MouseEvent, node: DbClientSchemaNode) => void;
-		onScopeMenu?: (e: MouseEvent) => void;
-		onBackToConnections?: () => void;
-		onCreateTable?: (database?: string) => void;
-		onCreateView?: (database?: string) => void;
-		onCreateFunction?: (database?: string) => void;
-		onCreateProcedure?: (database?: string) => void;
+		/** The actions of one row; `database` is the database the node lives in. */
+		actionsFor: (node: DbClientSchemaNode, database?: string) => RowActionEntry[];
+		/** Actions on the open database as a whole (empty, rename, drop…). */
+		scopeActions: () => RowActionEntry[];
+		onBackToConnections: () => void;
+		onCreate: (kind: CreateKind, database?: string) => void;
+		/** An object was opened — the mobile drawer closes on this. */
+		onOpened?: () => void;
 	}
 
-	const {
-		connectionId,
-		onContextMenu,
-		onScopeMenu,
-		onBackToConnections,
-		onCreateTable,
-		onCreateView,
-		onCreateFunction,
-		onCreateProcedure
-	}: Props = $props();
+	const { connectionId, actionsFor, scopeActions, onBackToConnections, onCreate, onOpened }: Props = $props();
 
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 	let databases = $state<DbClientSchemaNode[]>([]);
-	const currentDb = $derived(dbClientStore.openedDatabase[connectionId] ?? null);
+	let search = $state('');
 
 	let createDbOpen = $state(false);
 	let createDbName = $state('');
 	let createDbError = $state<string | null>(null);
 	let createDbSaving = $state(false);
-	let createDbInputEl = $state<HTMLInputElement | null>(null);
 
-	const connection = $derived(
-		dbClientStore.connections.find((c) => c.id === connectionId) ?? null
-	);
+	let collapsed = $state<Record<string, boolean>>({});
+
+	const currentDb = $derived(dbClientStore.openedDatabase[connectionId] ?? null);
+	const connection = $derived(dbClientStore.connections.find((c) => c.id === connectionId) ?? null);
 	const driver = $derived(connection?.driver);
 
 	const useDatabaseTree = $derived(
 		!!connection && !connection.database && (driver === 'mysql' || driver === 'postgres' || driver === 'mongodb' || driver === 'mssql')
 	);
+	const showingDatabases = $derived(useDatabaseTree && currentDb === null);
+	const scopeDb = $derived(useDatabaseTree ? (currentDb ?? undefined) : undefined);
 
 	const objects = $derived<DbClientSchemaNode[]>(dbClientStore.schema[connectionId] ?? []);
-
 	const canCreateDatabase = $derived(driver === 'mysql' || driver === 'postgres' || driver === 'mssql');
 	const canCreateTable = $derived(driver !== 'redis');
+	const isSqlDriver = $derived(driver === 'mysql' || driver === 'postgres' || driver === 'sqlite' || driver === 'mssql');
+
+	const tableLabel = $derived(objectsLabel(driver));
+
+	const needle = $derived(search.trim().toLowerCase());
+	const matches = (node: DbClientSchemaNode) => !needle || node.name.toLowerCase().includes(needle);
+
+	interface Folder {
+		key: string;
+		label: string;
+		/** Every node of the kind, before the search. */
+		all: DbClientSchemaNode[];
+		create: CreateKind | null;
+	}
+
+	const folders = $derived<Folder[]>(
+		([
+			{ key: 'tables', label: tableLabel, all: objects.filter((n) => n.type === 'table' || n.type === 'collection' || n.type === 'key'), create: canCreateTable ? 'table' : null },
+			{ key: 'views', label: 'Views', all: objects.filter((n) => n.type === 'view'), create: isSqlDriver ? 'view' : null },
+			{ key: 'functions', label: 'Functions', all: objects.filter((n) => n.type === 'function'), create: isSqlDriver && driver !== 'sqlite' ? 'function' : null },
+			{ key: 'procedures', label: 'Procedures', all: objects.filter((n) => n.type === 'procedure'), create: isSqlDriver && driver !== 'sqlite' ? 'procedure' : null }
+			// The first folder is always shown — it is where "new table" lives —
+			// the others only when the database has something of that kind.
+		] as Folder[]).filter((folder, index) => index === 0 || folder.all.length > 0)
+	);
+
+	const filteredDatabases = $derived(databases.filter(matches));
 
 	$effect(() => {
-		dbClientStore.schemaNonce;
+		void dbClientStore.schemaNonce;
 		if (!connection) return;
-		if (useDatabaseTree && currentDb === null) {
-			loadDatabases();
-		} else {
-			loadObjects(useDatabaseTree ? currentDb ?? undefined : undefined);
-		}
+		if (showingDatabases) void loadDatabases();
+		else void loadObjects(scopeDb);
 	});
 
+	// A different connection or database starts with an empty search.
 	$effect(() => {
-		if (createDbOpen && createDbInputEl) {
-			createDbInputEl.focus();
-		}
+		void connectionId;
+		void currentDb;
+		search = '';
+		createDbOpen = false;
 	});
 
 	async function loadObjects(database?: string): Promise<void> {
@@ -97,16 +132,8 @@
 	}
 
 	function refresh(): void {
-		if (useDatabaseTree && currentDb === null) {
-			loadDatabases();
-		} else {
-			loadObjects(useDatabaseTree ? currentDb ?? undefined : undefined);
-		}
-	}
-
-	function openDatabase(name: string): void {
-		dbClientStore.setOpenedDatabase(connectionId, name);
-		dbClientStore.setActiveObject(connectionId, null);
+		if (showingDatabases) void loadDatabases();
+		else void loadObjects(scopeDb);
 	}
 
 	function backToDatabases(): void {
@@ -114,60 +141,36 @@
 		dbClientStore.setActiveObject(connectionId, null);
 	}
 
-	function onObjectClick(node: DbClientSchemaNode, database?: string): void {
-		if (
-			node.type === 'table' ||
-			node.type === 'collection' ||
-			node.type === 'view' ||
-			node.type === 'key' ||
-			node.type === 'function' ||
-			node.type === 'procedure'
-		) {
-			const isRoutine = node.type === 'function' || node.type === 'procedure';
-			dbClientStore.openTable(
-				connectionId,
-				{
-					name: node.name,
-					type: node.type,
-					database
-				},
-				isRoutine ? 'structure' : 'data',
-				{ remember: true }
-			);
-		}
+	function openDatabase(name: string): void {
+		dbClientStore.setOpenedDatabase(connectionId, name);
+		dbClientStore.setActiveObject(connectionId, null);
 	}
 
-	function isActiveNode(name: string, database?: string): boolean {
-		const v = dbClientStore.views[connectionId];
-		const obj = v?.activeObject;
-		if (!obj) return false;
-		return obj.name === name && (obj.database ?? undefined) === (database ?? undefined);
+	function openObject(node: DbClientSchemaNode): void {
+		const isRoutine = node.type === 'function' || node.type === 'procedure';
+		dbClientStore.openTable(
+			connectionId,
+			{ name: node.name, type: node.type, database: scopeDb },
+			isRoutine ? 'structure' : 'data',
+			{ remember: true }
+		);
+		onOpened?.();
+	}
+
+	function isActiveNode(node: DbClientSchemaNode): boolean {
+		const obj = dbClientStore.views[connectionId]?.activeObject;
+		return !!obj && obj.name === node.name && (obj.database ?? undefined) === scopeDb;
 	}
 
 	function nodeIcon(node: DbClientSchemaNode): IconName {
 		switch (node.type) {
 			case 'database': return 'lucide:database';
-			case 'schema': return 'lucide:folder';
 			case 'view': return 'lucide:eye';
-			case 'collection': return 'lucide:table';
-			case 'index': return 'lucide:list-tree';
-			case 'key': return 'lucide:table';
 			case 'function': return 'lucide:code';
 			case 'procedure': return 'lucide:terminal';
+			case 'key': return 'lucide:key-round';
 			default: return 'lucide:table';
 		}
-	}
-
-	function openCreateDb(): void {
-		createDbName = '';
-		createDbError = null;
-		createDbOpen = true;
-	}
-
-	function cancelCreateDb(): void {
-		createDbOpen = false;
-		createDbName = '';
-		createDbError = null;
 	}
 
 	async function submitCreateDb(): Promise<void> {
@@ -187,728 +190,216 @@
 		}
 	}
 
-	const showingDatabases = $derived(useDatabaseTree && currentDb === null);
+	function openScopeMenu(event: MouseEvent): void {
+		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		openRowMenu(scopeActions(), currentDb ?? connection?.name ?? 'Database', rect.left, rect.bottom + 4);
+	}
 
-	let searchQuery = $state('');
-	let isObjectSearchOpen = $state(false);
-
-	const filteredDatabases = $derived(
-		searchQuery.trim()
-			? databases.filter((db) => db.name.toLowerCase().includes(searchQuery.toLowerCase().trim()))
-			: databases
-	);
-
-	const filteredObjects = $derived(
-		searchQuery.trim()
-			? objects.filter((node) => node.name.toLowerCase().includes(searchQuery.toLowerCase().trim()))
-			: objects
-	);
-
-	let expandedFolders = $state<Record<string, boolean>>({
-		tables: true,
-		views: true,
-		functions: true,
-		procedures: true
-	});
-
-	// Per-folder search (used when DB has multiple object categories)
-	let folderSearchQueries = $state<Record<string, string>>({
-		tables: '',
-		views: '',
-		functions: '',
-		procedures: ''
-	});
-	let isFolderSearchOpen = $state<Record<string, boolean>>({
-		tables: false,
-		views: false,
-		functions: false,
-		procedures: false
-	});
-
-	// Raw (unfiltered) lists by type. The store dedupes (type, name) pairs so
-	// keyed {#each} blocks below never see duplicate names.
-	const rawTables = $derived(objects.filter((n) => n.type === 'table' || n.type === 'collection'));
-	const rawViews = $derived(objects.filter((n) => n.type === 'view'));
-	const rawFunctions = $derived(objects.filter((n) => n.type === 'function'));
-	const rawProcedures = $derived(objects.filter((n) => n.type === 'procedure'));
-
-	// True when schema has more than just tables (views, functions, or procedures exist)
-	const hasMultipleFolders = $derived(
-		rawViews.length > 0 || rawFunctions.length > 0 || rawProcedures.length > 0
-	);
-
-	// When hasMultipleFolders: filter per-folder using folder search queries
-	// When flat: filter everything with the shared searchQuery
-	const tablesList = $derived(
-		hasMultipleFolders
-			? (folderSearchQueries.tables.trim()
-				? rawTables.filter((n) => n.name.toLowerCase().includes(folderSearchQueries.tables.toLowerCase().trim()))
-				: rawTables)
-			: filteredObjects.filter((n) => n.type === 'table' || n.type === 'collection')
-	);
-	const viewsList = $derived(
-		hasMultipleFolders
-			? (folderSearchQueries.views.trim()
-				? rawViews.filter((n) => n.name.toLowerCase().includes(folderSearchQueries.views.toLowerCase().trim()))
-				: rawViews)
-			: filteredObjects.filter((n) => n.type === 'view')
-	);
-	const functionsList = $derived(
-		hasMultipleFolders
-			? (folderSearchQueries.functions.trim()
-				? rawFunctions.filter((n) => n.name.toLowerCase().includes(folderSearchQueries.functions.toLowerCase().trim()))
-				: rawFunctions)
-			: filteredObjects.filter((n) => n.type === 'function')
-	);
-	const proceduresList = $derived(
-		hasMultipleFolders
-			? (folderSearchQueries.procedures.trim()
-				? rawProcedures.filter((n) => n.name.toLowerCase().includes(folderSearchQueries.procedures.toLowerCase().trim()))
-				: rawProcedures)
-			: filteredObjects.filter((n) => n.type === 'procedure')
-	);
-
-	$effect(() => {
-		void connectionId;
-		void currentDb;
-		searchQuery = '';
-		folderSearchQueries = { tables: '', views: '', functions: '', procedures: '' };
-		isFolderSearchOpen = { tables: false, views: false, functions: false, procedures: false };
-	});
-
-	const view = $derived(dbClientStore.getView(connectionId));
-	const activeView = $derived(view?.activeView ?? null);
-
-	// ── Schema state ──────────────────────────────────────────────────
-	let isObjectsExpanded = $state(true);
-	let isDatabasesExpanded = $state(true);
+	const headerButton =
+		'relative flex items-center justify-center w-7 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50 shrink-0';
 </script>
 
+{#snippet nodeRow(node: DbClientSchemaNode, onOpen: () => void, active: boolean)}
+	{@const actions = actionsFor(node, scopeDb)}
+	<div
+		class="flex items-center gap-1 pr-1 rounded-md transition-colors {active
+			? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
+			: 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
+		role="presentation"
+		oncontextmenu={(e) => rowContextMenu(e, actions, node.name)}
+	>
+		<button
+			type="button"
+			class="flex-1 min-w-0 flex items-center gap-2 pl-2.5 py-1.5 pointer-coarse:py-2.5 text-left text-sm bg-transparent border-none cursor-pointer"
+			onclick={onOpen}
+			title={node.name}
+		>
+			<Icon name={nodeIcon(node)} class="w-4 h-4 shrink-0 {active ? 'text-violet-500' : 'text-slate-400'}" />
+			<span class="truncate">{node.name}</span>
+		</button>
+		<RowActions {actions} title={node.name} />
+	</div>
+{/snippet}
+
 <div class="flex flex-col h-full min-h-0">
-	<div class="flex items-center gap-2 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-		{#if useDatabaseTree && currentDb !== null}
-			<button
-				type="button"
-				class="flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors shrink-0"
-				onclick={backToDatabases}
-				aria-label="Back to databases"
-				title="Back to databases"
-			>
-				<Icon name="lucide:arrow-left" class="w-4 h-4" />
-			</button>
-		{:else if onBackToConnections}
-			<button
-				type="button"
-				class="flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors shrink-0"
-				onclick={onBackToConnections}
-				aria-label="Back to connections"
-				title="Back to connections"
-			>
-				<Icon name="lucide:arrow-left" class="w-4 h-4" />
-			</button>
-		{/if}
-		{#if connection}
-			<DriverIcon driver={connection.driver} class="w-4 h-4 shrink-0" />
-			<span class="min-w-0 flex-1 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-				{#if useDatabaseTree && currentDb !== null}
-					{connection.name}<span class="ml-1.5">/ {currentDb}</span>
-				{:else}
-					{connection.name}
-				{/if}
-			</span>
-		{/if}
-		<div class="flex items-center gap-1.5 shrink-0">
+	<!-- Where this is, and the way back up — one level per step, in words. -->
+	<div class="shrink-0 border-b border-slate-200 dark:border-slate-800">
+		<button
+			type="button"
+			class="flex items-center gap-1 w-full px-3 pt-2 pb-0.5 text-xs text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 bg-transparent border-none cursor-pointer text-left"
+			onclick={() => (useDatabaseTree && currentDb !== null ? backToDatabases() : onBackToConnections())}
+		>
+			<Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
+			{useDatabaseTree && currentDb !== null ? 'All databases' : 'All connections'}
+		</button>
+		<div class="flex items-center gap-2 pl-3 pr-2 pb-2 pt-1">
+			{#if connection}
+				<DriverIcon driver={connection.driver} class="w-4 h-4 shrink-0" />
+				<div class="min-w-0 flex-1 leading-tight">
+					<div class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate" title={connection.name}>
+						{useDatabaseTree && currentDb !== null ? currentDb : connection.name}
+					</div>
+					{#if useDatabaseTree && currentDb !== null}
+						<div class="text-2xs text-slate-500 truncate">{connection.name}</div>
+					{/if}
+				</div>
+			{/if}
 			{#if showingDatabases && canCreateDatabase}
 				<button
 					type="button"
-					class="flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors"
-					onclick={openCreateDb}
+					class={headerButton}
+					onclick={() => {
+						createDbName = '';
+						createDbError = null;
+						createDbOpen = true;
+					}}
 					aria-label="New database"
 					title="New database"
 				>
 					<Icon name="lucide:plus" class="w-4 h-4" />
 				</button>
 			{/if}
-			<button
-				type="button"
-				class="flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors disabled:opacity-50"
-				onclick={refresh}
-				disabled={loading}
-				aria-label="Refresh"
-				title="Refresh"
-			>
+			<button type="button" class={headerButton} onclick={refresh} disabled={loading} aria-label="Refresh" title="Refresh">
 				<Icon name={loading ? 'lucide:loader' : 'lucide:refresh-cw'} class="w-3.5 h-3.5 {loading ? 'animate-spin' : ''}" />
 			</button>
-			{#if !showingDatabases && onScopeMenu}
+			{#if !showingDatabases && scopeActions().length > 0}
 				<button
 					type="button"
-					class="flex items-center justify-center w-7 h-7 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors"
-					onclick={(e) => onScopeMenu?.(e)}
+					class={headerButton}
+					onclick={openScopeMenu}
 					aria-label="Database actions"
 					title="Database actions"
+					aria-haspopup="menu"
 				>
-					<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
+					<Icon name="lucide:ellipsis" class="w-4 h-4" />
 				</button>
 			{/if}
 		</div>
 	</div>
 
 	{#if createDbOpen}
-		<div class="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 shrink-0">
-			<div class="text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">New database</div>
+		<form
+			class="px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 shrink-0"
+			onsubmit={(e) => {
+				e.preventDefault();
+				void submitCreateDb();
+			}}
+		>
+			<label for="db-client-new-db" class="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">New database</label>
 			<div class="flex items-center gap-1.5">
+				<!-- svelte-ignore a11y_autofocus -->
 				<input
-					bind:this={createDbInputEl}
+					id="db-client-new-db"
 					type="text"
 					bind:value={createDbName}
 					placeholder="database_name"
-					class="flex-1 min-w-0 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500 dark:focus:border-violet-500"
+					autofocus
+					class="flex-1 min-w-0 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500"
 					onkeydown={(e) => {
-						if (e.key === 'Enter') { e.preventDefault(); submitCreateDb(); }
-						else if (e.key === 'Escape') { e.preventDefault(); cancelCreateDb(); }
+						if (e.key === 'Escape') {
+							e.preventDefault();
+							createDbOpen = false;
+						}
 					}}
 				/>
 				<button
-					type="button"
-					class="flex items-center justify-center w-8 h-8 rounded-md bg-violet-600 hover:bg-violet-700 text-white disabled:opacity-50 transition-colors shrink-0"
-					onclick={submitCreateDb}
+					type="submit"
+					class="px-2.5 h-8 rounded-md bg-violet-600 hover:bg-violet-700 text-white text-xs font-semibold disabled:opacity-50 transition-colors shrink-0"
 					disabled={!createDbName.trim() || createDbSaving}
-					title="Create"
 				>
-					{#if createDbSaving}
-						<Icon name="lucide:loader" class="w-3.5 h-3.5 animate-spin" />
-					{:else}
-						<Icon name="lucide:check" class="w-3.5 h-3.5" />
-					{/if}
+					{createDbSaving ? 'Creating…' : 'Create'}
 				</button>
 				<button
 					type="button"
-					class="flex items-center justify-center w-8 h-8 rounded-md text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0"
-					onclick={cancelCreateDb}
-					title="Cancel"
+					class="px-2.5 h-8 rounded-md text-xs text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0"
+					onclick={() => (createDbOpen = false)}
 				>
-					<Icon name="lucide:x" class="w-3.5 h-3.5" />
+					Cancel
 				</button>
 			</div>
 			{#if createDbError}
 				<div class="mt-1.5 text-xs text-red-600 dark:text-red-400">{createDbError}</div>
 			{/if}
-		</div>
+		</form>
 	{/if}
 
-	<div class="flex-1 min-h-0 overflow-y-auto p-1">
-		{#if error}
-			<div class="px-3 py-2 text-sm text-red-600 dark:text-red-400">{error}</div>
-		{/if}
-
-		<!-- Database Objects / Databases section -->
-		{#if showingDatabases}
-			<div class="flex items-center justify-between px-2.5 py-1.5 text-2xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none border-b border-slate-100 dark:border-slate-800/60 mb-1">
-				<button
-					type="button"
-					class="flex items-center gap-1 hover:text-slate-600 dark:hover:text-slate-350 cursor-pointer select-none font-bold uppercase tracking-wider text-2xs text-slate-400 dark:text-slate-500"
-					onclick={() => isDatabasesExpanded = !isDatabasesExpanded}
-				>
-					<Icon name={isDatabasesExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400" />
-					<span>Databases</span>
+	<!-- One filter for everything listed below, always in reach. -->
+	<div class="px-2 pt-2 pb-1 shrink-0">
+		<div class="flex items-center gap-2 px-2.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md focus-within:ring-1 focus-within:ring-violet-500/50">
+			<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
+			<input
+				type="search"
+				bind:value={search}
+				placeholder={showingDatabases ? 'Filter databases…' : `Filter ${tableLabel.toLowerCase()}, views…`}
+				aria-label="Filter the list"
+				class="py-1.5 pointer-coarse:py-2 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
+			/>
+			{#if search}
+				<button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0" onclick={() => (search = '')} aria-label="Clear filter">
+					<Icon name="lucide:x" class="w-3.5 h-3.5" />
 				</button>
-				<button
-					type="button"
-					class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer"
-					onclick={() => {
-						isObjectSearchOpen = !isObjectSearchOpen;
-						if (!isObjectSearchOpen) searchQuery = '';
-					}}
-					title="Search databases"
-				>
-					<Icon name="lucide:search" class="w-3.5 h-3.5" />
-				</button>
-			</div>
-			{#if isDatabasesExpanded}
-				{#if isObjectSearchOpen}
-					<div class="px-2 py-1 mb-1.5 shrink-0">
-						<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-							<input
-								type="text"
-								bind:value={searchQuery}
-								placeholder="Search databases..."
-								class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-								use:focusAndSelect
-							/>
-							{#if searchQuery}
-								<button
-									type="button"
-									class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-									onclick={() => searchQuery = ''}
-									aria-label="Clear search"
-								>
-									<Icon name="lucide:x" class="w-3.5 h-3.5" />
-								</button>
-							{/if}
-						</div>
-					</div>
-				{/if}
-				{#each filteredDatabases as db (db.name)}
-					<button
-						type="button"
-						class="flex items-center gap-2 w-full px-2.5 py-1.5 rounded text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300"
-						onclick={() => openDatabase(db.name)}
-						oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, db); }}
-					>
-						<Icon name="lucide:database" class="w-4 h-4 text-slate-400 shrink-0" />
-						<span class="truncate">{db.name}</span>
-					</button>
-				{:else}
-					{#if !loading}
-						<div class="px-3 py-2 text-sm text-slate-400">No databases</div>
-					{/if}
-				{/each}
 			{/if}
-		{:else if !error}
-			<!-- Schema Objects Section -->
-			<!-- With multiple folders (tables/views/functions/procedures) the folders
-			     are themselves accordions, so we skip the outer wrapper to avoid an
-			     accordion-in-accordion and render the folders directly. -->
-			{#if !hasMultipleFolders}
-				<div class="flex items-center justify-between px-2.5 py-1.5 text-2xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider select-none border-b border-slate-100 dark:border-slate-800/60 mb-1">
-					<button
-						type="button"
-						class="flex items-center gap-1 hover:text-slate-600 dark:hover:text-slate-350 cursor-pointer select-none font-bold uppercase tracking-wider text-2xs text-slate-400 dark:text-slate-500"
-						onclick={() => isObjectsExpanded = !isObjectsExpanded}
-					>
-						<Icon name={isObjectsExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400" />
-						<span>
-							{#if driver === 'mongodb'}
-								Collections ({rawTables.length})
-							{:else if driver === 'redis'}
-								Keys ({rawTables.length})
-							{:else}
-								Tables ({rawTables.length})
-							{/if}
-						</span>
-					</button>
-					<div class="flex items-center gap-1">
+		</div>
+	</div>
+
+	<div class="@container flex-1 min-h-0 overflow-y-auto px-1 pb-2">
+		{#if error}
+			<div class="m-2 px-2.5 py-2 rounded-md text-xs bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300">
+				{error}
+				<button type="button" class="block mt-1 underline" onclick={refresh}>Try again</button>
+			</div>
+		{:else if showingDatabases}
+			<div class="px-2.5 pt-1 pb-1 text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+				Databases ({databases.length})
+			</div>
+			{#each filteredDatabases as db (db.name)}
+				{@render nodeRow(db, () => openDatabase(db.name), false)}
+			{:else}
+				{#if !loading}
+					<div class="px-3 py-2 text-xs text-slate-400">{needle ? 'No database matches' : 'No databases'}</div>
+				{/if}
+			{/each}
+		{:else}
+			{#each folders as folder (folder.key)}
+				{@const shown = folder.all.filter(matches)}
+				{@const isOpen = !collapsed[folder.key] || !!needle}
+				<div class="mt-1">
+					<div class="flex items-center gap-1 pr-1">
 						<button
 							type="button"
-							class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer"
-							onclick={() => {
-								isObjectSearchOpen = !isObjectSearchOpen;
-								if (!isObjectSearchOpen) searchQuery = '';
-							}}
-							title="Search objects"
+							class="flex-1 flex items-center gap-1 pl-2 py-1 text-left text-2xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 bg-transparent border-none cursor-pointer select-none"
+							onclick={() => (collapsed = { ...collapsed, [folder.key]: !collapsed[folder.key] })}
+							aria-expanded={isOpen}
 						>
-							<Icon name="lucide:search" class="w-3.5 h-3.5" />
+							<Icon name={isOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3" />
+							<span>{folder.label} ({needle ? `${shown.length}/${folder.all.length}` : folder.all.length})</span>
 						</button>
-						{#if !showingDatabases && canCreateTable && onCreateTable}
+						{#if folder.create}
+							{@const kind = folder.create}
 							<button
 								type="button"
-								class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors cursor-pointer"
-								onclick={() => onCreateTable(currentDb ?? undefined)}
-								aria-label="New table"
-								title="New table"
+								class="relative flex items-center gap-1 h-6 pointer-coarse:h-8 px-1.5 rounded text-2xs font-medium text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-500/10 transition-colors shrink-0"
+								onclick={() => onCreate(kind, scopeDb)}
+								title="New {kind}"
 							>
-								<Icon name="lucide:plus" class="w-3.5 h-3.5" />
+								<Icon name="lucide:plus" class="w-3 h-3" />
+								New
 							</button>
 						{/if}
 					</div>
-				</div>
-			{/if}
-
-			{#if hasMultipleFolders || isObjectsExpanded}
-				{#if isObjectSearchOpen}
-					<div class="px-2 py-1 mb-1.5 shrink-0">
-						<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-							<input
-								type="text"
-								bind:value={searchQuery}
-								placeholder="Search objects..."
-								class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-								use:focusAndSelect
-							/>
-							{#if searchQuery}
-								<button
-									type="button"
-									class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-									onclick={() => searchQuery = ''}
-									aria-label="Clear search"
-								>
-									<Icon name="lucide:x" class="w-3.5 h-3.5" />
-								</button>
+					{#if isOpen}
+						{#each shown as node (node.type + ':' + node.name)}
+							{@render nodeRow(node, () => openObject(node), isActiveNode(node))}
+						{:else}
+							{#if !loading}
+								<div class="pl-7 pr-3 py-1.5 text-xs text-slate-400">
+									{needle ? 'No match' : folder.key === 'tables' ? `No ${tableLabel.toLowerCase()} yet` : 'None'}
+								</div>
 							{/if}
-						</div>
-					</div>
-				{/if}
-
-				{#if filteredObjects.length === 0}
-					{#if !loading}
-						<div class="px-3 py-2 text-sm text-slate-400">No objects</div>
+						{/each}
 					{/if}
-				{:else}
-					<div class="space-y-1">
-						<!-- Folder: Tables -->
-						{#if rawTables.length > 0}
-							{#if hasMultipleFolders}
-								<div>
-									<div class="flex items-center justify-between pr-2.5">
-										<button
-											type="button"
-											class="flex items-center gap-1 pl-2.5 pr-1 pt-2 pb-0.5 flex-1 text-left font-bold text-2xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors uppercase tracking-wider select-none"
-											onclick={() => expandedFolders.tables = !expandedFolders.tables}
-										>
-											<Icon name={expandedFolders.tables ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400 shrink-0" />
-											<span>Tables ({rawTables.length})</span>
-										</button>
-										<div class="flex items-center gap-1 mt-1.5">
-											<button
-												type="button"
-												class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-												onclick={() => {
-													isFolderSearchOpen.tables = !isFolderSearchOpen.tables;
-													if (!isFolderSearchOpen.tables) folderSearchQueries.tables = '';
-												}}
-												title="Search tables"
-											>
-												<Icon name="lucide:search" class="w-3.5 h-3.5" />
-											</button>
-											{#if !showingDatabases && canCreateTable && onCreateTable}
-												<button
-													type="button"
-													class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-													onclick={() => onCreateTable(currentDb ?? undefined)}
-													aria-label="New table"
-													title="New table"
-												>
-													<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-												</button>
-											{/if}
-										</div>
-									</div>
-									{#if expandedFolders.tables}
-										{#if isFolderSearchOpen.tables}
-											<div class="px-2 py-1 shrink-0">
-												<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-													<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-													<input
-														type="text"
-														bind:value={folderSearchQueries.tables}
-														placeholder="Search tables..."
-														class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-														use:focusAndSelect
-													/>
-													{#if folderSearchQueries.tables}
-														<button
-															type="button"
-															class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-															onclick={() => folderSearchQueries.tables = ''}
-															aria-label="Clear search"
-														>
-															<Icon name="lucide:x" class="w-3.5 h-3.5" />
-														</button>
-													{/if}
-												</div>
-											</div>
-										{/if}
-										<div class="mt-0.5 space-y-0">
-											{#each tablesList as node (node.name)}
-												<button
-													type="button"
-													class="flex items-center gap-2 w-full pl-5 pr-2.5 py-1.5 rounded text-left text-sm {isActiveNode(node.name, currentDb ?? undefined)
-														? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-														: 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'}"
-													onclick={() => onObjectClick(node, currentDb ?? undefined)}
-													oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, currentDb ? { ...node, meta: { ...node.meta, database: currentDb } } : node); }}
-												>
-													<Icon name={nodeIcon(node)} class="w-4 h-4 text-slate-400 shrink-0" />
-													<span class="truncate">{node.name}</span>
-												</button>
-											{:else}
-												{#if folderSearchQueries.tables}
-													<div class="pl-5 pr-2.5 py-1.5 text-xs text-slate-400">No results</div>
-												{/if}
-											{/each}
-										</div>
-									{/if}
-								</div>
-							{:else}
-								<div class="mt-0.5 space-y-0">
-									{#each tablesList as node (node.name)}
-										<button
-											type="button"
-											class="flex items-center gap-2 w-full px-2.5 py-1.5 rounded text-left text-sm {isActiveNode(node.name, currentDb ?? undefined)
-												? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-												: 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'}"
-											onclick={() => onObjectClick(node, currentDb ?? undefined)}
-											oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, currentDb ? { ...node, meta: { ...node.meta, database: currentDb } } : node); }}
-										>
-											<Icon name={nodeIcon(node)} class="w-4 h-4 text-slate-400 shrink-0" />
-											<span class="truncate">{node.name}</span>
-										</button>
-									{/each}
-								</div>
-							{/if}
-						{/if}
-
-						<!-- Folder: Views -->
-						{#if rawViews.length > 0}
-							<div>
-								<div class="flex items-center justify-between pr-2.5">
-									<button
-										type="button"
-										class="flex items-center gap-1 pl-2.5 pr-1 py-1 flex-1 text-left font-bold text-2xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors uppercase tracking-wider select-none"
-										onclick={() => expandedFolders.views = !expandedFolders.views}
-									>
-										<Icon name={expandedFolders.views ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400 shrink-0" />
-										<span>Views ({rawViews.length})</span>
-									</button>
-									<div class="flex items-center gap-1 mt-1.5">
-										<button
-											type="button"
-											class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-											onclick={() => {
-												isFolderSearchOpen.views = !isFolderSearchOpen.views;
-												if (!isFolderSearchOpen.views) folderSearchQueries.views = '';
-											}}
-											title="Search views"
-										>
-											<Icon name="lucide:search" class="w-3.5 h-3.5" />
-										</button>
-										{#if !showingDatabases && onCreateView}
-											<button
-												type="button"
-												class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-												onclick={() => onCreateView(currentDb ?? undefined)}
-												aria-label="New view"
-												title="New view"
-											>
-												<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-											</button>
-										{/if}
-									</div>
-								</div>
-								{#if expandedFolders.views}
-									{#if isFolderSearchOpen.views}
-										<div class="px-2 py-1 shrink-0">
-											<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-												<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-												<input
-													type="text"
-													bind:value={folderSearchQueries.views}
-													placeholder="Search views..."
-													class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-													use:focusAndSelect
-												/>
-												{#if folderSearchQueries.views}
-													<button
-														type="button"
-														class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-														onclick={() => folderSearchQueries.views = ''}
-														aria-label="Clear search"
-													>
-														<Icon name="lucide:x" class="w-3.5 h-3.5" />
-													</button>
-												{/if}
-											</div>
-										</div>
-									{/if}
-									<div class="mt-0.5 space-y-0">
-										{#each viewsList as node (node.name)}
-											<button
-												type="button"
-												class="flex items-center gap-2 w-full pl-5 pr-2.5 py-1.5 rounded text-left text-sm {isActiveNode(node.name, currentDb ?? undefined)
-													? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-													: 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'}"
-												onclick={() => onObjectClick(node, currentDb ?? undefined)}
-												oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, currentDb ? { ...node, meta: { ...node.meta, database: currentDb } } : node); }}
-											>
-												<Icon name={nodeIcon(node)} class="w-4 h-4 text-slate-400 shrink-0" />
-												<span class="truncate">{node.name}</span>
-											</button>
-										{:else}
-											{#if folderSearchQueries.views}
-												<div class="pl-5 pr-2.5 py-1.5 text-xs text-slate-400">No results</div>
-											{/if}
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{/if}
-
-						<!-- Folder: Functions -->
-						{#if rawFunctions.length > 0}
-							<div>
-								<div class="flex items-center justify-between pr-2.5">
-									<button
-										type="button"
-										class="flex items-center gap-1 pl-2.5 pr-1 py-1 flex-1 text-left font-bold text-2xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors uppercase tracking-wider select-none"
-										onclick={() => expandedFolders.functions = !expandedFolders.functions}
-									>
-										<Icon name={expandedFolders.functions ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400 shrink-0" />
-										<span>Functions ({rawFunctions.length})</span>
-									</button>
-									<div class="flex items-center gap-1 mt-1.5">
-										<button
-											type="button"
-											class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-											onclick={() => {
-												isFolderSearchOpen.functions = !isFolderSearchOpen.functions;
-												if (!isFolderSearchOpen.functions) folderSearchQueries.functions = '';
-											}}
-											title="Search functions"
-										>
-											<Icon name="lucide:search" class="w-3.5 h-3.5" />
-										</button>
-										{#if !showingDatabases && onCreateFunction}
-											<button
-												type="button"
-												class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-												onclick={() => onCreateFunction(currentDb ?? undefined)}
-												aria-label="New function"
-												title="New function"
-											>
-												<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-											</button>
-										{/if}
-									</div>
-								</div>
-								{#if expandedFolders.functions}
-									{#if isFolderSearchOpen.functions}
-										<div class="px-2 py-1 shrink-0">
-											<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-												<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-												<input
-													type="text"
-													bind:value={folderSearchQueries.functions}
-													placeholder="Search functions..."
-													class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-													use:focusAndSelect
-												/>
-												{#if folderSearchQueries.functions}
-													<button
-														type="button"
-														class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-														onclick={() => folderSearchQueries.functions = ''}
-														aria-label="Clear search"
-													>
-														<Icon name="lucide:x" class="w-3.5 h-3.5" />
-													</button>
-												{/if}
-											</div>
-										</div>
-									{/if}
-									<div class="mt-0.5 space-y-0">
-										{#each functionsList as node (node.name)}
-											<button
-												type="button"
-												class="flex items-center gap-2 w-full pl-5 pr-2.5 py-1.5 rounded text-left text-sm {isActiveNode(node.name, currentDb ?? undefined)
-													? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-													: 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'}"
-												onclick={() => onObjectClick(node, currentDb ?? undefined)}
-												oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, currentDb ? { ...node, meta: { ...node.meta, database: currentDb } } : node); }}
-											>
-												<Icon name={nodeIcon(node)} class="w-4 h-4 text-slate-400 shrink-0" />
-												<span class="truncate">{node.name}</span>
-											</button>
-										{:else}
-											{#if folderSearchQueries.functions}
-												<div class="pl-5 pr-2.5 py-1.5 text-xs text-slate-400">No results</div>
-											{/if}
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{/if}
-
-						<!-- Folder: Procedures -->
-						{#if rawProcedures.length > 0}
-							<div>
-								<div class="flex items-center justify-between pr-2.5">
-									<button
-										type="button"
-										class="flex items-center gap-1 pl-2.5 pr-1 py-1 flex-1 text-left font-bold text-2xs text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors uppercase tracking-wider select-none"
-										onclick={() => expandedFolders.procedures = !expandedFolders.procedures}
-									>
-										<Icon name={expandedFolders.procedures ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3 h-3 text-slate-400 shrink-0" />
-										<span>Procedures ({rawProcedures.length})</span>
-									</button>
-									<div class="flex items-center gap-1 mt-1.5">
-										<button
-											type="button"
-											class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-											onclick={() => {
-												isFolderSearchOpen.procedures = !isFolderSearchOpen.procedures;
-												if (!isFolderSearchOpen.procedures) folderSearchQueries.procedures = '';
-											}}
-											title="Search procedures"
-										>
-											<Icon name="lucide:search" class="w-3.5 h-3.5" />
-										</button>
-										{#if !showingDatabases && onCreateProcedure}
-											<button
-												type="button"
-												class="flex items-center justify-center w-5 h-5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0"
-												onclick={() => onCreateProcedure(currentDb ?? undefined)}
-												aria-label="New procedure"
-												title="New procedure"
-											>
-												<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-											</button>
-												{/if}
-									</div>
-								</div>
-								{#if expandedFolders.procedures}
-									{#if isFolderSearchOpen.procedures}
-										<div class="px-2 py-1 shrink-0">
-											<div class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-												<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-												<input
-													type="text"
-													bind:value={folderSearchQueries.procedures}
-													placeholder="Search procedures..."
-													class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-													use:focusAndSelect
-												/>
-												{#if folderSearchQueries.procedures}
-													<button
-														type="button"
-														class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-														onclick={() => folderSearchQueries.procedures = ''}
-														aria-label="Clear search"
-													>
-														<Icon name="lucide:x" class="w-3.5 h-3.5" />
-													</button>
-												{/if}
-											</div>
-										</div>
-									{/if}
-									<div class="mt-0.5 space-y-0">
-										{#each proceduresList as node (node.name)}
-											<button
-												type="button"
-												class="flex items-center gap-2 w-full pl-5 pr-2.5 py-1.5 rounded text-left text-sm {isActiveNode(node.name, currentDb ?? undefined)
-													? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-													: 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-700 dark:text-slate-300'}"
-												onclick={() => onObjectClick(node, currentDb ?? undefined)}
-												oncontextmenu={(e) => { e.preventDefault(); onContextMenu?.(e, currentDb ? { ...node, meta: { ...node.meta, database: currentDb } } : node); }}
-											>
-												<Icon name={nodeIcon(node)} class="w-4 h-4 text-slate-400 shrink-0" />
-												<span class="truncate">{node.name}</span>
-											</button>
-										{:else}
-											{#if folderSearchQueries.procedures}
-												<div class="pl-5 pr-2.5 py-1.5 text-xs text-slate-400">No results</div>
-											{/if}
-										{/each}
-									</div>
-								{/if}
-							</div>
-						{/if}
-					</div>
-				{/if}
-			{/if}
+				</div>
+			{/each}
 		{/if}
 	</div>
 </div>
-
-

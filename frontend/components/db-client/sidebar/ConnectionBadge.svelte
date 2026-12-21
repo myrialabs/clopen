@@ -1,5 +1,6 @@
 <script lang="ts">
 	import DriverIcon from '../shared/DriverIcon.svelte';
+	import { DRIVER_LABELS } from '../shared/driver-labels';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import type { DbClientConnection, DbClientHealth } from '$shared/types/db-client';
 
@@ -18,14 +19,7 @@
 		return 'bg-red-500';
 	});
 
-	const driverLabel = $derived({
-		mysql: 'MySQL',
-		postgres: 'PostgreSQL',
-		sqlite: 'SQLite',
-		mongodb: 'MongoDB',
-		redis: 'Redis',
-		mssql: 'SQL Server'
-	}[connection.driver]);
+	const driverLabel = $derived(DRIVER_LABELS[connection.driver]);
 
 	const subtitle = $derived.by(() => {
 		if (connection.driver === 'sqlite') {

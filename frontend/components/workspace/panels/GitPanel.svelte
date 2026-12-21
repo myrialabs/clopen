@@ -4,9 +4,9 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
-	import RowActions from '$frontend/components/git/RowActions.svelte';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import PathLabel from '$frontend/components/git/PathLabel.svelte';
-	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';

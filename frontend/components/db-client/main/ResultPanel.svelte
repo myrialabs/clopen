@@ -17,9 +17,11 @@
 		query?: string;
 		/** Where it ran, for the mention. */
 		source?: string;
+		/** Name of a single result's tab — "Query plan" for an EXPLAIN. */
+		label?: string;
 	}
 
-	const { result, error, running, query = '', source = '' }: Props = $props();
+	const { result, error, running, query = '', source = '', label = 'Result 1' }: Props = $props();
 
 	interface ResultTab {
 		label: string;
@@ -75,7 +77,7 @@
 				};
 			})
 			: result
-				? [{ label: 'Result 1', queryClass: null, status: 'success', result, error: null }]
+				? [{ label, queryClass: null, status: 'success', result, error: null }]
 				: []
 	);
 

@@ -19,6 +19,7 @@ export { authQueries } from './auth-queries';
 export type { DBPasskey, DBUser, DBAuthSession, DBDeviceCode } from './auth-queries';
 export { dbClientConnectionQueries } from './db-client-connection-queries';
 export { dbClientQueryHistoryQueries } from './db-client-query-history-queries';
+export { dbClientSavedQueryQueries } from './db-client-saved-query-queries';
 export { sshConnectionQueries } from './ssh-connection-queries';
 export { sshKnownHostQueries } from './ssh-known-host-queries';
 export { sshPortForwardQueries } from './ssh-port-forward-queries';

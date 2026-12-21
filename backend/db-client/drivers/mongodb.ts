@@ -106,6 +106,25 @@ export class MongoDbAdapter implements DbClientDriverAdapter {
 		const start = performance.now();
 		const info = await client.db('admin').command({ buildInfo: 1 }) as { version?: string };
 		const latencyMs = Math.round(performance.now() - start);
+		// Connection level: no database to report on yet, so report the server's.
+		if (!opts?.database && !this.defaultDb) {
+			const list = await client.db('admin').admin().listDatabases();
+			const databases = list.databases.map((d) => ({
+				name: d.name,
+				sizeBytes: typeof d.sizeOnDisk === 'number' ? d.sizeOnDisk : null,
+				tableCount: null,
+				system: d.name === 'admin' || d.name === 'config' || d.name === 'local'
+			}));
+			return {
+				serverVersion: info.version ?? null,
+				latencyMs,
+				sizeBytes: databases.filter((d) => !d.system).reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0),
+				tableCount: null,
+				viewCount: null,
+				extra: [],
+				databases
+			};
+		}
 		const db = this.getDb(opts);
 		const stats = await db.command({ dbStats: 1 }) as { dataSize?: number; collections?: number; objects?: number };
 		return {

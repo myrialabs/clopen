@@ -1,7 +1,7 @@
-<!-- The one menu every Git panel row opens; see `git-row-menu.svelte.ts`. -->
+<!-- The one menu every row opens (Git, Files, DB Client); see `row-menu.svelte.ts`. -->
 <script lang="ts">
 	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
-	import { gitRowMenu, closeGitRowMenu, findRowAction, type RowAction, type RowActionEntry } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { rowMenu, closeRowMenu, findRowAction, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
 
 	function toEntries(entries: RowActionEntry[]): ContextMenuEntry[] {
 		return entries.map((entry): ContextMenuEntry => {
@@ -25,24 +25,24 @@
 	// menu reads top-down, so there it comes first.
 	const items = $derived<ContextMenuEntry[]>(
 		toEntries([
-			...gitRowMenu.actions.filter(isPrimary),
-			...gitRowMenu.actions.filter((entry) => !isPrimary(entry))
+			...rowMenu.actions.filter(isPrimary),
+			...rowMenu.actions.filter((entry) => !isPrimary(entry))
 		])
 	);
 
 	function select(id: string) {
-		findRowAction(gitRowMenu.actions, id)?.run();
+		findRowAction(rowMenu.actions, id)?.run();
 	}
 </script>
 
-{#if gitRowMenu.isOpen}
+{#if rowMenu.isOpen}
 	<ContextMenu
 		{items}
-		x={gitRowMenu.x}
-		y={gitRowMenu.y}
-		title={gitRowMenu.title}
+		x={rowMenu.x}
+		y={rowMenu.y}
+		title={rowMenu.title}
 		presentation="auto"
 		onSelect={select}
-		onClose={closeGitRowMenu}
+		onClose={closeRowMenu}
 	/>
 {/if}

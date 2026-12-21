@@ -215,6 +215,19 @@ export interface DBDbClientQueryHistoryRow {
 }
 
 /**
+ * db-client saved query row (raw SQLite shape).
+ * Mirrors columns in `db_client_saved_queries` (migration 099).
+ */
+export interface DBDbClientSavedQueryRow {
+	id: string;
+	connection_id: string;
+	name: string;
+	query: string;
+	created_at: string;
+	updated_at: string;
+}
+
+/**
  * db-client connection row (raw SQLite shape).
  * Mirrors columns in `db_client_connections` (migration 031).
  */

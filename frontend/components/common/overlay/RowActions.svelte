@@ -1,5 +1,5 @@
 <!--
-  A Git panel row's actions, sized to the panel rather than to a hover.
+  A row's actions (Git panel, DB Client), sized to the panel rather than to a hover.
 
   Hover is no use on a touchscreen, and a row whose buttons only exist under
   the pointer behaves one way on a laptop and another on a phone. So what is
@@ -14,10 +14,11 @@
 -->
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { openGitRowMenu, type RowAction, type RowActionTone } from '$frontend/stores/ui/git-row-menu.svelte';
+	import { openRowMenu, tidyRowEntries, type RowAction, type RowActionEntry, type RowActionTone } from '$frontend/stores/ui/row-menu.svelte';
 
 	interface Props {
-		actions: RowAction[];
+		/** Separators and headings only shape the menu; they never become buttons. */
+		actions: RowActionEntry[];
 		/** Heading of the menu — what the row is (a file name, a branch). */
 		title: string;
 	}
@@ -34,11 +35,12 @@
 	};
 
 	const pinned = (action: RowAction) => action.primary || action.busy;
-	const buttons = $derived(actions.filter((action) => !action.menuOnly));
+	const items = $derived(actions.filter((entry): entry is RowAction => 'id' in entry));
+	const buttons = $derived(items.filter((action) => !action.menuOnly));
 	// ⋯ is needed when narrow if anything collapsed into it, and when wide only
 	// if something lives nowhere else.
-	const overflowNarrow = $derived(actions.some((action) => action.menuOnly || !pinned(action)));
-	const overflowWide = $derived(actions.some((action) => action.menuOnly));
+	const overflowNarrow = $derived(items.some((action) => action.menuOnly || !pinned(action)));
+	const overflowWide = $derived(items.some((action) => action.menuOnly));
 
 	let container = $state<HTMLDivElement>();
 
@@ -52,7 +54,12 @@
 				.map((element) => element.dataset.actionId)
 		);
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		openGitRowMenu(actions.filter((action) => !shown.has(action.id)), title, rect.left, rect.bottom + 4);
+		openRowMenu(
+			tidyRowEntries(actions.filter((entry) => !('id' in entry) || !shown.has(entry.id))),
+			title,
+			rect.left,
+			rect.bottom + 4
+		);
 	}
 
 	function stop(event: Event) {

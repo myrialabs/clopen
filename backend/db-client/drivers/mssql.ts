@@ -360,6 +360,33 @@ export class MssqlAdapter implements DbClientDriverAdapter {
 		const health = await this.health();
 		const latencyMs = Math.round(performance.now() - start);
 
+		// Connection level: the databases the sidebar lists, not `master`.
+		if (!opts?.database && !this.conn?.database) {
+			const res = await this.executeRead(`
+				SELECT d.name AS name, SUM(CAST(f.size AS BIGINT) * 8 * 1024) AS size_bytes
+				FROM sys.databases d
+				LEFT JOIN sys.master_files f ON f.database_id = d.database_id
+				WHERE d.state = 0 AND d.name NOT IN ('master', 'tempdb', 'model', 'msdb')
+				GROUP BY d.name
+				ORDER BY d.name
+			`);
+			const databases = res.rows.map((r) => ({
+				name: String(r.name),
+				sizeBytes: r.size_bytes === null || r.size_bytes === undefined ? null : Number(r.size_bytes),
+				tableCount: null,
+				system: false
+			}));
+			return {
+				serverVersion: health.serverVersion,
+				latencyMs,
+				sizeBytes: databases.reduce((sum, d) => sum + (d.sizeBytes ?? 0), 0),
+				tableCount: null,
+				viewCount: null,
+				extra: [],
+				databases
+			};
+		}
+
 		// Size overview
 		const sizeRes = await this.executeRead(`
 			SELECT SUM(CAST(size AS BIGINT) * 8 * 1024) AS size_bytes

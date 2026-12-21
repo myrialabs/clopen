@@ -21,7 +21,7 @@
 	import HostConnectModal from '$frontend/components/settings/integrations/hosting/HostConnectModal.svelte';
 	import FilePeekModal from '$frontend/components/files/FilePeekModal.svelte';
 	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
-	import GitRowMenu from '$frontend/components/git/GitRowMenu.svelte';
+	import RowMenu from '$frontend/components/common/overlay/RowMenu.svelte';
 	import AiChangesModal from '$frontend/components/ai-changes/AiChangesModal.svelte';
 	import NotificationToast from '$frontend/components/common/feedback/NotificationToast.svelte';
 
@@ -220,7 +220,7 @@
 <FileHistoryModal />
 
 <!-- Git row actions: the Git panel's rows and the Files panel's ignore choices -->
-<GitRowMenu />
+<RowMenu />
 
 <!-- AI Changes Modal -->
 <AiChangesModal />

@@ -42,6 +42,9 @@ import { buildConnectionUrl } from '../connection-url';
 
 const Q = quoteMysql;
 
+/** Databases MySQL keeps for itself; left out of the user's totals. */
+const SYSTEM_DATABASES = new Set(['mysql', 'information_schema', 'performance_schema', 'sys']);
+
 export class MysqlAdapter implements DbClientDriverAdapter {
 	readonly kind = 'mysql' as const;
 
@@ -202,24 +205,34 @@ export class MysqlAdapter implements DbClientDriverAdapter {
 		const latencyMs = Math.round(performance.now() - start);
 		const target = this.targetDb(opts);
 		if (!target) {
-			// Connection level — aggregate across all user databases on the server.
+			// Connection level: every database the sidebar lists, including the
+			// empty ones, with totals over the user's own.
 			const rows = (await sql.unsafe(
 				`SELECT
-				   COUNT(DISTINCT table_schema) AS dbs,
-				   SUM(data_length + index_length) AS size,
-				   SUM(table_type = 'BASE TABLE') AS tables,
-				   SUM(table_type = 'VIEW') AS views
-				 FROM information_schema.tables
-				 WHERE table_schema NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')`
+				   s.schema_name AS name,
+				   SUM(t.data_length + t.index_length) AS size,
+				   SUM(t.table_type = 'BASE TABLE') AS tables,
+				   SUM(t.table_type = 'VIEW') AS views
+				 FROM information_schema.schemata s
+				 LEFT JOIN information_schema.tables t ON t.table_schema = s.schema_name
+				 GROUP BY s.schema_name
+				 ORDER BY s.schema_name`
 			)) as Array<Record<string, unknown>>;
-			const r = rows[0] ?? {};
+			const own = rows.filter((r) => !SYSTEM_DATABASES.has(String(r.name)));
+			const total = (key: string) => own.reduce((sum, r) => sum + Number(r[key] ?? 0), 0);
 			return {
 				serverVersion: verRows[0]?.v ?? null,
 				latencyMs,
-				sizeBytes: r.size === null || r.size === undefined ? null : Number(r.size),
-				tableCount: r.tables === null || r.tables === undefined ? null : Number(r.tables),
-				viewCount: r.views === null || r.views === undefined ? null : Number(r.views),
-				extra: [{ label: 'Databases', value: String(r.dbs === null || r.dbs === undefined ? 0 : Number(r.dbs)) }]
+				sizeBytes: total('size'),
+				tableCount: total('tables'),
+				viewCount: total('views'),
+				extra: [],
+				databases: rows.map((r) => ({
+					name: String(r.name),
+					sizeBytes: Number(r.size ?? 0),
+					tableCount: Number(r.tables ?? 0),
+					system: SYSTEM_DATABASES.has(String(r.name))
+				}))
 			};
 		}
 		const rows = (await sql.unsafe(
