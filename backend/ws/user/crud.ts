@@ -55,6 +55,7 @@ export const crudHandler = createRouter()
 			todoPanelState: t.Union([t.Any(), t.Null()]),
 			projectOrder: t.Union([t.Array(t.String()), t.Null()]),
 			pinnedProjectIds: t.Union([t.Array(t.String()), t.Null()]),
+			pinnedSessionIds: t.Union([t.Array(t.String()), t.Null()]),
 			archivedProjectIds: t.Union([t.Array(t.String()), t.Null()]),
 			projectGroups: t.Union([t.Any(), t.Null()]),
 			commandUsage: t.Union([t.Any(), t.Null()]),
@@ -70,6 +71,7 @@ export const crudHandler = createRouter()
 		const todoPanelState = getUserState(userId, 'todoPanelState');
 		const projectOrder = getUserState(userId, 'projectOrder');
 		const pinnedProjectIds = getUserState(userId, 'pinnedProjectIds');
+		const pinnedSessionIds = getUserState(userId, 'pinnedSessionIds');
 		const archivedProjectIds = getUserState(userId, 'archivedProjectIds');
 		const projectGroups = getUserState(userId, 'projectGroups');
 		const commandUsage = getUserState(userId, 'commandUsage');
@@ -91,6 +93,7 @@ export const crudHandler = createRouter()
 			todoPanelState: todoPanelState ?? null,
 			projectOrder: Array.isArray(projectOrder) ? projectOrder : null,
 			pinnedProjectIds: Array.isArray(pinnedProjectIds) ? pinnedProjectIds : null,
+			pinnedSessionIds: Array.isArray(pinnedSessionIds) ? pinnedSessionIds : null,
 			archivedProjectIds: Array.isArray(archivedProjectIds) ? archivedProjectIds : null,
 			projectGroups: Array.isArray(projectGroups) ? projectGroups : null,
 			commandUsage: commandUsage ?? null,
@@ -111,7 +114,7 @@ export const crudHandler = createRouter()
 		const userId = ws.getUserId(conn);
 
 		// Validate allowed keys to prevent arbitrary data storage
-		const allowedKeys = ['currentProjectId', 'lastView', 'settings', 'unreadSessions', 'todoPanelState', 'projectOrder', 'pinnedProjectIds', 'archivedProjectIds', 'projectGroups', 'commandUsage', 'fileShareDefaults'];
+		const allowedKeys = ['currentProjectId', 'lastView', 'settings', 'unreadSessions', 'todoPanelState', 'projectOrder', 'pinnedProjectIds', 'pinnedSessionIds', 'archivedProjectIds', 'projectGroups', 'commandUsage', 'fileShareDefaults'];
 		if (!allowedKeys.includes(data.key)) {
 			throw new Error(`Invalid state key: ${data.key}. Allowed: ${allowedKeys.join(', ')}`);
 		}
