@@ -22,7 +22,18 @@ import { join } from 'node:path';
 import { getEngineUserConfigDir } from '$backend/utils/paths';
 import { measurePath, removePath } from './fs-size';
 
-/** Folder names tools create under `$XDG_CACHE_HOME` (and `$XDG_DATA_HOME` for uv). */
+/**
+ * Folder names tools create under `$XDG_CACHE_HOME` (and `$XDG_DATA_HOME` for uv).
+ *
+ * The engine home was every XDG dir at once — cache, data AND config — so a
+ * tool's folder there can hold more than its cache: uv keeps installed Pythons,
+ * installed tools and its credentials beside its cache; HuggingFace keeps its
+ * sign-in token beside downloaded models; pip, Poetry, pnpm, Yarn, Fontconfig,
+ * ccache and Matplotlib keep config files there. Removing those folders whole
+ * signed tools out and broke environments built on uv's Python. Those
+ * folders are filtered to their cache entries (`CACHE_ENTRIES`); the rest are
+ * caches through and through and go whole.
+ */
 const TOOL_CACHE_DIRS = [
 	'huggingface', 'uv', 'pip', 'pypoetry', 'bun', 'swiftpm', 'prisma', 'node-gyp', 'pnpm', 'yarn',
 	'go-build', 'ms-playwright', 'puppeteer', 'typescript', 'deno', 'esbuild', 'electron', 'torch',
@@ -50,6 +61,25 @@ const LOG_DIRS: Record<string, string[]> = {
 export const LOG_AGE_MS = 7 * 24 * 60 * 60_000;
 
 export const ENGINE_HOME_NAMES = ['claude', 'codex', 'copilot', 'qwen', 'opencode', 'pi', 'grok-build'] as const;
+
+/** For folders that mix cache with data or config: which entries are cache. */
+export const CACHE_ENTRIES: Record<string, (entry: string) => boolean> = {
+	// Not `python`, `tools`, `bin` or `credentials`.
+	uv: entry => /^(archive|builds|sdists|wheels|simple|interpreter|git|environments|flat-index)-v\d+$/.test(entry),
+	// Not `token` / `stored_tokens` (the sign-in).
+	huggingface: entry => ['hub', 'xet', 'datasets', 'assets', 'modules'].includes(entry),
+	// Not `pip.conf`.
+	pip: entry => /^(http(-v\d+)?|wheels|selfcheck)$/.test(entry),
+	// Not `config.toml`, `auth.toml` or `virtualenvs` (projects' environments).
+	pypoetry: entry => entry === 'cache' || entry === 'artifacts',
+	// Not `rc` or `global` (globally installed packages).
+	pnpm: entry => /^(store|metadata.*|dlx)$/.test(entry),
+	// Not `global` or config.
+	yarn: entry => /^v\d+$/.test(entry),
+	fontconfig: entry => !/\.conf$/.test(entry) && entry !== 'conf.d',
+	ccache: entry => entry !== 'ccache.conf',
+	matplotlib: entry => entry !== 'matplotlibrc' && entry !== 'stylelib'
+};
 
 async function existing(paths: string[]): Promise<string[]> {
 	const found: string[] = [];
@@ -84,7 +114,19 @@ const ENGINE_CACHE_DIRS: Record<string, string[]> = {
 export async function toolCachePaths(): Promise<string[]> {
 	const candidates: string[] = [];
 	for (const home of await openCodeCacheHomes()) {
-		for (const name of TOOL_CACHE_DIRS) candidates.push(join(home, name));
+		for (const name of TOOL_CACHE_DIRS) {
+			const dir = join(home, name);
+			const isCache = CACHE_ENTRIES[name];
+			if (!isCache) {
+				candidates.push(dir);
+				continue;
+			}
+			let entries: string[] = [];
+			try {
+				entries = await fs.readdir(dir);
+			} catch { /* absent */ }
+			for (const entry of entries) if (isCache(entry)) candidates.push(join(dir, entry));
+		}
 	}
 	for (const [engine, names] of Object.entries(ENGINE_CACHE_DIRS)) {
 		for (const name of names) candidates.push(join(getEngineUserConfigDir(engine), name));

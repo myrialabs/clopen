@@ -12,6 +12,7 @@
  */
 
 import fs from 'node:fs/promises';
+import { sep } from 'node:path';
 import { projectQueries } from '$backend/database/queries';
 import { settingsQueries } from '$backend/database/queries/settings-queries';
 import { getClopenDir, getEngineUserConfigDir } from '$backend/utils/paths';
@@ -26,6 +27,8 @@ import { ENGINE_HOME_NAMES, legacyEnginePaths, measurePaths, staleLogFiles, tool
 import { measureChildren, measurePath } from './fs-size';
 import { listProfileDirs, orphanProfiles } from './preview-profiles';
 import { activeChatIds, activeEngineSessionIds } from './purge';
+import { selectEmptyChats } from './chats';
+import { sessionsWithPendingInput } from '$backend/ws/chat/composer';
 import { collectEngineRefs, ensureFreshSessionIndex, readSessionIndex, refreshSessionIndex } from './session-index';
 import { blobOwners, blobSizes, orphanBlobs } from './snapshots';
 import { listAllTranscripts, selectOrphans, selectRedundant, type TranscriptEntry, type TranscriptUsage } from './transcripts';
@@ -94,9 +97,27 @@ export function getLastStorageReport(): StorageReport | null {
 	return lastReport;
 }
 
-/** Start a scan, or join the one running. */
-export function scanStorage(): Promise<StorageReport> {
-	if (scanInFlight) return scanInFlight;
+let followUp: Promise<StorageReport> | null = null;
+
+/**
+ * Start a scan, or join the one running.
+ *
+ * `fresh` is for callers that just changed something — a cleanup. Joining a
+ * scan that started BEFORE the change returns numbers from before it, and the
+ * buttons came back offering to clean what was already gone; a fresh request
+ * waits for that scan and then runs one more.
+ */
+export function scanStorage(options: { fresh?: boolean } = {}): Promise<StorageReport> {
+	if (scanInFlight) {
+		if (!options.fresh) return scanInFlight;
+		if (!followUp) {
+			followUp = scanInFlight.catch(() => null).then(() => {
+				followUp = null;
+				return scanStorage();
+			});
+		}
+		return followUp;
+	}
 	controller = new AbortController();
 	status.scanning = true;
 	status.startedAt = new Date().toISOString();
@@ -189,7 +210,9 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 
 	setPhase('Reading engine folders');
 	const toolCaches = await toolCachePaths();
-	const toolCacheBytes = await measurePaths(toolCaches);
+	const toolCacheSizes = new Map<string, number>();
+	for (const path of toolCaches) toolCacheSizes.set(path, await measurePaths([path]));
+	const toolCacheBytes = [...toolCacheSizes.values()].reduce((total, bytes) => total + bytes, 0);
 	const legacy = await legacyEnginePaths();
 	const legacyBytes = await measurePaths(legacy);
 	const logs = await staleLogFiles();
@@ -219,7 +242,12 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 	let allTranscriptBytes = 0;
 	for (const home of ENGINE_HOME_NAMES) {
 		const engine = ENGINE_OF_HOME[home];
-		const homeBytes = (await measurePath(getEngineUserConfigDir(home), signal)).bytes;
+		const homeDir = getEngineUserConfigDir(home);
+		const homeBytes = (await measurePath(homeDir, signal)).bytes;
+		let cacheBytes = 0;
+		for (const [path, bytes] of toolCacheSizes) {
+			if (path === homeDir || path.startsWith(homeDir + sep)) cacheBytes += bytes;
+		}
 		const own = transcripts.filter(entry => entry.engine === engine);
 		const ownOrphans = own.filter(entry => orphanIds.has(`${entry.engine}\u0000${entry.id}`));
 		const ownRedundant = redundant.filter(item => item.entry.engine === engine);
@@ -234,7 +262,8 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 			orphanCount: ownOrphans.length,
 			redundantBytes: sumBytes(ownRedundant.map(item => item.entry)),
 			redundantCount: ownRedundant.length,
-			otherBytes: Math.max(0, homeBytes - ownBytes)
+			otherBytes: Math.max(0, homeBytes - ownBytes),
+			cacheBytes: Math.min(cacheBytes, Math.max(0, homeBytes - ownBytes))
 		});
 	}
 
@@ -251,7 +280,8 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 		{ action: 'browser-cache', bytes: browserCacheBytes, items: profiles.filter(dir => dir.scope && dir.cacheBytes > 0).length },
 		{ action: 'tool-caches', bytes: toolCacheBytes, items: toolCaches.length },
 		{ action: 'engine-logs', bytes: logBytes, items: logs.length },
-		{ action: 'compact-database', bytes: database.freeBytes, items: database.freeBytes > 0 ? 1 : 0 }
+		{ action: 'compact-database', bytes: database.freeBytes, items: database.freeBytes > 0 ? 1 : 0 },
+		{ action: 'empty-chats', bytes: 0, items: selectEmptyChats({ active: activeChatIds(), pendingInput: sessionsWithPendingInput() }).length }
 	];
 	const estimateOf = (action: CleanupActionId) => estimates.find(e => e.action === action)?.bytes ?? 0;
 

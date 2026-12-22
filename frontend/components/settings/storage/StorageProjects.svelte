@@ -7,7 +7,11 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import type { StorageProjectEntry } from '$shared/types/storage';
 	import { formatBytes, storageStore } from '$frontend/stores/features/storage.svelte';
+	import ChatCleanupDialog from './ChatCleanupDialog.svelte';
 	import CleanupActionRow from './CleanupActionRow.svelte';
+	import StorageChats from './StorageChats.svelte';
+	import StorageWorktrees from './StorageWorktrees.svelte';
+	import WorktreeCleanupDialog from './WorktreeCleanupDialog.svelte';
 	import { formatRelative } from './storage-copy';
 
 	type SortKey = 'clopen' | 'folder' | 'name' | 'activity';
@@ -15,6 +19,10 @@
 	let search = $state('');
 	let sortKey = $state<SortKey>('clopen');
 	let expanded = $state<string | null>(null);
+	let chatsFor = $state<string | null>(null);
+	let worktreesFor = $state<string | null>(null);
+	let chatsOpen = $state(false);
+	let worktreesOpen = $state(false);
 
 	const folders = $derived(storageStore.folders);
 
@@ -44,11 +52,14 @@
 
 	const maxBytes = $derived(Math.max(1, ...(storageStore.report?.projects ?? []).map(project => project.bytes)));
 
-	const BREAKDOWN: Array<{ key: keyof StorageProjectEntry['breakdown']; label: string; color: string }> = [
-		{ key: 'chats', label: 'Chats', color: 'bg-violet-500' },
-		{ key: 'engineTranscripts', label: 'Engine transcripts', color: 'bg-blue-500' },
-		{ key: 'snapshots', label: 'Checkpoints', color: 'bg-amber-500' },
-		{ key: 'worktrees', label: 'Worktrees', color: 'bg-emerald-500' },
+	// `hint`: chats are measured as the bytes of their messages, so a project's
+	// chats do not add up to the database file — its indexes, search and memory
+	// belong to no one project and stay with the unattributed data.
+	const BREAKDOWN: Array<{ key: keyof StorageProjectEntry['breakdown']; label: string; color: string; hint?: string }> = [
+		{ key: 'chats', label: 'Chats', color: 'bg-violet-500', hint: 'The messages themselves. The database’s indexes, search and memory are not split per project.' },
+		{ key: 'engineTranscripts', label: 'Session files', color: 'bg-blue-500' },
+		{ key: 'snapshots', label: 'Restore points', color: 'bg-amber-500' },
+		{ key: 'worktrees', label: 'Worktrees', color: 'bg-emerald-500', hint: 'What the worktree files measure. Cloned worktrees share most of it with the project.' },
 		{ key: 'previewProfiles', label: 'Preview browser', color: 'bg-pink-500' }
 	];
 </script>
@@ -133,7 +144,7 @@
 							     and pushed sizes onto a second line. -->
 							<div class="grid grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 gap-x-5 gap-y-1.5 px-4 pt-3">
 								{#each BREAKDOWN as part (part.key)}
-									<div class="flex items-center gap-2 min-w-0">
+									<div class="flex items-center gap-2 min-w-0" title={part.hint ?? ''}>
 										<span class="w-2 h-2 rounded-full shrink-0 {part.color}"></span>
 										<span class="text-xs text-slate-600 dark:text-slate-400 truncate">{part.label}</span>
 										<span class="text-xs font-mono font-semibold text-slate-800 dark:text-slate-200 ml-auto shrink-0 whitespace-nowrap">{formatBytes(project.breakdown[part.key])}</span>
@@ -148,16 +159,43 @@
 								</div>
 								<div class="font-mono truncate" title={project.path}>{project.path}</div>
 							</div>
-							<div class="divide-y divide-slate-200 dark:divide-slate-700/60 border-t border-slate-200 dark:border-slate-700/60">
-								<CleanupActionRow action="slim-old-chats" projectId={project.projectId} defaultDays={30} />
-								<CleanupActionRow action="delete-old-chats" projectId={project.projectId} defaultDays={90} />
-								{#if project.worktreeCount > 0}
-									<CleanupActionRow action="stale-worktrees" projectId={project.projectId} defaultDays={30} />
+							<div class="flex flex-wrap gap-2 px-4 pb-3">
+								{#if project.sessionCount > 0}
+									<button
+										type="button"
+										onclick={() => { chatsFor = project.projectId; chatsOpen = true; }}
+										class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-violet-500/40 hover:text-violet-600 transition-colors cursor-pointer"
+									>
+										<Icon name="lucide:messages-square" class="w-3.5 h-3.5" />
+										Clean up chats
+									</button>
 								{/if}
-								{#if project.breakdown.previewProfiles > 0}
-									<CleanupActionRow action="project-profiles" projectId={project.projectId} />
+								{#if project.worktreeCount > 0}
+									<button
+										type="button"
+										onclick={() => { worktreesFor = project.projectId; worktreesOpen = true; }}
+										class="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-violet-500/40 hover:text-violet-600 transition-colors cursor-pointer"
+									>
+										<Icon name="lucide:git-branch" class="w-3.5 h-3.5" />
+										Remove old worktrees
+									</button>
 								{/if}
 							</div>
+							{#if project.breakdown.previewProfiles > 0}
+								<div class="border-t border-slate-200 dark:border-slate-700/60">
+									<CleanupActionRow action="project-profiles" projectId={project.projectId} />
+								</div>
+							{/if}
+							{#if project.sessionCount > 0}
+								<div class="border-t border-slate-200 dark:border-slate-700/60">
+									<StorageChats projectId={project.projectId} />
+								</div>
+							{/if}
+							{#if project.worktreeCount > 0}
+								<div class="border-t border-slate-200 dark:border-slate-700/60">
+									<StorageWorktrees projectId={project.projectId} />
+								</div>
+							{/if}
 						</div>
 					{/if}
 				</div>
@@ -165,3 +203,6 @@
 		</div>
 	{/if}
 </div>
+
+<ChatCleanupDialog bind:isOpen={chatsOpen} projectId={chatsFor} lockProject />
+<WorktreeCleanupDialog bind:isOpen={worktreesOpen} projectId={worktreesFor} lockProject />

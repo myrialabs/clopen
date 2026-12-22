@@ -18,7 +18,7 @@ import { projectQueries, worktreeQueries } from '$backend/database/queries';
 import { browserPool, profileDirName, profilesRoot } from '$backend/preview/browser/browser-pool';
 import { makeScopeKey } from '$shared/utils/workspace-scope';
 import { debug } from '$shared/utils/logger';
-import { measurePath, removePath } from './fs-size';
+import { allocatedBytes, measurePath, removePath } from './fs-size';
 
 /**
  * What Chrome's own "Cached images and files" clears, plus the GPU and shader
@@ -97,7 +97,7 @@ export async function listProfileDirs(signal?: AbortSignal): Promise<ProfileDir[
 		dirs.push({
 			name: entry.name,
 			path,
-			bytes: (await measurePath(path, signal)).bytes + (cookies?.size ?? 0),
+			bytes: (await measurePath(path, signal)).bytes + (cookies ? allocatedBytes(cookies) : 0),
 			cacheBytes,
 			mtimeMs: Math.max(stat?.mtimeMs ?? 0, cookies?.mtimeMs ?? 0),
 			scope: scopes.get(entry.name) ?? null,
@@ -149,14 +149,21 @@ export async function clearProfileCaches(dirs: ProfileDir[]): Promise<{ freedByt
 export async function wipeWorkspaceProfile(projectId: string, worktreeId?: string | null): Promise<number> {
 	const key = makeScopeKey(projectId, worktreeId);
 	const path = join(profilesRoot(), profileDirName(key));
-	const { bytes } = await measurePath(path);
+	const before = (await measurePath(path)).bytes + (await measurePath(`${path}.cookies`)).bytes;
+	if (before === 0) return 0;
 	try {
-		await browserPool.clearBrowsingData(key);
+		// `false` is a failed wipe, not a thrown one — counting the profile as
+		// freed then reported bytes that were still on disk.
+		if (!await browserPool.clearBrowsingData(key)) {
+			debug.warn('storage', `The preview profile of ${key} could not be wiped`);
+			return 0;
+		}
 	} catch (error) {
 		debug.warn('storage', `Could not wipe the preview profile of ${key}:`, error);
 		return 0;
 	}
-	return bytes;
+	const after = (await measurePath(path)).bytes + (await measurePath(`${path}.cookies`)).bytes;
+	return Math.max(0, before - after);
 }
 
 /** Wipe the profiles of a project and all of its worktrees. */
