@@ -60,6 +60,7 @@
 		openCreateProjectGroup,
 		openProjectGroupPicker,
 		toggleProjectGroupCollapsed,
+		closeAddProjectToGroup,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -235,12 +236,16 @@
 
 	// Create project from folder
 	async function createProjectFromFolder(folderPath: string, folderName: string) {
+		const targetGroupId = projectGroupsState.addProjectGroupId;
 		try {
 			closeNewProjectDialog();
 
 			// Check if already exists
 			const existing = projectState.projects.find((p) => p.path === folderPath);
 			if (existing) {
+				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
+					moveProjectsToSection([existing.id], targetGroupId);
+				}
 				await selectProject(existing);
 				return;
 			}
@@ -248,6 +253,9 @@
 			const newProject = await ws.http('projects:create', { path: folderPath });
 
 			addProject(newProject);
+			if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
+				moveProjectsToSection([newProject.id], targetGroupId);
+			}
 			await setCurrentProject(newProject);
 		} catch (error) {
 			debug.error('workspace', 'Failed to create project:', error);
@@ -257,7 +265,14 @@
 				message: 'Failed to create project',
 				duration: 5000
 			});
+		} finally {
+			closeAddProjectToGroup();
 		}
+	}
+
+	function closeProjectFolderDialog(): void {
+		closeNewProjectDialog();
+		closeAddProjectToGroup();
 	}
 
 	// Delete project
@@ -775,7 +790,9 @@
 									class="shrink-0 py-1.5 pl-6 pr-2 text-3xs text-slate-400 dark:text-slate-500"
 									transition:slide={{ duration: groupRowDuration() }}
 								>
-									Drag a project here, or use “Move to group…” from its menu.
+									{isBuiltinGroup(section.group.id)
+										? 'Drag a project here, or use “Move to group…” from its menu.'
+										: 'Drag a project here, or choose “Add project” from this group’s menu.'}
 								</p>
 							{/if}
 						{/each}
@@ -920,7 +937,7 @@
 <!-- Folder Browser (includes its own Modal) -->
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
-	onClose={closeNewProjectDialog}
+	onClose={closeProjectFolderDialog}
 	onSelect={createProjectFromFolder}
 />
 

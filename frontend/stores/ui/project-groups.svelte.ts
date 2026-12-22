@@ -7,9 +7,8 @@
  * Like pins and archive, groups are list organisation only — no backend call
  * beyond persisting the whole list via `user:save-state`, sessions and data
  * untouched. The list math lives in `utils/project-groups.ts`; this store
- * holds the result and drives the two shared overlays (the name dialog and
- * the "Move to group" picker), which are mounted once in ModalProvider so the
- * desktop and mobile navigators open the same ones.
+ * holds the result and drives the shared group overlays, mounted once in
+ * ModalProvider so desktop and mobile navigators open the same ones.
  */
 
 import ws from '$frontend/utils/ws';
@@ -46,11 +45,13 @@ export const projectGroupsState = $state<{
 	groups: ProjectGroup[];
 	dialog: GroupDialogState;
 	picker: GroupPickerState | null;
+	addProjectGroupId: string | null;
 }>({
 	// Built-ins exist from the start, before the saved list is restored.
 	groups: normalizeGroups(null),
 	dialog: { mode: null, groupId: null, projectIds: [], name: '', onDone: null },
-	picker: null
+	picker: null,
+	addProjectGroupId: null
 });
 
 function persist(): void {
@@ -129,6 +130,16 @@ export function moveProjectGroup(groupId: string, delta: -1 | 1): void {
 export function moveProjectsToGroup(projectIds: (string | undefined)[], groupId: string | null): void {
 	markGroupMotion();
 	commit(assignToGroup(projectGroupsState.groups, projectIds, groupId));
+}
+
+export function openAddProjectToGroup(groupId: string): boolean {
+	if (isBuiltinGroup(groupId) || !projectGroupsState.groups.some((group) => group.id === groupId)) return false;
+	projectGroupsState.addProjectGroupId = groupId;
+	return true;
+}
+
+export function closeAddProjectToGroup(): void {
+	projectGroupsState.addProjectGroupId = null;
 }
 
 /** Drop a deleted project from its group. */

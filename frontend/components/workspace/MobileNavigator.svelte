@@ -33,6 +33,7 @@
 		getProjectGroup,
 		openCreateProjectGroup,
 		openProjectGroupPicker,
+		closeAddProjectToGroup,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -80,7 +81,8 @@
 		archiveProjects,
 		pruneProject,
 		listedProjects,
-		isProjectArchived
+		isProjectArchived,
+		moveProjectsToSection
 	} from '$frontend/stores/ui/project-selection.svelte';
 
 	// Project dropdown state
@@ -320,6 +322,7 @@
 	}
 
 	async function createProjectFromFolder(folderPath: string, folderName: string) {
+		const targetGroupId = projectGroupsState.addProjectGroupId;
 		try {
 			closeNewProjectDialog();
 
@@ -330,6 +333,9 @@
 				: null;
 
 			if (existingProject) {
+				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
+					moveProjectsToSection([existingProject.id], targetGroupId);
+				}
 				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
 				setCurrentProject(existingProject);
 				return;
@@ -338,12 +344,22 @@
 			const newProject = await ws.http('projects:create', { path: folderPath });
 
 			if (newProject) {
+				if (targetGroupId && projectGroupsState.groups.some((group) => group.id === targetGroupId)) {
+					moveProjectsToSection([newProject.id], targetGroupId);
+				}
 				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
 				setCurrentProject(newProject);
 			}
 		} catch (error) {
 			console.error('Failed to create project:', error);
+		} finally {
+			closeAddProjectToGroup();
 		}
+	}
+
+	function closeProjectFolderDialog(): void {
+		closeNewProjectDialog();
+		closeAddProjectToGroup();
 	}
 </script>
 
@@ -709,7 +725,9 @@
 								class="py-1 pl-6 pr-2 text-xs text-slate-400 dark:text-slate-500"
 								transition:slide={{ duration: groupRowDuration() }}
 							>
-								Use “Move to group…” from a project’s menu to add it here.
+								{isBuiltinGroup(section.group.id)
+									? 'Use “Move to group…” from a project’s menu to add it here.'
+									: 'Choose “Add project” from this group’s menu.'}
 							</p>
 						{/if}
 					{/each}
@@ -722,7 +740,7 @@
 <!-- Folder Browser -->
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
-	onClose={closeNewProjectDialog}
+	onClose={closeProjectFolderDialog}
 	onSelect={createProjectFromFolder}
 />
 

@@ -2,8 +2,8 @@
   Header of one section in the PROJECTS list — a user group or one of the
   built-ins ("No group", "Archived"). They all look and act the same: clicking
   folds the section, the ⋯ menu reorders it, and the header takes a dragged
-  project when the navigator passes `onDrop`. Only user groups can also be
-  renamed or deleted (deleting just ungroups their projects).
+  project when the navigator passes `onDrop`. Only user groups can also add
+  projects, be renamed, or be deleted (deleting just ungroups their projects).
 -->
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -12,10 +12,12 @@
 	import {
 		projectGroupsState,
 		toggleProjectGroupCollapsed,
+		openAddProjectToGroup,
 		openRenameProjectGroup,
 		moveProjectGroup,
 		deleteProjectGroup
 	} from '$frontend/stores/ui/project-groups.svelte';
+	import { openNewProjectDialog } from '$frontend/stores/ui/quick-panels.svelte';
 
 	interface Props {
 		group: ProjectGroup;
@@ -36,7 +38,12 @@
 	const open = $derived(forceOpen || !group.collapsed);
 	const index = $derived(projectGroupsState.groups.findIndex((g) => g.id === group.id));
 	const menuItems = $derived<ContextMenuEntry[]>([
-		...(builtin ? [] : [{ id: 'rename', label: 'Rename group', icon: 'lucide:pencil' } as ContextMenuEntry]),
+		...(builtin
+			? []
+			: [
+					{ id: 'add-project', label: 'Add project', icon: 'lucide:folder-plus' } as ContextMenuEntry,
+					{ id: 'rename', label: 'Rename group', icon: 'lucide:pencil' } as ContextMenuEntry
+			]),
 		{ id: 'up', label: 'Move up', icon: 'lucide:arrow-up', disabled: index <= 0 },
 		{ id: 'down', label: 'Move down', icon: 'lucide:arrow-down', disabled: index >= projectGroupsState.groups.length - 1 },
 		...(builtin
@@ -54,7 +61,9 @@
 	}
 
 	function handleMenu(action: string) {
-		if (action === 'rename') openRenameProjectGroup(group.id);
+		if (action === 'add-project') {
+			if (openAddProjectToGroup(group.id)) openNewProjectDialog();
+		} else if (action === 'rename') openRenameProjectGroup(group.id);
 		else if (action === 'up') moveProjectGroup(group.id, -1);
 		else if (action === 'down') moveProjectGroup(group.id, 1);
 		else if (action === 'delete') deleteProjectGroup(group.id);
