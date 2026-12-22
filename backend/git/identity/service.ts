@@ -1,14 +1,13 @@
 /**
- * The git identity service — CRUD, key materialisation, and the DTO boundary.
+ * The git identity service — CRUD and the DTO boundary.
  *
  * One rule governs this module: A SECRET NEVER LEAVES IT. `toDTO` reduces the
- * private key, its passphrase, and the HTTPS token to booleans, so no code path
+ * SSH key, its passphrase, and the HTTPS token to booleans, so no code path
  * above this file can accidentally serialise one to a browser. The public key
  * is the deliberate exception — it is public, and the user needs to copy it.
  *
- * Key material on disk is kept in step with the row here rather than in the
- * query layer: writing a file is not part of storing a row, and a failed write
- * must not leave a saved identity whose key silently does not exist.
+ * SSH keys live in the key store (`backend/ssh-keys`); an account only links
+ * to one for pushing (`ssh_key_id`) and one for signing (`signing_key_id`).
  */
 
 import { randomUUID } from 'node:crypto';
@@ -16,6 +15,7 @@ import {
 	gitIdentityQueries,
 	gitIdentityBindingQueries,
 	parseHosts,
+	sshKeyQueries,
 	type GitIdentityRow
 } from '$backend/database/queries';
 import { debug } from '$shared/utils/logger';
@@ -24,12 +24,15 @@ import type {
 	GitIdentityDTO,
 	GitIdentityInput
 } from '$shared/types/git-identity';
-import { derivePublicKey, generateKeyPair, identityKeyPath, removeKeyFiles, writeKeyFile } from './keys';
+import { sshKeyService } from '$backend/ssh-keys/service';
+import { keyIdentity } from '$backend/ssh-keys/format';
+import { parsePrivateKey, publicLineOf } from '$backend/ssh-keys/keys';
 import { syncLocalMachineIdentity } from './import-local';
 import { refreshScopeConfigs, writeScopeConfig } from './scope-config';
 
 /** Strip a row down to what a client may see. */
 export function toDTO(row: GitIdentityRow): GitIdentityDTO {
+	const key = row.ssh_key_id ? sshKeyQueries.getById(row.ssh_key_id) : null;
 	return {
 		id: row.id,
 		label: row.label,
@@ -37,9 +40,11 @@ export function toDTO(row: GitIdentityRow): GitIdentityDTO {
 		email: row.email,
 		authMethod: row.auth_method,
 		hosts: parseHosts(row.hosts),
-		sshPublicKey: row.ssh_public_key,
-		hasSshKey: !!row.ssh_private_key,
-		hasSshPassphrase: !!row.ssh_passphrase,
+		sshKeyId: key ? key.id : null,
+		signingKeyId: row.signing_key_id,
+		sshPublicKey: key?.public_key || null,
+		hasSshKey: !!key,
+		hasSshPassphrase: !!key?.passphrase,
 		hasHttpsToken: !!row.https_token,
 		httpsUsername: row.https_username,
 		integrationAccountId: row.integration_account_id,
@@ -63,50 +68,34 @@ function assertValid(input: GitIdentityInput): void {
 	if (!email || /[\s<>]/.test(email)) throw new Error('That email is not usable in a git commit');
 }
 
+/** A key-store name not taken yet, starting from the account's label. */
+function freeKeyLabel(base: string): string {
+	let label = base;
+	for (let n = 2; sshKeyQueries.labelTaken(label); n++) label = `${base} (${n})`;
+	return label;
+}
+
+function assertKey(id: string | null | undefined): void {
+	if (id && !sshKeyQueries.getById(id)) throw new Error('That SSH key no longer exists');
+}
+
 /**
- * Keep the key file in step with the row.
- *
- * Called after every write. Reads the stored (already unsealed) key rather than
- * the input, so an edit that leaves the key untouched still guarantees the file
- * exists — which matters after a restore onto a machine that has the database
- * but not the key files.
+ * A private key pasted into the account form goes into the key store, and the
+ * account links to it. A key that is already stored is linked, not duplicated.
  */
-async function syncKeyFile(row: GitIdentityRow): Promise<GitIdentityRow> {
-	if (row.auth_method !== 'ssh-key' || !row.ssh_private_key) {
-		await removeKeyFiles(row.id);
-		return row;
-	}
-
-	const { strictPermissions } = await writeKeyFile(row.id, row.ssh_private_key);
-	if (!strictPermissions) {
-		// Said once, loudly, rather than left for the user to decode out of an
-		// ssh error at push time.
-		debug.warn(
-			'git',
-			`Key for identity ${row.id} could not be given strict permissions; ssh may refuse it`
-		);
-	}
-
-	// A user who pasted only a private key still gets something to copy into
-	// GitHub. Skipped for passphrased keys, which cannot be read unattended.
-	if (!row.ssh_public_key && !row.ssh_passphrase) {
-		const derived = await derivePublicKey(identityKeyPath(row.id));
-		if (derived) {
-			const updated = gitIdentityQueries.update(row.id, {
-				label: row.label,
-				name: row.name,
-				email: row.email,
-				authMethod: row.auth_method,
-				hosts: parseHosts(row.hosts),
-				sshPublicKey: derived,
-				httpsUsername: row.https_username,
-				integrationAccountId: row.integration_account_id
-			});
-			if (updated) return updated;
-		}
-	}
-
-	return row;
+async function storePastedKey(label: string, input: GitIdentityInput): Promise<string | undefined> {
+	const pasted = input.sshPrivateKey?.trim();
+	if (!pasted) return undefined;
+	const publicLine = publicLineOf(parsePrivateKey(pasted, input.sshPassphrase));
+	const wanted = keyIdentity(publicLine);
+	const existing = sshKeyQueries.list().find((row) => keyIdentity(row.public_key) === wanted);
+	if (existing) return existing.id;
+	const key = await sshKeyService.importKey({
+		label: freeKeyLabel(label),
+		privateKey: pasted,
+		passphrase: input.sshPassphrase ?? undefined
+	});
+	return key.id;
 }
 
 export const gitIdentityService = {
@@ -132,6 +121,10 @@ export const gitIdentityService = {
 			throw new Error(`You already have an identity called "${input.label.trim()}"`);
 		}
 
+		assertKey(input.sshKeyId);
+		assertKey(input.signingKeyId);
+		const pastedKeyId = await storePastedKey(input.label.trim(), input);
+
 		const id = randomUUID();
 		let row = gitIdentityQueries.create(id, {
 			label: input.label.trim(),
@@ -139,15 +132,12 @@ export const gitIdentityService = {
 			email: input.email.trim(),
 			authMethod: input.authMethod,
 			hosts: input.hosts,
-			sshPrivateKey: input.sshPrivateKey ?? null,
-			sshPublicKey: input.sshPublicKey ?? null,
-			sshPassphrase: input.sshPassphrase ?? null,
 			httpsUsername: input.httpsUsername ?? null,
 			httpsToken: input.httpsToken ?? null,
-			integrationAccountId: input.integrationAccountId ?? null
+			integrationAccountId: input.integrationAccountId ?? null,
+			sshKeyId: pastedKeyId ?? input.sshKeyId ?? null,
+			signingKeyId: input.signingKeyId ?? null
 		});
-
-		row = await syncKeyFile(row);
 
 		// The first identity created becomes the default — otherwise it would sit
 		// there doing nothing until someone found the toggle, which reads as the
@@ -174,27 +164,29 @@ export const gitIdentityService = {
 			throw new Error(`You already have an identity called "${input.label.trim()}"`);
 		}
 
+		assertKey(input.sshKeyId);
+		assertKey(input.signingKeyId);
+		const pastedKeyId = await storePastedKey(input.label.trim(), input);
+
 		let row = gitIdentityQueries.update(id, {
 			label: input.label.trim(),
 			name: input.name.trim(),
 			email: input.email.trim(),
 			authMethod: input.authMethod,
 			hosts: input.hosts,
-			// `undefined` keeps the stored secret, `null` clears it — the
-			// distinction the query layer depends on.
-			sshPrivateKey: input.sshPrivateKey,
-			sshPublicKey: input.sshPublicKey ?? existing.ssh_public_key,
-			sshPassphrase: input.sshPassphrase,
+			sshPublicKey: existing.ssh_public_key,
 			httpsUsername: input.httpsUsername ?? null,
+			// `undefined` keeps the stored secret or link, `null` clears it — the
+			// distinction the query layer depends on.
 			httpsToken: input.httpsToken,
-			integrationAccountId: input.integrationAccountId ?? null
+			integrationAccountId: input.integrationAccountId ?? null,
+			sshKeyId: pastedKeyId ?? input.sshKeyId,
+			signingKeyId: input.signingKeyId
 			// `source` is deliberately absent: the update statement does not touch
 			// that column, so an edited mirror stays a mirror — and stays
 			// undeletable, because the machine config it reflects is still there.
 		});
 		if (!row) throw new Error('Identity not found');
-
-		row = await syncKeyFile(row);
 
 		if (input.isDefault && row.is_default !== 1) {
 			gitIdentityQueries.setDefault(id);
@@ -216,8 +208,8 @@ export const gitIdentityService = {
 			);
 		}
 
+		// The key stays in Settings → SSH Keys; only the account goes.
 		gitIdentityQueries.remove(id);
-		await removeKeyFiles(id);
 
 		// Deleting the default leaves none, so the next one in the list takes over
 		// rather than every project silently losing its identity.
@@ -241,19 +233,18 @@ export const gitIdentityService = {
 	},
 
 	/**
-	 * Generate a keypair for an identity and store the private half.
-	 *
-	 * Returns only the public key and its fingerprint; the private key goes
-	 * straight into the sealed column and the 0600 file.
+	 * Generate a key in the key store and link it to this account. Only the
+	 * public half comes back.
 	 */
 	async generateKey(id: string): Promise<GeneratedSshKey> {
 		const row = gitIdentityQueries.getById(id);
 		if (!row) throw new Error('Identity not found');
 
-		const { privateKey, publicKey, fingerprint } = await generateKeyPair(
-			id,
-			`${row.email} (clopen)`
-		);
+		const key = await sshKeyService.generate({
+			label: freeKeyLabel(row.label),
+			type: 'ed25519',
+			comment: `${row.email} (clopen)`
+		});
 
 		gitIdentityQueries.update(id, {
 			label: row.label,
@@ -261,18 +252,16 @@ export const gitIdentityService = {
 			email: row.email,
 			authMethod: 'ssh-key',
 			hosts: parseHosts(row.hosts),
-			sshPrivateKey: privateKey,
-			sshPublicKey: publicKey,
-			// A generated key has no passphrase, so any stored one is now wrong.
-			sshPassphrase: null,
+			sshPublicKey: row.ssh_public_key,
 			httpsUsername: row.https_username,
-			integrationAccountId: row.integration_account_id
+			integrationAccountId: row.integration_account_id,
+			sshKeyId: key.id
 		});
 
 		await refreshScopeConfigs();
 
 		debug.log('git', `Generated SSH key for identity "${row.label}"`);
-		return { publicKey, fingerprint };
+		return { publicKey: key.publicKey, fingerprint: key.fingerprintSha256 };
 	},
 
 	/** Bind a project to an identity. */

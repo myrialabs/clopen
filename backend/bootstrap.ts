@@ -22,6 +22,8 @@ import { ensureDefaultEngineInstalled } from './engine/bootstrap-default-engine'
 import { bootstrapMemoryGraph } from './memory/bootstrap';
 import { ensureMemoryModel } from './memory/model';
 import { channelRuntime } from './chat-apps/runtime';
+import { sshKeyService } from './ssh-keys/service';
+import { sshAgent } from './ssh-keys/agent';
 import { debug } from '$shared/utils/logger';
 
 /**
@@ -74,6 +76,13 @@ export function bootstrapAfterDbInit(): void {
 	// with the (now empty) accounts table. A no-op at startup: the runtime is
 	// not started yet, and starts — and reconciles — once the server listens.
 	void channelRuntime.reconcile();
+
+	// `ssh -i` and commit signing read stored keys from files; a restore or a
+	// fresh data dir has the rows without them.
+	void sshKeyService.bootstrap().catch(error => debug.warn('server', 'SSH key bootstrap failed', error));
+	// A no-op at startup (the agent starts later); after "Clear All Data" its
+	// socket was deleted with the data dir.
+	void sshAgent.restartIfGone();
 
 	debug.log('server', '✅ Post-DB bootstrap complete');
 }

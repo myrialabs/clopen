@@ -1,7 +1,7 @@
 /**
  * ssh-client — turning a saved connection into a live `ssh2.Client`.
  *
- * One place builds the ssh2 `ConnectConfig` for all four auth methods, walks
+ * One place builds the ssh2 `ConnectConfig` for all five auth methods, walks
  * the ProxyJump chain, and runs the host-key check, so the terminal, SFTP,
  * port forwarding and the db-client tunnel all authenticate identically.
  */
@@ -10,7 +10,8 @@ import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';
 import { Client as SshClient, type ConnectConfig } from 'ssh2';
-import { sshConnectionQueries } from '../database/queries';
+import { sshConnectionQueries, sshKeyQueries } from '../database/queries';
+import { sshKeyService } from '../ssh-keys/service';
 import { evaluateHostKey, hostKeyChangedMessage, type HostKeyVerdict } from './known-hosts';
 import type { SshConnection } from '$shared/types/ssh';
 import { debug } from '$shared/utils/logger';
@@ -99,6 +100,14 @@ async function applyAuth(connection: SshConnection, config: ConnectConfig): Prom
 		}
 		case 'agent': {
 			config.agent = resolveAgentSocket(connection);
+			break;
+		}
+		case 'clopen-key': {
+			const material = connection.sshKeyId ? sshKeyService.material(connection.sshKeyId) : null;
+			if (!material) throw new Error('The SSH key this host uses was deleted. Choose another key in the host settings');
+			config.privateKey = material.privateKey;
+			if (material.passphrase) config.passphrase = material.passphrase;
+			sshKeyQueries.markUsed(connection.sshKeyId!);
 			break;
 		}
 		default: {

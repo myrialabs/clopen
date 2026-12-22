@@ -13,7 +13,7 @@
  */
 
 const BUNDLED: Record<string, string> = {
-	github: '',
+	github: 'Ov23liUwIBxc8SdR52xC',
 	gitlab: ''
 };
 

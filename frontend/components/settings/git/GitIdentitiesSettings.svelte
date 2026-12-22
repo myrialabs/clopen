@@ -7,12 +7,13 @@
 	 * host" — rather than around the database row, so the credential fields only
 	 * appear once a method has been chosen.
 	 *
-	 * Secrets are write-only. A stored key or token comes back from the server as
-	 * a boolean, so the form shows "a key is stored" and leaves the field empty;
-	 * submitting an empty field keeps what is stored rather than clearing it.
-	 * Clearing is its own explicit action.
+	 * Secrets are write-only. A stored token comes back from the server as a
+	 * boolean, so the form leaves the field empty; submitting an empty field
+	 * keeps what is stored rather than clearing it. SSH keys are picked from
+	 * Settings → SSH Keys rather than pasted here.
 	 */
 	import { onMount } from 'svelte';
+	import SshKeyPicker from '$frontend/components/settings/ssh-keys/SshKeyPicker.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Input from '$frontend/components/common/form/Input.svelte';
@@ -34,7 +35,7 @@
 
 	const METHODS: { value: GitIdentityAuthMethod; label: string; hint: string }[] = [
 		{ value: 'none', label: 'Attribution only', hint: 'Name and email. Pushing uses whatever this machine already provides.' },
-		{ value: 'ssh-key', label: 'SSH key', hint: 'Generate one here or paste your own.' },
+		{ value: 'ssh-key', label: 'SSH key', hint: 'Push over SSH with a key from SSH Keys.' },
 		// For servers no service account covers. GitHub, GitLab, Gitea and
 		// Bitbucket push with the account in the Services tab, so "Connected
 		// account" is only shown to identities that already use it.
@@ -47,20 +48,18 @@
 	let showEditor = $state(false);
 	let saving = $state(false);
 	let formError = $state('');
-	let generatedKey = $state<{ publicKey: string; fingerprint: string } | null>(null);
 	let confirmDelete = $state<{ identity: GitIdentityDTO; projectCount: number } | null>(null);
-	let copiedKey = $state(false);
 
-	// The draft. `sshPrivateKey`/`httpsToken` stay empty for an existing identity
-	// and are only sent when the user actually types one.
+	// The draft. `httpsToken` stays empty for an existing identity and is only
+	// sent when the user actually types one.
 	let draft = $state({
 		label: '',
 		name: '',
 		email: '',
 		authMethod: 'none' as GitIdentityAuthMethod,
 		hostsText: '',
-		sshPrivateKey: '',
-		sshPassphrase: '',
+		sshKeyId: null as string | null,
+		signingKeyId: null as string | null,
 		httpsUsername: '',
 		httpsToken: '',
 		integrationAccountId: '' as string
@@ -73,7 +72,6 @@
 
 	function openCreate() {
 		editing = null;
-		generatedKey = null;
 		formError = '';
 		draft = {
 			label: '',
@@ -81,8 +79,8 @@
 			email: '',
 			authMethod: 'none',
 			hostsText: 'github.com',
-			sshPrivateKey: '',
-			sshPassphrase: '',
+			sshKeyId: null,
+			signingKeyId: null,
 			httpsUsername: '',
 			httpsToken: '',
 			integrationAccountId: ''
@@ -92,7 +90,6 @@
 
 	function openEdit(identity: GitIdentityDTO) {
 		editing = identity;
-		generatedKey = null;
 		formError = '';
 		draft = {
 			label: identity.label,
@@ -100,8 +97,8 @@
 			email: identity.email,
 			authMethod: identity.authMethod,
 			hostsText: identity.hosts.join(', '),
-			sshPrivateKey: '',
-			sshPassphrase: '',
+			sshKeyId: identity.sshKeyId,
+			signingKeyId: identity.signingKeyId,
 			httpsUsername: identity.httpsUsername ?? '',
 			httpsToken: '',
 			integrationAccountId: identity.integrationAccountId ?? ''
@@ -128,14 +125,17 @@
 				authMethod: draft.authMethod,
 				hosts,
 				httpsUsername: draft.httpsUsername.trim() || null,
-				integrationAccountId: draft.integrationAccountId || null
+				integrationAccountId: draft.integrationAccountId || null,
+				sshKeyId: draft.authMethod === 'ssh-key' ? draft.sshKeyId : (editing?.sshKeyId ?? null),
+				signingKeyId: draft.signingKeyId
 			};
+			if (draft.authMethod === 'ssh-key' && !draft.sshKeyId) {
+				throw new Error('Choose an SSH key, or create one with New key');
+			}
 
 			// Only send a secret the user actually typed. Omitting the field is how
 			// the server is told to keep the stored one.
 			const secrets: Record<string, string> = {};
-			if (draft.sshPrivateKey.trim()) secrets.sshPrivateKey = draft.sshPrivateKey;
-			if (draft.sshPassphrase.trim()) secrets.sshPassphrase = draft.sshPassphrase;
 			if (draft.httpsToken.trim()) secrets.httpsToken = draft.httpsToken;
 
 			if (editing) {
@@ -150,17 +150,6 @@
 			debug.error('git', 'Saving a git identity failed:', error);
 		} finally {
 			saving = false;
-		}
-	}
-
-	async function generateKey(identity: GitIdentityDTO) {
-		try {
-			generatedKey = await gitIdentityStore.generateKey(identity.id);
-			// The list changed underneath, so keep the editor showing live values.
-			const fresh = gitIdentityStore.identities.find((i) => i.id === identity.id);
-			if (fresh) editing = fresh;
-		} catch (error) {
-			formError = error instanceof Error ? error.message : 'Could not generate a key';
 		}
 	}
 
@@ -193,16 +182,6 @@
 		}
 	}
 
-	async function copyPublicKey(key: string) {
-		try {
-			await navigator.clipboard.writeText(key);
-			copiedKey = true;
-			setTimeout(() => (copiedKey = false), 1500);
-		} catch (error) {
-			debug.warn('git', 'Clipboard write failed:', error);
-		}
-	}
-
 	function methodLabel(method: GitIdentityAuthMethod): string {
 		return METHODS.find((m) => m.value === method)?.label ?? method;
 	}
@@ -212,8 +191,6 @@
 		void integrationsStore.refresh();
 		if (currentProjectId) void gitIdentityStore.fetchResolved(currentProjectId);
 	});
-
-	const publicKeyToShow = $derived(generatedKey?.publicKey ?? editing?.sshPublicKey ?? null);
 </script>
 
 <div class="space-y-4">
@@ -347,61 +324,31 @@
 
 		{#if draft.authMethod === 'ssh-key'}
 			<div class="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
-				{#if editing}
-					<div class="flex items-center justify-between gap-2">
-						<p class="text-sm text-slate-600 dark:text-slate-300">
-							{editing.hasSshKey ? 'A private key is stored.' : 'No key stored yet.'}
-						</p>
-						<Button variant="outline" size="sm" onclick={() => generateKey(editing!)}>
-							{editing.hasSshKey ? 'Replace with a new key' : 'Generate a key'}
-						</Button>
-					</div>
-					{#if publicKeyToShow}
-						<div class="space-y-1">
-							<span class="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-								Public key — add this to your git host
-							</span>
-							<div class="flex items-start gap-2">
-								<code class="flex-1 text-[11px] break-all bg-slate-100 dark:bg-slate-800 rounded p-2 text-slate-700 dark:text-slate-300">
-									{publicKeyToShow}
-								</code>
-								<Button variant="ghost" size="sm" onclick={() => copyPublicKey(publicKeyToShow)}>
-									<Icon name={copiedKey ? 'lucide:check' : 'lucide:copy'} class="w-4 h-4" />
-								</Button>
-							</div>
-							{#if generatedKey?.fingerprint}
-								<p class="text-[11px] text-slate-500 dark:text-slate-400">
-									{generatedKey.fingerprint}
-								</p>
-							{/if}
-						</div>
-					{/if}
-				{:else}
-					<p class="text-sm text-slate-600 dark:text-slate-300">
-						Save this account first, then generate a key — or paste your own below.
-					</p>
-				{/if}
-
-				<div class="space-y-1">
-					<label for="git-identity-private-key" class="block text-sm font-semibold text-slate-700 dark:text-slate-300">
-						Paste a private key
-					</label>
-					<textarea
-						id="git-identity-private-key"
-						bind:value={draft.sshPrivateKey}
-						rows="4"
-						placeholder={editing?.hasSshKey ? 'Leave empty to keep the stored key' : '-----BEGIN OPENSSH PRIVATE KEY-----'}
-						class="block w-full px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
-					></textarea>
-				</div>
-				<Input
-					bind:value={draft.sshPassphrase}
-					type="password"
-					label="Passphrase"
-					placeholder={editing?.hasSshPassphrase ? 'Stored — leave empty to keep it' : 'Only if your key needs one'}
-				/>
+				<label for="git-identity-ssh-key" class="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+					Key to push with
+				</label>
+				<SshKeyPicker id="git-identity-ssh-key" bind:value={draft.sshKeyId} newKeyLabel={draft.label.trim() || 'Git'} />
+				<p class="m-0 text-xs text-slate-500 dark:text-slate-400">
+					Add the public key to your git host — SSH Keys can do it for GitHub and GitLab in one click.
+				</p>
 			</div>
 		{/if}
+
+		<div class="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+			<label for="git-identity-signing-key" class="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+				Sign commits
+			</label>
+			<SshKeyPicker
+				id="git-identity-signing-key"
+				bind:value={draft.signingKeyId}
+				noneLabel="Don't sign"
+				newKeyLabel={`${draft.label.trim() || 'Git'} signing`}
+				showPublicKey={false}
+			/>
+			<p class="m-0 text-xs text-slate-500 dark:text-slate-400">
+				Commits and tags are signed with this key, and show as Verified once it is added to GitHub or GitLab as a signing key.
+			</p>
+		</div>
 
 		{#if draft.authMethod === 'https-token'}
 			<div class="space-y-3 rounded-lg border border-slate-200 dark:border-slate-700 p-3">

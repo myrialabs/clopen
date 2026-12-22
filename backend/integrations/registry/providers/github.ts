@@ -41,7 +41,7 @@ export default defineProvider({
 	category: 'source-control',
 	description:
 		'Publish repositories, push without a separate credential, and work with issues, pull requests and Actions from the Git panel.',
-	docsUrl: 'https://github.com/settings/tokens/new?scopes=repo,read:org,workflow&description=Clopen',
+	docsUrl: 'https://github.com/settings/tokens/new?scopes=repo,read:org,workflow,admin:public_key,admin:ssh_signing_key&description=Clopen',
 	consoleUrl: 'https://github.com',
 	authMethod: 'api-key',
 	authMethods: ['cli', 'oauth-device', 'api-key'],
@@ -55,8 +55,9 @@ export default defineProvider({
 		oauthAppUrl: 'https://github.com/settings/applications/new',
 		// `workflow` because pushing a change under .github/workflows over
 		// HTTPS is refused without it — a failure that otherwise reads as a
-		// broken token on the one commit that touched CI.
-		scopes: ['repo', 'read:org', 'workflow']
+		// broken token on the one commit that touched CI. The two key scopes
+		// let Settings → SSH Keys add a key to the account in one click.
+		scopes: ['repo', 'read:org', 'workflow', 'admin:public_key', 'admin:ssh_signing_key']
 	},
 	capabilities: ['agent-tools'],
 	// Connecting GitHub means "use it from the Git panel", not "give every

@@ -58,6 +58,8 @@ export {
 	parseWorktreeBranchConfig
 } from './worktree-branch-queries';
 export { gitIdentityQueries, gitIdentityBindingQueries, parseHosts } from './git-identity-queries';
+export { sshKeyQueries } from './ssh-key-queries';
+export type { SshKeyRow, SshKeyWrite } from './ssh-key-queries';
 export type { GitIdentityRow, GitIdentityBindingRow, GitIdentityWrite } from './git-identity-queries';
 export { pushSubscriptionQueries } from './push-subscription-queries';
 export {

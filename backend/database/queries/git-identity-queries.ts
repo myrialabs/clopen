@@ -30,6 +30,10 @@ export interface GitIdentityRow {
 	https_username: string | null;
 	https_token: string | null;
 	integration_account_id: string | null;
+	/** Key from `ssh_keys` used to push over SSH (migration 100). */
+	ssh_key_id: string | null;
+	/** Key from `ssh_keys` commits are signed with; NULL = unsigned. */
+	signing_key_id: string | null;
 	hosts: string;
 	is_default: number;
 	source: GitIdentitySource;
@@ -57,6 +61,8 @@ export interface GitIdentityWrite {
 	httpsUsername?: string | null;
 	httpsToken?: string | null;
 	integrationAccountId?: string | null;
+	sshKeyId?: string | null;
+	signingKeyId?: string | null;
 	/** Only honoured on create — `update` never moves a row between sources. */
 	source?: GitIdentitySource;
 }
@@ -129,8 +135,9 @@ export const gitIdentityQueries = {
 				id, label, name, email, auth_method,
 				ssh_private_key, ssh_public_key, ssh_passphrase,
 				https_username, https_token, integration_account_id,
+				ssh_key_id, signing_key_id,
 				hosts, is_default, source, created_at, updated_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
 		`
 		).run(
 			id,
@@ -144,6 +151,8 @@ export const gitIdentityQueries = {
 			input.httpsUsername ?? null,
 			sealFor(TABLE, 'https_token', input.httpsToken ?? null),
 			input.integrationAccountId ?? null,
+			input.sshKeyId ?? null,
+			input.signingKeyId ?? null,
 			serializeHosts(input.hosts),
 			input.source ?? 'manual',
 			now,
@@ -194,6 +203,14 @@ export const gitIdentityQueries = {
 		if (input.httpsToken !== undefined) {
 			sets.push('https_token = ?');
 			params.push(sealFor(TABLE, 'https_token', input.httpsToken));
+		}
+		if (input.sshKeyId !== undefined) {
+			sets.push('ssh_key_id = ?');
+			params.push(input.sshKeyId);
+		}
+		if (input.signingKeyId !== undefined) {
+			sets.push('signing_key_id = ?');
+			params.push(input.signingKeyId);
 		}
 
 		params.push(id);

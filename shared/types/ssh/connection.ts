@@ -13,8 +13,10 @@
  *                 connect time, so the key material never enters the database.
  * - `agent`     — delegate to a running ssh-agent (`SSH_AUTH_SOCK`, or the
  *                 explicit socket path on the connection).
+ * - `clopen-key` — a key from Settings → SSH Keys (`sshKeyId`). Stored as
+ *                 `key` plus the key id, see migration 100.
  */
-export type SshAuthMethod = 'password' | 'key' | 'key-file' | 'agent';
+export type SshAuthMethod = 'password' | 'key' | 'key-file' | 'agent' | 'clopen-key';
 
 export interface SshConnection {
 	id: string;
@@ -28,6 +30,8 @@ export interface SshConnection {
 	privateKeyPath: string | null;
 	passphrase: string | null;
 	agentSocket: string | null;
+	/** Key from the SSH key store, when `authMethod` is `clopen-key`. */
+	sshKeyId: string | null;
 	/** Another saved connection to tunnel through (ProxyJump). */
 	jumpConnectionId: string | null;
 	/** Remote directory the shell and the file browser start in. */
@@ -53,6 +57,7 @@ export interface SshConnectionInput {
 	privateKeyPath?: string;
 	passphrase?: string;
 	agentSocket?: string;
+	sshKeyId?: string | null;
 	jumpConnectionId?: string | null;
 	initialPath?: string;
 	keepaliveSeconds?: number;

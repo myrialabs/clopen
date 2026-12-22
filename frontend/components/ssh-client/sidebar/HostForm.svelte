@@ -2,7 +2,9 @@
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathBrowser from '$frontend/components/common/form/PathBrowser.svelte';
+	import SshKeyPicker from '$frontend/components/settings/ssh-keys/SshKeyPicker.svelte';
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
+	import { sshKeysStore } from '$frontend/stores/features/ssh-keys.svelte';
 	import type {
 		SshAuthMethod,
 		SshConnection,
@@ -20,6 +22,7 @@
 
 	const AUTH_LABELS: Record<SshAuthMethod, string> = {
 		password: 'Password',
+		'clopen-key': 'SSH key (from SSH Keys)',
 		key: 'Private key (pasted)',
 		'key-file': 'Private key file on the server',
 		agent: 'ssh-agent'
@@ -37,6 +40,11 @@
 	let privateKeyPath = $state(initial?.privateKeyPath ?? '');
 	let passphrase = $state('');
 	let agentSocket = $state(initial?.agentSocket ?? '');
+	let sshKeyId = $state<string | null>(initial?.sshKeyId ?? null);
+	// Putting the key on the server is the step people forget, so it is on by
+	// default whenever the host is not already using a stored key.
+	let installKey = $state(initial?.authMethod !== 'clopen-key');
+	let installPassword = $state('');
 	let jumpConnectionId = $state<string>(initial?.jumpConnectionId ?? '');
 	let initialPath = $state(initial?.initialPath ?? '');
 	let keepaliveSeconds = $state<number>(initial?.keepaliveSeconds ?? 30);
@@ -76,6 +84,7 @@
 			passphrase:
 				authMethod === 'key' || authMethod === 'key-file' ? passphrase || undefined : undefined,
 			agentSocket: authMethod === 'agent' ? agentSocket.trim() : undefined,
+			sshKeyId: authMethod === 'clopen-key' ? sshKeyId : undefined,
 			jumpConnectionId: jumpConnectionId || null,
 			initialPath: initialPath.trim(),
 			keepaliveSeconds,
@@ -92,6 +101,10 @@
 			return 'Private key is required';
 		}
 		if (authMethod === 'key-file' && !privateKeyPath.trim()) return 'Key file path is required';
+		if (authMethod === 'clopen-key' && !sshKeyId) return 'Choose a key, or create one with New key';
+		if (authMethod === 'clopen-key' && installKey && !initial && !installPassword) {
+			return 'Enter the server password once so the key can be installed, or untick "Install"';
+		}
 		return null;
 	}
 
@@ -113,7 +126,8 @@
 				password !== '' ||
 				privateKey !== '' ||
 				authMethod === 'agent' ||
-				authMethod === 'key-file';
+				authMethod === 'key-file' ||
+				authMethod === 'clopen-key';
 			testResult = await sshClientStore.test(
 				formCarriesCredential || !initial ? buildInput() : { id: initial.id }
 			);
@@ -143,6 +157,21 @@
 		saving = true;
 		try {
 			const input = buildInput();
+			if (authMethod === 'clopen-key' && installKey && sshKeyId) {
+				// Installed BEFORE saving: the host still has a login that works now,
+				// and after the switch it would only have the key it does not trust yet.
+				try {
+					await sshKeysStore.installOnHost(
+						sshKeyId,
+						initial ? initial.id : { ...input, authMethod: 'password', password: installPassword },
+						installPassword || undefined
+					);
+				} catch (error) {
+					formError = `Could not install the key on the server: ${error instanceof Error ? error.message : String(error)}`;
+					return;
+				}
+				installPassword = '';
+			}
 			const saved = connection
 				? await sshClientStore.update(connection.id, input)
 				: await sshClientStore.create(input);
@@ -199,6 +228,26 @@
 			</span>
 			<input type="password" bind:value={password} class={fieldClass} />
 		</label>
+	{:else if authMethod === 'clopen-key'}
+		<div class="flex flex-col gap-2">
+			<span class="text-xs text-slate-500 dark:text-slate-400">Key</span>
+			<SshKeyPicker bind:value={sshKeyId} newKeyLabel={name.trim() || host.trim() || 'Server'} compact showPublicKey={false} />
+			<label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
+				<input type="checkbox" bind:checked={installKey} class="accent-violet-600" />
+				Install the key on the server when saving
+			</label>
+			{#if installKey}
+				<label class="flex flex-col gap-1">
+					<span class="text-xs text-slate-500 dark:text-slate-400">
+						Server password <span class="text-slate-400">({initial ? 'blank = use the saved login' : 'used once, not saved'})</span>
+					</span>
+					<input type="password" bind:value={installPassword} class={fieldClass} autocomplete="off" />
+				</label>
+				<span class="text-xs text-slate-500 dark:text-slate-500">
+					Adds the public key to ~/.ssh/authorized_keys on the server, like ssh-copy-id.
+				</span>
+			{/if}
+		</div>
 	{:else if authMethod === 'key'}
 		<label class="flex flex-col gap-1">
 			<span class="text-xs text-slate-500 dark:text-slate-400">

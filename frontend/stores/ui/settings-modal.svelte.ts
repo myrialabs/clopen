@@ -10,6 +10,7 @@ export type SettingsSection =
 	| 'assistant'
 	| 'commit-message'
 	| 'git-identities'
+	| 'ssh-keys'
 	| 'artifacts'
 	| 'engines'
 	| 'usage'
@@ -114,7 +115,15 @@ export const settingsSections: SettingsSectionMeta[] = [
 		icon: 'lucide:user-round-cog',
 		description: 'GitHub, GitLab… and commit identity',
 		group: 'infrastructure',
-		keywords: ['github', 'gitlab', 'gitea', 'bitbucket', 'login', 'sign in', 'token', 'author', 'email', 'identity', 'ssh key', 'credentials']
+		keywords: ['github', 'gitlab', 'gitea', 'bitbucket', 'login', 'sign in', 'token', 'author', 'email', 'identity', 'credentials']
+	},
+	{
+		id: 'ssh-keys',
+		label: 'SSH Keys',
+		icon: 'lucide:key-round',
+		description: 'Create keys for GitHub and servers',
+		group: 'infrastructure',
+		keywords: ['ssh', 'ssh key', 'ssh-keygen', 'public key', 'id_rsa', 'id_ed25519', 'fingerprint', 'authorized_keys', 'ssh-agent', 'signing', 'deploy key']
 	},
 	{
 		id: 'artifacts',

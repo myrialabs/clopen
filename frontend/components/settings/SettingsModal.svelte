@@ -28,6 +28,7 @@
 	import MemoryModelSettings from './model/MemoryModelSettings.svelte';
 	import ProfilesSettings from './profiles/ProfilesSettings.svelte';
 	import GitAccountsSettings from './git/GitAccountsSettings.svelte';
+	import SshKeysSettings from './ssh-keys/SshKeysSettings.svelte';
 	import AppearanceSettings from './appearance/AppearanceSettings.svelte';
 	import NotificationSettings from './notifications/NotificationSettings.svelte';
 	import ChatAppsSettings from './chat-apps/ChatAppsSettings.svelte';
@@ -278,6 +279,10 @@
 					{:else if activeSection === 'git-identities'}
 						<div in:fly={{ x: 20, duration: 200 }}>
 							<GitAccountsSettings />
+						</div>
+					{:else if activeSection === 'ssh-keys'}
+						<div in:fly={{ x: 20, duration: 200 }}>
+							<SshKeysSettings />
 						</div>
 					{:else if activeSection === 'artifacts'}
 						<div in:fly={{ x: 20, duration: 200 }}>

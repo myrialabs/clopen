@@ -39,7 +39,9 @@ export const SECRET_COLUMNS: Record<string, readonly string[]> = {
 	// What a git identity proves itself to a remote with. The public key is not
 	// listed: it is public, and keeping it readable lets the UI show it for
 	// copy-to-GitHub without opening the envelope.
-	git_identities: ['ssh_private_key', 'ssh_passphrase', 'https_token']
+	git_identities: ['ssh_private_key', 'ssh_passphrase', 'https_token'],
+	// The shared key store. Public key and fingerprints stay readable for display.
+	ssh_keys: ['private_key', 'passphrase']
 } as const;
 
 /** Column names of one table, or an empty list when the table holds no secrets. */

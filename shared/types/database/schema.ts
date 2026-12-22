@@ -271,6 +271,8 @@ export interface DBSshConnectionRow {
 	private_key_path: string | null;
 	passphrase: string | null;
 	agent_socket: string | null;
+	/** With `auth_method = 'key'`: use this key from `ssh_keys` (migration 100). */
+	ssh_key_id: string | null;
 	jump_connection_id: string | null;
 	initial_path: string | null;
 	keepalive_seconds: number;

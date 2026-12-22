@@ -34,7 +34,9 @@ export interface GitEnvIdentity {
 	email: string;
 	/** Absolute path to the materialised private key, when one is stored. */
 	sshKeyPath?: string | null;
-	/** True when that key needs a passphrase — turns on the askpass helper. */
+	/** Key file commits and tags are signed with (`gpg.format = ssh`). */
+	signingKeyPath?: string | null;
+	/** True when either key needs a passphrase — turns on the askpass helper. */
 	needsPassphrase?: boolean;
 	/** Host → username for the credential protocol, when HTTPS auth is used. */
 	httpsUsername?: string | null;
@@ -106,6 +108,16 @@ export function buildGitConfigPairs(
 			'IdentitiesOnly=yes'
 		];
 		pairs.push(['core.sshCommand', sshArgs.join(' ')]);
+	}
+
+	if (identity.signingKeyPath) {
+		// SSH signing (git 2.34+): git runs `ssh-keygen -Y sign -f <key>`, and
+		// GitHub/GitLab show the commit as Verified once the key is added there
+		// as a signing key.
+		pairs.push(['gpg.format', 'ssh']);
+		pairs.push(['user.signingkey', identity.signingKeyPath]);
+		pairs.push(['commit.gpgsign', 'true']);
+		pairs.push(['tag.gpgsign', 'true']);
 	}
 
 	if (helper && identity.credentialHosts?.length) {
@@ -202,7 +214,7 @@ export function buildGitIdentityEnv(
 		env[`GIT_CONFIG_VALUE_${index}`] = value;
 	});
 
-	if (identity?.sshKeyPath && identity.needsPassphrase && helper) {
+	if ((identity?.sshKeyPath || identity?.signingKeyPath) && identity.needsPassphrase && helper) {
 		// `ssh` only consults SSH_ASKPASS when it has no terminal to prompt on.
 		// A PTY-backed shell HAS one, so without REQUIRE=force a passphrased key
 		// would hang the terminal waiting for input git can never deliver.

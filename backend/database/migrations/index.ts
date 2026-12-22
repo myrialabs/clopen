@@ -98,6 +98,7 @@ import * as migration096 from './096_session_file_history';
 import * as migration097 from './097_create_agent_processes';
 import * as migration098 from './098_rename_cursor_to_grok_build';
 import * as migration099 from './099_create_db_client_saved_queries';
+import * as migration100 from './100_create_ssh_keys';
 
 // Export all migrations in order
 export const migrations = [
@@ -696,6 +697,12 @@ export const migrations = [
 		description: migration099.description,
 		up: migration099.up,
 		down: migration099.down
+	},
+	{
+		id: '100',
+		description: migration100.description,
+		up: migration100.up,
+		down: migration100.down
 	}
 ];
 

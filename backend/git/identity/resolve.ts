@@ -21,11 +21,12 @@ import {
 	gitIdentityQueries,
 	gitIdentityBindingQueries,
 	parseHosts,
+	sshKeyQueries,
 	type GitIdentityRow
 } from '$backend/database/queries';
 import { debug } from '$shared/utils/logger';
 import type { GitEnvIdentity, HelperCommand } from './env';
-import { identityKeyPath } from './keys';
+import { keyFilePath } from '$backend/ssh-keys/keys';
 import { SERVER_ENV } from '$backend/utils/env';
 
 /** Where the identity came from, for the "committing as…" line in the UI. */
@@ -104,9 +105,14 @@ export function toEnvIdentity(
 	credential: GitIdentityRow | null
 ): GitEnvIdentity {
 	const credentialRow = credential ?? null;
-	const usesSsh = credentialRow?.auth_method === 'ssh-key' && !!credentialRow.ssh_private_key;
+	const authKey =
+		credentialRow?.auth_method === 'ssh-key' && credentialRow.ssh_key_id
+			? sshKeyQueries.getById(credentialRow.ssh_key_id)
+			: null;
 	const usesHttps =
 		credentialRow?.auth_method === 'https-token' || credentialRow?.auth_method === 'https-account';
+	// Signing belongs to the author, so it comes from the attribution row.
+	const signingKey = row.signing_key_id ? sshKeyQueries.getById(row.signing_key_id) : null;
 
 	return {
 		// The helper is invoked with the CREDENTIAL identity's id when one exists,
@@ -114,8 +120,9 @@ export function toEnvIdentity(
 		id: credentialRow?.id ?? row.id,
 		name: row.name,
 		email: row.email,
-		sshKeyPath: usesSsh ? identityKeyPath(credentialRow!.id) : null,
-		needsPassphrase: usesSsh ? !!credentialRow!.ssh_passphrase : false,
+		sshKeyPath: authKey ? keyFilePath(authKey.id) : null,
+		signingKeyPath: signingKey ? keyFilePath(signingKey.id) : null,
+		needsPassphrase: !!authKey?.passphrase || !!signingKey?.passphrase,
 		httpsUsername: usesHttps ? credentialRow!.https_username : null,
 		credentialHosts: usesHttps ? parseHosts(credentialRow!.hosts) : []
 	};

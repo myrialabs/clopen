@@ -43,6 +43,7 @@ export function inputToConnection(input: SshConnectionInput): SshConnection {
 		privateKeyPath: input.privateKeyPath ?? null,
 		passphrase: input.passphrase ?? null,
 		agentSocket: input.agentSocket ?? null,
+		sshKeyId: input.sshKeyId ?? null,
 		jumpConnectionId: input.jumpConnectionId ?? null,
 		initialPath: input.initialPath ?? null,
 		keepaliveSeconds: input.keepaliveSeconds ?? 30,
