@@ -1834,6 +1834,38 @@ about; re-check them live if a level ever seems to do nothing. The rest:
   touches `ENGINE_PACKAGES` and `backend/mcp/internal/config.ts`, not only the
   pin.
 
+**The late-December 2026 Claude pass (0.3.347 → 0.3.355) was a model pass
+more than an SDK one.** The `.d.ts` diff is purely additive
+(`copyTranscriptForFork`, `readUsageStats`, the Remote Control host, new
+sandbox schema fields) plus one `TerminalReason` member, `conversation_ended`,
+which Clopen never switches on. The peers did not move — still
+`@modelcontextprotocol/sdk` v1, so the MCP v2 bump above is still ahead.
+
+- **The upgrade is what makes the new models work.** CLI 2.1.355 adds
+  `claude-opus-5-6` and `claude-sonnet-5-6` (`strings`, absent from 2.1.347);
+  Claude Code's model-config page says Opus 5.6 needs CLI 2.1.354+. Listing
+  them on the old pin would have been the 0.3.229 trap again. Their levels
+  come from that page (Opus/Sonnet 5.6 = low…max with xhigh, adaptive thinking
+  always on), so they get `ALWAYS_THINKING`. Opus 5.6 sits first, ahead of
+  Fable 5.2, because the docs now recommend it for most workloads — and the
+  first entry is what Git/Artifacts settings fall back to when the engine
+  changes.
+- **Opus 4.6 and Sonnet 4.6 were dropped as about to retire** ("not sooner
+  than" February 5 and February 17, 2027 — six to eight weeks out), which also
+  retired the `EFFORT_TO_MAX` level set: every listed model now takes `xhigh`.
+  A stored `xhigh`/`off` for either needs no migration:
+  `resolveClaudeReasoning` passes an unlisted model's level through, and the
+  CLI rewrites what the model cannot take.
+- **Two behaviour changes had to be checked against the adapter.** 0.3.349
+  makes `query()` copy its options (Clopen builds `sdkOptions` once and never
+  mutates it afterwards); 0.3.354 makes `persistSession: false` delete a
+  background task's `output_file` on exit (Clopen sets it only on the
+  tool-less structured generator, which starts no background task).
+- **Opus 5.6 rejects organisations without 30-day retention with a 400.** It
+  is left to surface as the API's own message — matching its wording would
+  break silently the day Anthropic rephrases it, and only ZDR organisations
+  hit it.
+
 **The October 2026 Codex pass (0.147 → 0.159.3) hit both catalog traps and
 one quiet regression.** The SDK's `.d.ts` barely moved (`configOverrides`,
 `threadSource`, a wider effort union), and the event union was unchanged — so

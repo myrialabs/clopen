@@ -6,19 +6,21 @@ const levelsOf = (id: string) =>
 
 describe('Claude reasoning levels', () => {
 	test('models that reject disabled thinking offer no Off', () => {
-		for (const id of ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5']) {
+		for (const id of ['claude-fable-5-2', 'claude-opus-5-6', 'claude-sonnet-5-6', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5']) {
 			expect(levelsOf(id)).toEqual(['auto', 'low', 'medium', 'high', 'xhigh', 'max']);
 		}
 	});
 
-	test('xhigh starts at Opus 4.7; the 4.6 models stop at max without it', () => {
-		expect(levelsOf('claude-opus-4-7')).toContain('xhigh');
-		expect(levelsOf('claude-opus-4-6')).toEqual(['off', 'auto', 'low', 'medium', 'high', 'max']);
-		expect(levelsOf('claude-sonnet-4-6')).toEqual(['off', 'auto', 'low', 'medium', 'high', 'max']);
+	test('models that still accept disabled thinking offer Off and xhigh', () => {
+		for (const id of ['claude-opus-5', 'claude-sonnet-5', 'claude-opus-4-8', 'claude-opus-4-7']) {
+			expect(levelsOf(id)).toEqual(['off', 'auto', 'low', 'medium', 'high', 'xhigh', 'max']);
+		}
 	});
 
-	test('deprecated models are not listed', () => {
+	test('deprecated and about-to-retire models are not listed', () => {
 		expect(levelsOf('claude-opus-4-5')).toBeUndefined();
+		expect(levelsOf('claude-opus-4-6')).toBeUndefined();
+		expect(levelsOf('claude-sonnet-4-6')).toBeUndefined();
 	});
 
 	test('every catalog default is one of its own levels', () => {
@@ -37,13 +39,14 @@ describe('resolveClaudeReasoning', () => {
 
 	test('a stored level the model no longer offers falls back to its default', () => {
 		expect(resolveClaudeReasoning('claude-opus-5-5', 'off')).toBe('auto');
-		expect(resolveClaudeReasoning('claude-opus-4-6', 'xhigh')).toBe('auto');
+		expect(resolveClaudeReasoning('claude-opus-5-6', 'off')).toBe('auto');
 		expect(resolveClaudeReasoning('claude-fable-5-2', 'off')).toBe('auto');
 	});
 
 	test('no request, or a model outside the catalog, passes through unchanged', () => {
 		expect(resolveClaudeReasoning('claude-opus-5-5', undefined)).toBeUndefined();
 		expect(resolveClaudeReasoning('haiku', 'off')).toBe('off');
+		expect(resolveClaudeReasoning('claude-opus-4-6', 'xhigh')).toBe('xhigh');
 		expect(resolveClaudeReasoning(undefined, 'high')).toBe('high');
 	});
 });

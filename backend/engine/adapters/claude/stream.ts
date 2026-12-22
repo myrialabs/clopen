@@ -553,7 +553,7 @@ export class ClaudeCodeEngine implements AIEngine {
   /**
    * The end of one background shell or monitor task's output — the CLI keeps
    * the last 8 KiB. `getTaskOutput` exists on the query at runtime but is not
-   * in the SDK's typings yet (0.3.347), hence the narrow cast. Needs the run's
+   * in the SDK's typings yet (0.3.355), hence the narrow cast. Needs the run's
    * input still open, which the input gate guarantees while tasks run.
    */
   async readBackgroundOutput(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null> {
