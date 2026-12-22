@@ -58,6 +58,7 @@ import { securityMiddleware } from './middleware/security';
 // Database initialization
 import { initializeDatabase, closeDatabase } from './database';
 import { bootstrapAfterDbInit } from './bootstrap';
+import { sshAgent } from './ssh-keys/agent';
 import { installDetach } from './agent-processes/launcher';
 import { agentProcesses } from './agent-processes/manager';
 import { refreshModelPricesIfStale } from './usage/pricing';
@@ -432,6 +433,9 @@ async function startServer() {
 		// up what an earlier run was keeping (backend/agent-processes).
 		installDetach();
 		void agentProcesses.restore();
+		// SSH_AUTH_SOCK for terminals, engines and git: stored keys plus the
+		// machine's own agent, forwarded.
+		void sshAgent.start();
 		// Before anything can launch Chrome, so the build being deleted is never
 		// one that is running. Not in bootstrapAfterDbInit(): during "Clear All
 		// Data" the live process may have a browser open.
@@ -673,6 +677,7 @@ async function gracefulShutdown(exitCode = 0) {
 		stage = 'closing SSH connections';
 		await sshForwardManager.stopAll();
 		sshClientPool.closeAll();
+		sshAgent.stop();
 		// Terminal tabs: each session's shell and everything started from it
 		// (a dev server, a background job) ends with the server.
 		stage = 'closing terminals';

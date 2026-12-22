@@ -11,6 +11,7 @@
  * - `authorize` bridges to Clopen's project-access check.
  */
 
+import { sshAgent } from '$backend/ssh-keys/agent';
 import { PtyKitManager } from '@myrialabs/ptykit/core';
 import { createPtyKitServer } from '@myrialabs/ptykit/server';
 import { projectQueries } from '$backend/database/queries';
@@ -71,7 +72,8 @@ export const ptyKitServer = createPtyKitServer(ptyKitManager, {
 	 */
 	env: async (ctx): Promise<Record<string, string>> => {
 		const path = await writeScopeConfig(scopeProjectId(ctx.namespace));
-		return path ? { GIT_CONFIG_GLOBAL: path } : {};
+		// Stored SSH keys reach `ssh`/`git` here through the Clopen agent.
+		return { ...sshAgent.env(), ...(path ? { GIT_CONFIG_GLOBAL: path } : {}) };
 	}
 });
 

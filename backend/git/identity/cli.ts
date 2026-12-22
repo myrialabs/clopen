@@ -189,21 +189,30 @@ async function runHostedCredentialHelper(argv: string[]): Promise<number> {
  */
 async function runAskpass(argv: string[]): Promise<number> {
 	const identityId = identityIdFrom(argv);
-	if (!identityId) return 1;
-
 	const prompt = argv.filter((a) => !a.startsWith('--') && a !== 'git-askpass').join(' ');
 	if (prompt && !/passphrase|password/i.test(prompt)) {
 		// Declining leaves ssh to fail the way it would without us, which is the
 		// safe outcome for anything that is not a passphrase question.
 		return 1;
 	}
+	// ssh and ssh-keygen name the key file in the prompt, which tells a push
+	// key from a signing key: "Enter passphrase for key '…/ssh-keys/<id>/id_key':"
+	const keyFromPrompt = /ssh-keys[\\/]([0-9a-f-]{36})[\\/]id_key/i.exec(prompt)?.[1] ?? null;
+	if (!identityId && !keyFromPrompt) return 1;
 
 	await connectReadOnly();
-	const { gitIdentityQueries } = await import('$backend/database/queries');
+	const { gitIdentityQueries, sshKeyQueries } = await import('$backend/database/queries');
 
-	const row = gitIdentityQueries.getById(identityId);
+	const row = identityId ? gitIdentityQueries.getById(identityId) : null;
+	for (const keyId of [keyFromPrompt, row?.ssh_key_id, row?.signing_key_id]) {
+		const passphrase = keyId ? sshKeyQueries.getById(keyId)?.passphrase : null;
+		if (passphrase) {
+			process.stdout.write(`${passphrase}\n`);
+			return 0;
+		}
+	}
+	// Accounts from before the key store kept the passphrase on their own row.
 	if (!row?.ssh_passphrase) return 1;
-
 	process.stdout.write(`${row.ssh_passphrase}\n`);
 	return 0;
 }

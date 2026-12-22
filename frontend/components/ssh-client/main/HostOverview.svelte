@@ -47,9 +47,10 @@
 
 	const AUTH_LABELS = {
 		password: 'Password',
-		key: 'Private key (stored in Clopen)',
+		key: 'Private key (pasted)',
 		'key-file': 'Private key file on the server',
-		agent: 'ssh-agent'
+		agent: 'ssh-agent',
+		'clopen-key': 'SSH key from Settings'
 	} as const;
 
 	const statusText = $derived.by(() => {

@@ -20,12 +20,14 @@ function rowToConnection(row: DBSshConnectionRow): SshConnection {
 		host: row.host,
 		port: row.port,
 		username: row.username,
-		authMethod: row.auth_method as SshAuthMethod,
+		// A stored-key host is `key` + a key id in the table (see migration 100).
+		authMethod: (row.auth_method === 'key' && row.ssh_key_id ? 'clopen-key' : row.auth_method) as SshAuthMethod,
 		password: row.password,
 		privateKey: row.private_key,
 		privateKeyPath: row.private_key_path,
 		passphrase: row.passphrase,
 		agentSocket: row.agent_socket,
+		sshKeyId: row.ssh_key_id,
 		jumpConnectionId: row.jump_connection_id,
 		initialPath: row.initial_path,
 		keepaliveSeconds: row.keepalive_seconds,
@@ -82,20 +84,27 @@ function wouldCycle(connectionId: string, jumpConnectionId: string | null): bool
 	return false;
 }
 
+/** The table only knows `key`; a stored-key host is `key` plus `ssh_key_id`. */
+function storedAuthMethod(method: SshAuthMethod | undefined): string {
+	return method === 'clopen-key' ? 'key' : (method ?? 'password');
+}
+
 function insertConnection(input: SshConnectionInput): SshConnection {
 	const db = getDatabase();
+	const usesStoredKey = input.authMethod === 'clopen-key';
+	if (usesStoredKey && !input.sshKeyId) throw new Error('Choose a key');
 	const id = crypto.randomUUID();
 	const now = new Date().toISOString();
 
 	db.prepare(`
 		INSERT INTO ssh_connections (
 			id, name, host, port, username, auth_method,
-			password, private_key, private_key_path, passphrase, agent_socket,
+			password, private_key, private_key_path, passphrase, agent_socket, ssh_key_id,
 			jump_connection_id, initial_path, keepalive_seconds, strict_host_key,
 			color, created_at, updated_at, last_used_at
 		) VALUES (
 			?, ?, ?, ?, ?, ?,
-			?, ?, ?, ?, ?,
+			?, ?, ?, ?, ?, ?,
 			?, ?, ?, ?,
 			?, ?, ?, ?
 		)
@@ -105,12 +114,13 @@ function insertConnection(input: SshConnectionInput): SshConnection {
 		input.host,
 		input.port ?? 22,
 		input.username,
-		input.authMethod ?? 'password',
+		storedAuthMethod(input.authMethod),
 		sealFor(TABLE, 'password', input.password || null),
-		sealFor(TABLE, 'private_key', input.privateKey || null),
+		sealFor(TABLE, 'private_key', usesStoredKey ? null : input.privateKey || null),
 		input.privateKeyPath || null,
-		sealFor(TABLE, 'passphrase', input.passphrase || null),
+		sealFor(TABLE, 'passphrase', usesStoredKey ? null : input.passphrase || null),
 		input.agentSocket || null,
+		usesStoredKey ? input.sshKeyId : null,
 		input.jumpConnectionId || null,
 		input.initialPath || null,
 		input.keepaliveSeconds ?? 30,
@@ -179,7 +189,21 @@ export const sshConnectionQueries = {
 		if (patch.host !== undefined) push('host', patch.host);
 		if (patch.port !== undefined) push('port', patch.port ?? 22);
 		if (patch.username !== undefined) push('username', patch.username);
-		if (patch.authMethod !== undefined) push('auth_method', patch.authMethod);
+		if (patch.authMethod !== undefined) {
+			push('auth_method', storedAuthMethod(patch.authMethod));
+			if (patch.authMethod === 'clopen-key') {
+				const keyId = patch.sshKeyId ?? existing.ssh_key_id;
+				if (!keyId) throw new Error('Choose a key');
+				push('ssh_key_id', keyId);
+				// The pasted key is replaced by the stored one, not kept beside it.
+				push('private_key', null);
+				push('passphrase', null);
+			} else {
+				push('ssh_key_id', null);
+			}
+		} else if (patch.sshKeyId && existing.ssh_key_id) {
+			push('ssh_key_id', patch.sshKeyId);
+		}
 		if (patch.privateKeyPath !== undefined) push('private_key_path', patch.privateKeyPath || null);
 		if (patch.agentSocket !== undefined) push('agent_socket', patch.agentSocket || null);
 		if (patch.initialPath !== undefined) push('initial_path', patch.initialPath || null);
@@ -202,8 +226,9 @@ export const sshConnectionQueries = {
 		}
 
 		if (patch.password !== undefined) push('password', sealFor(TABLE, 'password', preserveExistingSecret(patch.password, existing.password)));
-		if (patch.privateKey !== undefined) push('private_key', sealFor(TABLE, 'private_key', preserveExistingSecret(patch.privateKey, existing.private_key)));
-		if (patch.passphrase !== undefined) push('passphrase', sealFor(TABLE, 'passphrase', preserveExistingSecret(patch.passphrase, existing.passphrase)));
+		const storedKeyChosen = patch.authMethod === 'clopen-key';
+		if (patch.privateKey !== undefined && !storedKeyChosen) push('private_key', sealFor(TABLE, 'private_key', preserveExistingSecret(patch.privateKey, existing.private_key)));
+		if (patch.passphrase !== undefined && !storedKeyChosen) push('passphrase', sealFor(TABLE, 'passphrase', preserveExistingSecret(patch.passphrase, existing.passphrase)));
 
 		push('updated_at', new Date().toISOString());
 

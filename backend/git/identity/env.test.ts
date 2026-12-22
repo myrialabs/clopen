@@ -48,6 +48,29 @@ describe('buildGitIdentityEnv', () => {
 		expect(env[`GIT_CONFIG_KEY_${count}`]).toBeUndefined();
 	});
 
+	test('a signing key turns on SSH commit and tag signing', () => {
+		const pairs = buildGitConfigPairs({
+			id: 'i1',
+			name: 'Ada',
+			email: 'ada@example.com',
+			signingKeyPath: '/keys/sign'
+		});
+		expect(pairs).toContainEqual(['gpg.format', 'ssh']);
+		expect(pairs).toContainEqual(['user.signingkey', '/keys/sign']);
+		expect(pairs).toContainEqual(['commit.gpgsign', 'true']);
+		expect(pairs).toContainEqual(['tag.gpgsign', 'true']);
+		// Signing alone does not change how the push authenticates.
+		expect(pairs.find(([k]) => k === 'core.sshCommand')).toBeUndefined();
+	});
+
+	test('a passphrased signing key also gets the askpass helper', () => {
+		const env = buildGitIdentityEnv(
+			{ id: 'i1', name: 'Ada', email: 'ada@example.com', signingKeyPath: '/keys/sign', needsPassphrase: true },
+			helper
+		);
+		expect(env.SSH_ASKPASS).toContain('git-askpass');
+	});
+
 	test('ssh keys are pinned with IdentitiesOnly', () => {
 		// Without this the agent still offers every other key and the push can
 		// silently authenticate as the wrong account.

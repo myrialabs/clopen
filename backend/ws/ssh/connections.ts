@@ -21,7 +21,8 @@ const authMethodSchema = t.Union([
 	t.Literal('password'),
 	t.Literal('key'),
 	t.Literal('key-file'),
-	t.Literal('agent')
+	t.Literal('agent'),
+	t.Literal('clopen-key')
 ]);
 
 const connectionInputSchema = t.Object({
@@ -35,6 +36,7 @@ const connectionInputSchema = t.Object({
 	privateKeyPath: t.Optional(t.String()),
 	passphrase: t.Optional(t.String()),
 	agentSocket: t.Optional(t.String()),
+	sshKeyId: t.Optional(t.Nullable(t.String())),
 	jumpConnectionId: t.Optional(t.Nullable(t.String())),
 	initialPath: t.Optional(t.String()),
 	keepaliveSeconds: t.Optional(t.Number()),
@@ -53,6 +55,7 @@ const connectionPatchSchema = t.Object({
 	privateKeyPath: t.Optional(t.String()),
 	passphrase: t.Optional(t.String()),
 	agentSocket: t.Optional(t.String()),
+	sshKeyId: t.Optional(t.Nullable(t.String())),
 	jumpConnectionId: t.Optional(t.Nullable(t.String())),
 	initialPath: t.Optional(t.String()),
 	keepaliveSeconds: t.Optional(t.Number()),

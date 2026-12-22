@@ -33,6 +33,7 @@ import { engineRouter } from './engine';
 import { stackRouter } from './stack';
 import { dbClientRouter } from './db-client';
 import { sshRouter } from './ssh';
+import { sshKeysRouter } from './ssh-keys';
 import { portsRouter } from './ports';
 import { containersRouter } from './containers';
 import { mcpRouter } from './mcp';
@@ -106,6 +107,8 @@ export const wsRouter = createRouter()
 
 	// SSH client (terminal, SFTP, port forwarding)
 	.merge(sshRouter)
+	// SSH key store (git accounts, SSH hosts, the Clopen agent)
+	.merge(sshKeysRouter)
 	.merge(portsRouter)
 	.merge(containersRouter)
 

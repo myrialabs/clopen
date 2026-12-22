@@ -34,6 +34,8 @@ const IDENTITY = t.Object({
 	email: t.String(),
 	authMethod: AUTH_METHOD,
 	hosts: t.Array(t.String()),
+	sshKeyId: t.Union([t.String(), t.Null()]),
+	signingKeyId: t.Union([t.String(), t.Null()]),
 	sshPublicKey: t.Union([t.String(), t.Null()]),
 	hasSshKey: t.Boolean(),
 	hasSshPassphrase: t.Boolean(),
@@ -61,6 +63,8 @@ const INPUT = t.Object({
 	email: t.String({ minLength: 1 }),
 	authMethod: AUTH_METHOD,
 	hosts: t.Array(t.String()),
+	sshKeyId: t.Optional(t.Union([t.String(), t.Null()])),
+	signingKeyId: t.Optional(t.Union([t.String(), t.Null()])),
 	sshPrivateKey: t.Optional(t.Union([t.String(), t.Null()])),
 	sshPublicKey: t.Optional(t.Union([t.String(), t.Null()])),
 	sshPassphrase: t.Optional(t.Union([t.String(), t.Null()])),
@@ -117,10 +121,10 @@ export const gitIdentityHandler = createRouter()
 	})
 
 	/**
-	 * Generate a keypair for an identity.
+	 * Generate a key in the key store and link it to this identity.
 	 *
 	 * Returns the public half and its fingerprint. The private key never leaves
-	 * the server — it goes straight into the sealed column and the 0600 file.
+	 * the server.
 	 */
 	.http('git:identity-generate-key', {
 		data: t.Object({ id: t.String() }),

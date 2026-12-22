@@ -17,7 +17,7 @@
 export type GitIdentityAuthMethod =
 	/** Attribution only — pushing falls back to whatever the machine provides. */
 	| 'none'
-	/** An SSH private key, stored here and written to disk for `ssh -i`. */
+	/** A key from Settings → SSH Keys, used with `ssh -i`. */
 	| 'ssh-key'
 	/** A token typed into Clopen, served over the git credential protocol. */
 	| 'https-token'
@@ -49,9 +49,13 @@ export interface GitIdentityDTO {
 	 * still author commits, but is never chosen to authenticate a remote.
 	 */
 	hosts: string[];
+	/** The SSH key (from the key store) used to push over SSH. */
+	sshKeyId: string | null;
+	/** The key commits and tags are signed with; null = not signed. */
+	signingKeyId: string | null;
 	/** Public half of the SSH key, for copying into the host's settings. */
 	sshPublicKey: string | null;
-	/** True when a private key is stored. The key itself never leaves the server. */
+	/** True when a key is linked. The key itself never leaves the server. */
 	hasSshKey: boolean;
 	/** True when that key needs a passphrase to use. */
 	hasSshPassphrase: boolean;
@@ -77,7 +81,11 @@ export interface GitIdentityInput {
 	email: string;
 	authMethod: GitIdentityAuthMethod;
 	hosts: string[];
-	/** PEM private key. `null` clears it; omitted leaves the stored one alone. */
+	/** Key from the key store. `null` unlinks; omitted keeps the current one. */
+	sshKeyId?: string | null;
+	/** Key to sign commits with. `null` turns signing off; omitted keeps it. */
+	signingKeyId?: string | null;
+	/** A pasted private key: imported into the key store and linked. */
 	sshPrivateKey?: string | null;
 	sshPublicKey?: string | null;
 	sshPassphrase?: string | null;

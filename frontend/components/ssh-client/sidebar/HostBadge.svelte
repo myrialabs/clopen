@@ -24,7 +24,8 @@
 		password: 'password',
 		key: 'key',
 		'key-file': 'key file',
-		agent: 'agent'
+		agent: 'agent',
+		'clopen-key': 'SSH key'
 	}[connection.authMethod]);
 
 	const subtitle = $derived(

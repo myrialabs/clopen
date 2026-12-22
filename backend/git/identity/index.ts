@@ -14,6 +14,7 @@ import { buildGitIdentityEnv, buildHostedCredentialPairs, remoteHost } from './e
 import { helperCommand, pickCredentialIdentity, resolveIdentity, toEnvIdentity } from './resolve';
 import { toDTO } from './service';
 import { hostAccounts } from '$backend/git-hosting/accounts';
+import { sshAgent } from '$backend/ssh-keys/agent';
 import type { GitIdentityRow } from '$backend/database/queries';
 import { debug } from '$shared/utils/logger';
 import type { ResolvedGitIdentity } from '$shared/types/git-identity';
@@ -22,7 +23,6 @@ export { gitIdentityService, toDTO } from './service';
 export { buildGitIdentityEnv, buildGitConfigPairs, buildHostedCredentialPairs, remoteHost } from './env';
 export type { GitEnvIdentity, HelperCommand } from './env';
 export { resolveIdentity, pickCredentialIdentity, toEnvIdentity, helperCommand } from './resolve';
-export { identityKeyPath, removeKeyFiles, writeKeyFile } from './keys';
 export { writeScopeConfig, removeScopeConfig, refreshScopeConfigs, scopeConfigPath } from './scope-config';
 export { readMachineIdentity, syncLocalMachineIdentity } from './import-local';
 
@@ -42,7 +42,11 @@ export function resolveGitEnv(projectId: string, remoteUrl?: string | null): Rec
 	const host = remoteUrl ? remoteHost(remoteUrl) : null;
 	const credential = row ? pickCredentialIdentity(host, row) : null;
 	const hosted = buildHostedCredentialPairs(hostedHosts(projectId, row), projectId, helperCommand());
-	return buildGitIdentityEnv(row ? toEnvIdentity(row, credential) : null, helperCommand(), hosted);
+	return {
+		// Stored SSH keys reach git (and the engine's shell) through the Clopen agent.
+		...sshAgent.env(),
+		...buildGitIdentityEnv(row ? toEnvIdentity(row, credential) : null, helperCommand(), hosted)
+	};
 }
 
 /**
