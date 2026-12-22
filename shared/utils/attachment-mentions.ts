@@ -98,3 +98,15 @@ export function splitMentions(text: string, count: number): Array<string | numbe
 	if (last < text.length) parts.push(text.slice(last));
 	return parts;
 }
+
+/** Where each token naming one of `count` attachments sits: `start`…`end` is the `@N` itself. */
+export function mentionSpans(text: string, count: number): Array<{ start: number; end: number; index: number }> {
+	const spans: Array<{ start: number; end: number; index: number }> = [];
+	for (const match of text.matchAll(MENTION)) {
+		const index = Number(match[2]);
+		if (index < 1 || index > count) continue;
+		const start = (match.index ?? 0) + match[1].length;
+		spans.push({ start, end: start + match[0].length - match[1].length, index });
+	}
+	return spans;
+}

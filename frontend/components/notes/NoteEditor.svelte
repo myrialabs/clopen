@@ -16,15 +16,15 @@
 	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
 	import Lightbox, { type ViewerItem } from '$frontend/components/common/overlay/Lightbox.svelte';
 	import { clipboardBlocker, copyImage, saveImageToDevice } from '$frontend/utils/image-clipboard';
-	import { uniqueImageNames, type NoteClipboardImage, type NoteClipboardPayload } from '$frontend/utils/note-clipboard';
+	import { isImageItem, isReachable, uniqueItemNames, type ClipItem, type ClipPayload } from '$frontend/utils/rich-clipboard';
 	import {
 		buildNotePayload,
-		copyNotePayload,
+		copyClipPayload,
 		htmlToMarkdown,
-		loadNoteClipboardImage,
-		readNoteClipboard,
-		writeNoteClipboard
-	} from '$frontend/utils/note-clipboard-dom';
+		loadClipItem,
+		readClipboard,
+		writeClipboard
+	} from '$frontend/utils/rich-clipboard-dom';
 	import { debug } from '$shared/utils/logger';
 	import { mentionNoteSelection } from '$frontend/services/chat/mentions';
 	import MentionSelectionButton from '$frontend/components/common/editor/MentionSelectionButton.svelte';
@@ -132,6 +132,13 @@
 			}
 			el.setAttribute('data-image-id', id);
 			el.removeAttribute('src');
+			// Pictures used to be blocks, always on a line of their own. Inline
+			// now, they share a line with words or another picture; one alone on
+			// its line looks as it did.
+			if (el.style.display === 'block') {
+				el.style.display = 'inline-block';
+				el.style.verticalAlign = 'bottom';
+			}
 		}
 		return host.innerHTML;
 	}
@@ -526,15 +533,15 @@
 	// ── Image actions ─────────────────────────────────────────────
 
 	/** A one-image payload, for loading its bytes the way a paste would. */
-	function payloadOfImage(img: HTMLImageElement): NoteClipboardPayload {
+	function payloadOfImage(img: HTMLImageElement): ClipPayload {
 		const fragment = document.createDocumentFragment();
 		fragment.appendChild(img.cloneNode(true));
 		return buildNotePayload(fragment);
 	}
 
 	async function imageFile(img: HTMLImageElement): Promise<File> {
-		const [image] = payloadOfImage(img).images;
-		const file = image ? await loadNoteClipboardImage(image, image.name) : null;
+		const [image] = payloadOfImage(img).items;
+		const file = image ? await loadClipItem(image, image.name) : null;
 		if (!file) throw new Error('The image could not be read');
 		return file;
 	}
@@ -548,7 +555,7 @@
 	 */
 	async function copyImageElement(img: HTMLImageElement): Promise<void> {
 		if (clipboardBlocker()) {
-			const copied = copyNotePayload(payloadOfImage(img));
+			const copied = copyClipPayload(payloadOfImage(img));
 			addNotification(
 				copied
 					? {
@@ -636,7 +643,7 @@
 	/** Copy the whole note — title, text and every image. */
 	function copyWholeNote(): void {
 		if (!editorEl) return;
-		const copied = copyNotePayload(buildNotePayload(editorEl, title.trim() || null));
+		const copied = copyClipPayload(buildNotePayload(editorEl, title.trim() || null));
 		addNotification(
 			copied
 				? { type: 'success', title: 'Note copied', message: 'Paste it into a chat to attach it with its images', duration: 2500 }
@@ -659,7 +666,7 @@
 		const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
 		if (!range || range.collapsed || !editorEl.contains(range.commonAncestorContainer)) return;
 		e.preventDefault();
-		writeNoteClipboard(e.clipboardData, buildNotePayload(range.cloneContents()));
+		writeClipboard(e.clipboardData, buildNotePayload(range.cloneContents()));
 		if (e.type === 'cut') {
 			// Through execCommand so the cut stays undoable.
 			document.execCommand('delete');
@@ -713,8 +720,22 @@
 		if (selectedImageEl) deleteImageElement(selectedImageEl);
 	}
 
+	// Inline, so a picture sits in the line beside words or another picture —
+	// a line of its own only when it is alone on it or too wide to share.
 	const IMAGE_STYLE =
-		'max-width:min(400px,100%);width:auto;height:auto;max-height:380px;object-fit:contain;display:block;border-radius:6px;margin:8px 0;cursor:pointer;';
+		'max-width:min(400px,100%);width:auto;height:auto;max-height:380px;object-fit:contain;display:inline-block;vertical-align:bottom;border-radius:6px;margin:4px 2px;cursor:pointer;';
+
+	/** Put the caret at the end of the note when it is not in the note already. */
+	function ensureCaretInEditor(): void {
+		if (!editorEl) return;
+		const selection = window.getSelection();
+		if (selection && selection.rangeCount > 0 && editorEl.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
+		const range = document.createRange();
+		range.selectNodeContents(editorEl);
+		range.collapse(false);
+		selection?.removeAllRanges();
+		selection?.addRange(range);
+	}
 
 	function insertHtmlAtCursor(html: string): void {
 		if (!editorEl) {
@@ -722,6 +743,9 @@
 			return;
 		}
 		editorEl.focus();
+		// The caret stays where the user put it; with none in the note yet, the
+		// insert goes at the end instead of before everything.
+		ensureCaretInEditor();
 		try {
 			document.execCommand('insertHTML', false, html);
 			content = editorEl.innerHTML;
@@ -737,14 +761,7 @@
 		insertHtmlAtCursor(
 			`<img src="${previewUrl}" data-pending-id="${pendingId}" data-size="medium" alt="${escapeAttr(fileName)}" style="${IMAGE_STYLE}" />`
 		);
-		const sel = window.getSelection();
-		if (sel && editorEl) {
-			sel.removeAllRanges();
-			const range = document.createRange();
-			range.selectNodeContents(editorEl);
-			range.collapse(false);
-			sel.addRange(range);
-		}
+		// The caret is left right after the picture, so typing goes on beside it.
 	}
 
 	async function uploadPending(pendingId: string, noteId: string): Promise<void> {
@@ -832,21 +849,21 @@
 	}
 
 	/**
-	 * Paste content copied from a note, with its images.
+	 * Paste what Clopen copied — a note, a chat message, the chat box — with
+	 * its images.
 	 *
 	 * The images are this note's own copies, not references to the source's:
 	 * each is fetched and uploaded again, so deleting either note never takes
-	 * a picture out of the other one.
+	 * a picture out of the other one. A note keeps pictures only: any other
+	 * file stays in the text by its name.
 	 */
-	async function pasteNotePayload(payload: NoteClipboardPayload): Promise<void> {
+	async function pasteClipPayload(payload: ClipPayload): Promise<void> {
 		const targetNoteId = selectedNote?.id ?? null;
-		const names = uniqueImageNames(payload.images);
+		const names = uniqueItemNames(payload.items);
+		const images = payload.items.filter((item) => isImageItem(item) && isReachable(item));
 		const files = new Map<string, File | null>(
 			await Promise.all(
-				payload.images.map(
-					async (image: NoteClipboardImage) =>
-						[image.ref, await loadNoteClipboardImage(image, names.get(image.ref) ?? image.name)] as const
-				)
+				images.map(async (image: ClipItem) => [image.ref, await loadClipItem(image, names.get(image.ref) ?? image.name)] as const)
 			)
 		);
 		if (selectedNote?.id !== targetNoteId) return;
@@ -870,6 +887,7 @@
 			img.setAttribute('data-pending-id', pending.id);
 			img.setAttribute('src', pending.previewUrl);
 			if (!img.getAttribute('style')) img.setAttribute('style', IMAGE_STYLE);
+			if (!img.getAttribute('data-size')) img.setAttribute('data-size', 'medium');
 		}
 
 		insertHtmlAtCursor(host.innerHTML);
@@ -880,6 +898,15 @@
 				type: 'error',
 				title: 'Some images were not pasted',
 				message: `${missing} image${missing === 1 ? '' : 's'} could not be read`,
+				duration: 4000
+			});
+		}
+		const others = payload.items.filter((item) => !isImageItem(item)).length;
+		if (others > 0) {
+			addNotification({
+				type: 'info',
+				title: 'Only images go into a note',
+				message: `${others} other file${others === 1 ? ' is' : 's are'} named in the text instead`,
 				duration: 4000
 			});
 		}
@@ -911,10 +938,10 @@
 		if (e.dataTransfer?.files?.length) await processFiles(e.dataTransfer.files);
 	}
 	async function handlePaste(e: ClipboardEvent): Promise<void> {
-		const note = readNoteClipboard(e.clipboardData);
-		if (note) {
+		const clip = readClipboard(e.clipboardData);
+		if (clip) {
 			e.preventDefault();
-			await pasteNotePayload(note);
+			await pasteClipPayload(clip);
 			return;
 		}
 		const items = e.clipboardData?.items;
@@ -1199,7 +1226,10 @@
 	:global(.dark) [contenteditable] :global(pre) { background: rgb(30 41 59); }
 	/* No iOS long-press callout: it only offers the blob URL, and the press
 	   opens the note's own image menu instead. */
-	[contenteditable] :global(img) { max-width: 100%; border-radius: 6px; margin: 8px 0; -webkit-touch-callout: none; }
+	/* Inline, not the block every <img> gets from the base styles: a picture
+	   shares its line with words or another picture, and is on a line of its
+	   own only when it is alone there or too wide to share. */
+	[contenteditable] :global(img) { display: inline-block; vertical-align: bottom; max-width: 100%; border-radius: 6px; margin: 4px 2px; -webkit-touch-callout: none; }
 	[contenteditable] :global(u) { text-decoration: underline; }
 	[contenteditable] :global(s), [contenteditable] :global(del) { text-decoration: line-through; }
 </style>
