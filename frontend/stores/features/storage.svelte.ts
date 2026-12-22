@@ -9,7 +9,8 @@
 import ws from '$frontend/utils/ws';
 import type {
 	CleanupActionId, CleanupActionMeta, CleanupEstimate, CleanupRequest, CleanupResult,
-	StorageCleanupRun, StoragePolicy, StorageReport, StorageScanStatus
+	StorageChatEntry, StorageCleanupRun, StorageDiskStatus, StoragePolicy, StorageReport, StorageScanStatus,
+	StorageWorktreeEntry
 } from '$shared/types/storage';
 
 interface StorageSnapshot {
@@ -48,6 +49,16 @@ export const storageStore = $state({
 	 */
 	spent: {} as Record<string, string>,
 	error: null as string | null
+});
+
+/**
+ * Free space on the data disk. Lives apart from the report: the banner that
+ * reads it is mounted for the whole app, the report only on the Storage page.
+ */
+export const diskStore = $state({
+	status: null as StorageDiskStatus | null,
+	/** The level the user dismissed the banner at; it shows again if it gets worse. */
+	dismissedLevel: null as StorageDiskStatus['level'] | null
 });
 
 function spentKey(request: CleanupRequest): string {
@@ -101,15 +112,55 @@ export async function estimateCleanup(request: CleanupRequest): Promise<CleanupE
 	return await ws.http('storage:estimate', request, 5 * 60_000) as CleanupEstimate;
 }
 
+/**
+ * Whether a result spent the report's estimate. A skipped action (a chat was
+ * running) and a failed one did not: marking them spent turned the button into
+ * "Clean" although nothing had been removed.
+ */
+export function resultSpent(result: CleanupResult): boolean {
+	if (result.errors.length > 0) return false;
+	return !(result.skippedReason && result.items === 0);
+}
+
 export async function runCleanup(request: CleanupRequest): Promise<CleanupResult> {
 	storageStore.running = request.action;
 	try {
 		const result = await ws.http('storage:cleanup', request, CLEANUP_TIMEOUT_MS) as CleanupResult;
-		if (storageStore.report) storageStore.spent[spentKey(request)] = storageStore.report.generatedAt;
+		if (storageStore.report && resultSpent(result)) storageStore.spent[spentKey(request)] = storageStore.report.generatedAt;
 		return result;
 	} finally {
 		storageStore.running = null;
 	}
+}
+
+export async function loadProjectWorktrees(projectId: string): Promise<StorageWorktreeEntry[]> {
+	return await ws.http('storage:worktrees', { projectId }, 5 * 60_000) as StorageWorktreeEntry[];
+}
+
+export async function deleteWorktreeFromStorage(id: string): Promise<{ freedBytes: number }> {
+	return await ws.http('storage:worktree-delete', { id }, 5 * 60_000) as { freedBytes: number };
+}
+
+export async function loadProjectChats(projectId: string, limit = 50): Promise<StorageChatEntry[]> {
+	return await ws.http('storage:project-chats', { projectId, limit }, 2 * 60_000) as StorageChatEntry[];
+}
+
+let diskListening = false;
+
+/** Read the disk once and follow its level. Called once, by the app shell. */
+export function initDiskWatch(): void {
+	if (diskListening) return;
+	diskListening = true;
+	ws.on('storage:disk-status', (payload) => {
+		diskStore.status = payload as StorageDiskStatus;
+	});
+	void ws.http('storage:disk', {}).then((status) => {
+		if (status) diskStore.status = status as StorageDiskStatus;
+	}).catch(() => {});
+}
+
+export function dismissDiskWarning(): void {
+	diskStore.dismissedLevel = diskStore.status?.level ?? null;
 }
 
 export async function savePolicy(policy: StoragePolicy): Promise<void> {

@@ -27,6 +27,7 @@ import { basename, dirname, extname, isAbsolute, join, normalize, sep } from 'no
 import { getClopenDir } from '$backend/utils/paths';
 import { attachmentRefQueries } from '$backend/database/queries';
 import { ensureDiskSpace } from '$backend/files/disk-space';
+import { allocatedBytes } from '$backend/storage/fs-size';
 import { debug } from '$shared/utils/logger';
 import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 
@@ -347,7 +348,7 @@ function listStored(): StoredFile[] {
 			if (!isBlobId(name)) continue;
 			try {
 				const stats = statSync(join(root, shard, name));
-				files.push({ blob: name, bytes: stats.size, modifiedAt: stats.mtimeMs });
+				files.push({ blob: name, bytes: allocatedBytes(stats), modifiedAt: stats.mtimeMs });
 			} catch { /* gone meanwhile */ }
 		}
 	}
@@ -392,7 +393,7 @@ export function removeUnusedStoredFiles(inUse: Iterable<string>): { removed: num
 				if (Date.now() - stats.mtimeMs < UNUSED_GRACE_MS) continue;
 				rmSync(path, { force: true });
 				removed++;
-				freedBytes += stats.size;
+				freedBytes += allocatedBytes(stats);
 			} catch { /* gone meanwhile */ }
 		}
 	}

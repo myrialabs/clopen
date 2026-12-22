@@ -9,13 +9,18 @@
  * accept.
  *
  * A run happens at most once per `intervalHours`, only while nothing is
- * streaming, and stops between actions as soon as a chat starts.
+ * streaming, and stops between actions as soon as a chat starts. A run that
+ * stopped early is not counted as a run: the next tick (every half hour) with
+ * nothing streaming picks it up again. It used to be marked done before it
+ * started, so a chat starting a minute in put the rest off for a whole day —
+ * and for someone who is nearly always chatting, that was every day.
  */
 
 import { settingsQueries } from '$backend/database/queries/settings-queries';
 import type { CleanupActionId, StoragePolicy } from '$shared/types/storage';
 import { debug } from '$shared/utils/logger';
-import { CLEANUP_ACTIONS, runCleanup, runningCleanup } from './actions';
+import { CLEANUP_ACTIONS, runCleanup, runningCleanup, waitForCleanupIdle } from './actions';
+import { startDiskWatch, stopDiskWatch } from './disk-watch';
 import { activeChatIds } from './purge';
 import { scanStorage } from './scanner';
 
@@ -26,7 +31,7 @@ const FIRST_TICK_MS = 10 * 60_000;
 /** Order a scheduled run goes in: cheap and safe first, the database last. */
 const RUN_ORDER: CleanupActionId[] = [
 	'orphan-transcripts', 'dedupe-transcripts', 'orphan-snapshots', 'orphan-attachments', 'orphan-profiles', 'orphan-worktree-dirs',
-	'legacy-engine-data', 'engine-logs', 'browser-cache', 'tool-caches', 'stale-worktrees',
+	'empty-chats', 'legacy-engine-data', 'engine-logs', 'browser-cache', 'tool-caches', 'stale-worktrees',
 	'slim-old-chats', 'delete-old-chats', 'compact-database'
 ];
 
@@ -41,6 +46,7 @@ export function defaultStoragePolicy(): StoragePolicy {
 			'orphan-attachments': { enabled: true },
 			'orphan-profiles': { enabled: true },
 			'orphan-worktree-dirs': { enabled: true },
+			'empty-chats': { enabled: true },
 			'legacy-engine-data': { enabled: true },
 			'engine-logs': { enabled: true },
 			'browser-cache': { enabled: false },
@@ -100,26 +106,40 @@ function markRun(): void {
 let timer: ReturnType<typeof setInterval> | null = null;
 let runInFlight: Promise<void> | null = null;
 
-/** Run every enabled action now, in order. */
-export function runScheduledCleanup(): Promise<void> {
+/**
+ * Run every enabled action now, in order. `manual` (Run now) runs whether or
+ * not chats are streaming — each action still protects what they use — and
+ * counts as a run either way.
+ */
+export function runScheduledCleanup(options: { manual?: boolean } = {}): Promise<void> {
 	if (runInFlight) return runInFlight;
 	runInFlight = (async () => {
 		const policy = getStoragePolicy();
-		markRun();
+		let interrupted = false;
 		for (const action of RUN_ORDER) {
 			const setting = policy.actions[action];
 			if (!setting?.enabled) continue;
-			if (activeChatIds().size > 0) {
-				debug.log('storage', 'Scheduled cleanup paused: a chat started');
+			if (!options.manual && activeChatIds().size > 0) {
+				debug.log('storage', 'Scheduled cleanup paused: a chat started; the rest runs at the next quiet tick');
+				interrupted = true;
 				break;
 			}
-			try {
-				await runCleanup({ action, ...(setting.olderThanDays && { olderThanDays: setting.olderThanDays }) }, 'auto');
-			} catch (error) {
-				debug.warn('storage', `Scheduled ${action} failed:`, error);
+			// A cleanup started by hand finishes first; starting beside it would only
+			// be refused, and the refusal was never recorded. Another can start in
+			// the moment between, so a refusal waits and tries again.
+			for (let attempt = 0; attempt < 3; attempt++) {
+				await waitForCleanupIdle();
+				if (runningCleanup()) continue;
+				try {
+					await runCleanup({ action, ...(setting.olderThanDays && { olderThanDays: setting.olderThanDays }) }, 'auto');
+				} catch (error) {
+					debug.warn('storage', `Scheduled ${action} failed:`, error);
+				}
+				break;
 			}
 		}
-		await scanStorage().catch(() => {});
+		if (!interrupted) markRun();
+		await scanStorage({ fresh: true }).catch(() => {});
 	})().finally(() => {
 		runInFlight = null;
 	});
@@ -143,6 +163,7 @@ async function tick(): Promise<void> {
 }
 
 export function startStorageMaintenance(): void {
+	startDiskWatch();
 	if (timer) return;
 	timer = setInterval(() => void tick(), TICK_MS);
 	timer.unref?.();
@@ -151,6 +172,7 @@ export function startStorageMaintenance(): void {
 }
 
 export function stopStorageMaintenance(): void {
+	stopDiskWatch();
 	if (!timer) return;
 	clearInterval(timer);
 	timer = null;

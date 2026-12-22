@@ -202,11 +202,14 @@ function releaseWorkspaceScope(projectId: string, worktreeId: string): void {
 }
 
 /**
- * Disk actually occupied by a worktree, in kilobytes.
+ * Disk a worktree occupies at most, in kilobytes.
  *
- * `du` reports allocated blocks rather than apparent size, so a reflink clone
- * correctly shows near-zero until its files are written to. Returns null where
- * `du` is unavailable (Windows) rather than reporting a misleading number.
+ * `du` reports allocated blocks, and a reflink clone (APFS `clonefile`, btrfs
+ * and XFS reflinks) reports the FULL allocation of every file even though the
+ * blocks are shared with the project it was cloned from — measured: a 200 MB
+ * clone reads 200 MB in `du` and frees nothing when deleted. So for a reflinked
+ * worktree this is an upper bound, not what deleting it would return. Returns
+ * null where `du` is unavailable (Windows) rather than a misleading number.
  */
 export async function getWorktreeDiskUsage(worktreePath: string): Promise<number | null> {
 	if (process.platform === 'win32') return null;

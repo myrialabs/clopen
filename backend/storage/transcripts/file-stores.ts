@@ -12,7 +12,7 @@
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { getEngineUserConfigDir } from '$backend/utils/paths';
-import { measurePath, removePath } from '../fs-size';
+import { allocatedBytes, measurePath, removePath } from '../fs-size';
 import type { TranscriptEntry, TranscriptRemoval, TranscriptStore } from './types';
 import { UUID_PATTERN } from './types';
 import type { EngineType } from '$shared/types/unified';
@@ -80,7 +80,7 @@ async function fileEntry(
 		engine,
 		id,
 		paths: [file],
-		bytes: stat.isDirectory() ? (await measurePath(file)).bytes : stat.size,
+		bytes: stat.isDirectory() ? (await measurePath(file)).bytes : allocatedBytes(stat),
 		mtimeMs: stat.mtimeMs,
 		projectKey,
 		projectPath

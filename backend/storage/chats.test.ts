@@ -44,6 +44,36 @@ describe('slimMessage', () => {
 		expect(slim.content[0]).toEqual({ type: 'text', text: '[Image "shot.png" removed by Storage cleanup]' });
 	});
 
+	it('slims a rich tool result: screenshots become a note, long text is cut', () => {
+		// The shape Claude stores for MCP tools: an array, not a string. Its
+		// `.length` is the item count, so a string-only check never touched it.
+		const message = {
+			...base, type: 'user', synthetic: true,
+			content: [{
+				type: 'tool_result', toolUseId: 't', isError: false,
+				content: [
+					{ type: 'image', source: { type: 'base64', data: long, media_type: 'image/jpeg' } },
+					{ type: 'text', text: long },
+					{ type: 'text', text: 'short note' }
+				]
+			}]
+		} as unknown as UnifiedMessage;
+		const slim = slimMessage(message) as Extract<UnifiedMessage, { type: 'user' }>;
+		const items = (slim.content[0] as unknown as { content: Array<{ type: string; text: string }> }).content;
+		expect(items[0]).toEqual({ type: 'text', text: '[Image removed by Storage cleanup]' });
+		expect(items[1].text.length).toBeLessThan(SLIM_KEEP_CHARS + 100);
+		expect(items[2]).toEqual({ type: 'text', text: 'short note' });
+		expect(JSON.stringify(slim)).not.toContain(long);
+	});
+
+	it('leaves a small rich tool result untouched', () => {
+		const message = {
+			...base, type: 'user', synthetic: true,
+			content: [{ type: 'tool_result', toolUseId: 't', isError: false, content: [{ type: 'text', text: 'ok' }] }]
+		} as unknown as UnifiedMessage;
+		expect(slimMessage(message)).toBeNull();
+	});
+
 	it('cuts long strings inside a tool input and keeps its shape', () => {
 		const message = {
 			...base, type: 'assistant', stopReason: null, usage: null,

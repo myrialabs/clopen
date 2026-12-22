@@ -13,7 +13,7 @@
 import fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { getEngineUserConfigDir } from '$backend/utils/paths';
-import { measurePath, removePath } from '../fs-size';
+import { allocatedBytes, measurePath, removePath } from '../fs-size';
 import { findReferencedIds } from './references';
 import { UUID_PATTERN, type TranscriptEntry, type TranscriptRemoval, type TranscriptStore } from './types';
 
@@ -68,7 +68,7 @@ export const claudeTranscripts: TranscriptStore = {
 						engine: 'claude-code',
 						id,
 						paths: [file],
-						bytes: stat.size,
+						bytes: allocatedBytes(stat),
 						mtimeMs: stat.mtimeMs,
 						projectKey: project.name,
 						projectPath: null,

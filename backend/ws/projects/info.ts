@@ -19,6 +19,7 @@ import { portMonitor } from '../../ports/monitor';
 import { LOCAL_PORT_HOST, type PortEntry } from '$shared/types/ports';
 import { debug } from '$shared/utils/logger';
 import { collectProcessTree, getHostFacts, getProcessTable } from '../../host/metrics';
+import { allocatedBytes, firstLink } from '../../storage/fs-size';
 
 /** Ceiling on entries visited by one walk, so a monorepo cannot pin a core. */
 const MAX_ENTRIES = 300_000;
@@ -146,7 +147,7 @@ async function walkFolder(root: string): Promise<FolderStats> {
 	try {
 		const rootStat = await stat(root);
 		if (!rootStat.isDirectory()) {
-			return { sizeBytes: rootStat.size, fileCount: 1, dirCount: 0, truncated: false };
+			return { sizeBytes: allocatedBytes(rootStat), fileCount: 1, dirCount: 0, truncated: false };
 		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
@@ -159,6 +160,7 @@ async function walkFolder(root: string): Promise<FolderStats> {
 	let fileCount = 0;
 	let dirCount = 0;
 	let truncated = false;
+	const seenLinks = new Set<string>();
 
 	while (stack.length > 0) {
 		if (fileCount + dirCount >= MAX_ENTRIES || Date.now() > deadline) {
@@ -195,11 +197,18 @@ async function walkFolder(root: string): Promise<FolderStats> {
 
 		// No platform reports sizes from a directory read, so one `stat` per file
 		// is unavoidable — but they need not be serialised.
+		//
+		// Blocks on disk, not the length a file claims: Xcode's compilation cache
+		// is sparse files that report 16 GB and occupy 32 KB, and summing lengths
+		// made one project read 27 GB on a disk where it took 2.2. A hard-linked
+		// file is counted once, as `du` does.
 		for (let offset = 0; offset < files.length; offset += STAT_BATCH) {
-			const sizes = await Promise.all(
-				files.slice(offset, offset + STAT_BATCH).map((file) => stat(file).then((info) => info.size, () => 0))
+			const stats = await Promise.all(
+				files.slice(offset, offset + STAT_BATCH).map((file) => stat(file).catch(() => null))
 			);
-			for (const size of sizes) sizeBytes += size;
+			for (const info of stats) {
+				if (info && firstLink(info, seenLinks)) sizeBytes += allocatedBytes(info);
+			}
 		}
 	}
 

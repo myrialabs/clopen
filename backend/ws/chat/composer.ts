@@ -484,6 +484,20 @@ export function attachmentBlobsInUse(): Set<string> {
 	return blobs;
 }
 
+/**
+ * Chats whose message box holds something not sent yet — typed text, an
+ * attachment, a queued message. An empty chat with a draft is not empty to the
+ * person writing in it, so the empty-chat cleanup leaves these alone.
+ */
+export function sessionsWithPendingInput(): Set<string> {
+	const ids = new Set<string>();
+	for (const [sessionId, draft] of drafts) {
+		if (draft.text.trim() || draft.attachments.length > 0) ids.add(sessionId);
+	}
+	for (const [sessionId, queue] of queues) if (queue.length > 0) ids.add(sessionId);
+	return ids;
+}
+
 // Deleting a session drops everything its composer was holding.
 streamManager.on('session:cleanup', (chatSessionId: string) => {
 	forgetPrepared(chatSessionId);

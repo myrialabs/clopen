@@ -61,6 +61,13 @@ export interface StorageEngineEntry {
 	redundantCount: number;
 	/** Everything else under the engine's home: tool caches, logs, plugins, config. */
 	otherBytes: number;
+	/**
+	 * The part of `otherBytes` that is tool caches (model downloads, Python
+	 * environments, package caches) the "Tool caches" cleanup removes. Shown
+	 * apart from the sessions, because a row reading "134 sessions · 9.5 GB"
+	 * when 8.5 GB of it is a HuggingFace cache reads as sessions being heavy.
+	 */
+	cacheBytes: number;
 }
 
 export type CleanupActionId =
@@ -77,8 +84,10 @@ export type CleanupActionId =
 	| 'compact-database'
 	| 'stale-worktrees'
 	| 'project-profiles'
+	| 'empty-chats'
 	| 'slim-old-chats'
-	| 'delete-old-chats';
+	| 'delete-old-chats'
+	| 'delete-all-chats';
 
 /**
  * - `safe`        — nothing anyone uses: leftovers, duplicates, caches.
@@ -103,21 +112,78 @@ export interface CleanupEstimate {
 	action: CleanupActionId;
 	bytes: number;
 	items: number;
+	/**
+	 * `bytes` is what the items measure, and deleting them may return less: a
+	 * reflinked worktree shares most of its blocks with the project.
+	 */
+	upperBound?: boolean;
+	/**
+	 * Why items that exist were left out, so a button with nothing to do can say
+	 * so instead of reading "Clean". Worktrees only, today.
+	 */
+	held?: { pending: number; unknown: number; recent: number; running: number };
 }
 
 export interface CleanupRequest {
 	action: CleanupActionId;
 	projectId?: string | null;
 	olderThanDays?: number;
+	/** Narrow a chat action to exactly these chats (Storage → a project's largest chats). */
+	sessionIds?: string[];
 }
 
 export interface CleanupResult {
 	action: CleanupActionId;
+	/** What the disk actually gained. */
 	freedBytes: number;
 	items: number;
 	errors: string[];
 	/** Set when the action did nothing because something was in use. */
 	skippedReason?: string;
+	/**
+	 * Bytes now free INSIDE the database that only compacting returns to the
+	 * disk. Deleting or slimming chats frees pages in `app.db`, not disk space,
+	 * until the file is compacted.
+	 */
+	compactableBytes?: number;
+}
+
+/** Free space on the volume Clopen keeps its data on. */
+export interface StorageDiskStatus {
+	freeBytes: number;
+	totalBytes: number;
+	/** `low` below LOW_DISK thresholds, `critical` below CRITICAL ones. */
+	level: 'ok' | 'low' | 'critical';
+	checkedAt: string;
+}
+
+/** One worktree as Storage lists it. */
+export interface StorageWorktreeEntry {
+	id: string;
+	projectId: string;
+	name: string;
+	path: string;
+	/** What its files measure; at most what deleting it frees when reflinked. */
+	bytes: number;
+	reflinked: boolean;
+	createdAt: string;
+	lastOpenedAt: string | null;
+	/** Changes not applied to the project. Null when they could not be counted. */
+	pendingChanges: number | null;
+	sessionCount: number;
+	/** A chat in this worktree is streaming; it cannot be deleted now. */
+	running: boolean;
+}
+
+/** One chat as Storage lists it (a project's largest chats). */
+export interface StorageChatEntry {
+	id: string;
+	title: string | null;
+	bytes: number;
+	messageCount: number;
+	lastActivityAt: string;
+	slimmed: boolean;
+	running: boolean;
 }
 
 export interface StorageReport {

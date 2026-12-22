@@ -5,6 +5,7 @@
 	import ConnectionBanner from '$frontend/components/common/feedback/ConnectionBanner.svelte';
 	import UpdateBanner from '$frontend/components/common/feedback/UpdateBanner.svelte';
 	import MemorySetupBanner from '$frontend/components/common/feedback/MemorySetupBanner.svelte';
+	import LowDiskBanner from '$frontend/components/common/feedback/LowDiskBanner.svelte';
 	import WhatsNewDialog from '$frontend/components/common/feedback/WhatsNewDialog.svelte';
 	import LoadingScreen from '$frontend/components/common/feedback/LoadingScreen.svelte';
 	import SetupPage from '$frontend/components/auth/SetupPage.svelte';
@@ -24,6 +25,7 @@
 	import { initUsage } from '$frontend/stores/features/usage.svelte';
 	import { initAiChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { containersStore } from '$frontend/stores/features/containers.svelte';
+	import { initDiskWatch } from '$frontend/stores/features/storage.svelte';
 	import { startUpdateChecker, stopUpdateChecker } from '$frontend/stores/ui/update.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { installFileDropGuard } from '$frontend/utils/file-drop';
@@ -90,6 +92,9 @@
 			// list it resolves against exists.
 			initSessionDeepLink();
 
+			// Free space on the data disk: pushed by the server when its level moves.
+			initDiskWatch();
+
 			// Start periodic update checker
 			startUpdateChecker();
 		}
@@ -125,6 +130,7 @@
 		<ConnectionBanner />
 		<UpdateBanner />
 		<MemorySetupBanner />
+		<LowDiskBanner />
 
 		<div class="flex-1 min-h-0">
 			<WorkspaceLayout>

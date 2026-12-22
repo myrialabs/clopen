@@ -34,6 +34,7 @@ import { recordCleanupRun } from './history';
 import { resolveSessionRoot } from '$backend/worktrees/resolve';
 import { releaseChat, removeUnusedStoredFiles } from '$backend/chat/attachment-store';
 import { attachmentBlobsInUse } from '$backend/ws/chat/composer';
+import { yieldToEventLoop } from './fs-size';
 
 export interface PurgeResult {
 	deletedIds: string[];
@@ -70,7 +71,11 @@ export async function purgeSessions(
 		if (projectPath) roots.add(projectPath);
 		attachmentRoots.set(id, [...roots]);
 	}
-	for (const id of ids) {
+	for (let i = 0; i < ids.length; i++) {
+		const id = ids[i];
+		// Many chats at once ("delete all chats") is minutes of synchronous reads
+		// without a break; yielding keeps the server answering meanwhile.
+		if (i % 25 === 24) await yieldToEventLoop();
 		for (const hash of snapshotService.getSessionBaselineHashes(id)) hashes.add(hash);
 		for (const hash of snapshotQueries.collectBlobHashes(snapshotQueries.getAllBySessionId(id))) hashes.add(hash);
 		for (const hash of fileHistoryQueries.collectSessionBlobHashes(id)) hashes.add(hash);
@@ -84,9 +89,16 @@ export async function purgeSessions(
 		forgetSessionContext(id);
 	}
 
-	const deletedIds = options.wholeProject
-		? sessionQueries.deleteAllByProjectId(options.wholeProject)
-		: (ids.forEach(id => sessionQueries.delete(id)), ids);
+	let deletedIds: string[];
+	if (options.wholeProject) {
+		deletedIds = sessionQueries.deleteAllByProjectId(options.wholeProject);
+	} else {
+		for (let i = 0; i < ids.length; i++) {
+			sessionQueries.delete(ids[i]);
+			if (i % 10 === 9) await yieldToEventLoop();
+		}
+		deletedIds = ids;
+	}
 
 	const freedBlobs = await collectOrphanBlobs(hashes);
 	releaseAttachments(attachmentRoots);

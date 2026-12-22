@@ -13,7 +13,11 @@
  *     work. The mode can only be switched on by a VACUUM.
  *
  * So the first compaction is a VACUUM that also switches the mode on, and every
- * later one is incremental. Both refuse to start while a chat is streaming.
+ * later one is incremental. The VACUUM refuses to start while a chat is
+ * streaming — it would hold that chat's writes for a minute. The incremental
+ * steps do not: each is milliseconds and they yield between batches, so a chat
+ * writing alongside them only waits a step. Refusing those too meant compaction
+ * never ran for someone who always has a chat going.
  */
 
 import { statSync } from 'node:fs';
@@ -22,7 +26,7 @@ import { dirname } from 'node:path';
 import { getDatabase } from '$backend/database';
 import { DatabaseManager } from '$backend/database/utils/connection';
 import { debug } from '$shared/utils/logger';
-import { yieldToEventLoop } from './fs-size';
+import { allocatedBytes, yieldToEventLoop } from './fs-size';
 
 const INCREMENTAL = 2;
 const PAGES_PER_STEP = 2_000;
@@ -39,9 +43,11 @@ export function databasePath(): string {
 export function databaseStats(): { fileBytes: number; freeBytes: number; incrementalVacuum: boolean } {
 	const path = databasePath();
 	let fileBytes = 0;
+	// Blocks on disk, as every other category is measured: the `-shm` file is
+	// memory-mapped and can claim more than it occupies.
 	for (const suffix of ['', '-wal', '-shm']) {
 		try {
-			fileBytes += statSync(path + suffix).size;
+			fileBytes += allocatedBytes(statSync(path + suffix));
 		} catch { /* absent */ }
 	}
 	return {
@@ -67,11 +73,11 @@ export interface CompactResult {
 
 /** Give free pages back. Throws with a readable reason when it cannot run. */
 export async function compactDatabase(isBusy: () => boolean): Promise<CompactResult> {
-	if (isBusy()) throw new Error('A chat is running. Compacting waits until nothing is streaming.');
 	const db = getDatabase();
 	const before = databaseStats();
 
 	if (!before.incrementalVacuum) {
+		if (isBusy()) throw new Error('A chat is running. The first compaction rebuilds the database and waits until nothing is streaming.');
 		const free = await freeDiskBytes(databasePath());
 		if (free !== null && free < before.fileBytes * 1.1) {
 			throw new Error('Not enough free disk space to rebuild the database (it needs about its own size).');
@@ -85,7 +91,6 @@ export async function compactDatabase(isBusy: () => boolean): Promise<CompactRes
 	}
 
 	while (pragma('freelist_count') > 0) {
-		if (isBusy()) break;
 		db.exec(`PRAGMA incremental_vacuum(${PAGES_PER_STEP})`);
 		await yieldToEventLoop();
 	}
@@ -95,11 +100,19 @@ export async function compactDatabase(isBusy: () => boolean): Promise<CompactRes
 }
 
 /** Release free pages when that is cheap (incremental mode). A no-op otherwise. */
-export async function releaseFreePagesIfCheap(isBusy: () => boolean): Promise<number> {
+export async function releaseFreePagesIfCheap(): Promise<number> {
 	if (!databaseStats().incrementalVacuum) return 0;
 	try {
-		return (await compactDatabase(isBusy)).freedBytes;
+		return (await compactDatabase(() => false)).freedBytes;
 	} catch {
 		return 0;
 	}
+}
+
+/** Whether there is room on the disk for the rebuild the first compaction does. */
+export async function hasRoomToRebuild(): Promise<boolean> {
+	const stats = databaseStats();
+	if (stats.incrementalVacuum) return true;
+	const free = await freeDiskBytes(databasePath());
+	return free === null || free >= stats.fileBytes * 1.1;
 }
