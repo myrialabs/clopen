@@ -133,6 +133,14 @@ export function isIgnoredName(name: string): boolean {
 	return IGNORED_DIR_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
+/**
+ * Whether a FILE is ignored by name. Unlike {@link isIgnoredName} this leaves
+ * out the directory names, so a script called `build` or `vendor` still counts.
+ */
+export function isIgnoredFileName(name: string): boolean {
+	return IGNORED_FILES.has(name) || EDITOR_SWAP_FILE.test(name);
+}
+
 /** Whether a project-relative path crosses a segment ignored by name. */
 export function isIgnoredPath(relativePath: string): boolean {
 	return relativePath.split('/').some(isIgnoredName);

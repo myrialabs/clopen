@@ -903,6 +903,20 @@ class WSServer {
 		},
 
 		/**
+		 * Emit to one connection by its stable id — for a stream only the
+		 * requester wants (search results), which other devices must not get.
+		 * Returns false when the connection is gone or backpressured.
+		 */
+		connection: <K extends keyof WSAPI['server']>(
+			connectionId: string,
+			event: K,
+			payload: WSAPI['server'][K]
+		): boolean => {
+			this.metrics.totalEmits++;
+			return this.sendToConnectionId(connectionId, JSON.stringify({ action: event, payload }));
+		},
+
+		/**
 		 * Emit event to all connections of a specific user
 		 */
 		user: <K extends keyof WSAPI['server']>(

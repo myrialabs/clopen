@@ -21,10 +21,18 @@
 	import ws from '$frontend/utils/ws';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { showConfirm } from '$frontend/stores/ui/dialog.svelte';
-	import { triggerCollapseAll } from '$frontend/stores/core/files.svelte';
+	import { triggerCollapseAll, requestRevealFile } from '$frontend/stores/core/files.svelte';
 	import { normalizePath } from '$shared/utils/path';
 	import { getExplorerShortcutLabels } from '$frontend/utils/platform';
 	import { onDestroy, untrack } from 'svelte';
+	import {
+		startSearch,
+		type SearchHandle,
+		type SearchProgress,
+		type CodeSearchFile,
+		type NameSearchFile
+	} from '$frontend/services/files/search-stream';
+	import type { SearchStatus } from './search-status';
 	import {
 		setFileSearchSnapshotProvider,
 		loadFileSearchSlice,
@@ -136,9 +144,15 @@
 	let searchQuery = $state('');
 	let submittedQuery = $state('');
 	let searchMode = $state<'files' | 'code'>('files');
-	let isSearching = $state(false);
-	let fileSearchResults = $state<any[]>([]);
-	let codeSearchResults = $state<any[]>([]);
+	// Results grow batch by batch while a search streams in. `raw` keeps
+	// thousands of result objects out of deep reactivity: a batch replaces the
+	// array, it never mutates one.
+	let fileSearchResults = $state.raw<NameSearchFile[]>([]);
+	let codeSearchResults = $state.raw<CodeSearchFile[]>([]);
+	let searchStatus = $state<SearchStatus>('idle');
+	let searchProgress = $state.raw<SearchProgress | null>(null);
+	let searchError = $state('');
+	const isSearching = $derived(searchStatus === 'searching');
 	let searchInputRef = $state<HTMLInputElement>();
 
 	// Search options
@@ -156,8 +170,8 @@
 	let showReplace = $state(false);
 	let isReplacing = $state(false);
 
-	// Abort controller for cancelling search
-	let searchAbortController: AbortController | null = null;
+	// The search currently streaming in, if any
+	let activeSearch: SearchHandle | null = null;
 
 	// projectSearchStates is at module level to survive component destruction (mobile/desktop switch)
 	let lastProjectId = $state('');
@@ -202,8 +216,7 @@
 		searchQuery = '';
 		submittedQuery = '';
 		searchMode = 'files';
-		fileSearchResults = [];
-		codeSearchResults = [];
+		clearResults();
 		caseSensitive = false;
 		wholeWord = false;
 		useRegex = false;
@@ -226,28 +239,21 @@
 			// Save current state for old project (in-memory; DB save flows through
 			// the coordinator's snapshot provider + flush-before-switch).
 			if (lastProjectId) {
-				projectSearchStates.set(lastProjectId, {
-					...buildSearchSlice(),
-					fileSearchResults,
-					codeSearchResults
-				});
+				projectSearchStates.set(lastProjectId, captureSearchState());
 			}
 
 			searchHydrated = false;
 			const saved = projectSearchStates.get(currentProjectId);
 			if (saved) {
 				// Same-session cache hit — restore everything including results.
-				applySearchSlice(saved);
-				fileSearchResults = saved.fileSearchResults ?? [];
-				codeSearchResults = saved.codeSearchResults ?? [];
+				restoreSearchState(saved);
 			} else {
 				// Cache miss (refresh / cross-device) — restore the server slice and
 				// re-run the search so results repopulate fresh.
 				const slice = currentProjectId ? loadFileSearchSlice(currentProjectId) : null;
 				if (slice) {
 					applySearchSlice(slice);
-					fileSearchResults = [];
-					codeSearchResults = [];
+					clearResults();
 					if (slice.searchVisible && slice.searchQuery.trim()) {
 						// Defer so projectState.currentProject.path is settled.
 						setTimeout(() => performSearch(), 0);
@@ -280,22 +286,9 @@
 	onDestroy(() => {
 		const currentProjectId = projectState.currentProject?.id || '';
 		if (currentProjectId) {
-			projectSearchStates.set(currentProjectId, {
-				searchVisible,
-				searchQuery,
-				submittedQuery,
-				searchMode,
-				fileSearchResults,
-				codeSearchResults,
-				caseSensitive,
-				wholeWord,
-				useRegex,
-				filesToInclude,
-				filesToExclude,
-				showFilters,
-				showReplace,
-				replaceQuery
-			});
+			projectSearchStates.set(currentProjectId, captureSearchState());
+		} else {
+			stopActiveSearch();
 		}
 	});
 
@@ -362,12 +355,60 @@
 		}, 100);
 	}
 
+	function clearResults(): void {
+		fileSearchResults = [];
+		codeSearchResults = [];
+		searchProgress = null;
+		searchError = '';
+		searchStatus = 'idle';
+	}
+
+	/** Stop the running search on the server without reporting an end. */
+	function stopActiveSearch(): void {
+		activeSearch?.cancel();
+		activeSearch = null;
+	}
+
+	/**
+	 * Everything the panel shows, for the in-memory per-project cache. A search
+	 * still running is stopped here and marked to re-run on restore — its
+	 * results belong to this project and must not keep arriving elsewhere.
+	 */
+	function captureSearchState() {
+		const wasSearching = searchStatus === 'searching';
+		stopActiveSearch();
+		return {
+			...buildSearchSlice(),
+			fileSearchResults,
+			codeSearchResults,
+			searchStatus: wasSearching ? ('searching' as const) : searchStatus,
+			searchProgress,
+			searchError
+		};
+	}
+
+	function restoreSearchState(saved: ReturnType<typeof captureSearchState>): void {
+		applySearchSlice(saved);
+		if (saved.searchStatus === 'searching') {
+			clearResults();
+			// Defer so projectState.currentProject.path is settled.
+			setTimeout(() => performSearch(), 0);
+			return;
+		}
+		fileSearchResults = saved.fileSearchResults ?? [];
+		codeSearchResults = saved.codeSearchResults ?? [];
+		searchStatus = saved.searchStatus ?? 'done';
+		searchProgress = saved.searchProgress ?? null;
+		searchError = saved.searchError ?? '';
+	}
+
 	// Search functions
-	async function performSearch() {
+	function performSearch() {
+		stopActiveSearch();
+
 		if (!searchQuery.trim()) {
-			fileSearchResults = [];
-			codeSearchResults = [];
 			submittedQuery = '';
+			clearResults();
 			return;
 		}
 
@@ -375,56 +416,66 @@
 		if (!projectPath) return;
 
 		submittedQuery = searchQuery.trim();
-		isSearching = true;
+		clearResults();
+		searchStatus = 'searching';
 
-		searchAbortController = new AbortController();
-
-		try {
-			if (searchMode === 'files') {
-				const results = await ws.http('files:search-files', {
-					project_path: projectPath,
-					query: submittedQuery
-				});
-
-				fileSearchResults = results || [];
-			} else {
-				// Only apply filters when the filter panel is visible
-				const includePattern = showFilters ? (filesToInclude || undefined) : undefined;
-				const excludePattern = showFilters ? (filesToExclude || undefined) : undefined;
-				const data = await ws.http('files:search-code', {
-					project_path: projectPath,
-					query: submittedQuery,
-					case_sensitive: caseSensitive,
-					whole_word: wholeWord,
-					use_regex: useRegex,
-					include_pattern: includePattern,
-					exclude_pattern: excludePattern
-				});
-
-				codeSearchResults = data || [];
+		// Only apply filters when the filter panel is visible
+		const filtersOn = searchMode === 'code' && showFilters;
+		const handle: SearchHandle = startSearch({
+			projectPath,
+			mode: searchMode,
+			query: submittedQuery,
+			caseSensitive,
+			wholeWord,
+			useRegex,
+			includePattern: filtersOn ? (filesToInclude || undefined) : undefined,
+			excludePattern: filtersOn ? (filesToExclude || undefined) : undefined
+		}, {
+			onCodeResults: (results, progress) => {
+				if (activeSearch !== handle) return;
+				codeSearchResults = codeSearchResults.concat(results);
+				searchProgress = progress;
+			},
+			onFileResults: (results, progress) => {
+				if (activeSearch !== handle) return;
+				fileSearchResults = fileSearchResults.concat(results);
+				searchProgress = progress;
+			},
+			onProgress: (progress) => {
+				if (activeSearch !== handle) return;
+				searchProgress = progress;
+			},
+			onDone: (reason, progress, error) => {
+				if (activeSearch !== handle) return;
+				activeSearch = null;
+				if (progress) searchProgress = progress;
+				switch (reason) {
+					case 'done':
+						searchStatus = 'done';
+						break;
+					case 'limit':
+						searchStatus = 'limit';
+						break;
+					case 'error':
+						searchStatus = 'error';
+						searchError = error || 'Search failed';
+						break;
+					case 'interrupted':
+						searchStatus = 'stopped';
+						searchError = 'Connection lost';
+						break;
+					default:
+						searchStatus = 'stopped';
+				}
 			}
-		} catch (error) {
-			if (searchAbortController?.signal.aborted) {
-				return;
-			}
-			addNotification({
-				type: 'error',
-				title: 'Search Failed',
-				message: error instanceof Error ? error.message : 'Search failed',
-				duration: 3000
-			});
-		} finally {
-			isSearching = false;
-			searchAbortController = null;
-		}
+		});
+		activeSearch = handle;
 	}
 
 	function cancelSearch() {
-		if (searchAbortController) {
-			searchAbortController.abort();
-			searchAbortController = null;
-		}
-		isSearching = false;
+		if (!activeSearch) return;
+		stopActiveSearch();
+		searchStatus = 'stopped';
 	}
 
 	async function handleReplaceAll() {
@@ -468,7 +519,7 @@
 			});
 
 			onRefresh?.();
-			await performSearch();
+			performSearch();
 		} catch (error) {
 			addNotification({
 				type: 'error',
@@ -491,17 +542,17 @@
 	}
 
 	function clearSearch() {
+		stopActiveSearch();
 		searchQuery = '';
 		submittedQuery = '';
-		fileSearchResults = [];
-		codeSearchResults = [];
+		clearResults();
 	}
 
 	function switchSearchMode(mode: 'files' | 'code') {
 		searchMode = mode;
 		// Clear results but keep query, then auto-search
-		fileSearchResults = [];
-		codeSearchResults = [];
+		stopActiveSearch();
+		clearResults();
 		submittedQuery = '';
 		if (searchQuery.trim()) {
 			performSearch();
@@ -509,13 +560,18 @@
 	}
 
 	// Search result handlers
-	function handleFileClick(result: any) {
-		if (onFileOpen) {
-			onFileOpen(result.path);
+	function handleFileClick(result: NameSearchFile) {
+		if (result.type === 'directory') {
+			// A folder opens in the Explorer, expanded and selected. The search
+			// stays as it was, one tab away.
+			showExplorer();
+			requestRevealFile(result.path);
+			return;
 		}
+		onFileOpen?.(result.path);
 	}
 
-	function handleCodeMatchClick(result: any, match: any) {
+	function handleCodeMatchClick(result: CodeSearchFile, match: CodeSearchFile['matches'][number]) {
 		const projectPath = projectState.currentProject?.path || '';
 		const separator = projectPath.includes('\\') ? '\\' : '/';
 		// Normalize relativePath to use the OS-appropriate separator
@@ -540,6 +596,11 @@
 			searchMode = mode;
 		}
 		setTimeout(() => searchInputRef?.focus(), 100);
+	}
+
+	// Public method: show the Explorer tab (a folder was revealed in it)
+	export function showExplorer() {
+		searchVisible = false;
 	}
 
 	// Public method for "Find in Folder"
@@ -666,24 +727,14 @@
 							<Icon name="lucide:x" class="w-3.5 h-3.5" />
 						</button>
 					{/if}
-					{#if isSearching}
-						<button
-							onclick={cancelSearch}
-							class="px-1.5 py-0.5 text-xs font-medium rounded transition-colors bg-red-600 text-white hover:bg-red-700"
-							title="Cancel search"
-						>
-							<Icon name="lucide:circle-stop" class="w-3.5 h-3.5" />
-						</button>
-					{:else}
-						<button
-							onclick={performSearch}
-							disabled={!searchQuery.trim()}
-							class="px-1.5 py-0.5 text-xs font-medium rounded transition-colors {searchQuery.trim() ? 'bg-violet-600 text-white hover:bg-violet-700' : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'}"
-							title="Search (Enter)"
-						>
-							<Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
-						</button>
-					{/if}
+					<button
+						onclick={performSearch}
+						disabled={!searchQuery.trim()}
+						class="px-1.5 py-0.5 text-xs font-medium rounded transition-colors {searchQuery.trim() ? 'bg-violet-600 text-white hover:bg-violet-700' : 'bg-slate-300 dark:bg-slate-700 text-slate-500 dark:text-slate-400 cursor-not-allowed'}"
+						title="Search (Enter)"
+					>
+						<Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
+					</button>
 				</div>
 			</div>
 
@@ -799,8 +850,12 @@
 					query={submittedQuery}
 					fileResults={fileSearchResults}
 					codeResults={codeSearchResults}
-					isLoading={isSearching}
-					{useRegex}
+					status={searchStatus}
+					progress={searchProgress}
+					error={searchError}
+					hasNarrowingOptions={searchMode === 'code' && (caseSensitive || wholeWord || useRegex || (showFilters && !!(filesToInclude || filesToExclude)))}
+					onStop={cancelSearch}
+					onRetry={performSearch}
 					onFileClick={handleFileClick}
 					onCodeMatchClick={handleCodeMatchClick}
 				/>

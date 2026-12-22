@@ -7,70 +7,19 @@
  */
 
 import { readdir, readFile, stat } from 'fs/promises';
-import { join, relative, resolve, sep, basename, dirname } from 'path';
+import { relative, resolve, sep, basename, dirname } from 'path';
 import type { MentionCandidate } from '$shared/types/mentions';
 import { buildContextDocument, countLines, fileReferenceDocument } from '$shared/utils/context-document';
-import { SKIP_DIRS } from '$backend/ws/files/search';
-import { gitText, rank, wants } from '../shared';
+import { getProjectIndex, rankPaths } from '$backend/files/project-index';
+import { rank, wants } from '../shared';
 import { refOptional, refString, type MentionContext, type MentionSource } from '../types';
 
 const CATEGORY = 'files';
 
-/** How long a workspace's file list is reused between keystrokes. */
-const LIST_TTL_MS = 5000;
-/** A walk stops here; the picker only ever shows a handful. */
-const MAX_FILES = 50_000;
 /** A folder listing stops here. */
 const MAX_LISTING = 2000;
 /** Lines asked for beyond this are cut. */
 const MAX_RANGE_LINES = 5000;
-
-const cache = new Map<string, { at: number; files: Promise<string[]> }>();
-
-/** Every file of a workspace, relative and `/`-separated: git's view when there is one. */
-function workspaceFiles(root: string): Promise<string[]> {
-	const hit = cache.get(root);
-	if (hit && Date.now() - hit.at < LIST_TTL_MS) return hit.files;
-	const files = (async () => {
-		const listed = await gitText(['ls-files', '--cached', '--others', '--exclude-standard', '-z'], root, 10_000);
-		if (listed !== null) return listed.split('\0').filter(Boolean).slice(0, MAX_FILES);
-		const found: string[] = [];
-		await walk(root, root, found, 0);
-		return found;
-	})();
-	cache.set(root, { at: Date.now(), files });
-	return files;
-}
-
-async function walk(root: string, dir: string, out: string[], depth: number): Promise<void> {
-	if (depth > 12 || out.length >= MAX_FILES) return;
-	let entries;
-	try {
-		entries = await readdir(dir, { withFileTypes: true });
-	} catch {
-		return;
-	}
-	for (const entry of entries) {
-		if (out.length >= MAX_FILES) return;
-		if (SKIP_DIRS.has(entry.name)) continue;
-		const full = join(dir, entry.name);
-		if (entry.isFile()) out.push(relative(root, full).split(sep).join('/'));
-		else if (entry.isDirectory()) await walk(root, full, out, depth + 1);
-	}
-}
-
-/** The folders the files live in. */
-function foldersOf(files: string[]): string[] {
-	const folders = new Set<string>();
-	for (const file of files) {
-		let dir = dirname(file);
-		while (dir && dir !== '.' && !folders.has(dir)) {
-			folders.add(dir);
-			dir = dirname(dir);
-		}
-	}
-	return [...folders];
-}
 
 /** A path inside the workspace, or an error. */
 function insideRoot(root: string, path: string): string {
@@ -126,7 +75,10 @@ export const filesSource: MentionSource = {
 		// whole tree under an empty `@` would bury everything else.
 		if (mode === 'root' && !request.query.trim()) return [];
 
-		const files = await workspaceFiles(ctx.root);
+		// The same project index as the command palette: files in sub-repos and
+		// git-ignored files are listed too (ignored ones rank a little lower).
+		const index = await getProjectIndex(ctx.root);
+		const files = index.files;
 		const rows: MentionCandidate[] = [];
 
 		const range = parseRange(request.query);
@@ -148,15 +100,15 @@ export const filesSource: MentionSource = {
 		const query = range ? range.path : request.query;
 		if (mode === 'root') {
 			rows.push(
-				...rank(files, query, (file) => [basename(file), file], 6).map(fileRow),
-				...rank(foldersOf(files), query, (folder) => [basename(folder), folder], 2).map(folderRow)
+				...rankPaths(files, query, (file) => [basename(file), file], (file) => file, index.isIgnored, 6).map(fileRow),
+				...rankPaths(index.folders, query, (folder) => [basename(folder), folder], (folder) => folder, index.isIgnored, 2).map(folderRow)
 			);
 			return rows;
 		}
 		// Ranked together, so a folder that matches best is not pushed past the
 		// end of the list by every file inside it.
 		const entries = [
-			...foldersOf(files).map((path) => ({ path, folder: true })),
+			...index.folders.map((path) => ({ path, folder: true })),
 			...files.map((path) => ({ path, folder: false }))
 		];
 		// Browsing with nothing typed reads like a file tree: the top level
@@ -165,7 +117,14 @@ export const filesSource: MentionSource = {
 			const depth = (path: string) => path.split('/').length;
 			entries.sort((a, b) => depth(a.path) - depth(b.path) || Number(b.folder) - Number(a.folder) || a.path.localeCompare(b.path));
 		}
-		const matched = rank(entries, query, (entry) => [basename(entry.path), entry.path], request.limit - rows.length);
+		const matched = rankPaths(
+			entries,
+			query,
+			(entry) => [basename(entry.path), entry.path],
+			(entry) => entry.path,
+			index.isIgnored,
+			request.limit - rows.length
+		);
 		rows.push(...matched.map((entry) => (entry.folder ? folderRow(entry.path) : fileRow(entry.path))));
 		return rows;
 	},
@@ -182,7 +141,7 @@ export const filesSource: MentionSource = {
 		}
 
 		if (kind === 'folder') {
-			const files = (await workspaceFiles(ctx.root)).filter((file) => file.startsWith(`${display}/`));
+			const files = (await getProjectIndex(ctx.root)).files.filter((file) => file.startsWith(`${display}/`));
 			const shown = files.slice(0, MAX_LISTING).map((file) => file.slice(display.length + 1));
 			let listing = shown.join('\n');
 			if (files.length === 0) {

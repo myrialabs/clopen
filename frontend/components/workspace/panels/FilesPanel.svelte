@@ -4330,6 +4330,8 @@
 			const targetNode = findFileInTree(projectFiles, targetPath);
 			if (targetNode?.type === 'directory') {
 				if (!isTwoColumnMode) viewMode = 'tree';
+				// A folder is shown in the Explorer — leave the Search tab if open.
+				fileTreeRef?.showExplorer?.();
 				scrollToActiveFile(targetPath);
 			} else {
 				// It's a file, or doesn't exist in tree (fallback to file). Clean from expandedFolders.

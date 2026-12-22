@@ -7,7 +7,7 @@
  * is revealed in place instead — see `revealFile`.
  */
 
-import { getVisiblePanels, workspaceState } from '$frontend/stores/ui/workspace.svelte';
+import { getVisiblePanels, openPanel, workspaceState } from '$frontend/stores/ui/workspace.svelte';
 import { requestRevealFile } from '$frontend/stores/core/files.svelte';
 
 interface FilePeekState {
@@ -39,4 +39,15 @@ export function revealFile(path: string, line?: number): void {
 	} else {
 		openFilePeek(path);
 	}
+}
+
+/**
+ * Show a folder in the Files panel's Explorer, expanded and selected. A folder
+ * has nothing to peek at, so the Files panel is brought on screen when the
+ * current layout lacks it.
+ */
+export function revealFolder(path: string): void {
+	if (!path) return;
+	openPanel('files');
+	requestRevealFile(path);
 }
