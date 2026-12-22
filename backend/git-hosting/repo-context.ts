@@ -47,7 +47,7 @@ import { readBinding } from './bindings';
 import { credentialsForUse } from './credentials';
 import { cloudHostKind, getHostAdapter } from './registry';
 import { isSshRemote, resolveSshHost, withHost } from './ssh-alias';
-import { isValidLocator, parseRemoteUrl } from './urls';
+import { isValidLocator, parseRemoteUrl, withoutUserInfo } from './urls';
 import { toHostAccount } from './host-account';
 
 const REMOTE_RANK = (name: string) => (name === 'origin' ? 0 : name === 'upstream' ? 1 : 2);
@@ -130,6 +130,23 @@ export async function readRemotes(projectId: string, root: string): Promise<Host
 function publicLinks(provider: GitHostKind, locator: string): HostLinks | null {
 	const adapter = getHostAdapter(provider);
 	return adapter && provider !== 'gitea' ? adapter.links({}, locator) : null;
+}
+
+/**
+ * Where a project's repository can be opened and what to copy for it.
+ *
+ * The first remote with an address, `origin` first — the repository this copy
+ * was cloned from, even when that is a fork. `webUrl` is null when no page is
+ * known: an SSH remote on a server no account answers for. A token embedded
+ * in an https remote is never part of either address.
+ */
+export function repositoryAddress(remotes: HostRemote[]): { webUrl: string | null; url: string } | null {
+	const remote = remotes.find((entry) => entry.host);
+	if (!remote) return null;
+	const isHttp = /^https?:\/\//i.test(remote.url);
+	const url = isHttp ? withoutUserInfo(remote.url) : remote.url;
+	const webUrl = remote.links?.repo ?? (isHttp ? url.replace(/\/+$/, '').replace(/\.git$/, '') : null);
+	return { webUrl, url };
 }
 
 // ---------------------------------------------------------------------------

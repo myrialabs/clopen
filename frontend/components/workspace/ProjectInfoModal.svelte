@@ -4,6 +4,7 @@
 	import type { Project } from '$shared/types/database/schema';
 	import { isHomeProject } from '$shared/utils/home-project';
 	import ws from '$frontend/utils/ws';
+	import { copyText } from '$frontend/utils/clipboard';
 
 	interface Props {
 		isOpen: boolean;
@@ -138,30 +139,10 @@
 		};
 	});
 
-	// `navigator.clipboard` is absent on the plain-HTTP LAN origins Clopen is
-	// reached on, where the async API alone would throw and do nothing.
 	async function copyPath() {
-		const path = project?.path;
-		if (!path) return;
-		try {
-			if (navigator.clipboard?.writeText) {
-				await navigator.clipboard.writeText(path);
-			} else {
-				const field = document.createElement('textarea');
-				field.value = path;
-				field.setAttribute('readonly', '');
-				field.style.position = 'fixed';
-				field.style.opacity = '0';
-				document.body.appendChild(field);
-				field.select();
-				document.execCommand('copy');
-				field.remove();
-			}
-			copied = true;
-			setTimeout(() => (copied = false), 1500);
-		} catch {
-			// Clipboard denied by the browser — leave the icon unchanged.
-		}
+		if (!project || !(await copyText(project.path))) return;
+		copied = true;
+		setTimeout(() => (copied = false), 1500);
 	}
 </script>
 

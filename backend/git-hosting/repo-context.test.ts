@@ -13,7 +13,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { HostAccount, HostItemCapabilities, HostRemote } from '$shared/types/git-hosting';
 import { DEFAULT_REPO_BEHAVIOUR } from '$shared/types/git-hosting';
-import { settleRepo, type SettleInput } from './repo-context';
+import { repositoryAddress, settleRepo, type SettleInput } from './repo-context';
 
 const CAPS = { pullRequests: true } as HostItemCapabilities;
 
@@ -207,5 +207,35 @@ describe('settleRepo', () => {
 			remotes: [remote('origin', 'me/web', 'personal'), remote('upstream', 'acme/web', 'personal'), remote('backup', 'me/web', 'personal')]
 		});
 		expect(repo?.candidates).toEqual(['me/web', 'acme/web']);
+	});
+});
+
+describe('repositoryAddress', () => {
+	const LINKS = { repo: 'https://github.com/acme/web' } as HostRemote['links'];
+	const unknown = { provider: null, locator: null, links: null } as const;
+
+	test('no remote, or only a local path, has no address', () => {
+		expect(repositoryAddress([])).toBeNull();
+		expect(repositoryAddress([remote('origin', '', null, { ...unknown, url: '/srv/repos/web.git', host: null })])).toBeNull();
+	});
+
+	test('an SSH remote on a known service opens its page', () => {
+		expect(repositoryAddress([remote('origin', 'acme/web', null, { links: LINKS })])).toEqual({
+			webUrl: 'https://github.com/acme/web',
+			url: 'git@github.com:acme/web.git'
+		});
+	});
+
+	test('an https remote on an unknown server opens without its token', () => {
+		const url = 'https://me:s3cret@git.example.com/acme/web.git';
+		expect(repositoryAddress([remote('origin', '', null, { ...unknown, url, host: 'git.example.com' })])).toEqual({
+			webUrl: 'https://git.example.com/acme/web',
+			url: 'https://git.example.com/acme/web.git'
+		});
+	});
+
+	test('an SSH remote on an unknown server can only be copied', () => {
+		const url = 'git@git.example.com:acme/web.git';
+		expect(repositoryAddress([remote('origin', '', null, { ...unknown, url, host: 'git.example.com' })])).toEqual({ webUrl: null, url });
 	});
 });

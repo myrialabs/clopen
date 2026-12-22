@@ -10,7 +10,7 @@
 	import { projectState, removeProject } from '$frontend/stores/core/projects.svelte';
 	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
-	import { openRenameProject, openLocateProject } from '$frontend/stores/ui/project-move.svelte';
+	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import ToolsMenu from '$frontend/components/workspace/ToolsMenu.svelte';
 	import WorktreeSwitcher from '$frontend/components/worktree/WorktreeSwitcher.svelte';
@@ -27,7 +27,7 @@
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
-	import ContextMenu, { type ContextMenuItem } from '$frontend/components/common/overlay/ContextMenu.svelte';
+	import { openProjectMenu } from '$frontend/services/project/project-menu';
 	import {
 		projectGroupsState,
 		getProjectGroup,
@@ -77,9 +77,7 @@
 		retainSelection,
 		isProjectSelected,
 		isProjectPinned,
-		toggleProjectPin,
 		archiveProjects,
-		restoreProjects,
 		pruneProject,
 		listedProjects,
 		isProjectArchived
@@ -94,99 +92,30 @@
 	let showProjectInfo = $state(false);
 	let projectInfoProject = $state<Project | null>(null);
 	let searchQuery = $state('');
-	let contextMenuProject = $state<Project | null>(null);
-	let contextMenuX = $state(0);
-	let contextMenuY = $state(0);
-	let contextMenuArchived = $state(false);
 
 	// Home is always there and listed on its own, so "no projects" means none besides it.
 	const realProjectCount = $derived(projectState.projects.filter((project) => !isHomeProject(project)).length);
 	const selectionActive = $derived(projectSelectionState.active);
 	const selectionCount = $derived(projectSelectionState.selectedIds.length);
 
-	const contextMenuPinned = $derived(isProjectPinned(contextMenuProject?.id));
-	// Same menu content as Desktop, reached through the row's ⋮ button (and
-	// long-press where the browser fires `contextmenu`).
-	const contextMenuMovable = $derived(Boolean(contextMenuProject) && !isHomeProject(contextMenuProject));
-	const contextMenuItems = $derived<ContextMenuItem[]>([
-		...(contextMenuMovable
-			? [
-					contextMenuProject?.missing
-						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ContextMenuItem)
-						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ContextMenuItem)
-				]
-			: []),
-		...(contextMenuArchived
-			? [
-					{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem,
-					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem
-				]
-			: [
-					contextMenuPinned
-						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ContextMenuItem)
-						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ContextMenuItem),
-					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem,
-					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ContextMenuItem
-				]),
-		{ id: 'info', label: 'Details', icon: 'lucide:info' },
-		{ id: 'delete', label: 'Delete', icon: 'lucide:trash-2', danger: true }
-	]);
-
 	function openProjectContextMenu(project: Project, event: MouseEvent) {
-		event.preventDefault();
-		event.stopPropagation();
-		contextMenuX = event.clientX;
-		contextMenuY = event.clientY;
-		contextMenuProject = project;
-		contextMenuArchived = isProjectArchived(project.id);
-	}
-
-	function closeProjectContextMenu() {
-		contextMenuProject = null;
-		contextMenuArchived = false;
+		openProjectMenu(project, event, {
+			onOpen: closeProjectMenu,
+			onDetails: () => {
+				projectInfoProject = project;
+				showProjectInfo = true;
+			},
+			onDelete: () => {
+				projectToDelete = project;
+				showDeleteDialog = true;
+			}
+		});
 	}
 
 	/** Open a project; one whose folder is gone offers Locate or Remove instead. */
 	function openProject(project: Project) {
 		import('$frontend/stores/core/projects.svelte').then((m) => m.setCurrentProject(project));
 		closeProjectMenu();
-	}
-
-	function archiveSingleProject(project: Project) {
-		// Archive is local-only: the project leaves the main list for the
-		// Archived section, sessions and data are untouched.
-		const done = archiveProjects([project.id]);
-		if (done.length === 0) return;
-		addNotification({
-			type: 'success',
-			title: 'Project archived',
-			message: `"${project.name}" moved to Archived`,
-			duration: 4000
-		});
-	}
-
-	function handleContextMenuSelect(action: string) {
-		const project = contextMenuProject;
-		if (!project) return;
-		if (action === 'restore') {
-			handleRestore(project);
-		} else if (action === 'pin') {
-			toggleProjectPin(project.id);
-		} else if (action === 'group') {
-			openProjectGroupPicker([project.id], contextMenuX, contextMenuY);
-		} else if (action === 'archive') {
-			archiveSingleProject(project);
-		} else if (action === 'info') {
-			projectInfoProject = project;
-			showProjectInfo = true;
-		} else if (action === 'rename') {
-			openRenameProject(project);
-		} else if (action === 'locate') {
-			openLocateProject(project);
-		} else if (action === 'delete') {
-			projectToDelete = project;
-			showDeleteDialog = true;
-		}
 	}
 
 	const searching = $derived(Boolean(searchQuery.trim()));
@@ -351,17 +280,6 @@
 			type: 'success',
 			title: 'Projects archived',
 			message: `${done.length} project${done.length === 1 ? '' : 's'} moved to Archived`,
-			duration: 4000
-		});
-	}
-
-	function handleRestore(project: Project) {
-		const done = restoreProjects([project.id]);
-		if (done.length === 0) return;
-		addNotification({
-			type: 'success',
-			title: 'Project restored',
-			message: `"${project.name}" moved back to the list`,
 			duration: 4000
 		});
 	}
@@ -932,16 +850,3 @@
 		openRenameProject(project);
 	}}
 />
-
-<!-- Archived project context menu (shared ⋮ menu: Restore / Delete) -->
-{#if contextMenuProject}
-	<ContextMenu
-		items={contextMenuItems}
-		x={contextMenuX}
-		y={contextMenuY}
-		presentation="auto"
-		title={contextMenuProject.name}
-		onSelect={handleContextMenuSelect}
-		onClose={closeProjectContextMenu}
-	/>
-{/if}

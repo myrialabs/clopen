@@ -42,7 +42,7 @@
 </script>
 
 <script lang="ts">
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
@@ -78,10 +78,14 @@
 	const visible = $derived(parent?.children ?? items);
 	const BACK_ID = '\u0000back';
 
-	// A new list (the menu reopened on another row) starts at its top level.
+	// A new list starts at its top level: the menu reopened on another row, or
+	// one that learned more while open and may no longer fit where it stands.
 	$effect(() => {
 		void items;
 		trail = [];
+		untrack(() => {
+			if (placement && !asSheet) void tick().then(place);
+		});
 	});
 
 	const selectable = $derived([

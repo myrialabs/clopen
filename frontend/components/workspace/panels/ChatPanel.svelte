@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { sessionState, setCurrentSession, createNewChatSession, clearMessages, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
+	import { startNewChat as openNewChat } from '$frontend/services/project/project-actions';
+	import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
@@ -17,7 +18,6 @@
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import HomeMark from '$frontend/components/workspace/HomeMark.svelte';
 	import ws from '$frontend/utils/ws';
-	import { chatService } from '$frontend/services/chat/chat.service';
 	import { cancelEdit, editModeState } from '$frontend/stores/ui/edit-mode.svelte';
 	import DragDropOverlay from '$frontend/components/chat/input/components/DragDropOverlay.svelte';
 	import { provideChatDropZone } from '$frontend/components/chat/input/composables/use-chat-drop-zone.svelte';
@@ -161,31 +161,7 @@
 			cancelEdit();
 		}
 
-		// Reset frontend state without killing the backend stream
-		// The old session's stream continues running in the background
-		if (appState.isLoading) {
-			chatService.resetForSessionSwitch();
-		}
-
-		// The old session keeps its draft: the composer saves it on the switch
-		// and restores it if the user comes back.
-
-		// Clear messages for local view
-		clearMessages();
-
-		// Create a new session (existing sessions keep running)
-		const newSession = await createNewChatSession(projectState.currentProject.id);
-
-		if (newSession) {
-			await setCurrentSession(newSession);
-		} else {
-			addNotification({
-				type: 'error',
-				title: 'Failed to Create Session',
-				message: 'Could not create a new chat session',
-				duration: 3000
-			});
-		}
+		await openNewChat(projectState.currentProject.id);
 	}
 
 	// Check for active stream on mount only if needed
