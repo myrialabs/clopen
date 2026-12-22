@@ -10,12 +10,26 @@
 
 import ws from '$frontend/utils/ws';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
+import type { ContextSource } from '$shared/types/mentions';
+
+/** A queued file, by its stored id — or its bytes, for a small snapshot. */
+export interface QueuedAttachment {
+	type: string;
+	mediaType: string;
+	fileName: string;
+	data?: string;
+	blob?: string;
+	size?: number;
+	context?: ContextSource;
+}
 
 export interface QueuedMessage {
 	id: string;
 	createdAt: string;
 	text: string;
 	attachmentCount: number;
+	/** Its files in `@N` order, for copying it with them. */
+	attachments?: QueuedAttachment[];
 	/** `delivering`: handed to the running turn, not yet taken in — no longer editable. */
 	state: 'waiting' | 'delivering';
 }

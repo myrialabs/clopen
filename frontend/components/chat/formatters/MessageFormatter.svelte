@@ -11,6 +11,8 @@
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
 	import type { ContextSource } from '$shared/types/mentions';
 	import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
+	import { messageClipParts } from '$frontend/utils/rich-clipboard';
+	import { CLIP_KEY_ATTRIBUTE, clipKey, newClipOwner, registerClipOwner } from '$frontend/utils/rich-clipboard-dom';
 
 	import type { FrontendMessage } from '$frontend/stores/core/sessions.svelte';
 	import { getCompactSummary } from '$frontend/utils/chat/message-grouper';
@@ -66,6 +68,15 @@
 	});
 
 	/** Something to show: bytes, the stored original or the saved copy. A folder shows its files, read from the stored folder. */
+	// A selection copied across messages takes the files whose `@N` or card it
+	// holds: each chip and card names this message and its number.
+	const clipOwner = newClipOwner();
+	const clipSources = $derived(message.type === 'user' && 'content' in message ? messageClipParts(message.content as never).sources : []);
+	$effect(() => {
+		if (attachments.length === 0) return;
+		return registerClipOwner(clipOwner, (index) => clipSources[index - 1] ?? null);
+	});
+
 	function isViewable(attachment: Attachment): boolean {
 		if (attachment.mediaType === FOLDER_MEDIA_TYPE) return !!attachment.blob;
 		return !!attachment.data || !!attachment.blob || !!attachment.path;
@@ -115,6 +126,7 @@
 					const chip = document.createElement('button');
 					chip.type = 'button';
 					chip.dataset.attachmentMention = String(part);
+					chip.setAttribute(CLIP_KEY_ATTRIBUTE, clipKey(clipOwner, part));
 					chip.className = 'attachment-mention';
 					chip.textContent = mentionToken(part);
 					const named = attachments.find((attachment) => attachment.number === part);
@@ -236,6 +248,7 @@
 		type="button"
 		onclick={() => openAttachment(attachment.number)}
 		disabled={!viewable}
+		{...{ [CLIP_KEY_ATTRIBUTE]: clipKey(clipOwner, attachment.number) }}
 		class="relative w-28 h-28 overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 transition-opacity focus:outline-none focus:ring-2 focus:ring-violet-500 enabled:cursor-pointer enabled:hover:opacity-80"
 		title={attachment.context ? describeContext(attachment.context) : attachment.name}
 		aria-label="View attachment {mentionToken(attachment.number)}, {attachment.context ? describeContext(attachment.context) : attachment.name}"

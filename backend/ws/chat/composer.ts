@@ -153,12 +153,45 @@ function promptAttachmentCount(prompt: any): number {
 	return content.filter((block: any) => block?.type === 'image' || block?.type === 'document' || block?.type === 'file').length;
 }
 
+/**
+ * A queued message's files: uploaded ones by their stored id, snapshots by
+ * their bytes — what taking it back, or copying it, needs to bring them along.
+ */
+function queuedAttachments(item: QueuedMessage) {
+	const content = Array.isArray((item.request.prompt as any)?.content) ? (item.request.prompt as any).content : [];
+	return content
+		.filter((block: any) =>
+			((block?.type === 'image' || block?.type === 'document') && typeof block.data === 'string')
+			|| (block?.type === 'file' && typeof block.blob === 'string'))
+		.map((block: any, i: number) => ({
+			type: block.type === 'image' ? 'image' : (block.mediaType === 'application/pdf' ? 'pdf' : 'document'),
+			mediaType: block.mediaType || 'application/octet-stream',
+			fileName: block.title || `attachment-${i + 1}`,
+			...(typeof block.data === 'string' && { data: block.data as string }),
+			...(typeof block.blob === 'string' && { blob: block.blob as string }),
+			...(typeof block.size === 'number' && { size: block.size as number }),
+			// A snapshot taken back shows on its card as what it is, as it did before.
+			...(typeof block.blob === 'string' && block.mediaType === CONTEXT_MEDIA_TYPE && isBlobId(block.blob) && hasBlob(block.blob) && {
+				context: storedContext(block.blob) ?? undefined
+			})
+		})) as Array<{ type: string; mediaType: string; fileName: string; data?: string; blob?: string; size?: number; context?: unknown }>;
+}
+
+/** Bytes a queue update carries inline at most per file; bigger ones go by stored id only. */
+const QUEUE_VIEW_INLINE_BYTES = 64 * 1024;
+
 function queueView(chatSessionId: string) {
 	return (queues.get(chatSessionId) ?? []).map((item) => ({
 		id: item.id,
 		createdAt: item.createdAt,
 		text: item.text,
 		attachmentCount: item.attachmentCount,
+		// For copying a queued message with its files, on the spot.
+		// A big one kept inline goes by name only; every file keeps its place, so `@N` still matches.
+		attachments: queuedAttachments(item).map((attachment) => {
+			const { data, ...rest } = attachment;
+			return !attachment.blob && data !== undefined && data.length <= QUEUE_VIEW_INLINE_BYTES * 4 / 3 ? { ...rest, data } : rest;
+		}),
 		state: item.state
 	}));
 }
@@ -540,6 +573,15 @@ const queueItemSchema = t.Object({
 	createdAt: t.String(),
 	text: t.String(),
 	attachmentCount: t.Number(),
+	attachments: t.Array(t.Object({
+		type: t.String(),
+		mediaType: t.String(),
+		fileName: t.String(),
+		data: t.Optional(t.String()),
+		blob: t.Optional(t.String()),
+		size: t.Optional(t.Number()),
+		context: t.Optional(t.Any())
+	})),
 	state: t.Union([t.Literal('waiting'), t.Literal('delivering')])
 });
 
@@ -763,24 +805,7 @@ export const composerHandler = createRouter()
 		if (queue.length === 0) queues.delete(data.chatSessionId);
 		broadcastQueue(data.chatSessionId);
 
-		const content = Array.isArray((item.request.prompt as any)?.content) ? (item.request.prompt as any).content : [];
-		// Uploaded files come back by their stored id; snapshots by their bytes.
-		const attachments = content
-			.filter((block: any) =>
-				((block?.type === 'image' || block?.type === 'document') && typeof block.data === 'string')
-				|| (block?.type === 'file' && typeof block.blob === 'string'))
-			.map((block: any, i: number) => ({
-				type: block.type === 'image' ? 'image' : (block.mediaType === 'application/pdf' ? 'pdf' : 'document'),
-				mediaType: block.mediaType || 'application/octet-stream',
-				fileName: block.title || `attachment-${i + 1}`,
-				...(typeof block.data === 'string' && { data: block.data as string }),
-				...(typeof block.blob === 'string' && { blob: block.blob as string }),
-				...(typeof block.size === 'number' && { size: block.size as number }),
-				// A snapshot taken back shows on its card as what it is, as it did before.
-				...(typeof block.blob === 'string' && block.mediaType === CONTEXT_MEDIA_TYPE && isBlobId(block.blob) && hasBlob(block.blob) && {
-					context: storedContext(block.blob) ?? undefined
-				})
-			}));
+		const attachments = queuedAttachments(item);
 		return { text: item.text, attachments };
 	})
 

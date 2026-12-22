@@ -47,7 +47,9 @@
 	// Composables
 	import {
 		useFileHandling,
+		attachmentFromBase64,
 		attachmentFromSource,
+		attachmentFromStored,
 		type AttachmentSource,
 		type FileAttachment
 	} from './composables/use-file-handling.svelte';
@@ -62,14 +64,20 @@
 	import { formatFileSize } from '$frontend/utils/format';
 	import { mentionToken, removeAllMentions, removeMention, shiftMentions } from '$shared/utils/attachment-mentions';
 	import {
-		inlineNoteText,
+		chatTextClip,
+		inlineClipText,
 		isLongNoteText,
+		isReachable,
+		itemIdentity,
 		markdownFileContent,
 		markdownFileName,
-		uniqueImageNames,
-		type NoteClipboardPayload
-	} from '$frontend/utils/note-clipboard';
-	import { loadNoteClipboardImage, readNoteClipboard } from '$frontend/utils/note-clipboard-dom';
+		uniqueItemNames,
+		type ClipItem,
+		type ClipPayload
+	} from '$frontend/utils/rich-clipboard';
+	import { loadClipItem, readClipboard, writeClipboard } from '$frontend/utils/rich-clipboard-dom';
+	import { attachmentClipSource } from '$frontend/utils/chat-clip-sources';
+	import { CONTEXT_MEDIA_TYPE, isReferenceKind, referenceDocument, textToBase64 } from '$shared/utils/context-document';
 
 	let messageText = $state('');
 	// Where the caret is in the box, for the `@` picker.
@@ -680,56 +688,98 @@
 	}
 
 	/**
-	 * Paste from Notes, images included.
+	 * Paste what Clopen copied — from a note, this box, a sent or queued
+	 * message — with its files.
 	 *
-	 * Each image becomes an attachment and its `@N` goes where the image was in
-	 * the note. A note too long to read in the box is attached as a markdown
-	 * file instead, its images still separate attachments the file names.
+	 * Each file is attached and its `@N` goes where it was. A file already in
+	 * the box keeps its number rather than being attached twice. Stored files
+	 * are attached by their stored id, nothing downloaded; only a file whose
+	 * bytes live in the copying page or in a note is read and uploaded. A note
+	 * too long to read in the box is attached as a markdown file instead, its
+	 * images still separate attachments the file names.
 	 */
-	async function pasteFromNotes(note: NoteClipboardPayload) {
+	async function pasteClip(clip: ClipPayload) {
 		const focused = document.activeElement === textareaElement;
 		const at = focused ? (textareaElement?.selectionStart ?? messageText.length) : null;
 		const end = focused ? (textareaElement?.selectionEnd ?? at) : null;
 		const release = fileHandling.holdPlace();
 		try {
-			const names = uniqueImageNames(note.images);
-			const files = new Map<string, File | null>(
-				await Promise.all(
-					note.images.map(
-						async (image) => [image.ref, await loadNoteClipboardImage(image, names.get(image.ref) ?? image.name)] as const
-					)
-				)
+			const names = uniqueItemNames(clip.items);
+			// One attachment per distinct file, however often the text names it.
+			const distinct = [...new Map(clip.items.map((item) => [itemIdentity(item), item])).values()];
+			const sameAs = new Map(clip.items.map((item) => [item.ref, distinct.find((d) => itemIdentity(d) === itemIdentity(item))!.ref]));
+
+			/** An attachment in the box already that is this item. */
+			const existing = (item: ClipItem) =>
+				fileHandling.attachedFiles.find((attachment) =>
+					(item.blob && attachment.blob === item.blob)
+					|| (item.context?.path && attachment.context?.kind === item.context.kind && attachment.context.path === item.context.path));
+
+			type Resolved = { ref: string; id: string } | { ref: string; attachment: FileAttachment } | { ref: string; file: File } | { ref: string; missing: true };
+			const resolved: Resolved[] = await Promise.all(
+				distinct.map(async (item): Promise<Resolved> => {
+					const name = names.get(item.ref) ?? item.name;
+					const already = existing(item);
+					if (already) return { ref: item.ref, id: already.id };
+					if (item.blob) {
+						return { ref: item.ref, attachment: attachmentFromStored({ fileName: name, mediaType: item.mediaType, size: item.size, blob: item.blob, context: item.context }) };
+					}
+					if (item.context?.path && isReferenceKind(item.context.kind)) {
+						// A project file, skill or subagent is mentioned again, never copied.
+						const document = referenceDocument({ ...item.context, path: item.context.path });
+						const attachment = attachmentFromBase64({ fileName: document.fileName, mediaType: CONTEXT_MEDIA_TYPE, base64: textToBase64(document.text) });
+						return attachment ? { ref: item.ref, attachment } : { ref: item.ref, missing: true };
+					}
+					if (item.data !== undefined && !item.src && !item.imageId) {
+						const attachment = attachmentFromBase64({ fileName: name, mediaType: item.mediaType, base64: item.data });
+						return attachment ? { ref: item.ref, attachment } : { ref: item.ref, missing: true };
+					}
+					const file = await loadClipItem(item, name);
+					return file ? { ref: item.ref, file } : { ref: item.ref, missing: true };
+				})
 			);
-			// One attachment per distinct image, however often the note shows it.
-			const images = [...new Map([...files.values()].filter((file): file is File => !!file).map((file) => [file.name, file])).values()];
-			const loadedNames = new Map([...files].flatMap(([ref, file]) => (file ? [[ref, file.name] as const] : [])));
-			const markdownFile = isLongNoteText(note.markdown)
-				? new File([markdownFileContent(note, loadedNames)], markdownFileName(note.title), { type: 'text/markdown' })
+
+			const files = resolved.flatMap((entry) => ('file' in entry ? [entry] : []));
+			const loadedNames = new Map(files.map((entry) => [entry.ref, entry.file.name]));
+			const markdownFile = clip.origin === 'note' && isLongNoteText(clip.markdown)
+				? new File([markdownFileContent(clip, loadedNames)], markdownFileName(clip.title), { type: 'text/markdown' })
 				: null;
 
-			await fileHandling.processFiles(markdownFile ? [markdownFile, ...images] : images);
+			const adding = resolved.flatMap((entry) => ('attachment' in entry ? [entry.attachment] : []));
+			if (adding.length > 0) fileHandling.replaceAttachments([...fileHandling.attachedFiles, ...adding]);
+			await fileHandling.processFiles(markdownFile ? [markdownFile, ...files.map((entry) => entry.file)] : files.map((entry) => entry.file));
 			inputState.saveAttachments(fileHandling.attachedFiles);
 
-			const tokenOf = (file: File | null | undefined) => {
-				if (!file) return null;
-				const index = fileHandling.attachedFiles.findIndex(
-					(attachment) => attachment.name === file.name && attachment.size === file.size
-				);
+			const numberOfId = (id: string) => {
+				const index = fileHandling.attachedFiles.findIndex((attachment) => attachment.id === id);
 				return index === -1 ? null : mentionToken(index + 1);
 			};
+			const numberOfFile = (file: File) => {
+				const index = fileHandling.attachedFiles.findIndex((attachment) => attachment.name === file.name && attachment.size === file.size);
+				return index === -1 ? null : mentionToken(index + 1);
+			};
+			const tokens = new Map<string, string | null>(
+				resolved.map((entry) => [
+					entry.ref,
+					'id' in entry ? numberOfId(entry.id)
+						: 'attachment' in entry ? numberOfId(entry.attachment.id)
+						: 'file' in entry ? numberOfFile(entry.file)
+						: null
+				])
+			);
+			const tokenFor = (ref: string) => tokens.get(sameAs.get(ref) ?? ref) ?? null;
+
 			const text = markdownFile
-				? [markdownFile, ...images].map(tokenOf).filter(Boolean).join(' ')
-				: [note.title?.trim() ? `# ${note.title.trim()}` : '', inlineNoteText(note.markdown, (ref) => tokenOf(files.get(ref)))]
-						.filter(Boolean)
-						.join('\n\n');
+				? [numberOfFile(markdownFile), ...distinct.map((item) => tokenFor(item.ref))].filter(Boolean).join(' ')
+				: [clip.title?.trim() ? `# ${clip.title.trim()}` : '', inlineClipText(clip, tokenFor)].filter(Boolean).join('\n\n');
 			if (text) insertTextAt(text, at, end);
 
-			const missing = [...files.values()].filter((file) => !file).length;
+			const missing = resolved.filter((entry) => 'missing' in entry).length;
 			if (missing > 0) {
 				addNotification({
-					type: 'error',
-					title: 'Some images were not attached',
-					message: `${missing} image${missing === 1 ? '' : 's'} from the note could not be read`,
+					type: 'warning',
+					title: 'Some files are gone',
+					message: `${missing} copied ${missing === 1 ? 'file is' : 'files are'} no longer available and ${missing === 1 ? 'was' : 'were'} named instead`,
 					duration: 4000
 				});
 			}
@@ -738,15 +788,35 @@
 		}
 	}
 
+	/**
+	 * Copy or cut a selection with the files its `@N` name. Text naming no
+	 * file is left to the browser, so a plain copy stays a plain copy.
+	 */
+	const handleCopyOrCut = (event: ClipboardEvent) => {
+		if (!textareaElement || !event.clipboardData) return;
+		const start = textareaElement.selectionStart;
+		const stop = textareaElement.selectionEnd;
+		const clip = chatTextClip(messageText, start, stop, fileHandling.attachedFiles.map(attachmentClipSource));
+		if (!clip) return;
+		event.preventDefault();
+		writeClipboard(event.clipboardData, clip);
+		if (event.type === 'cut') {
+			// Through execCommand so the cut stays undoable; it raises `input`, which saves the draft.
+			if (!document.execCommand('delete')) {
+				replaceTextKeepingDraft(messageText.slice(0, start) + messageText.slice(stop));
+			}
+		}
+	};
+
 	const handleFileInputChange = (event: Event) => addFilesWithMentions(fileHandling.handleFileInputChange(event));
 	const handleFolderInputChange = (event: Event) => addFilesWithMentions(fileHandling.handleFileInputChange(event, foldersFromPicker));
 	const handlePaste = (event: ClipboardEvent) => {
-		const note = readNoteClipboard(event.clipboardData);
-		// Short text with no images is left to the browser: its `text/plain` is
-		// already the note's markdown, and a native paste stays undoable.
-		if (note && (note.images.length > 0 || isLongNoteText(note.markdown))) {
+		const clip = readClipboard(event.clipboardData);
+		// Text with no file is left to the browser: its `text/plain` is already
+		// the words, and a native paste stays undoable.
+		if (clip && (clip.items.some(isReachable) || (clip.origin === 'note' && isLongNoteText(clip.markdown)))) {
 			event.preventDefault();
-			void pasteFromNotes(note);
+			void pasteClip(clip);
 			return;
 		}
 		// Files and folders pasted from the OS: taken now, read after.
@@ -1187,6 +1257,8 @@
 							onclick={syncCaret}
 							onselect={syncCaret}
 							onpaste={handlePaste}
+							oncopy={handleCopyOrCut}
+							oncut={handleCopyOrCut}
 							oncompositionstart={chatActions.handleCompositionStart}
 							oncompositionend={chatActions.handleCompositionEnd}
 							autocomplete="off"

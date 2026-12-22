@@ -25,6 +25,9 @@
 	import { CONTEXT_MEDIA_TYPE, isReferenceKind, referenceDocument, textToBase64 } from '$shared/utils/context-document';
 	import { captureToChat } from '$frontend/services/chat/mentions';
 	import ws from '$frontend/utils/ws';
+	import { copyText } from '$frontend/utils/clipboard';
+	import { chatMessageClip, messageClipParts } from '$frontend/utils/rich-clipboard';
+	import { copyClipPayload } from '$frontend/utils/rich-clipboard-dom';
 	import MessageBubbleClassic from './variants/classic/MessageBubble.svelte';
 	import MessageBubbleCompact from './variants/compact/MessageBubble.svelte';
 	import { settings } from '$frontend/stores/features/settings.svelte';
@@ -103,19 +106,24 @@
 		roleCategory === 'reasoning' || (roleCategory === 'agent' && message.type === 'assistant')
 	);
 
-	// Copy message content to clipboard (content text only, not full JSON)
+	// Copy a message's words — and for one the user sent, its files with them,
+	// so pasting it into a chat box or a note brings every attachment along.
 	function copyToClipboard() {
-		let content = '';
-
 		if (message.type === 'user' && 'content' in message) {
-			const textParts: string[] = [];
-			for (const item of message.content) {
-				if (item.type === 'text' && 'text' in item) {
-					textParts.push((item as any).text);
+			const { text, sources } = messageClipParts(message.content as never);
+			const clip = chatMessageClip(text, sources);
+			if (clip) {
+				if (!copyClipPayload(clip)) {
+					addNotification({ type: 'error', title: 'Could not copy the message', message: 'The browser refused the clipboard', duration: 3000 });
 				}
+				return;
 			}
-			content = textParts.join('\n\n');
-		} else if (message.type === 'assistant' && 'content' in message) {
+			void copyText(text);
+			return;
+		}
+
+		let content = '';
+		if (message.type === 'assistant' && 'content' in message) {
 			const textParts: string[] = [];
 			for (const item of message.content) {
 				if (item.type === 'text' && 'text' in item) {
@@ -129,7 +137,7 @@
 			content = message.text || '';
 		}
 
-		navigator.clipboard.writeText(content || '');
+		void copyText(content);
 	}
 
 	// Handle copy file content button clicks
@@ -145,7 +153,7 @@
 				.replace(/&quot;/g, '"')
 				.replace(/&#39;/g, "'");
 
-			navigator.clipboard.writeText(decodedContent);
+			void copyText(decodedContent);
 			button.textContent = 'Copied!';
 
 			setTimeout(() => {
