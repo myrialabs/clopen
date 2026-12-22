@@ -13,8 +13,7 @@
 	import { workspaceState, toggleNavigator } from '$frontend/stores/ui/workspace.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
-	import { openRenameProject, openLocateProject } from '$frontend/stores/ui/project-move.svelte';
-	import { isHomeProject } from '$shared/utils/home-project';
+	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { projectStatusService } from '$frontend/services/project';
 	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
 	import type { Project } from '$shared/types/database/schema';
@@ -37,7 +36,7 @@
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
-	import ContextMenu, { type ContextMenuItem } from '$frontend/components/common/overlay/ContextMenu.svelte';
+	import { openProjectMenu } from '$frontend/services/project/project-menu';
 	import {
 		projectSelectionState,
 		enterSelectionMode,
@@ -48,9 +47,7 @@
 		retainSelection,
 		isProjectSelected,
 		isProjectPinned,
-		toggleProjectPin,
 		archiveProjects,
-		restoreProjects,
 		pruneProject,
 		listedProjects,
 		isProjectArchived,
@@ -112,10 +109,6 @@
 	let draggedProjectId = $state<string | null>(null);
 	let dragOverProjectId = $state<string | null>(null);
 	let expandedListEl = $state<HTMLElement>();
-	let contextMenuProject = $state<Project | null>(null);
-	let contextMenuX = $state(0);
-	let contextMenuY = $state(0);
-	let contextMenuArchived = $state(false);
 	let collapsedListEl = $state<HTMLElement>();
 
 	// Derived
@@ -219,32 +212,6 @@
 			.filter((p): p is Project => Boolean(p))
 	);
 
-	const contextMenuPinned = $derived(isProjectPinned(contextMenuProject?.id));
-	const contextMenuMovable = $derived(Boolean(contextMenuProject) && !isHomeProject(contextMenuProject));
-	const contextMenuItems = $derived<ContextMenuItem[]>([
-		...(contextMenuMovable
-			? [
-					contextMenuProject?.missing
-						? ({ id: 'locate', label: 'Locate folder…', icon: 'lucide:folder-search' } as ContextMenuItem)
-						: ({ id: 'rename', label: 'Rename', icon: 'lucide:pencil' } as ContextMenuItem)
-				]
-			: []),
-		...(contextMenuArchived
-			? [
-					{ id: 'restore', label: 'Restore', icon: 'lucide:archive-restore' } as ContextMenuItem,
-					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem
-				]
-			: [
-					contextMenuPinned
-						? ({ id: 'pin', label: 'Unpin', icon: 'lucide:pin-off' } as ContextMenuItem)
-						: ({ id: 'pin', label: 'Pin', icon: 'lucide:pin' } as ContextMenuItem),
-					{ id: 'group', label: 'Move to group…', icon: 'lucide:folder-input' } as ContextMenuItem,
-					{ id: 'archive', label: 'Archive', icon: 'lucide:archive' } as ContextMenuItem
-				]),
-		{ id: 'info', label: 'Details', icon: 'lucide:info' },
-		{ id: 'delete', label: 'Delete', icon: 'lucide:trash-2', danger: true }
-	]);
-
 	// Auto-scroll the active project into view — covers both clicking it directly
 	// and switching to it from elsewhere (e.g. the Command Palette).
 	$effect(() => {
@@ -333,66 +300,17 @@
 	}
 
 	function openProjectContextMenu(project: Project, event: MouseEvent) {
-		event.preventDefault();
-		event.stopPropagation();
 		hideProjectTooltip();
-		contextMenuX = event.clientX;
-		contextMenuY = event.clientY;
-		contextMenuProject = project;
-		contextMenuArchived = isProjectArchived(project.id);
-	}
-
-	function closeProjectContextMenu() {
-		contextMenuProject = null;
-		contextMenuArchived = false;
-	}
-
-	function archiveSingleProject(project: Project) {
-		// Archive is local-only: the project leaves the main list for the
-		// Archived section, sessions and data are untouched.
-		const done = archiveProjects([project.id]);
-		if (done.length === 0) return;
-		addNotification({
-			type: 'success',
-			title: 'Project archived',
-			message: `"${project.name}" moved to Archived`,
-			duration: 4000
+		openProjectMenu(project, event, {
+			onDetails: () => {
+				projectInfoProject = project;
+				showProjectInfo = true;
+			},
+			onDelete: () => {
+				projectToDelete = project;
+				showDeleteDialog = true;
+			}
 		});
-	}
-
-	function restoreSingleProject(project: Project) {
-		const done = restoreProjects([project.id]);
-		if (done.length === 0) return;
-		addNotification({
-			type: 'success',
-			title: 'Project restored',
-			message: `"${project.name}" moved back to the list`,
-			duration: 4000
-		});
-	}
-
-	function handleContextMenuSelect(action: string) {
-		const project = contextMenuProject;
-		if (!project) return;
-		if (action === 'info') {
-			projectInfoProject = project;
-			showProjectInfo = true;
-		} else if (action === 'rename') {
-			openRenameProject(project);
-		} else if (action === 'locate') {
-			openLocateProject(project);
-		} else if (action === 'pin') {
-			toggleProjectPin(project.id);
-		} else if (action === 'group') {
-			openProjectGroupPicker([project.id], contextMenuX, contextMenuY);
-		} else if (action === 'archive') {
-			archiveSingleProject(project);
-		} else if (action === 'restore') {
-			restoreSingleProject(project);
-		} else if (action === 'delete') {
-			projectToDelete = project;
-			showDeleteDialog = true;
-		}
 	}
 
 	// Header checkbox toggles: select visible when partial/none, clear when all selected.
@@ -1125,17 +1043,6 @@
 	bind:isOpen={quickPanelsState.deploymentsOpen}
 	onClose={closeDeploymentsDialog}
 />
-
-<!-- Project Context Menu -->
-{#if contextMenuProject}
-	<ContextMenu
-		items={contextMenuItems}
-		x={contextMenuX}
-		y={contextMenuY}
-		onSelect={handleContextMenuSelect}
-		onClose={closeProjectContextMenu}
-	/>
-{/if}
 
 <ProjectInfoModal
 	bind:isOpen={showProjectInfo}

@@ -1,4 +1,4 @@
-<!-- The one menu every row opens (Git, Files, DB Client); see `row-menu.svelte.ts`. -->
+<!-- The one menu every row opens (projects, Git, Files, DB Client); see `row-menu.svelte.ts`. -->
 <script lang="ts">
 	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
 	import { rowMenu, closeRowMenu, findRowAction, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';

@@ -748,6 +748,33 @@ export function setActiveMobilePanel(panelId: PanelId): void {
 	saveWorkspaceState();
 }
 
+// Below this width WorkspaceLayout swaps the dock for the one-panel mobile
+// layout, so showing a panel switches the active one instead of the split tree.
+const MOBILE_BREAKPOINT = 1024;
+
+export function isMobileViewport(): boolean {
+	return typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT;
+}
+
+/**
+ * Bring a panel on screen. A panel already in the layout is restored in place;
+ * one that isn't is docked beside the last panel — the terminal below it, the
+ * rest to its right, the way people usually arrange them.
+ */
+export function openPanel(panelId: PanelId): void {
+	if (isMobileViewport()) {
+		setActiveMobilePanel(panelId);
+		return;
+	}
+	const visible = getVisiblePanels(workspaceState.layout);
+	if (!visible.includes(panelId)) {
+		const anchor = visible[visible.length - 1];
+		if (anchor) splitPanel(anchor, panelId === 'terminal' ? 'horizontal' : 'vertical', panelId);
+		else setPanelAtPath([], panelId);
+	}
+	showPanel(panelId);
+}
+
 // ============================================
 // PERSISTENCE
 // ============================================

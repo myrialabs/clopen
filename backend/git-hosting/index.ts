@@ -36,7 +36,7 @@ for (const provider of GIT_HOST_KINDS) {
 
 export { repoService, suggestGitignore } from './repos';
 export { itemService } from './items';
-export { loadGitHostingContext, forgetRepoContext, settleRepo } from './repo-context';
+export { loadGitHostingContext, forgetRepoContext, readRemotes, repositoryAddress, settleRepo } from './repo-context';
 export { readBinding, savePin, saveBehaviour } from './bindings';
 export { getHostAdapter, isGitHostKind, cloudHostKind } from './registry';
 export { accountForRemote, hostAccounts, hostAccountById } from './accounts';

@@ -103,14 +103,34 @@ export const rowMenu = $state<RowMenuState>({
 	isOpen: false
 });
 
-export function openRowMenu(actions: RowActionEntry[], title: string, x: number, y: number): void {
+/** Which opening of the menu is on screen; closing it moves on too. */
+let generation = 0;
+
+/**
+ * Open the menu at a point. Returns a function that swaps the list while this
+ * menu is still the one on screen, for a row that learns more after opening.
+ */
+export function openRowMenu(actions: RowActionEntry[], title: string, x: number, y: number): (actions: RowActionEntry[]) => void {
 	const tidy = tidyRowEntries(actions);
-	if (tidy.length === 0) return;
+	if (tidy.length === 0) return () => {};
+	const opened = ++generation;
 	rowMenu.actions = tidy;
 	rowMenu.title = title;
 	rowMenu.x = x;
 	rowMenu.y = y;
 	rowMenu.isOpen = true;
+	return (next) => {
+		if (opened === generation) rowMenu.actions = tidyRowEntries(next);
+	};
+}
+
+/** Where an event asks for a menu. From the keyboard it has no pointer position: use the element. */
+export function menuPoint(event: MouseEvent): { x: number; y: number } {
+	if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof HTMLElement) {
+		const rect = event.currentTarget.getBoundingClientRect();
+		return { x: rect.left + 24, y: rect.bottom };
+	}
+	return { x: event.clientX, y: event.clientY };
 }
 
 /**
@@ -121,16 +141,12 @@ export function rowContextMenu(event: MouseEvent, actions: RowActionEntry[], tit
 	if (actions.length === 0) return;
 	event.preventDefault();
 	event.stopPropagation();
-	// From the keyboard the event has no pointer position; open at the row.
-	if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof HTMLElement) {
-		const rect = event.currentTarget.getBoundingClientRect();
-		openRowMenu(actions, title, rect.left + 24, rect.bottom);
-		return;
-	}
-	openRowMenu(actions, title, event.clientX, event.clientY);
+	const { x, y } = menuPoint(event);
+	openRowMenu(actions, title, x, y);
 }
 
 export function closeRowMenu(): void {
+	generation++;
 	rowMenu.isOpen = false;
 	rowMenu.actions = [];
 }

@@ -5,6 +5,7 @@
  * - List projects in the workspace
  * - Create new project (or re-list an existing one at the same path)
  * - Get project by ID
+ * - Get the address of a project's git repository
  * - Rename a project's folder, or point it at a folder moved elsewhere
  * - Delete project (remove from the list, or delete it with its chats)
  */
@@ -19,6 +20,7 @@ import { cleanupProjectSessions } from '../../terminal/ptykit';
 import { broadcastPresence } from '../projects/status';
 import { debug } from '$shared/utils/logger';
 import { requireProjectAccess } from '../access';
+import { readRemotes, repositoryAddress } from '$backend/git-hosting';
 import { runProjectCleanups } from '../../projects/project-cleanup-registry';
 import { purgeSessions } from '../../storage/purge';
 import '../../projects/project-cleanup';
@@ -93,6 +95,21 @@ export const crudHandler = createRouter()
 		const updatedProject = projectQueries.getById(data.id);
 
 		return updatedProject ? withFolderState(updatedProject) : updatedProject;
+	})
+
+	// Where the project's git repository lives, for any project in the list and
+	// not only the open one. Null without git or without a hosted remote.
+	.http('projects:repository', {
+		data: t.Object({
+			id: t.String({ minLength: 1 })
+		}),
+		response: t.Union([
+			t.Object({ webUrl: t.Union([t.String(), t.Null()]), url: t.String() }),
+			t.Null()
+		])
+	}, async ({ data }) => {
+		const project = requireProjectAccess(data.id);
+		return repositoryAddress(await readRemotes(project.id, project.path));
 	})
 
 	// What would stop a project from being moved right now: chats generating

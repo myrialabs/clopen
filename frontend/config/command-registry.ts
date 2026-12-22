@@ -8,18 +8,17 @@
 
 import type { IconName } from '$shared/types/ui/icons';
 import { projectState } from '$frontend/stores/core/projects.svelte';
-import { createNewChatSession, setCurrentSession } from '$frontend/stores/core/sessions.svelte';
+import { startNewChat } from '$frontend/services/project/project-actions';
 import {
 	workspaceState,
 	toggleNavigator,
 	resetToDefault,
 	showPanel,
 	getVisiblePanels,
-	splitPanel,
-	setPanelAtPath,
 	closePanel,
 	canClosePanel,
-	setActiveMobilePanel,
+	isMobileViewport,
+	openPanel,
 	PANEL_OPTIONS,
 	type PanelId
 } from '$frontend/stores/ui/workspace.svelte';
@@ -42,7 +41,6 @@ import {
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 import { authStore } from '$frontend/stores/features/auth.svelte';
-import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { gitHostingStore, type GitHostingIntent } from '$frontend/stores/features/git-hosting.svelte';
 import { openHostConnect } from '$frontend/stores/ui/host-connect.svelte';
 
@@ -101,23 +99,6 @@ export type CommandAction = CommandBase &
 		| { control: CommandControl; run?: undefined }
 	);
 
-async function runNewChatSession() {
-	const project = projectState.currentProject;
-	if (!project) return;
-
-	const session = await createNewChatSession(project.id);
-	if (session) {
-		await setCurrentSession(session);
-	} else {
-		addNotification({
-			type: 'error',
-			title: 'Failed to Create Session',
-			message: 'Could not create a new chat session',
-			duration: 5000
-		});
-	}
-}
-
 // Font size bounds mirror the Appearance settings slider so the palette and the
 // slider can't drift out of sync. Default matches AppSettings.fontSize.
 const FONT_SIZE_MIN = 8;
@@ -131,14 +112,6 @@ function setFontSize(size: number): void {
 	updateSettings({ fontSize: clamped });
 }
 
-// Below this width WorkspaceLayout swaps the dock for the one-panel mobile
-// layout, so panel commands switch the active panel instead of the split tree.
-const MOBILE_BREAKPOINT = 1024;
-
-function isMobileViewport(): boolean {
-	return typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT;
-}
-
 /** What people call each panel, beyond its title. */
 const PANEL_KEYWORDS: Record<PanelId, string[]> = {
 	chat: ['chat', 'assistant', 'ai', 'agent', 'conversation', 'prompt'],
@@ -147,25 +120,6 @@ const PANEL_KEYWORDS: Record<PanelId, string[]> = {
 	terminal: ['terminal', 'shell', 'console', 'command line', 'cli', 'bash', 'zsh', 'powershell'],
 	preview: ['preview', 'browser', 'web', 'localhost', 'website', 'page', 'devtools']
 };
-
-/**
- * Bring a panel on screen. A panel already in the layout is restored in place;
- * one that isn't is docked beside the last panel — the terminal below it, the
- * rest to its right, the way people usually arrange them.
- */
-function openPanel(panelId: PanelId): void {
-	if (isMobileViewport()) {
-		setActiveMobilePanel(panelId);
-		return;
-	}
-	const visible = getVisiblePanels(workspaceState.layout);
-	if (!visible.includes(panelId)) {
-		const anchor = visible[visible.length - 1];
-		if (anchor) splitPanel(anchor, panelId === 'terminal' ? 'horizontal' : 'vertical', panelId);
-		else setPanelAtPath([], panelId);
-	}
-	showPanel(panelId);
-}
 
 /** One command per panel, worded for what it will do from the current layout. */
 function panelActions(): CommandAction[] {
@@ -248,7 +202,7 @@ export function getCommandActions(): CommandAction[] {
 			description: `Start a fresh session in ${project.name}`,
 			icon: 'lucide:message-square-plus',
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
-			run: runNewChatSession
+			run: () => startNewChat(project.id)
 		});
 
 		const changes = aiChangesState.net;
