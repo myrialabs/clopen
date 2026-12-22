@@ -8,7 +8,7 @@
  * - write.ts: HTTP endpoints for writing (write, create, rename, duplicate, upload, delete)
  * - reveal.ts: HTTP endpoint for revealing files in the OS file manager
  * - clipboard.ts: HTTP endpoints for the native OS clipboard bridge
- * - search.ts: HTTP endpoints for searching (search-files, search-code)
+ * - search.ts: streamed project search, palette file lookup, replace-in-files
  * - watch.ts: Event handlers for real-time file watching
  */
 

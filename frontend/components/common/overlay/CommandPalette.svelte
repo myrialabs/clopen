@@ -14,7 +14,7 @@
 	import { setCurrentSession } from '$frontend/stores/core/sessions.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
-	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
+	import { revealFile, revealFolder } from '$frontend/stores/ui/file-peek.svelte';
 	import { searchScore } from '$shared/utils/fuzzy';
 	import { usageBoost, recordCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import ws from '$frontend/utils/ws';
@@ -28,11 +28,12 @@
 
 	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'session' | 'file';
 
-	/** A file name match within the current project (from `files:search-files`). */
+	/** A file or folder match within the current project (from `files:search-files`). */
 	interface FileHit {
 		name: string;
 		path: string;
 		relativePath: string;
+		type: 'file' | 'directory';
 	}
 
 	/** One icon+text chip in a PaletteItem's meta row (e.g. project, last active, message count). */
@@ -133,8 +134,13 @@
 		if (commandPaletteState.isOpen) triggerSessionSearch(fileOnly ? '' : effectiveQuery);
 	});
 
+	// Each lookup gets a number; only the newest may write the list. Without it
+	// a slow reply for "vie" could land after the one for "views" and win.
+	let fileSearchSeq = 0;
+
 	function triggerFileSearch(q: string) {
 		clearTimeout(fileDebounceTimer);
+		const seq = ++fileSearchSeq;
 		const project = projectState.currentProject;
 		if (!project || q.trim().length < 2) {
 			fileResults = [];
@@ -148,12 +154,14 @@
 					project_path: project.path,
 					query: q.trim()
 				});
+				if (seq !== fileSearchSeq) return;
 				fileResults = hits.slice(0, 8);
 			} catch (err) {
+				if (seq !== fileSearchSeq) return;
 				debug.error('file', 'Palette file search failed:', err);
 				fileResults = [];
 			} finally {
-				filesLoading = false;
+				if (seq === fileSearchSeq) filesLoading = false;
 			}
 		}, 150);
 	}
@@ -250,7 +258,8 @@
 
 	function selectFile(file: FileHit) {
 		closeCommandPalette();
-		revealFile(file.path);
+		if (file.type === 'directory') revealFolder(file.path);
+		else revealFile(file.path);
 	}
 
 	// Flat, ordered list — drives both keyboard navigation and grouping below.
@@ -297,12 +306,13 @@
 		}
 
 		for (const file of fileResults) {
+			const isFolder = file.type === 'directory';
 			list.push({
 				kind: 'file',
 				id: `file-${file.path}`,
-				label: file.name,
+				label: isFolder ? `${file.name}/` : file.name,
 				description: file.relativePath,
-				icon: 'lucide:file',
+				icon: isFolder ? 'lucide:folder-open' : 'lucide:file',
 				run: () => selectFile(file)
 			});
 		}
@@ -339,7 +349,7 @@
 			{ label: 'Actions', items: indexedItems.filter((i) => i.kind === 'action') },
 			{ label: 'Quick Settings', items: indexedItems.filter((i) => i.kind === 'control') },
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
-			{ label: 'Files', items: indexedItems.filter((i) => i.kind === 'file') },
+			{ label: 'Files & folders', items: indexedItems.filter((i) => i.kind === 'file') },
 			{ label: 'Sessions', items: indexedItems.filter((i) => i.kind === 'session') }
 		];
 		return all.filter((g) => g.items.length > 0);
@@ -642,7 +652,7 @@
 					bind:this={inputEl}
 					bind:value={query}
 					type="text"
-					placeholder="Search projects, files, actions, settings, sessions..."
+					placeholder="Search projects, files, folders, actions, settings, sessions..."
 					class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
 				/>
 				{#if sessionsLoading || filesLoading}

@@ -12,7 +12,7 @@ import type { Project } from '$shared/types/database/schema';
 import type { MentionCandidate } from '$shared/types/mentions';
 import { buildContextDocument, type ContextSection } from '$shared/utils/context-document';
 import { projectQueries } from '$backend/database/queries';
-import { SKIP_DIRS } from '$backend/ws/files/search';
+import { isIgnoredFileName, isIgnoredName } from '$backend/files/watch-ignore';
 import { ago, gitText, rank, wants } from '../shared';
 import { refString, type MentionSource } from '../types';
 
@@ -39,7 +39,12 @@ async function topOfTree(root: string): Promise<string> {
 	const visit = async (dir: string, prefix: string, depth: number) => {
 		let entries;
 		try {
-			entries = (await readdir(dir, { withFileTypes: true })).filter((entry) => !SKIP_DIRS.has(entry.name) && entry.name !== '.git');
+			// The watcher's name rules, as everywhere else a project is listed:
+			// dependency stores and VCS internals are left out, `.vscode` or a
+			// script called `build` are not.
+			entries = (await readdir(dir, { withFileTypes: true })).filter((entry) =>
+				entry.isDirectory() ? !isIgnoredName(entry.name) : !isIgnoredFileName(entry.name)
+			);
 		} catch {
 			return;
 		}
