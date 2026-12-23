@@ -421,6 +421,78 @@ export const remoteHandler = createRouter()
 		});
 	})
 
+	.http('git:delete-remote-branches', {
+		data: t.Object({
+			projectId: t.String(),
+			branches: t.Array(t.Object({ remote: t.String({ minLength: 1 }), branch: t.String({ minLength: 1 }) }), { minItems: 1 }),
+			repoPath: t.Optional(t.String())
+		}),
+		response: t.Object({
+			results: t.Array(t.Object({
+				remote: t.String(),
+				branch: t.String(),
+				deleted: t.Boolean(),
+				error: t.Optional(t.String())
+			}))
+		})
+	}, async ({ data, conn }) => {
+		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
+		return withRepoLock(ctx, {
+			category: 'branch',
+			cls: 'network',
+			label: 'Delete remote branches'
+		}, async () => ({
+			results: await gitService.deleteRemoteBranches(
+				ctx.cwd,
+				data.branches,
+				remote => identityEnvForRemote(data.projectId, ctx.cwd, remote)
+			)
+		}));
+	})
+
+	.http('git:delete-branches-with-upstream', {
+		data: t.Object({
+			projectId: t.String(),
+			branches: t.Array(t.Object({ name: t.String({ minLength: 1 }), deleteUpstream: t.Boolean() }), { minItems: 1 }),
+			force: t.Optional(t.Boolean()),
+			repoPath: t.Optional(t.String())
+		}),
+		response: t.Object({
+			results: t.Array(t.Object({
+				name: t.String(),
+				localDeleted: t.Boolean(),
+				remoteDeleted: t.Boolean(),
+				upstream: t.Union([t.Object({ remote: t.String(), branch: t.String() }), t.Null()]),
+				error: t.Optional(t.String())
+			}))
+		})
+	}, async ({ data, conn }) => {
+		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
+		return withRepoLock(ctx, {
+			category: 'branch',
+			cls: 'network',
+			label: 'Delete branches with upstream'
+		}, async () => {
+			const results = [];
+			const seen = new Set<string>();
+			for (const branch of data.branches) {
+				if (seen.has(branch.name)) continue;
+				seen.add(branch.name);
+				results.push({
+					name: branch.name,
+					...await gitService.deleteBranchWithUpstream(
+						ctx.cwd,
+						branch.name,
+						data.force,
+						branch.deleteUpstream,
+						remote => identityEnvForRemote(data.projectId, ctx.cwd, remote)
+					)
+				});
+			}
+			return { results };
+		});
+	})
+
 	.http('git:stash-list', {
 		data: t.Object({
 			projectId: t.String(),
