@@ -10,10 +10,10 @@
 </script>
 
 {#if editModeState.isEditing}
-	<div class="px-4 py-2 bg-amber-50 dark:bg-amber-900/20 border-b border-slate-200 dark:border-slate-600">
-		<div class="flex items-center justify-between">
+	<div class="pl-4 pr-2 bg-amber-50 dark:bg-amber-950/50 border-b border-slate-200 dark:border-slate-700">
+		<div class="flex items-center justify-between min-h-9">
 			<div class="flex flex-col gap-1">
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-2.5">
 					<Icon name="lucide:pencil" class="w-4 h-4 text-amber-600 dark:text-amber-400" />
 					<span class="text-sm text-amber-700 dark:text-amber-300 font-medium">
 						Editing message
@@ -22,7 +22,7 @@
 			</div>
 			<button
 				onclick={onCancel}
-				class="px-2 py-1 min-h-8 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-800/40 rounded-md text-sm font-medium transition-colors flex items-center gap-1 flex-shrink-0"
+				class="px-2 h-7 pointer-coarse:h-9 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-800/40 rounded-md text-xs font-medium transition-colors flex items-center gap-1 flex-shrink-0"
 				aria-label="Cancel edit"
 			>
 				<Icon name="lucide:x" class="w-3.5 h-3.5" />

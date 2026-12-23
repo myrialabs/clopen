@@ -586,6 +586,20 @@ export class ClaudeCodeEngine implements AIEngine {
     return false;
   }
 
+  /** Move a command or agent the turn waits on to the background (the CLI's Ctrl+B). */
+  async moveToBackground(owner: AbortController, toolUseId: string): Promise<boolean> {
+    for (const run of this.runs.select(owner)) {
+      if (typeof run.query?.backgroundTasks !== 'function') continue;
+      try {
+        return await run.query.backgroundTasks(toolUseId);
+      } catch (error) {
+        debug.warn('engine', `Claude backgroundTasks(${toolUseId}) failed:`, error);
+        return false;
+      }
+    }
+    return false;
+  }
+
   /**
    * Interrupt a run (soft stop). Targeted like `cancel`.
    */

@@ -8,6 +8,7 @@
  *
  * - chat:background-output (HTTP) - The latest output of one task
  * - chat:background-stop (HTTP) - Stop one task
+ * - chat:background-move (HTTP) - Move a command or agent the turn waits on to the background
  */
 
 import { t } from 'elysia';
@@ -72,4 +73,17 @@ export const backgroundHandler = createRouter()
 			? await agentProcesses.stop(session.project_id, data.taskId)
 			: await streamManager.stopBackgroundTask(data.chatSessionId, session.project_id, data.taskId);
 		return { stopped };
+	})
+
+	.http('chat:background-move', {
+		data: t.Object({
+			chatSessionId: t.String(),
+			taskId: t.String()
+		}),
+		response: t.Object({
+			moved: t.Boolean()
+		})
+	}, async ({ data }) => {
+		const session = requireSessionAccess(data.chatSessionId);
+		return { moved: await streamManager.moveToBackground(data.chatSessionId, session.project_id, data.taskId) };
 	});
