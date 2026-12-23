@@ -1,7 +1,9 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
+	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
 	import { isMac } from '$frontend/utils/platform';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import {
@@ -76,6 +78,7 @@
 	let query = $state('');
 	let selectedIndex = $state(0);
 	let inputEl = $state<HTMLInputElement>();
+	let paletteEl = $state<HTMLDivElement>();
 	let resultsEl = $state<HTMLElement>();
 	let sessionResults = $state<SessionSearchResult[]>([]);
 	let sessionsLoading = $state(false);
@@ -99,8 +102,14 @@
 			sessionResults = [];
 			fileResults = [];
 			listMovedUnderPointer = false;
-			queueMicrotask(() => inputEl?.focus());
 		}
+	});
+
+	// Its keys are taken on the capture phase below, so the layer needs no handler.
+	$effect(() => {
+		const element = paletteEl;
+		if (!commandPaletteState.isOpen || !element) return;
+		return untrack(() => openOverlayLayer(element, { initialFocus: () => inputEl }));
 	});
 
 	// `@` prefix scopes the palette to file results only; otherwise everything is
@@ -631,6 +640,8 @@
 	<!-- Above Dialog's z-10000: the palette is reachable from anywhere, including
 	     from behind an open dialog. -->
 	<div
+		bind:this={paletteEl}
+		tabindex="-1"
 		use:portal
 		class="fixed inset-0 z-[10100] bg-black/50 dark:bg-slate-950/70 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
 		role="dialog"

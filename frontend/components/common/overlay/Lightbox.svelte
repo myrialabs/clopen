@@ -37,6 +37,7 @@
 </script>
 
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -47,6 +48,7 @@
 	import { base64ToBlob } from '$frontend/utils/base64';
 	import { fetchStoredAttachment } from '$frontend/utils/attachment-upload';
 	import { portal } from '$frontend/utils/portal';
+	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
 	import { debug } from '$shared/utils/logger';
 	import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 	import ws from '$frontend/utils/ws';
@@ -157,8 +159,9 @@
 		index = (index + direction + items.length) % items.length;
 	}
 
+	let viewerElement = $state<HTMLDivElement>();
+
 	function handleKeydown(event: KeyboardEvent) {
-		if (!isOpen) return;
 		if (event.key === 'Escape') {
 			event.preventDefault();
 			// A file opened from a folder goes back to the folder first.
@@ -224,21 +227,17 @@
 	}
 
 	$effect(() => {
-		if (!isOpen) return;
-		const previous = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-		return () => {
-			document.body.style.overflow = previous;
-		};
+		const element = viewerElement;
+		if (!isOpen || !element) return;
+		return untrack(() => openOverlayLayer(element, { onKeydown: handleKeydown }));
 	});
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if isOpen && item}
 	<div
+		bind:this={viewerElement}
 		use:portal
-		class="fixed inset-0 z-[150] flex flex-col bg-black/85 backdrop-blur-sm"
+		class="outline-none fixed inset-0 z-[150] flex flex-col bg-black/85 backdrop-blur-sm"
 		role="dialog"
 		aria-modal="true"
 		aria-label="View attachment"

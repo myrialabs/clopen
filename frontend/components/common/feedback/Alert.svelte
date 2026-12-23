@@ -1,4 +1,7 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
+	import { portal } from '$frontend/utils/portal';
+	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Icon from '../display/Icon.svelte';
@@ -72,14 +75,20 @@
 
 	const colors = $derived(getColorClasses(type));
 
+	let alertElement = $state<HTMLDivElement>();
+	let okButton = $state<HTMLButtonElement>();
+
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && closable) {
-			onClose();
-		}
-		if (event.key === 'Enter') {
-			onClose();
-		}
+		if (event.repeat || (event.key !== 'Enter' && !(event.key === 'Escape' && closable))) return;
+		event.preventDefault();
+		onClose();
 	}
+
+	$effect(() => {
+		const element = alertElement;
+		if (!isOpen || !element) return;
+		return untrack(() => openOverlayLayer(element, { onKeydown: handleKeydown, initialFocus: () => okButton }));
+	});
 
 	function handleBackdropClick(event: MouseEvent) {
 		if (event.target === event.currentTarget && closable) {
@@ -88,18 +97,18 @@
 	}
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
 {#if isOpen}
+	<!-- On Dialog's level: it reports on what a modal or a dialog just did. -->
 	<div
-		class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
+		bind:this={alertElement}
+		use:portal
+		class="fixed inset-0 z-[10000] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
 		role="alertdialog"
 		aria-modal="true"
 		aria-labelledby="alert-title"
 		aria-describedby="alert-message"
 		tabindex="-1"
 		onclick={handleBackdropClick}
-		onkeydown={(e) => e.key === 'Escape' && closable && onClose()}
 		in:fade={{ duration: 200, easing: cubicOut }}
 		out:fade={{ duration: 150, easing: cubicOut }}
 	>
@@ -107,7 +116,10 @@
 			class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
 			role="document"
 			onclick={(e) => e.stopPropagation()}
-			onkeydown={(e) => e.stopPropagation()}
+			onkeydown={(e) => {
+				e.stopPropagation();
+				handleKeydown(e);
+			}}
 			in:scale={{ duration: 200, easing: cubicOut, start: 0.95 }}
 			out:scale={{ duration: 150, easing: cubicOut, start: 0.95 }}
 		>
@@ -128,6 +140,7 @@
 			
 			<div class="flex justify-end pt-2">
 				<button
+					bind:this={okButton}
 					onclick={onClose}
 					class="px-6 py-2.5 bg-violet-600 dark:bg-violet-600 text-white rounded-lg hover:bg-violet-700 dark:hover:bg-violet-700 transition-all duration-200 font-semibold focus:outline-none"
 				>

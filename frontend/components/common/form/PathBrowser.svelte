@@ -479,17 +479,6 @@
 		}
 	}
 
-	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') {
-			if (showCreateFolder) {
-				showCreateFolder = false;
-				newFolderName = '';
-			} else {
-				onClose();
-			}
-		}
-	}
-
 	async function createNewFolder() {
 		if (!newFolderName.trim()) return;
 
@@ -676,8 +665,6 @@
 		};
 	});
 </script>
-
-<svelte:window onkeydown={handleKeydown} />
 
 <Modal
 	bind:isOpen={isOpen}

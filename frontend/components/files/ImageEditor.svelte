@@ -394,7 +394,6 @@
 		if (estimateTimer) clearTimeout(estimateTimer);
 		if (closeTimer) clearTimeout(closeTimer);
 		if (histTimer) clearTimeout(histTimer);
-		document.body.style.overflow = '';
 	});
 
 	// Render the oriented base image into the preview canvas. This effect ONLY
