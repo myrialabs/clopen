@@ -49,6 +49,7 @@
 					type="button"
 					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
 					onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
+					title="Toggle note list"
 					aria-label="Toggle note list"
 				>
 					<Icon name={isMobileMenuOpen ? 'lucide:arrow-left' : 'lucide:menu'} class="w-5 h-5" />
@@ -60,6 +61,7 @@
 					type="button"
 					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
 					onclick={handleClose}
+					title="Close"
 					aria-label="Close"
 				>
 					<Icon name="lucide:x" class="w-5 h-5" />
@@ -88,6 +90,7 @@
 							type="button"
 							class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
 							onclick={handleClose}
+							title="Close"
 							aria-label="Close"
 						>
 							<Icon name="lucide:x" class="w-5 h-5" />

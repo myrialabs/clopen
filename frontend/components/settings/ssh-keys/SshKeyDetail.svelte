@@ -263,7 +263,7 @@
 				<h4 class="m-0 text-sm font-semibold text-slate-800 dark:text-slate-200">Add to GitHub or GitLab</h4>
 				<p class="m-0 text-xs text-slate-500 dark:text-slate-400">Login: push and pull over SSH. Signing: commits show as Verified.</p>
 			</div>
-			<button type="button" class="shrink-0 p-1 text-slate-500 hover:text-violet-600" aria-label="Check again" onclick={loadAccounts} disabled={accountsLoading}>
+			<button type="button" class="shrink-0 p-1 text-slate-500 hover:text-violet-600" title="Check again" aria-label="Check again" onclick={loadAccounts} disabled={accountsLoading}>
 				<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5 {accountsLoading ? 'animate-spin' : ''}" />
 			</button>
 		</div>

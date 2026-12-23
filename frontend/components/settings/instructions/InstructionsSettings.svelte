@@ -69,6 +69,7 @@
 					aria-checked={enabled}
 					onclick={() => (enabled = !enabled)}
 					class="relative w-9 h-5 rounded-full transition-colors {enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
+					title={enabled ? 'Disable instructions' : 'Enable instructions'}
 					aria-label={enabled ? 'Disable instructions' : 'Enable instructions'}
 				>
 					<span class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform {enabled ? 'translate-x-4' : ''}"></span>

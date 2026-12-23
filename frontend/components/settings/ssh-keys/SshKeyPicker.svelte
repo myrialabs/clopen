@@ -103,6 +103,7 @@
 			<button
 				type="button"
 				class="shrink-0 p-1.5 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+				title="Copy public key"
 				aria-label="Copy public key"
 				onclick={() => copy(selected.publicKey)}
 			>

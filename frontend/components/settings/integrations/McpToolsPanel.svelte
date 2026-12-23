@@ -265,6 +265,7 @@
 								aria-checked={entry?.enabled ?? true}
 								onclick={() => toggleTool(tool.name)}
 								class="relative w-10 h-6 rounded-full transition-colors shrink-0 {entry?.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
+								title={entry?.enabled ? 'Disable tool' : 'Enable tool'}
 								aria-label={entry?.enabled ? 'Disable tool' : 'Enable tool'}
 							>
 								<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {entry?.enabled ? 'translate-x-4' : ''}"></span>

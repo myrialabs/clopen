@@ -444,6 +444,7 @@
 					type="button"
 					class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
 					onclick={closeProjectMenu}
+					title="Close modal"
 					aria-label="Close modal"
 				>
 					<svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -488,6 +489,7 @@
 							type="button"
 							class="flex items-center justify-center w-5 h-5 shrink-0 bg-slate-500/10 hover:bg-slate-500/20 border-none rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer transition-colors"
 							onclick={() => (searchQuery = '')}
+							title="Clear search"
 							aria-label="Clear search"
 						>
 							<Icon name="lucide:x" class="w-3 h-3" />

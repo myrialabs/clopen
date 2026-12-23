@@ -432,6 +432,7 @@
 					class="flex items-center justify-center w-8 h-7 border-l border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 hover:bg-slate-50 dark:hover:text-slate-300 dark:hover:bg-slate-700/50 transition-colors shrink-0"
 					onclick={() => { updateBranchDraftVisible(false); }}
 					disabled={isCreatingBranch}
+					title="Cancel generated branch"
 					aria-label="Cancel generated branch"
 				>
 					<Icon name="lucide:x" class="w-3.5 h-3.5" />

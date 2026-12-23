@@ -176,6 +176,7 @@
 											type="button"
 											class="shrink-0 flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors"
 											onclick={() => removeColumn(i)}
+											title="Remove column"
 											aria-label="Remove column"
 										>
 											<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />

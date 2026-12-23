@@ -8,6 +8,7 @@
 
 import type { IconName } from '$shared/types/ui/icons';
 import { projectState } from '$frontend/stores/core/projects.svelte';
+import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
 import { startNewChat } from '$frontend/services/project/project-actions';
 import {
 	workspaceState,
@@ -203,6 +204,15 @@ export function getCommandActions(): CommandAction[] {
 			icon: 'lucide:message-square-plus',
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: () => startNewChat(project.id)
+		});
+
+		actions.push({
+			id: 'new-untitled-file',
+			label: 'New Untitled File',
+			description: 'Start typing now, choose where to save it later',
+			icon: 'lucide:file-plus',
+			keywords: ['new file', 'create', 'untitled', 'scratch', 'blank', 'empty', 'editor', 'draft', 'temporary'],
+			run: newUntitledFile
 		});
 
 		const changes = aiChangesState.net;

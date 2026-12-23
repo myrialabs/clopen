@@ -10,6 +10,8 @@
 	} from '$frontend/stores/ui/workspace.svelte';
 	import { appState, setAppLoading, setAppInitialized, restoreLastView, restoreUnreadSessions } from '$frontend/stores/core/app.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
+	import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
+	import { isNewFileKeyCombo } from '$frontend/utils/platform';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 
 	// Components
@@ -50,6 +52,14 @@
 	// Responsive state
 	let isMobile = $state(false);
 	let windowWidth = $state(0);
+
+	// Here and not in the Files panel, so it also works while that is closed.
+	function handleNewFileShortcut(event: KeyboardEvent) {
+		if (event.defaultPrevented || !isNewFileKeyCombo(event) || !projectState.currentProject) return;
+		if (document.querySelector('[aria-modal="true"]')) return;
+		event.preventDefault();
+		newUntitledFile();
+	}
 
 	// Loading state
 	let loadingProgress = $state(0);
@@ -203,6 +213,8 @@
 		<DesktopLayout />
 	{/if}
 </div>
+
+<svelte:window onkeydown={handleNewFileShortcut} />
 
 <!-- Modal Provider -->
 <ModalProvider />

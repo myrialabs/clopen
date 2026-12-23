@@ -42,6 +42,7 @@
 				<button
 					type="button"
 					class="ml-auto p-1 rounded text-slate-400 hover:text-violet-600"
+					title="Copy"
 					aria-label="Copy"
 					onclick={() => copy(card.id, card.value)}
 				>
