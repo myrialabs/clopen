@@ -59,8 +59,8 @@
 
 {#if items.length > 0}
 	<div class="border-b border-slate-200 dark:border-slate-700">
-		<div class="flex items-center gap-2 px-4 pt-2 pb-1 text-xs text-slate-500 dark:text-slate-400">
-			<Icon name={isLoading ? 'lucide:list-ordered' : 'lucide:hourglass'} class="w-3.5 h-3.5 shrink-0" />
+		<div class="flex items-center gap-2.5 min-h-9 px-4 text-sm font-medium text-slate-600 dark:text-slate-300">
+			<Icon name={isLoading ? 'lucide:list-ordered' : 'lucide:hourglass'} class="w-4 h-4 shrink-0" />
 			{#if isLoading && delivering > 0}
 				<span class="truncate">Sending to the AI…</span>
 			{:else if isLoading}
@@ -71,11 +71,11 @@
 		</div>
 		<ul class="max-h-40 overflow-y-auto px-2 pb-1.5">
 			{#each items as item, i (item.id)}
-				<li class="group flex items-center gap-1.5 rounded-lg pl-2 pr-1 py-0.5 hover:bg-slate-50 dark:hover:bg-slate-800/60">
+				<li class="group flex items-center gap-2.5 rounded-lg pl-2 pr-px py-0.5 hover:bg-slate-50 dark:hover:bg-slate-800/60">
 					{#if item.state === 'delivering'}
-						<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 shrink-0 text-slate-400 animate-spin" />
+						<Icon name="lucide:loader-circle" class="w-4 h-4 shrink-0 text-slate-400 animate-spin" />
 					{:else}
-						<span class="text-xs text-slate-400 tabular-nums shrink-0 w-4">{i + 1}.</span>
+						<span class="text-xs text-slate-400 tabular-nums shrink-0 w-4 text-center">{i + 1}.</span>
 					{/if}
 					<span class="flex-1 min-w-0 truncate text-sm text-slate-700 dark:text-slate-300" title={item.text}>
 						{preview(item)}

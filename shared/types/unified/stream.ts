@@ -235,6 +235,8 @@ export interface BackgroundTask {
 	canReadOutput?: boolean;
 	/** Whether it can be stopped on its own (see AIEngine.stopBackgroundTask). */
 	canStop?: boolean;
+	/** Whether a call the turn waits on can go to the background (see AIEngine.moveToBackground). */
+	canMoveToBackground?: boolean;
 }
 
 /** A background task as the stream tracks it: running, or recently ended. */

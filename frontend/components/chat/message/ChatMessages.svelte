@@ -1183,7 +1183,7 @@
 	<!-- Messages container -->
 	<div
 		bind:this={messagesScrollEl}
-		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-14 lg:pb-16 px-4 lg:px-5 {isContentReady ? '' : 'invisible'}"
+		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-6 lg:pb-8 px-4 lg:px-5 {isContentReady ? '' : 'invisible'}"
 		style="{!isContentReady ? 'scroll-behavior: auto' : ''}">
 
 		<!-- One render path for every state. Rendering through two branches (no

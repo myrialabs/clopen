@@ -36,7 +36,7 @@ export interface ProjectStatus {
 class ProjectStatusService {
   private currentProjectId: string | null = null;
   private initialized = false;
-  private statusUpdateCallbacks: Set<(statuses: ProjectStatus[]) => void> = new Set();
+  private statusUpdateCallbacks: Set<(statuses: ProjectStatus[], sentAt: number) => void> = new Set();
   private unsubscribe: (() => void) | null = null;
 
   /**
@@ -62,7 +62,7 @@ class ProjectStatusService {
           const statuses = Array.isArray(data.data) ? data.data : [data.data];
           this.statusUpdateCallbacks.forEach(callback => {
             try {
-              callback(statuses);
+              callback(statuses, data.timestamp);
             } catch (error) {
               debug.error('project', 'Error in status callback:', error);
             }
@@ -79,8 +79,9 @@ class ProjectStatusService {
   /**
    * Subscribe to real-time status updates
    * Auto-initializes WS listener if not done yet
+   * `sentAt` is the server's clock when it sent the update.
    */
-  onStatusUpdate(callback: (statuses: ProjectStatus[]) => void): () => void {
+  onStatusUpdate(callback: (statuses: ProjectStatus[], sentAt: number) => void): () => void {
     this.statusUpdateCallbacks.add(callback);
     this.initialize();
 

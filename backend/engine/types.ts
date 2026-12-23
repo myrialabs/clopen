@@ -172,6 +172,13 @@ export interface AIEngine {
 	stopBackgroundTask?(owner: AbortController, taskId: string): Promise<boolean>;
 
 	/**
+	 * Move a command or agent ONE run is waiting on to the background: its tool
+	 * call answers at once, the turn goes on and the work keeps running as a
+	 * background task. False when that call is no longer waited on.
+	 */
+	moveToBackground?(owner: AbortController, toolUseId: string): Promise<boolean>;
+
+	/**
 	 * One-shot structured JSON generation (no tools, no streaming).
 	 * Returns parsed JSON matching the provided schema.
 	 * Optional — engines that don't support it leave undefined.

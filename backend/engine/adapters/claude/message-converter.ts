@@ -440,8 +440,9 @@ function tallyAssistantCall(msg: SDKAssistantMessage, state: StreamConverterStat
 }
 
 /**
- * Remember the command of every shell-like tool call, so a task it turns into —
- * started in the background, or moved there while running — can show it.
+ * Remember every tool call and the command of the shell-like ones, so a task it
+ * turns into — started in the background, or moved there while running — can
+ * show what runs and since when.
  */
 function noteCommands(msg: SDKAssistantMessage, state: StreamConverterState): void {
 	const content = (msg.message as { content?: unknown }).content;
@@ -449,7 +450,7 @@ function noteCommands(msg: SDKAssistantMessage, state: StreamConverterState): vo
 	for (const block of content as Array<{ type?: string; id?: string; input?: { command?: unknown } }>) {
 		if (block.type !== 'tool_use' || !block.id) continue;
 		const command = block.input?.command;
-		if (typeof command === 'string') state.background.noteCommand(block.id, command);
+		state.background.noteCall(block.id, typeof command === 'string' ? command : undefined);
 	}
 }
 
