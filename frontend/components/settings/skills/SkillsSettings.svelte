@@ -148,7 +148,6 @@
 	const edTriggers = $derived<SkillTrigger[]>(edRun === 'both' ? ['auto', 'slash'] : [edRun]);
 	const edIsSlash = $derived(edRun !== 'auto');
 	const edIsAuto = $derived(edRun !== 'slash');
-	const edAllEngines = $derived(edEngines.length === 0);
 	/** A repository skill outside `.agents/skills` belongs to another tool; Clopen only reads it. */
 	const edReadOnly = $derived(edTarget === 'project' && editorItem !== null && !editorItem.editable);
 	/** Skills this one may require — itself excluded, since a cycle loads nothing extra. */
@@ -262,18 +261,6 @@
 	function closeEditor() {
 		editorOpen = false;
 		editorError = null;
-	}
-
-	function toggleEngine(id: string) {
-		// Unticking one engine from "all" leaves every other engine on.
-		const current = edAllEngines ? SKILL_ENGINES.map(e => e.id) : edEngines;
-		const next = current.includes(id as SkillEngine) ? current.filter(e => e !== id) : [...current, id as SkillEngine];
-		// All ticked is the same as "all", and stays that way when engines are added later.
-		edEngines = next.length === SKILL_ENGINES.length ? [] : next.length > 0 ? next : edEngines;
-	}
-
-	function toggleUses(slug: string) {
-		edUses = edUses.includes(slug) ? edUses.filter(u => u !== slug) : [...edUses, slug];
 	}
 
 	async function saveEditor() {
@@ -762,19 +749,25 @@
 						{/if}
 
 						{#if edIsAuto}
-							<div class="space-y-1.5">
-								<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Engines</p>
-								<p class="text-[11px] text-slate-400">Which engines may use it on their own. Commands and <code>@</code> work everywhere.</p>
-								<PillPicker options={engineOptions} selected={edEngines} allWhenEmpty onToggle={toggleEngine} />
-							</div>
+							<PillPicker
+								label="Engines"
+								hint="Which engines may use it on their own. Commands and @ work everywhere."
+								options={engineOptions}
+								selected={edEngines}
+								allWhenEmpty
+								onChange={(ids) => (edEngines = ids as SkillEngine[])}
+							/>
 						{/if}
 
 						{#if usesOptions.length > 0}
-							<div class="space-y-1.5">
-								<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Also load</p>
-								<p class="text-[11px] text-slate-400">Skills always loaded together with this one.</p>
-								<PillPicker options={usesOptions} selected={edUses} onToggle={toggleUses} />
-							</div>
+							<PillPicker
+								label="Also load"
+								hint="Skills always loaded together with this one."
+								options={usesOptions}
+								selected={edUses}
+								showCount
+								onChange={(ids) => (edUses = ids)}
+							/>
 						{/if}
 					</MoreOptions>
 				{/if}
