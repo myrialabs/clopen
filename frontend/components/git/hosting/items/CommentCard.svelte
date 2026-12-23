@@ -129,6 +129,7 @@
 				type="button"
 				class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 				onclick={() => (menuOpen = !menuOpen)}
+				title="Comment actions"
 				aria-label="Comment actions"
 			>
 				<Icon name="lucide:ellipsis" class="w-3.5 h-3.5" />

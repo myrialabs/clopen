@@ -668,6 +668,7 @@
 														type="button"
 														class="text-red-500 hover:bg-red-500/10 rounded p-1"
 														onclick={() => (dropIndex = ix.name)}
+														title="Drop index"
 														aria-label="Drop index"
 													>
 														<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />

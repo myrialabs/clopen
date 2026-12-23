@@ -487,6 +487,7 @@
 						onclick={clearSearch}
 						class="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400
 						       hover:text-slate-600 dark:hover:text-slate-200"
+						title="Clear search"
 						aria-label="Clear search"
 					>
 						<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -637,6 +638,7 @@
 					onclick={onClose}
 					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
 					       hover:bg-slate-100 dark:hover:bg-slate-800"
+					title="Close"
 					aria-label="Close"
 				>
 					<Icon name="lucide:x" class="w-4 h-4" />
@@ -763,6 +765,7 @@
 							<button
 								onclick={() => (panel = 'none')}
 								class="flex p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+								title="Close forgotten list"
 								aria-label="Close forgotten list"
 							>
 								<Icon name="lucide:x" class="w-3.5 h-3.5" />

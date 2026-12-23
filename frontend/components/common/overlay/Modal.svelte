@@ -163,6 +163,7 @@
 										type="button"
 										class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
 										onclick={onClose}
+										title="Close modal"
 										aria-label="Close modal"
 									>
 										<svg

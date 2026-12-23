@@ -33,6 +33,8 @@
 	import { runDiff, isDiffAbort } from '$frontend/services/diff/diff-pool';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
 	import { blameState, setBlameFullFile } from '$frontend/stores/ui/blame.svelte';
+	import { editorView, setEditorView } from '$frontend/stores/ui/editor-view.svelte';
+	import { isUntitledPath } from '$frontend/utils/editor-tabs';
 	import { openFileHistory } from '$frontend/stores/ui/file-history.svelte';
 	import { BlameController } from './blame-controller';
 	import { revealFile } from '$frontend/stores/ui/file-peek.svelte';
@@ -48,7 +50,7 @@
 	import { mentionPathsInChat } from '$frontend/services/chat/mentions';
 	import { findSecretRanges, hasPrivateKey, isSecretFile, maskSecretText } from './secret-mask';
 	import { editorFontMetrics } from '$frontend/components/common/editor/editor-options';
-	import { isMac } from '$frontend/utils/platform';
+	import { isMac, newFileShortcutLabel } from '$frontend/utils/platform';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
 	import { saveAction, secretsAction, type HeaderAction, type HeaderChoice } from '$frontend/components/common/editor/header-actions';
 	import {
@@ -84,7 +86,8 @@
 		savedContent?: string;
 		isLoading?: boolean;
 		error?: string;
-		onSave?: (filePath: string, content: string) => Promise<void>;
+		/** Resolves to false when the user backed out, and the edits are still unsaved. */
+		onSave?: (filePath: string, content: string) => Promise<void | string | false>;
 		hideHeader?: boolean;
 		target?: { line: number; column?: number; length?: number };
 		onContentChange?: (content: string) => void;
@@ -109,6 +112,8 @@
 		titleId?: string;
 		/** Extract an archive next to itself; the header offers it when set. */
 		onExtract?: (file: FileNode) => void;
+		/** Start a file without saving it first; offered while nothing is open. */
+		onNewFile?: () => void;
 	}
 
 	const {
@@ -133,7 +138,8 @@
 		onEditorScroll,
 		onClose,
 		titleId,
-		onExtract
+		onExtract,
+		onNewFile
 	}: Props = $props();
 
 	// Relative path for display
@@ -167,7 +173,10 @@
 	);
 
 	// Derived state for save button
-	const canSave = $derived(hasChanges && !isSaving && !!file && !!onSave);
+	/** Never saved: it has no path on disk, so nothing may look for one. */
+	const isUntitled = $derived(isUntitledPath(file?.path));
+	// An untitled file can be saved while still empty — saving is what creates it.
+	const canSave = $derived((hasChanges || isUntitled) && !isSaving && !!file && !!onSave);
 	const saveButtonDisabled = $derived(!canSave);
 
 	const language = $derived(file ? detectLanguageFromFilename(file.name) : 'plaintext');
@@ -219,7 +228,7 @@
 		blameController = null;
 		blameAvailable = false;
 		const path = displayPath.replace(/\\/g, '/');
-		if (!file || !projectId || !path || path === file.path) return;
+		if (!file || !projectId || !path || path === file.path || isUntitledPath(file.path)) return;
 		void initMonaco().then((monaco) => {
 			// Remounted again (theme, file) before Monaco answered.
 			if (statusEditor !== editorInstance) return;
@@ -552,7 +561,7 @@
 		closeDiffPeek();
 
 		// Only fetch when git is tracking this file
-		if (!gitStatusState.isRepo) return;
+		if (!gitStatusState.isRepo || isUntitledPath(path)) return;
 
 		ws.http('files:read-file-at', { projectId, rootPath: projectPath, filePath: path, ref: 'HEAD' })
 			.then((res) => {
@@ -574,7 +583,7 @@
 		void gitStatusState.isRepo;
 		// Force re-fetch of HEAD next render cycle by clearing the cache key
 		const path = file?.path || '';
-		if (path && headContentForPath === path && projectId) {
+		if (path && headContentForPath === path && projectId && !isUntitledPath(path)) {
 			ws.http('files:read-file-at', { projectId, rootPath: projectPath, filePath: path, ref: 'HEAD' })
 				.then((res) => {
 					if (file?.path !== path) return;
@@ -1713,6 +1722,9 @@
 
 		scheduleGutterUpdate();
 		applyAiChangeDecorations();
+
+		if (focusPath !== null && focusPath === file?.path) editorInstance.focus();
+		focusPath = null;
 	}
 
 	// Handle content changes from editor
@@ -1751,6 +1763,17 @@
 			editor.updateOptions({ wordWrap: wrapValue });
 		}
 	});
+
+	$effect(() => {
+		const enabled = editorView.stickyScroll;
+		monacoEditorRef?.getEditor()?.updateOptions({ stickyScroll: { enabled } });
+	});
+
+	/** Put the cursor in this file's editor once it is on screen. */
+	let focusPath: string | null = null;
+	export function focusFile(path: string) {
+		focusPath = path;
+	}
 
 	function clearTargetTimers() {
 		if (targetHighlightTimer) {
@@ -1866,14 +1889,14 @@
 
 	// Save changes
 	async function saveChanges() {
-		if (!file || !onSave || !hasChanges) {
+		if (!file || !onSave || (!hasChanges && !isUntitled)) {
 			return;
 		}
 
 		isSaving = true;
 		try {
-			await onSave(file.path, editableContent);
-			hasChanges = false;
+			const saved = await onSave(file.path, editableContent);
+			if (saved !== false) hasChanges = false;
 		} catch (error) {
 			debug.error('file', 'Failed to save file:', error);
 			// A failed save used to end in the log alone; in a dialog nothing else
@@ -2083,8 +2106,16 @@
 			if (onToggleWordWrap) {
 				list.push({ id: 'word-wrap', label: 'Word wrap', icon: 'lucide:wrap-text', active: wordWrap, onclick: onToggleWordWrap, priority: 4 });
 			}
+			list.push({
+				id: 'sticky-scroll',
+				label: 'Keep the current block in view',
+				icon: 'lucide:panel-top',
+				active: editorView.stickyScroll,
+				onclick: () => setEditorView({ stickyScroll: !editorView.stickyScroll }),
+				priority: 0
+			});
 			if (canEdit) {
-				list.push(saveAction({ dirty: hasChanges, saving: isSaving, onSave: () => { if (canSave) saveChanges(); } }));
+				list.push(saveAction({ dirty: hasChanges || isUntitled, saving: isSaving, onSave: () => { if (canSave) saveChanges(); } }));
 			}
 			if (editableContent) {
 				list.push({ id: 'copy', label: 'Copy content', icon: 'lucide:copy', onclick: copyToClipboard, priority: 1 });
@@ -2097,7 +2128,7 @@
 		}
 		// A file of the open project — the chat reads it from disk by its path,
 		// so a viewer of something else (a pull request's file) leaves it out.
-		if (isFile && file && projectPath) {
+		if (isFile && file && projectPath && !isUntitled) {
 			const target = file;
 			list.push({ id: 'mention', label: 'Mention in chat', icon: 'lucide:at-sign', onclick: () => void mentionPathsInChat([{ path: target.path, folder: false }]), priority: 5 });
 		}
@@ -2161,8 +2192,8 @@
 		<EditorHeader
 			icon={getDisplayIcon(file.name, file.type === 'directory')}
 			title={file.name}
-			path={displayPath}
-			detail={file.type === 'file' ? formatFileSize(file.size || 0) : undefined}
+			path={isUntitled ? undefined : displayPath}
+			detail={isUntitled ? 'Not saved yet' : file.type === 'file' ? formatFileSize(file.size || 0) : undefined}
 			{titleId}
 			changes={hasCodeEditor ? { state: changeState, controls: changeControls, onHide: peekOpen ? closeDiffPeek : undefined } : undefined}
 			actions={headerActions}
@@ -2307,6 +2338,7 @@
 									onEditorMount={handleEditorMount}
 									options={{
 										wordWrap: wordWrap ? 'on' : 'off',
+										stickyScroll: { enabled: editorView.stickyScroll },
 										renderWhitespace: 'none',
 										mouseWheelZoom: false
 									}}
@@ -2338,6 +2370,17 @@
 			<p class="text-sm text-slate-600 dark:text-slate-400">
 				Select a file from the explorer to view its content.
 			</p>
+			{#if onNewFile}
+				<button
+					type="button"
+					class="mt-4 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+					title="Start a file without saving it first ({newFileShortcutLabel()})"
+					onclick={onNewFile}
+				>
+					<Icon name="lucide:plus" class="w-3.5 h-3.5" />
+					New untitled file
+				</button>
+			{/if}
 		</div>
 	</div>
 {/if}
@@ -2352,22 +2395,31 @@
 	:global(.dark .blame-inline) {
 		color: rgb(148 163 184 / 0.55);
 	}
-	:global(.blame-column) {
+	/* Sits at the left of the line-number cell, which Monaco widens for it. */
+	:global(.monaco-editor .line-numbers .blame-column) {
+		position: absolute;
+		inset: 0 auto 0 0;
+		display: flex;
+		justify-content: space-between;
+		gap: 1ch;
+		box-sizing: border-box;
+		padding-left: 0.75ch;
+		overflow: hidden;
+		white-space: nowrap;
 		color: rgb(100 116 139);
-		background-color: rgb(148 163 184 / 0.08);
-		border-right: 1px solid rgb(148 163 184 / 0.25);
-		margin-right: 0.75em;
 		cursor: pointer;
 	}
-	:global(.blame-column-head) {
+	:global(.monaco-editor .line-numbers .blame-column-head) {
 		box-shadow: inset 0 1px 0 rgb(148 163 184 / 0.25);
 	}
-	:global(.blame-column-uncommitted) {
-		color: rgb(217 119 6);
+	:global(.monaco-editor .line-numbers .blame-column:hover) {
+		background-color: rgb(148 163 184 / 0.12);
 	}
-	:global(.dark .blame-column) {
+	:global(.dark .monaco-editor .line-numbers .blame-column) {
 		color: rgb(148 163 184);
-		background-color: rgb(148 163 184 / 0.06);
+	}
+	:global(.monaco-editor .line-numbers .blame-column.blame-column-uncommitted) {
+		color: rgb(217 119 6);
 	}
 
 	/* Git gutter decorations — thin colored bars in the line-numbers margin */

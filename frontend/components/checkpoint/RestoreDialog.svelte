@@ -329,6 +329,7 @@
 					<button
 						type="button"
 						onclick={() => (reviewing = null)}
+						title="Back"
 						aria-label="Back"
 						class="shrink-0 w-11 h-11 md:w-8 md:h-8 -ml-2 flex items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
 					>
@@ -391,6 +392,7 @@
 										type="button"
 										onclick={() => toggleFolder(folder.dir)}
 										aria-expanded={open}
+										title={open ? 'Hide files' : 'Show files'}
 										aria-label={open ? 'Hide files' : 'Show files'}
 										class="shrink-0 w-11 h-11 md:w-8 md:h-8 flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
 									>

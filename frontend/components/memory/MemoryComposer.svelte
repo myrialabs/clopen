@@ -124,6 +124,7 @@
 				onclick={close}
 				class="flex ml-auto p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
 				       hover:bg-slate-100 dark:hover:bg-slate-800"
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-4 h-4" />
