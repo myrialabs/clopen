@@ -14,6 +14,7 @@
 		toggleProjectGroupCollapsed,
 		openRenameProjectGroup,
 		moveProjectGroup,
+		moveProjectGroupToEdge,
 		deleteProjectGroup
 	} from '$frontend/stores/ui/project-groups.svelte';
 
@@ -39,6 +40,10 @@
 		...(builtin ? [] : [{ id: 'rename', label: 'Rename group', icon: 'lucide:pencil' } as ContextMenuEntry]),
 		{ id: 'up', label: 'Move up', icon: 'lucide:arrow-up', disabled: index <= 0 },
 		{ id: 'down', label: 'Move down', icon: 'lucide:arrow-down', disabled: index >= projectGroupsState.groups.length - 1 },
+		...(index > 0 ? [{ id: 'top', label: 'Move to top', icon: 'lucide:arrow-up-to-line' } as ContextMenuEntry] : []),
+		...(index >= 0 && index < projectGroupsState.groups.length - 1
+			? [{ id: 'bottom', label: 'Move to bottom', icon: 'lucide:arrow-down-to-line' } as ContextMenuEntry]
+			: []),
 		...(builtin
 			? []
 			: [
@@ -57,6 +62,8 @@
 		if (action === 'rename') openRenameProjectGroup(group.id);
 		else if (action === 'up') moveProjectGroup(group.id, -1);
 		else if (action === 'down') moveProjectGroup(group.id, 1);
+		else if (action === 'top') moveProjectGroupToEdge(group.id, 'top');
+		else if (action === 'bottom') moveProjectGroupToEdge(group.id, 'bottom');
 		else if (action === 'delete') deleteProjectGroup(group.id);
 	}
 

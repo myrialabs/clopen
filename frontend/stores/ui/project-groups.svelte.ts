@@ -19,6 +19,7 @@ import {
 	insertGroup,
 	isBuiltinGroup,
 	moveGroup,
+	moveGroupToEdge,
 	newGroupId,
 	normalizeGroups,
 	type ProjectGroup
@@ -123,6 +124,10 @@ export function toggleProjectGroupCollapsed(groupId: string): void {
 
 export function moveProjectGroup(groupId: string, delta: -1 | 1): void {
 	commit(moveGroup(projectGroupsState.groups, groupId, delta));
+}
+
+export function moveProjectGroupToEdge(groupId: string, edge: 'top' | 'bottom'): void {
+	commit(moveGroupToEdge(projectGroupsState.groups, groupId, edge));
 }
 
 /** `null` takes the projects out of every group. */

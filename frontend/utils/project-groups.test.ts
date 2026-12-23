@@ -9,6 +9,7 @@ import {
 	insertGroup,
 	isBuiltinGroup,
 	moveGroup,
+	moveGroupToEdge,
 	normalizeGroups,
 	sectionIdOf,
 	type ProjectGroup
@@ -100,6 +101,21 @@ describe('moveGroup', () => {
 		expect(moveGroup(groups, 'b', -1).map((g) => g.id)).toEqual(['b', 'a', 'c']);
 		expect(moveGroup(groups, 'c', 1)).toBe(groups);
 		expect(moveGroup(groups, 'a', -1)).toBe(groups);
+	});
+});
+
+describe('moveGroupToEdge', () => {
+	test('moves a group directly to either end while preserving the others', () => {
+		const groups = [group('a'), group('b'), group('c')];
+		expect(moveGroupToEdge(groups, 'b', 'top').map((g) => g.id)).toEqual(['b', 'a', 'c']);
+		expect(moveGroupToEdge(groups, 'b', 'bottom').map((g) => g.id)).toEqual(['a', 'c', 'b']);
+	});
+
+	test('keeps the same array when the group is missing or already at the target edge', () => {
+		const groups = [group('a'), group('b')];
+		expect(moveGroupToEdge(groups, 'a', 'top')).toBe(groups);
+		expect(moveGroupToEdge(groups, 'b', 'bottom')).toBe(groups);
+		expect(moveGroupToEdge(groups, 'missing', 'top')).toBe(groups);
 	});
 });
 

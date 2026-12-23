@@ -133,6 +133,17 @@ export function moveGroup(groups: ProjectGroup[], groupId: string, delta: -1 | 1
 	return next;
 }
 
+/** Move a group straight to either end of the ordered list. */
+export function moveGroupToEdge(groups: ProjectGroup[], groupId: string, edge: 'top' | 'bottom'): ProjectGroup[] {
+	const from = groups.findIndex((group) => group.id === groupId);
+	const to = edge === 'top' ? 0 : groups.length - 1;
+	if (from === -1 || from === to) return groups;
+	const next = [...groups];
+	const [group] = next.splice(from, 1);
+	next.splice(to, 0, group);
+	return next;
+}
+
 /**
  * Split an already-ordered project list into one section per group, in the
  * stored group order — built-ins included. Empty sections are kept (a fresh
