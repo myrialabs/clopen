@@ -27,6 +27,7 @@ interface ChatActionsParams {
 	adjustTextareaHeight: () => void;
 	focusTextarea: () => void;
 	clearDraft: () => void;
+	onComposerConsumed: () => void;
 }
 
 interface PendingEdit {
@@ -64,6 +65,7 @@ export function useChatActions(params: ChatActionsParams) {
 		params.clearAllAttachments();
 		params.adjustTextareaHeight();
 		params.focusTextarea();
+		params.onComposerConsumed();
 	}
 
 	async function sendNow(text: string, files: FileAttachment[]) {
@@ -91,6 +93,7 @@ export function useChatActions(params: ChatActionsParams) {
 		} finally {
 			if (sent) {
 				params.releaseAttachments(taken);
+				params.onComposerConsumed();
 			} else {
 				// Only into an empty box: what the user started typing meanwhile wins.
 				if (!params.getMessageText().trim()) params.setMessageText(text);

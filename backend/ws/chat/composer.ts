@@ -22,13 +22,15 @@ import type { StreamRequest } from '$shared/types/unified';
 import { debug } from '$shared/utils/logger';
 import { ws } from '$backend/utils/ws';
 import { streamManager, joinsTurn, type PreparedSteer, type StreamState, type TurnSettings } from '../../chat/stream-manager';
-import { messageQueries } from '../../database/queries';
+import { messageQueries, savedChatDraftQueries } from '../../database/queries';
 import { INITIAL_NODE_ID } from '../../snapshot/helpers';
 import { requireSessionAccess } from '../access';
 import { bridgeStreamToRoom, startChatStream } from './stream';
 import { registerComposer } from '../../chat-apps';
 import { normalizeAttachments, storedContext } from '../../chat/attachments';
-import { hasBlob, isBlobId } from '../../chat/attachment-store';
+import { blobSize, hasBlob, isBlobId, putBlob } from '../../chat/attachment-store';
+import { MAX_INLINE_ATTACHMENT_BYTES } from '$shared/constants/attachments';
+import type { SavedChatDraft, SavedChatDraftAttachment, SavedChatDraftAttachmentInput } from '$shared/types/chat-composer';
 import { CONTEXT_MEDIA_TYPE } from '$shared/utils/context-document';
 
 // ============================================================================
@@ -501,6 +503,7 @@ streamManager.on('session:turn-started', (chatSessionId: string) => {
  */
 export function attachmentBlobsInUse(): Set<string> {
 	const blobs = new Set<string>();
+	for (const blob of savedChatDraftQueries.attachmentBlobsInUse()) blobs.add(blob);
 	for (const draft of drafts.values()) {
 		for (const attachment of draft.attachments) if (attachment.blob) blobs.add(attachment.blob);
 	}
@@ -523,7 +526,7 @@ export function attachmentBlobsInUse(): Set<string> {
  * person writing in it, so the empty-chat cleanup leaves these alone.
  */
 export function sessionsWithPendingInput(): Set<string> {
-	const ids = new Set<string>();
+	const ids = new Set(savedChatDraftQueries.sessionIdsWithDrafts());
 	for (const [sessionId, draft] of drafts) {
 		if (draft.text.trim() || draft.attachments.length > 0) ids.add(sessionId);
 	}
@@ -560,6 +563,67 @@ const attachmentSchema = t.Object({
  * its bytes the first time and its id alone after that.
  */
 const savedAttachmentSchema = attachmentSchema;
+
+const savedDraftAttachmentInputSchema = t.Object({
+	id: t.String({ minLength: 1, maxLength: 128 }),
+	fileName: t.String({ minLength: 1, maxLength: 1024 }),
+	mediaType: t.String({ minLength: 1, maxLength: 255 }),
+	size: t.Optional(t.Number({ minimum: 0 })),
+	blob: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+	base64: t.Optional(t.String({ maxLength: Math.ceil(MAX_INLINE_ATTACHMENT_BYTES * 4 / 3) + 4 })),
+	context: t.Optional(t.Any())
+});
+
+const savedDraftAttachmentOutputSchema = t.Object({
+	id: t.String(),
+	fileName: t.String(),
+	mediaType: t.String(),
+	size: t.Number(),
+	blob: t.String(),
+	context: t.Optional(t.Any())
+});
+
+const savedChatDraftSchema = t.Object({
+	id: t.String(),
+	sessionId: t.String(),
+	title: t.String(),
+	text: t.String(),
+	attachments: t.Array(savedDraftAttachmentOutputSchema),
+	position: t.Number(),
+	createdAt: t.String(),
+	updatedAt: t.String()
+});
+
+function persistSavedDraftAttachments(input: SavedChatDraftAttachmentInput[]): SavedChatDraftAttachment[] {
+	return input.map((attachment) => {
+		if (attachment.blob) {
+			if (!isBlobId(attachment.blob) || !hasBlob(attachment.blob)) {
+				throw new Error(`Attachment "${attachment.fileName}" is no longer stored. Attach it again before saving this draft.`);
+			}
+			return {
+				id: attachment.id,
+				fileName: attachment.fileName,
+				mediaType: attachment.mediaType,
+				size: blobSize(attachment.blob),
+				blob: attachment.blob,
+				...(attachment.context && { context: attachment.context })
+			};
+		}
+		if (attachment.base64 === undefined) throw new Error(`Attachment "${attachment.fileName}" is not ready to save.`);
+		const bytes = Buffer.from(attachment.base64, 'base64');
+		if (bytes.byteLength > MAX_INLINE_ATTACHMENT_BYTES) throw new Error(`Attachment "${attachment.fileName}" is too large to save in a draft.`);
+		if (attachment.size !== undefined && attachment.size !== bytes.byteLength) throw new Error(`Attachment "${attachment.fileName}" has an invalid size.`);
+		const stored = putBlob(bytes);
+		return {
+			id: attachment.id,
+			fileName: attachment.fileName,
+			mediaType: attachment.mediaType,
+			size: stored.size,
+			blob: stored.blob,
+			...(attachment.context && { context: attachment.context })
+		};
+	});
+}
 
 const engineSchema = t.Object({
 	type: t.Union([t.Literal('claude-code'), t.Literal('opencode'), t.Literal('copilot'), t.Literal('codex'), t.Literal('qwen'), t.Literal('pi'), t.Literal('cline'), t.Literal('grok-build')]),
@@ -625,6 +689,52 @@ export const composerHandler = createRouter()
 			edit: edit ? { messageId: edit.messageId, messageTimestamp: edit.messageTimestamp } : null,
 			queue: queueView(data.chatSessionId)
 		};
+	})
+	.http('chat:saved-drafts-list', {
+		data: t.Object({ chatSessionId: t.String() }),
+		response: t.Array(savedChatDraftSchema)
+	}, ({ data }) => {
+		requireSessionAccess(data.chatSessionId);
+		return savedChatDraftQueries.list(data.chatSessionId);
+	})
+	.http('chat:saved-draft-save', {
+		data: t.Object({
+			chatSessionId: t.String(),
+			id: t.Optional(t.String()),
+			title: t.String({ minLength: 1, maxLength: 120 }),
+			text: t.String(),
+			attachments: t.Array(savedDraftAttachmentInputSchema, { maxItems: 100 })
+		}),
+		response: savedChatDraftSchema
+	}, ({ data }) => {
+		requireSessionAccess(data.chatSessionId);
+		const attachments = persistSavedDraftAttachments(data.attachments);
+		if (!data.text.trim() && attachments.length === 0) throw new Error('Write a message or attach a file before saving a draft.');
+		const input = {
+			sessionId: data.chatSessionId,
+			title: data.title.trim(),
+			text: data.text,
+			attachments
+		};
+		if (!data.id) return savedChatDraftQueries.create(input);
+		const updated = savedChatDraftQueries.update({ ...input, id: data.id });
+		if (!updated) throw new Error('Saved draft not found in this chat.');
+		return updated;
+	})
+	.http('chat:saved-draft-delete', {
+		data: t.Object({ chatSessionId: t.String(), id: t.String() }),
+		response: t.Object({ deleted: t.Boolean() })
+	}, ({ data }) => {
+		requireSessionAccess(data.chatSessionId);
+		return { deleted: savedChatDraftQueries.remove(data.id, data.chatSessionId) };
+	})
+	.http('chat:saved-draft-move', {
+		data: t.Object({ chatSessionId: t.String(), id: t.String(), direction: t.Union([t.Literal('up'), t.Literal('down')]) }),
+		response: t.Array(savedChatDraftSchema)
+	}, ({ data }) => {
+		requireSessionAccess(data.chatSessionId);
+		savedChatDraftQueries.move(data.id, data.chatSessionId, data.direction);
+		return savedChatDraftQueries.list(data.chatSessionId);
 	})
 
 	// Save the draft. Omitted fields are left as they are, so typing
