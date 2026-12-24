@@ -99,7 +99,6 @@ function validateAuthToken(request: Request): { userId: string } | null {
 
 	const tokenHash = hashToken(token);
 
-	// Try session token first
 	const session = authQueries.getSessionByTokenHash(tokenHash);
 	if (session) {
 		if (new Date(session.expires_at) < new Date()) {
@@ -109,12 +108,6 @@ function validateAuthToken(request: Request): { userId: string } | null {
 		if (!user) {
 			return null;
 		}
-		return { userId: user.id };
-	}
-
-	// Try PAT (Personal Access Token)
-	const user = authQueries.getUserByPatHash(tokenHash);
-	if (user) {
 		return { userId: user.id };
 	}
 

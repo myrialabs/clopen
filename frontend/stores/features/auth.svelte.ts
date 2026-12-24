@@ -20,6 +20,7 @@ import {
 } from '$frontend/stores/features/settings.svelte';
 import { currentRpId, usePasskey } from '$frontend/utils/passkeys';
 import { debug } from '$shared/utils/logger';
+import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import type { AuthMode } from '$shared/types/stores/settings';
 
 const SESSION_TOKEN_KEY = 'clopen-session-token';
@@ -52,6 +53,10 @@ let local = $state(false);
 let hasPassword = $state(true);
 let hasPasskeys = $state(false);
 let setupCodeRequired = $state(false);
+/** This device's address, when it is not on the list of allowed ones. */
+let blockedIp = $state<string | null>(null);
+/** The password was right and a code is still needed (two-step sign-in). */
+let twoFactorTicket = $state<string | null>(null);
 
 /**
  * Load the saved settings before showing any screen that can write them
@@ -86,11 +91,13 @@ async function refreshStatus() {
 	hasPassword = status.hasPassword;
 	hasPasskeys = status.hasPasskeys;
 	setupCodeRequired = status.setupCodeRequired;
+	blockedIp = status.blockedIp;
 	return status;
 }
 
 /** Keep a fresh session and move on — to the wizard if setup is unfinished. */
 async function enter(result: SignedIn): Promise<void> {
+	twoFactorTicket = null;
 	currentUser = result.user;
 	sessionToken = result.sessionToken;
 	localStorage.setItem(SESSION_TOKEN_KEY, result.sessionToken);
@@ -100,6 +107,28 @@ async function enter(result: SignedIn): Promise<void> {
 	authState = status.onboardingComplete ? 'ready' : 'setup';
 	debug.log('auth', `Signed in: ${result.user.name}${status.onboardingComplete ? '' : ' (onboarding pending)'}`);
 }
+
+/** Signed in after the first step — or a code is asked for next. */
+async function afterFirstStep(result: SignedIn | { twoFactorTicket: string }): Promise<void> {
+	if ('twoFactorTicket' in result) twoFactorTicket = result.twoFactorTicket;
+	else await enter(result);
+}
+
+// This device's address is not allowed. The session token is kept: from an
+// allowed address, the device is still signed in.
+ws.on('auth:blocked', (payload) => {
+	blockedIp = payload.ip;
+	authState = 'login';
+});
+
+/** This device is changing the password, so the alert about it is not news here. */
+let changingPassword = false;
+
+// Another device signed in, or changed the password — worth knowing if it was not you.
+ws.on('auth:sign-in-alert', (payload) => {
+	if (payload.kind === 'password' && changingPassword) return;
+	addNotification({ type: 'warning', title: payload.title, message: payload.message, duration: 15000 });
+});
 
 // Listen for server-side force-logout (sign-in turned on, signed out everywhere)
 ws.on('auth:force-logout', (payload) => {
@@ -131,6 +160,10 @@ export const authStore = {
 	get hasPasskeys() { return hasPasskeys; },
 	/** Setting up from here needs the code in the server log. */
 	get setupCodeRequired() { return setupCodeRequired; },
+	/** This device's address, when Clopen does not open from it. */
+	get blockedIp() { return blockedIp; },
+	/** A code from the authenticator app is needed to finish signing in. */
+	get needsTwoFactorCode() { return twoFactorTicket !== null; },
 
 	get isAuthenticated() { return authState === 'ready' && currentUser !== null; },
 	get isNoAuth() { return authMode === 'none'; },
@@ -151,6 +184,13 @@ export const authStore = {
 			if (window.location.hash.startsWith('#device/') || window.location.hash.startsWith('#recover/')) {
 				await refreshStatus();
 				authState = 'device';
+				return;
+			}
+
+			// Not an allowed address: nothing else would answer, and a failed sign-in
+			// below would throw away a session that is still good elsewhere.
+			if ((await refreshStatus()).blockedIp) {
+				authState = 'login';
 				return;
 			}
 
@@ -234,7 +274,7 @@ export const authStore = {
 	 * device stays signed in; every other one signs in again.
 	 */
 	async turnOnSignIn(password?: string) {
-		if (password) await ws.http('auth:set-password', { newPassword: password });
+		if (password) await this.setPassword(password);
 		hasPassword = true;
 		await ws.http('auth:set-mode', { mode: 'required' });
 		authMode = 'required';
@@ -269,7 +309,18 @@ export const authStore = {
 
 	/** Sign in with the password. */
 	async loginWithPassword(password: string) {
-		await enter(await ws.http('auth:login-password', { password, userAgent: navigator.userAgent }));
+		await afterFirstStep(await ws.http('auth:login-password', { password, userAgent: navigator.userAgent }));
+	},
+
+	/** The second step: a code from the authenticator app, or a backup code. */
+	async submitTwoFactorCode(code: string) {
+		if (!twoFactorTicket) return;
+		await enter(await ws.http('auth:login-two-factor', { ticket: twoFactorTicket, code, userAgent: navigator.userAgent }));
+	},
+
+	/** Back to the first step. */
+	cancelTwoFactor() {
+		twoFactorTicket = null;
 	},
 
 	/** Sign in with an access token (for installs without a password yet). */
@@ -281,7 +332,7 @@ export const authStore = {
 	async loginWithPasskey() {
 		const options = await ws.http('auth:passkey-login-options', { rpId: currentRpId() });
 		const assertion = await usePasskey(options);
-		await enter(await ws.http('auth:passkey-login', { ...assertion, userAgent: navigator.userAgent }));
+		await afterFirstStep(await ws.http('auth:passkey-login', { ...assertion, userAgent: navigator.userAgent }));
 	},
 
 	/**
@@ -305,9 +356,25 @@ export const authStore = {
 		await enter(result);
 	},
 
-	/** Set or change the password. `currentPassword` is not needed right after recovery. */
-	async setPassword(newPassword: string, currentPassword?: string) {
-		await ws.http('auth:set-password', { newPassword, currentPassword });
+	/**
+	 * Set or change the password. Changing takes the current one or, when it is
+	 * forgotten, a two-step sign-in code or a passkey; none right after recovery.
+	 */
+	async setPassword(newPassword: string, proof: { currentPassword: string } | { code: string } | { usePasskey: true } | null = null) {
+		const passkey = proof && 'usePasskey' in proof
+			? await usePasskey(await ws.http('auth:passkey-confirm-options', { rpId: currentRpId() }))
+			: undefined;
+		changingPassword = true;
+		try {
+			await ws.http('auth:set-password', {
+				newPassword,
+				...(proof && !('usePasskey' in proof) ? proof : {}),
+				...(passkey ? { passkey } : {}),
+				userAgent: navigator.userAgent
+			});
+		} finally {
+			changingPassword = false;
+		}
 		hasPassword = true;
 	},
 
@@ -341,11 +408,5 @@ export const authStore = {
 		clearSessionState();
 		authState = 'login';
 		debug.log('auth', 'All sessions logged out');
-	},
-
-	/** Create a new access token (for scripts and other programs). */
-	async regeneratePAT(): Promise<string> {
-		const result = await ws.http('auth:regenerate-pat', {});
-		return result.personalAccessToken;
 	}
 };

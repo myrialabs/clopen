@@ -47,6 +47,15 @@ const mockGetAuthMode = mock(() => 'none');
 let isLocal = true;
 let setupCodeValid = true;
 let tunnelRunning = false;
+let twoFactorOn = false;
+let passkeyVerifiedUser = true;
+const mockIssueSession = mock(() => ({ user: mockUser, sessionToken: mockSessionToken, expiresAt: mockExpiresAt, tokenHash: mockTokenHash }));
+const mockRecordSignIn = mock(() => {});
+const mockRecordFailedCodes = mock(() => {});
+const mockAlertPasswordChange = mock(() => {});
+const mockSetPassword = mock(async (_userId: string, _password: string, _options: { confirmed?: boolean }) => {});
+const mockConfirmWithPasskey = mock(async () => {});
+const mockRequireCode = mock((_userId: string, code: string) => { if (code !== '123456') throw new Error('That code is not right'); });
 const mockMarkOnboardingPending = mock(() => {});
 const mockWriteSystemSettings = mock((patch: Record<string, unknown>) => patch);
 
@@ -93,13 +102,34 @@ mock.module('$backend/auth/auth-service', () => ({
 	needsSetup: mockNeedsSetup,
 	markOnboardingPending: mockMarkOnboardingPending,
 	loginWithToken: mock(() => ({})),
-	loginWithPassword: mock(async () => ({})),
+	checkOwnerPassword: mock(async () => mockUser.id),
 	logout: mock(() => {}),
 	logoutAllSessions: mock(() => 0),
-	regeneratePAT: mock(() => 'new-pat'),
 	ownerHasPassword: mock(() => true),
-	setPassword: mock(async () => {}),
-	issueSession: mock(() => ({}))
+	setPassword: mockSetPassword,
+	issueSession: mockIssueSession
+}));
+
+class MockTicketEndedError extends Error {
+	constructor(message: string, readonly guessedOut: unknown = null) { super(message); }
+}
+
+mock.module('$backend/auth/two-factor', () => ({
+	isTwoFactorOn: () => twoFactorOn,
+	issueTicket: (_userId: string, source: string) => `ticket-${source}`,
+	redeemTicket: (_ticket: string, code: string) => {
+		if (code === 'last-wrong') throw new MockTicketEndedError('Too many wrong codes. Sign in again.', { userId: mockUser.id });
+		if (code !== '123456') throw new Error('That code is not right');
+		return { userId: mockUser.id, source: 'password', usedBackupCode: false };
+	},
+	requireCode: mockRequireCode,
+	TicketEndedError: MockTicketEndedError
+}));
+
+mock.module('$backend/auth/sign-in-alerts', () => ({
+	recordSignIn: mockRecordSignIn,
+	recordFailedCodes: mockRecordFailedCodes,
+	alertPasswordChange: mockAlertPasswordChange
 }));
 
 mock.module('$backend/auth/setup-code', () => ({
@@ -108,12 +138,14 @@ mock.module('$backend/auth/setup-code', () => ({
 }));
 
 mock.module('$backend/auth/passkeys', () => ({
+	confirmOptions: mock(() => ({})),
+	confirmWithPasskey: mockConfirmWithPasskey,
 	deletePasskey: mock(() => true),
 	listPasskeys: mock(() => []),
 	loginOptions: mock(() => ({})),
 	registerPasskey: mock(async () => ({})),
 	registrationOptions: mock(() => ({})),
-	verifyPasskeyLogin: mock(async () => mockUser.id)
+	verifyPasskeyLogin: mock(async () => ({ userId: mockUser.id, userVerified: passkeyVerifiedUser }))
 }));
 
 mock.module('$backend/tunnel/guard', () => ({
@@ -322,5 +354,85 @@ describe('Who may do what from where', () => {
 		tunnelRunning = false;
 		expect(await route('auth:set-mode')({ data: { mode: 'none' }, conn: mockConnection })).toEqual({ mode: 'none', signedOut: 0 });
 		expect(mockWriteSystemSettings).toHaveBeenCalledWith({ authMode: 'none' });
+	});
+});
+
+describe('Two-step sign-in', () => {
+	const call = (name: string, data: Record<string, unknown>) =>
+		(loginHandler as any).httpRoutes.get(name).handler({ data, conn: mockConnection });
+
+	beforeEach(() => {
+		mockIssueSession.mockClear();
+		mockRecordSignIn.mockClear();
+		mockRecordFailedCodes.mockClear();
+		mockSetAuth.mockClear();
+		mockGetAuthMode.mockImplementation(() => 'required');
+		twoFactorOn = true;
+		passkeyVerifiedUser = true;
+	});
+
+	test('the password alone makes no session', async () => {
+		expect(await call('auth:login-password', { password: 'x' })).toEqual({ twoFactorTicket: 'ticket-password' });
+		expect(mockIssueSession).not.toHaveBeenCalled();
+		expect(mockSetAuth).not.toHaveBeenCalled();
+	});
+
+	test('the password is enough while it is off', async () => {
+		twoFactorOn = false;
+		expect((await call('auth:login-password', { password: 'x' })).sessionToken).toBe(mockSessionToken);
+		expect(mockRecordSignIn).toHaveBeenCalledTimes(1);
+	});
+
+	test('a right code signs in; a wrong one does not', async () => {
+		await expect(call('auth:login-two-factor', { ticket: 't', code: '000000' })).rejects.toThrow(/not right/);
+		expect(mockSetAuth).not.toHaveBeenCalled();
+		expect((await call('auth:login-two-factor', { ticket: 't', code: '123456' })).sessionToken).toBe(mockSessionToken);
+		expect(mockSetAuth).toHaveBeenCalledTimes(1);
+	});
+
+	test('running out of codes is reported to the owner', async () => {
+		await expect(call('auth:login-two-factor', { ticket: 't', code: 'last-wrong' })).rejects.toThrow(/Sign in again/);
+		expect(mockRecordFailedCodes).toHaveBeenCalledTimes(1);
+	});
+
+	test('a passkey needs a code only when it did not check who was there', async () => {
+		expect((await call('auth:passkey-login', {})).sessionToken).toBe(mockSessionToken);
+		passkeyVerifiedUser = false;
+		expect(await call('auth:passkey-login', {})).toEqual({ twoFactorTicket: 'ticket-passkey' });
+	});
+});
+
+describe('Changing a forgotten password', () => {
+	const change = (data: Record<string, unknown>) =>
+		(loginHandler as any).httpRoutes.get('auth:set-password').handler({ data: { newPassword: 'battery staple', ...data }, conn: mockConnection });
+
+	beforeEach(() => {
+		for (const fn of [mockSetPassword, mockConfirmWithPasskey, mockRequireCode, mockAlertPasswordChange]) fn.mockClear();
+	});
+
+	test('a password alone is never taken as confirmed', async () => {
+		await change({ currentPassword: 'x' });
+		await change({});
+		expect(mockSetPassword.mock.calls.map((call) => call[2].confirmed)).toEqual([false, false]);
+	});
+
+	test('a right code stands in for it and the other devices are told; a wrong one changes nothing', async () => {
+		await expect(change({ code: '000000' })).rejects.toThrow(/not right/);
+		expect(mockSetPassword).not.toHaveBeenCalled();
+		expect(mockAlertPasswordChange).not.toHaveBeenCalled();
+		await change({ code: '123456' });
+		expect(mockSetPassword.mock.calls[0][2].confirmed).toBe(true);
+		expect(mockAlertPasswordChange).toHaveBeenCalledTimes(1);
+	});
+
+	test('a passkey that is refused changes nothing', async () => {
+		mockConfirmWithPasskey.mockImplementationOnce(async () => { throw new Error('did not check'); });
+		await expect(change({ passkey: {} })).rejects.toThrow(/did not check/);
+		expect(mockSetPassword).not.toHaveBeenCalled();
+	});
+
+	test('a code is not spent on a password that cannot be used', async () => {
+		await expect(change({ newPassword: 'short', code: '123456' })).rejects.toThrow(/8 characters/);
+		expect(mockRequireCode).not.toHaveBeenCalled();
 	});
 });

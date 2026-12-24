@@ -15,7 +15,7 @@ import { handleMcpRequest } from './remote-server';
 import { getMcpServiceToken } from './service-token';
 import { authQueries } from '../../database/queries';
 import { writeSystemSettings } from '../../settings/system-settings';
-import { generatePAT, generateSessionToken, hashToken } from '../../auth/tokens';
+import { generateSessionToken, hashToken } from '../../auth/tokens';
 import { initializeDatabase, closeDatabase, getDatabase } from '../../database';
 
 let testUserId: string;
@@ -55,8 +55,8 @@ function mcpRequest(token?: string, query = ''): Request {
 beforeAll(async () => {
 	await initializeDatabase();
 
-	// Test user authenticates with both a session token and a PAT.
-	patToken = generatePAT();
+	// The test user signs in with a session token, and still has an old access token.
+	patToken = `clp_pat_${randomUUID()}`;
 	testUserId = `user-${randomUUID()}`;
 	authQueries.createUser({
 		id: testUserId,
@@ -147,9 +147,9 @@ describe('MCP Remote Server Authentication', () => {
 		expect(response.status).toBe(401);
 	});
 
-	test('accepts a valid PAT token', async () => {
+	test('rejects an old access token', async () => {
 		const response = await handleMcpRequest(mcpRequest(patToken));
-		expect(response.status).not.toBe(401);
+		expect(response.status).toBe(401);
 	});
 
 	test('accepts the internal service token even when auth is required', async () => {

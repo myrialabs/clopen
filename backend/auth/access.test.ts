@@ -43,6 +43,24 @@ describe('resolveAccess — clientIp', () => {
 		expect(resolveAccess(headers({ host: 'x', forwarded: 'for="[2001:db8::7]";proto=https' }), '10.1.2.3').clientIp).toBe('2001:db8::7');
 	});
 
+	it('does not believe an address the visitor put in the header itself', () => {
+		// nginx's $proxy_add_x_forwarded_for appends to what the visitor sent.
+		expect(resolveAccess(headers({ host: 'x', 'x-forwarded-for': '1.1.1.1, 203.0.113.9' }), '127.0.0.1').clientIp).toBe('203.0.113.9');
+		expect(resolveAccess(headers({ host: 'x', forwarded: 'for=1.1.1.1, for=203.0.113.9' }), '127.0.0.1').clientIp).toBe('203.0.113.9');
+	});
+
+	it('counts back over the proxies CLOPEN_PROXY_HOPS names', () => {
+		const chain = headers({ host: 'x', 'x-forwarded-for': '1.1.1.1, 203.0.113.9, 172.70.1.1' });
+		expect(resolveAccess(chain, '127.0.0.1').clientIp).toBe('172.70.1.1');
+		expect(resolveAccess(chain, '127.0.0.1', 2).clientIp).toBe('203.0.113.9');
+		expect(resolveAccess(chain, '127.0.0.1', 9).clientIp).toBe('1.1.1.1');
+	});
+
+	it('reads a LAN visitor and an address with a port', () => {
+		expect(resolveAccess(headers({ host: 'x', 'x-forwarded-for': '192.168.1.9' }), '127.0.0.1').clientIp).toBe('192.168.1.9');
+		expect(resolveAccess(headers({ host: 'x', 'x-forwarded-for': '203.0.113.9:51234' }), '127.0.0.1').clientIp).toBe('203.0.113.9');
+	});
+
 	it('ignores forwarding headers from a public peer, which could have made them up', () => {
 		expect(resolveAccess(headers({ host: 'x', 'x-forwarded-for': '1.1.1.1' }), '203.0.113.50').clientIp).toBe('203.0.113.50');
 	});

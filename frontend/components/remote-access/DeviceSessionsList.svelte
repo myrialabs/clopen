@@ -3,7 +3,7 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
-	import { parseUserAgent, sessionSourceLabel } from '$frontend/utils/user-agent';
+	import { parseUserAgent, sessionSourceLabel } from '$shared/utils/user-agent';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 
@@ -134,7 +134,7 @@
 	onClose={() => { showRevokeConfirm = false; sessionToRevoke = null; }}
 	title="Sign out device"
 	type="warning"
-	message="Sign out this device? It will lose access immediately and need a new link or token to sign in again."
+	message="Sign out this device? It will lose access immediately and have to sign in again."
 	confirmText="Sign out"
 	cancelText="Cancel"
 	showCancel={true}

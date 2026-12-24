@@ -40,7 +40,7 @@ const WINDOWS_STARTUP_APPS = 'ms-settings:startupapps';
 const MAC_BACKGROUND_ITEM = '“bun” by Jarred Sumner (the maker of Bun, which Clopen runs on)';
 
 /** Settings a service carries, as the environment the launcher reads. */
-export const SERVICE_ENV_KEYS = ['CLOPEN_PORT', 'CLOPEN_HOST', 'CLOPEN_DATA_DIR', 'CLOPEN_TUNNEL', 'CLOPEN_DEBUG'] as const;
+export const SERVICE_ENV_KEYS = ['CLOPEN_PORT', 'CLOPEN_HOST', 'CLOPEN_DATA_DIR', 'CLOPEN_TUNNEL', 'CLOPEN_PROXY_HOPS', 'CLOPEN_DEBUG'] as const;
 
 export type ServiceManager = 'systemd' | 'launchd' | 'startup';
 
