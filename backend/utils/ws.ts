@@ -33,6 +33,7 @@ import type { WSAPI } from '$backend/ws';
 import type { WSConnection } from '$shared/utils/ws-server';
 import { encodeBinaryMessage, isBinaryAction } from '$shared/utils/ws-server';
 import { debug } from '$shared/utils/logger';
+import { blockedAddress } from '$backend/auth/ip-allowlist';
 import { accessFromConnection, clientIpFromConnection } from './client-ip';
 import { sendBinary, sendText } from './ws-wire';
 
@@ -742,6 +743,38 @@ class WSServer {
 			debug.log('websocket', `Invalidated ${count} connection(s) for revoked session`);
 		}
 		return count;
+	}
+
+	/** The address this connection is turned away for, or null (backend/auth/ip-allowlist.ts). */
+	blockedAddress(conn: WSConnection): string | null {
+		if (this.isVirtual(conn)) return null;
+		return blockedAddress({ local: this.isLocal(conn), clientIp: clientIpFromConnection(conn) });
+	}
+
+	/**
+	 * Tell a device its address is not allowed. Unlike `invalidateConnection`
+	 * the session stays: the device works again from an allowed address.
+	 */
+	notifyBlocked(conn: WSConnection, ip: string): void {
+		this.sendEventToConnection(conn, 'auth:blocked', { ip });
+	}
+
+	/** Cut off every connection the list of allowed addresses leaves out. */
+	dropBlockedConnections(): void {
+		for (const conn of [...this.connections.values()]) {
+			const ip = this.blockedAddress(conn);
+			if (!ip) continue;
+			this.clearAuth(conn);
+			this.notifyBlocked(conn, ip);
+			// Closing stops what is still streaming; the client's next socket is gated.
+			setTimeout(() => {
+				try {
+					(conn as unknown as { close?: () => void }).close?.();
+				} catch {
+					// Already closed.
+				}
+			}, 250);
+		}
 	}
 
 	/** Send a WebSocket ping to every live connection (the server heartbeat, backend/index.ts). */

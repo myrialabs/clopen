@@ -21,6 +21,7 @@ export const PUBLIC_ROUTES = new Set([
 	'auth:login-password',
 	'auth:passkey-login-options',
 	'auth:passkey-login',
+	'auth:login-two-factor',
 	'auth:setup',
 	'auth:setup-no-auth',
 	'auth:auto-login-no-auth',

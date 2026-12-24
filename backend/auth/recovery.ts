@@ -31,7 +31,8 @@ export function recoveryLines(code: string, expiresAt: string, port: number): st
 		`🔓 Recovery link — works once, for the next ${minutes} minutes. Every device has been signed out.`,
 		...serverOrigins(port).map((origin) => `   ${origin}/#recover/${code}`),
 		`   From another device, open your usual Clopen address followed by /#recover/${code}`,
-		'   It signs that browser in and asks for a new password.'
+		'   It signs that browser in and asks for a new password. Two-step sign-in and the',
+		'   allowed addresses were turned off; turn them on again in Settings → Sign-in & Devices.'
 	];
 }
 

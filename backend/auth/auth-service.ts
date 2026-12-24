@@ -5,9 +5,9 @@
  * signs in from any number of devices; every device is an auth session.
  */
 
-import { authQueries, type DBAuthSession } from '$backend/database/queries';
+import { authQueries, authSecurityQueries, type DBAuthSession } from '$backend/database/queries';
 import { readSystemSettings, writeSystemSettings } from '$backend/settings/system-settings';
-import { generateSessionToken, generatePAT, generateDeviceCode, hashToken, getTokenType } from './tokens';
+import { generateSessionToken, generateDeviceCode, hashToken, getTokenType } from './tokens';
 import { generateColorFromString, getInitials } from '$backend/utils/user-helpers';
 import { hashPassword, passwordProblem, verifyPassword } from './password';
 import { debug } from '$shared/utils/logger';
@@ -212,8 +212,7 @@ export function createOrGetNoAuthOwner(): AuthResult {
 
 /**
  * Create the owner account with a password (setup flow). Only works before
- * setup. No access token is made: signing in is the password's job, and a
- * token for scripts is created in Settings when one is wanted.
+ * setup. No access token is made: signing in is the password's job.
  */
 export async function createOwner(password: string, meta?: SessionMeta): Promise<AuthResult & { tokenHash: string }> {
 	const problem = passwordProblem(password);
@@ -243,32 +242,32 @@ export function ownerHasPassword(): boolean {
 	return !!authQueries.getOwner()?.password_hash;
 }
 
-/** Sign in with the owner's password. */
-export async function loginWithPassword(password: string, meta?: SessionMeta): Promise<AuthResult & { tokenHash: string }> {
+/** Check the owner's password; resolves with who they are. Signing in may still need a code (two-factor.ts). */
+export async function checkOwnerPassword(password: string): Promise<string> {
 	const owner = authQueries.getOwner();
 	if (!owner || !(await verifyPassword(password, owner.password_hash))) {
 		throw new Error('Wrong password');
 	}
-	debug.log('auth', `Password login (${owner.id})`);
-	return issueSession(owner.id, 'password', meta);
+	return owner.id;
 }
 
 /**
- * Set or change the password. Changing one needs the current password —
- * unless this session came from a recovery link in the last hour, which is the
- * whole point of one.
+ * Set or change the password. Changing one needs the current password — or
+ * `confirmed`, when the caller checked a sign-in code or a passkey instead for
+ * an owner who forgot it — unless this session came from a recovery link in
+ * the last hour, which is the whole point of one.
  */
 export async function setPassword(
 	userId: string,
 	newPassword: string,
-	options: { currentPassword?: string; sessionTokenHash?: string | null }
+	options: { currentPassword?: string; confirmed?: boolean; sessionTokenHash?: string | null }
 ): Promise<void> {
 	const user = authQueries.getUserById(userId);
 	if (!user) throw new Error('User not found');
 	const problem = passwordProblem(newPassword);
 	if (problem) throw new Error(problem);
 
-	if (user.password_hash) {
+	if (user.password_hash && !options.confirmed) {
 		const session = options.sessionTokenHash ? authQueries.getSessionByTokenHash(options.sessionTokenHash) : null;
 		const recovering = session?.source === 'recovery'
 			&& Date.now() - new Date(session.created_at).getTime() < RECOVERY_TTL_MINUTES * 60 * 1000;
@@ -282,7 +281,7 @@ export async function setPassword(
 }
 
 /**
- * Login with a token (PAT or session token)
+ * Login with a session token — or, before the owner has a password, an old access token
  */
 export function loginWithToken(token: string, meta?: SessionMeta): AuthResult & { tokenHash: string } {
 	const tokenType = getTokenType(token);
@@ -293,6 +292,11 @@ export function loginWithToken(token: string, meta?: SessionMeta): AuthResult & 
 		const user = authQueries.getUserByPatHash(tokenHash);
 		if (!user) {
 			throw new Error('Invalid access token');
+		}
+		// The way in from before passwords, for an owner who has none yet. Once
+		// there is one, a permanent token would only be a way around it.
+		if (user.password_hash) {
+			throw new Error('Access tokens no longer work. Sign in with your password.');
 		}
 
 		const session = createSessionForUser(user.id, 'pat', meta);
@@ -363,25 +367,6 @@ export function getUserById(id: string): AuthUser | null {
 export function getOwner(): AuthUser | null {
 	const user = authQueries.getOwner();
 	return user ? toAuthUser(user) : null;
-}
-
-/**
- * Regenerate Personal Access Token for a user
- */
-export function regeneratePAT(userId: string): string {
-	const user = authQueries.getUserById(userId);
-	if (!user) {
-		throw new Error('User not found');
-	}
-
-	const pat = generatePAT();
-	const patHash = hashToken(pat);
-
-	authQueries.updateUser(userId, { personal_access_token_hash: patHash });
-
-	debug.log('auth', `PAT regenerated for user: ${userId}`);
-
-	return pat;
 }
 
 /**
@@ -491,12 +476,16 @@ export function revokeDeviceCode(userId: string, rawCode: string): boolean {
 /**
  * A one-time recovery link for an owner who cannot sign in: every device is
  * signed out first, and the link signs one browser in to choose a new
- * password. Throws before setup — there is nothing to recover yet.
+ * password. Two-step sign-in and the address list are turned off too: a lost
+ * phone or a changed address is as much a reason to be here as a forgotten
+ * password, and whoever can run this already controls the server.
+ * Throws before setup — there is nothing to recover yet.
  */
 export function createRecoveryCode(): { deviceCode: string; expiresAt: string } {
 	const owner = authQueries.getOwner();
 	if (!owner) throw new Error('Clopen has not been set up yet — open it in your browser to set it up.');
 	logoutAllSessions();
+	authSecurityQueries.clear(owner.id);
 	return createDeviceCode(owner.id, 'Recovery link', { purpose: 'recovery', ttlMinutes: RECOVERY_TTL_MINUTES });
 }
 

@@ -4,10 +4,9 @@ import type { WSConnection } from '$shared/utils/ws-server';
 import {
 	createOwner,
 	loginWithToken,
-	loginWithPassword,
+	checkOwnerPassword,
 	logout,
 	logoutAllSessions,
-	regeneratePAT,
 	createOrGetNoAuthOwner,
 	needsSetup,
 	markOnboardingPending,
@@ -17,6 +16,8 @@ import {
 } from '$backend/auth/auth-service';
 import { isSetupCodeValid, clearSetupCode } from '$backend/auth/setup-code';
 import {
+	confirmOptions,
+	confirmWithPasskey,
 	deletePasskey,
 	listPasskeys,
 	loginOptions,
@@ -24,6 +25,9 @@ import {
 	registrationOptions,
 	verifyPasskeyLogin
 } from '$backend/auth/passkeys';
+import { isTwoFactorOn, issueTicket, redeemTicket, requireCode, TicketEndedError } from '$backend/auth/two-factor';
+import { passwordProblem } from '$backend/auth/password';
+import { alertPasswordChange, recordFailedCodes, recordSignIn } from '$backend/auth/sign-in-alerts';
 import { getAuthMode, writeSystemSettings } from '$backend/settings/system-settings';
 import { auditLogQueries, authQueries } from '$backend/database/queries';
 import { getTokenType, hashToken } from '$backend/auth/tokens';
@@ -46,12 +50,23 @@ const signedInSchema = t.Object({
 	expiresAt: t.String()
 });
 
+/** Signed in — or the first step passed, and `auth:login-two-factor` wants this ticket with a code. */
+const firstStepSchema = t.Union([signedInSchema, t.Object({ twoFactorTicket: t.String() })]);
+
 const passkeySchema = t.Object({
 	id: t.String(),
 	name: t.String(),
 	rpId: t.String(),
 	createdAt: t.String(),
 	lastUsedAt: t.Union([t.String(), t.Null()])
+});
+
+/** What the browser answers a passkey request with (frontend/utils/passkeys.ts usePasskey). */
+const assertionSchema = t.Object({
+	credentialId: t.String({ minLength: 1 }),
+	clientDataJSON: t.String({ minLength: 1 }),
+	authenticatorData: t.String({ minLength: 1 }),
+	signature: t.String({ minLength: 1 })
 });
 
 const LOCAL_ONLY = 'Sign-in is off: Clopen only opens on the computer it runs on';
@@ -64,17 +79,20 @@ function refuseRemoteWhenNoLogin(conn: WSConnection): void {
 /**
  * Run a credential check under the rate limiter for this client's address:
  * a lockout first, a recorded failure on error, a clean slate on success.
+ * `alsoKey` counts failures under a second key, whatever address they come from.
  */
-async function limited<T>(conn: WSConnection, route: string, attempt: () => Promise<T> | T): Promise<T> {
-	const ip = ws.getRemoteAddress(conn);
-	const lockout = authRateLimiter.check(ip, route);
-	if (lockout) throw new Error(lockout);
+async function limited<T>(conn: WSConnection, route: string, attempt: () => Promise<T> | T, alsoKey?: string): Promise<T> {
+	const keys = [ws.getRemoteAddress(conn), ...(alsoKey ? [alsoKey] : [])];
+	for (const key of keys) {
+		const lockout = authRateLimiter.check(key, route);
+		if (lockout) throw new Error(lockout);
+	}
 	try {
 		const result = await attempt();
-		authRateLimiter.recordSuccess(ip, route);
+		for (const key of keys) authRateLimiter.recordSuccess(key, route);
 		return result;
 	} catch (err) {
-		authRateLimiter.recordFailure(ip, route);
+		for (const key of keys) authRateLimiter.recordFailure(key, route);
 		throw err;
 	}
 }
@@ -87,6 +105,14 @@ function audit(conn: WSConnection, userId: string, eventType: string, eventDetai
 function signIn(conn: WSConnection, result: { user: { id: string; name: string; color: string; avatar: string; createdAt: string }; sessionToken: string; expiresAt: string; tokenHash: string }) {
 	ws.setAuth(conn, result.user.id, result.tokenHash);
 	return { user: result.user, sessionToken: result.sessionToken, expiresAt: result.expiresAt };
+}
+
+/** The last step of every interactive sign-in: a session, the history and alerts, this connection. */
+function completeSignIn(conn: WSConnection, userId: string, source: 'password' | 'passkey', userAgent: string | undefined, note?: string) {
+	const ipAddress = clientIpFromConnection(conn);
+	const result = issueSession(userId, source, { userAgent, ipAddress });
+	recordSignIn({ userId, source, userAgent, ipAddress, note });
+	return signIn(conn, result);
 }
 
 export const loginHandler = createRouter()
@@ -160,22 +186,44 @@ export const loginHandler = createRouter()
 		return signIn(conn, { ...result, tokenHash: hashToken(result.sessionToken) });
 	})
 
-	// Sign in with the password.
+	// Sign in with the password — with two-step sign-in on, the first step.
 	.http('auth:login-password', {
 		data: t.Object({
 			password: t.String({ minLength: 1 }),
 			userAgent: t.Optional(t.String())
 		}),
+		response: firstStepSchema
+	}, async ({ data, conn }) => {
+		refuseRemoteWhenNoLogin(conn);
+		const userId = await limited(conn, 'auth:login-password', () => checkOwnerPassword(data.password));
+		if (isTwoFactorOn(userId)) return { twoFactorTicket: issueTicket(userId, 'password') };
+		return completeSignIn(conn, userId, 'password', data.userAgent);
+	})
+
+	// Second step: a code from the authenticator app, or a backup code. Wrong
+	// codes also count across all addresses — a six-digit code is guessable by
+	// someone who has the password and many addresses.
+	.http('auth:login-two-factor', {
+		data: t.Object({
+			ticket: t.String({ minLength: 1 }),
+			code: t.String({ minLength: 1, maxLength: 64 }),
+			userAgent: t.Optional(t.String())
+		}),
 		response: signedInSchema
 	}, async ({ data, conn }) => {
 		refuseRemoteWhenNoLogin(conn);
-		const result = await limited(conn, 'auth:login-password', () =>
-			loginWithPassword(data.password, { userAgent: data.userAgent, ipAddress: clientIpFromConnection(conn) }));
-		audit(conn, result.user.id, 'auth:login', 'Signed in with password');
-		return signIn(conn, result);
+		try {
+			const { userId, source, usedBackupCode } = await limited(conn, 'auth:login-two-factor', () => redeemTicket(data.ticket, data.code), 'any-address');
+			return completeSignIn(conn, userId, source, data.userAgent, usedBackupCode ? 'and a backup code' : 'and a code');
+		} catch (error) {
+			if (error instanceof TicketEndedError && error.guessedOut) {
+				recordFailedCodes({ userId: error.guessedOut.userId, ipAddress: clientIpFromConnection(conn), userAgent: data.userAgent });
+			}
+			throw error;
+		}
 	})
 
-	// Login with token (access token or session token)
+	// Login with a session token (reconnect), or an access token from before passwords
 	.http('auth:login', {
 		data: t.Object({
 			token: t.String({ minLength: 1 }),
@@ -188,7 +236,9 @@ export const loginHandler = createRouter()
 		const attempt = () => loginWithToken(data.token, { userAgent: data.userAgent, ipAddress: clientIpFromConnection(conn) });
 		// Session tokens are re-authentication (reconnect) — not a guessing target.
 		const result = tokenType === 'session' ? attempt() : await limited(conn, 'auth:login', attempt);
-		if (tokenType !== 'session') audit(conn, result.user.id, 'auth:login', `Signed in via ${tokenType} token`);
+		if (tokenType !== 'session') {
+			recordSignIn({ userId: result.user.id, source: 'pat', userAgent: data.userAgent, ipAddress: clientIpFromConnection(conn) });
+		}
 		return signIn(conn, result);
 	})
 
@@ -209,13 +259,14 @@ export const loginHandler = createRouter()
 			signature: t.String({ minLength: 1 }),
 			userAgent: t.Optional(t.String())
 		}),
-		response: signedInSchema
+		response: firstStepSchema
 	}, async ({ data, conn }) => {
 		refuseRemoteWhenNoLogin(conn);
-		const userId = await limited(conn, 'auth:passkey-login', () => verifyPasskeyLogin(data));
-		const result = issueSession(userId, 'passkey', { userAgent: data.userAgent, ipAddress: clientIpFromConnection(conn) });
-		audit(conn, userId, 'auth:login', 'Signed in with a passkey');
-		return signIn(conn, result);
+		const { userId, userVerified } = await limited(conn, 'auth:passkey-login', () => verifyPasskeyLogin(data));
+		// A passkey that checked a fingerprint, face or PIN is two factors already;
+		// one that was only touched is not.
+		if (!userVerified && isTwoFactorOn(userId)) return { twoFactorTicket: issueTicket(userId, 'passkey') };
+		return completeSignIn(conn, userId, 'passkey', data.userAgent);
 	})
 
 	// Logout — clear session
@@ -232,20 +283,41 @@ export const loginHandler = createRouter()
 	})
 
 	// Set or change the password. Changing needs the current one, except right
-	// after a recovery link (backend/auth/auth-service.ts setPassword).
+	// after a recovery link (backend/auth/auth-service.ts setPassword) — or, when
+	// it is forgotten, a two-step sign-in code or a passkey in its place.
 	.http('auth:set-password', {
 		data: t.Object({
 			newPassword: t.String({ minLength: 1 }),
-			currentPassword: t.Optional(t.String())
+			currentPassword: t.Optional(t.String()),
+			code: t.Optional(t.String({ minLength: 1, maxLength: 64 })),
+			passkey: t.Optional(assertionSchema),
+			userAgent: t.Optional(t.String())
 		}),
 		response: t.Object({ success: t.Boolean() })
 	}, async ({ data, conn }) => {
 		const userId = ws.getUserId(conn);
-		await limited(conn, 'auth:set-password', () =>
-			setPassword(userId, data.newPassword, { currentPassword: data.currentPassword, sessionTokenHash: ws.getSessionTokenHash(conn) }));
-		audit(conn, userId, 'auth:set-password', 'Password changed');
+		// Before anything is checked: a code is spent by checking it.
+		const problem = passwordProblem(data.newPassword);
+		if (problem) throw new Error(problem);
+		const how = data.code ? ' with a code' : data.passkey ? ' with a passkey' : '';
+		await limited(conn, 'auth:set-password', async () => {
+			if (data.code) requireCode(userId, data.code);
+			else if (data.passkey) await confirmWithPasskey(userId, data.passkey);
+			await setPassword(userId, data.newPassword, {
+				currentPassword: data.currentPassword,
+				confirmed: how !== '',
+				sessionTokenHash: ws.getSessionTokenHash(conn)
+			});
+		}, userId);
+		audit(conn, userId, 'auth:set-password', `Password changed${how}`);
+		alertPasswordChange(userId, { ipAddress: clientIpFromConnection(conn), userAgent: data.userAgent });
 		return { success: true };
 	})
+
+	.http('auth:passkey-confirm-options', {
+		data: t.Object({ rpId: t.String({ minLength: 1 }) }),
+		response: t.Any()
+	}, async ({ data, conn }) => confirmOptions(ws.getUserId(conn), data.rpId))
 
 	// Turn sign-in on or off. On: needs a password, and signs every device out
 	// so each signs in again. Off: only from this machine (a remote device would
@@ -281,19 +353,6 @@ export const loginHandler = createRouter()
 		ws.invalidateAllExcept(keep, 'Sign-in was turned on');
 		audit(conn, userId, 'auth:set-mode', `Sign-in turned on (${signedOut} other sessions signed out)`);
 		return { mode: 'required' as const, signedOut };
-	})
-
-	// Access tokens are for scripts and other programs; people use the password.
-	.http('auth:regenerate-pat', {
-		data: t.Object({}),
-		response: t.Object({
-			personalAccessToken: t.String()
-		})
-	}, async ({ conn }) => {
-		const userId = ws.getUserId(conn);
-		const pat = regeneratePAT(userId);
-		audit(conn, userId, 'auth:regenerate-pat', 'Access token created');
-		return { personalAccessToken: pat };
 	})
 
 	// Passkeys on this account: list, add (options then attestation), remove.

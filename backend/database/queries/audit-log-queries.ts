@@ -71,6 +71,17 @@ export const auditLogQueries = {
 		`).all(eventType, limit) as AuthAuditLogEntry[];
 	},
 
+	/** The latest events of the given types, newest first, leaving out those with exactly `skipDetails`. */
+	getRecentByTypes(eventTypes: readonly string[], limit: number = 50, skipDetails: string | null = null): AuthAuditLogEntry[] {
+		const db = getDatabase();
+		return db.prepare(`
+			SELECT * FROM auth_audit_log
+			WHERE event_type IN (${eventTypes.map(() => '?').join(', ')}) AND (event_details IS NULL OR event_details IS NOT ?)
+			ORDER BY created_at DESC, rowid DESC
+			LIMIT ?
+		`).all(...eventTypes, skipDetails, limit) as AuthAuditLogEntry[];
+	},
+
 	getRecentLogs(limit: number = 100): AuthAuditLogEntry[] {
 		const db = getDatabase();
 		return db.prepare(`

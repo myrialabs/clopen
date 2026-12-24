@@ -5,6 +5,10 @@
 	import { createPasskey, currentRpId, passkeysSupported, suggestPasskeyName } from '$frontend/utils/passkeys';
 	import Icon from '../../common/display/Icon.svelte';
 	import { debug } from '$shared/utils/logger';
+	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import AccessRow from './AccessRow.svelte';
+
+	let open = $state(false);
 
 	interface Passkey {
 		id: string;
@@ -15,6 +19,7 @@
 	}
 
 	let passkeys = $state<Passkey[]>([]);
+	let loaded = $state(false);
 	let isAdding = $state(false);
 	const supported = passkeysSupported();
 	const rpId = typeof window !== 'undefined' ? currentRpId() : '';
@@ -22,6 +27,7 @@
 	async function load() {
 		try {
 			passkeys = await ws.http('auth:list-passkeys', {});
+			loaded = true;
 		} catch (error) {
 			debug.error('settings', 'Could not load passkeys:', error);
 		}
@@ -54,48 +60,45 @@
 	onMount(load);
 </script>
 
-<div class="py-1">
-	<div class="flex items-start justify-between gap-3 mb-5">
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Passkeys</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">
-				Sign in with Face ID, Touch ID or Windows Hello.
-			</p>
-		</div>
-		{#if supported}
-			<button type="button" onclick={add} disabled={isAdding}
-				class="inline-flex items-center gap-1.5 shrink-0 py-2 px-3.5 bg-violet-500/10 border border-violet-500/20 dark:border-violet-500/25 rounded-lg text-violet-600 dark:text-violet-400 text-xs font-semibold cursor-pointer transition-all duration-150 hover:bg-violet-500/20 disabled:opacity-50">
-				<Icon name="lucide:scan-face" class="w-3.5 h-3.5" />
-				{isAdding ? 'Adding...' : 'Add a passkey'}
-			</button>
-		{/if}
-	</div>
+<AccessRow
+	title="Passkeys"
+	hint="Sign in with your face, fingerprint or PIN"
+	status={!loaded ? '' : passkeys.length > 0 ? `${passkeys.length} added` : supported ? 'None' : 'Not supported here'}
+	onopen={supported || passkeys.length > 0 ? () => (open = true) : undefined}
+/>
 
-	{#if passkeys.length === 0}
-		<p class="text-xs text-slate-500 dark:text-slate-400">
-			{supported ? 'No passkeys yet.' : 'Not supported in this browser.'}
-		</p>
-	{:else}
-		<div class="flex flex-col gap-2">
+<Modal isOpen={open} onClose={() => (open = false)} title="Passkeys" size="sm" mobileFullscreen>
+	{#if passkeys.length > 0}
+		<div class="border border-slate-200 dark:border-slate-700 rounded-xl divide-y divide-slate-200 dark:divide-slate-700 mb-4 max-h-72 overflow-y-auto">
 			{#each passkeys as passkey (passkey.id)}
-				<div class="flex items-center gap-3 p-3 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl">
-					<Icon name="lucide:key-round" class="w-4 h-4 text-slate-500 shrink-0" />
+				<div class="flex items-center gap-3 py-3 pl-4 pr-3">
 					<div class="flex-1 min-w-0">
 						<div class="text-sm font-medium text-slate-900 dark:text-slate-100 truncate">{passkey.name}</div>
 						<div class="text-xs text-slate-500 dark:text-slate-400 truncate">
-							{passkey.rpId}{passkey.rpId === rpId ? ' (here)' : ''} ·
+							{passkey.rpId === rpId ? 'This address' : `Only on ${passkey.rpId}`} ·
 							{passkey.lastUsedAt ? `last used ${new Date(passkey.lastUsedAt).toLocaleDateString()}` : 'not used yet'}
 						</div>
 					</div>
-					<button type="button" onclick={() => remove(passkey)} title="Remove passkey"
-						class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-500/10 transition-colors">
+					<button type="button" onclick={() => remove(passkey)} title="Remove passkey" aria-label="Remove passkey"
+						class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-500/10 transition-colors">
 						<Icon name="lucide:trash-2" class="w-4 h-4" />
 					</button>
 				</div>
 			{/each}
 		</div>
+	{:else}
+		<p class="text-sm text-slate-600 dark:text-slate-400 mb-4">
+			Sign in with your face, fingerprint or PIN instead of your password. A passkey works only on the address it was added on.
+		</p>
 	{/if}
-	<p class="text-xs text-slate-500 dark:text-slate-400 mt-3">
-		Works only on the address it was added on.
-	</p>
-</div>
+	{#if supported}
+		<button type="button" onclick={add} disabled={isAdding}
+			class="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50
+				{passkeys.length > 0
+					? 'bg-violet-500/10 border border-violet-500/20 dark:border-violet-500/25 text-violet-600 dark:text-violet-400 hover:bg-violet-500/20'
+					: 'bg-violet-600 hover:bg-violet-700 text-white'}">
+			<Icon name={passkeys.length > 0 ? 'lucide:plus' : 'lucide:scan-face'} class="w-4 h-4" />
+			{isAdding ? 'Adding...' : 'Add passkey'}
+		</button>
+	{/if}
+</Modal>

@@ -17,6 +17,8 @@ export { checkpointQueries } from './checkpoint-queries';
 export { engineQueries } from './engine-queries';
 export { authQueries } from './auth-queries';
 export type { DBPasskey, DBUser, DBAuthSession, DBDeviceCode } from './auth-queries';
+export { authSecurityQueries } from './auth-security-queries';
+export type { DBAuthSecurity } from './auth-security-queries';
 export { dbClientConnectionQueries } from './db-client-connection-queries';
 export { dbClientQueryHistoryQueries } from './db-client-query-history-queries';
 export { dbClientSavedQueryQueries } from './db-client-saved-query-queries';

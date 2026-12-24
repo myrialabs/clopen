@@ -42,6 +42,9 @@ export function sessionSourceLabel(source: string | null | undefined): string | 
 		case 'device-link': return 'Paired device';
 		case 'login': return 'Signed in with token';
 		case 'pat': return 'Access token';
+		case 'password': return 'Password';
+		case 'passkey': return 'Passkey';
+		case 'recovery': return 'Recovery link';
 		case 'setup': return 'Owner';
 		case 'no-auth': return 'No-login mode';
 		default: return null;

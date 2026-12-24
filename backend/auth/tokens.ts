@@ -3,7 +3,8 @@
  *
  * Token types:
  * - clp_ses_* — Session tokens (login sessions, 30 day expiry)
- * - clp_pat_* — Personal Access Tokens (cross-device login, permanent)
+ * - clp_pat_* — Access tokens from before passwords. No longer made; one still signs in an
+ *   install that has no password yet (auth-service.ts loginWithToken)
  * - clp_dev_* — Device-pairing codes (one-time, short TTL; Remote Access "Add a device")
  * - clp_fsh_* — File-share tokens (single-file download links, finite TTL)
  */
@@ -24,10 +25,6 @@ const TOKEN_BYTES = 24; // 48 hex chars
 
 export function generateSessionToken(): string {
 	return SESSION_PREFIX + randomHex(TOKEN_BYTES);
-}
-
-export function generatePAT(): string {
-	return PAT_PREFIX + randomHex(TOKEN_BYTES);
 }
 
 export function generateDeviceCode(): string {
