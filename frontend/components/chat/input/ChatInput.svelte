@@ -854,6 +854,11 @@
 		void afterAttachmentChange(fileHandling.removeAttachment(id));
 	}
 
+	function handleReferenceOnly(id: string, referenceOnly: boolean) {
+		fileHandling.setReferenceOnly(id, referenceOnly);
+		inputState.saveAttachments(fileHandling.attachedFiles);
+	}
+
 	function handleClearAllAttachments() {
 		replaceTextKeepingDraft(removeAllMentions(messageText, fileHandling.attachedFiles.length));
 		void afterAttachmentChange(fileHandling.clearAllAttachments());
@@ -1180,6 +1185,7 @@
 			highlighted={caretAttachment}
 			pendingCount={fileHandling.pendingCount}
 			onRemove={handleRemoveAttachment}
+			onReferenceOnly={handleReferenceOnly}
 			onClearAll={handleClearAllAttachments}
 		/>
 

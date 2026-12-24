@@ -17,18 +17,30 @@
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
 	import { revealFile, revealFolder } from '$frontend/stores/ui/file-peek.svelte';
+	import { openNote } from '$frontend/stores/features/notes.svelte';
+	import { openNotesDialog } from '$frontend/stores/ui/quick-panels.svelte';
 	import { searchScore } from '$shared/utils/fuzzy';
 	import { usageBoost, recordCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 	import { parseSnippet } from '$frontend/utils/fts-snippet';
-	import type { ChatSession, Project } from '$shared/types/database/schema';
+	import type { ChatSession, NoteScope, Project } from '$shared/types/database/schema';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	/** ChatSession plus a highlighted match snippet — set only for content matches. */
 	type SessionSearchResult = ChatSession & { matchSnippet?: string };
 
-	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'session' | 'file';
+	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'note' | 'session' | 'file';
+
+	/** A note or a task found by its title (from `notes:search`). */
+	interface NoteHit {
+		id: string;
+		title: string;
+		scope: NoteScope;
+		collection: string;
+		/** Its board column; null for a plain note. */
+		column: string | null;
+	}
 
 	/** A file or folder match within the current project (from `files:search-files`). */
 	interface FileHit {
@@ -85,6 +97,7 @@
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	let fileResults = $state<FileHit[]>([]);
 	let filesLoading = $state(false);
+	let noteResults = $state<NoteHit[]>([]);
 	let fileDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 	// Pointer-vs-list arbitration for the result rows — see handleItemMouseEnter.
 	// Plain `let`: nothing in the markup reads these, so they don't need to be reactive.
@@ -101,6 +114,7 @@
 			selectedIndex = 0;
 			sessionResults = [];
 			fileResults = [];
+			noteResults = [];
 			listMovedUnderPointer = false;
 		}
 	});
@@ -177,6 +191,30 @@
 
 	$effect(() => {
 		if (commandPaletteState.isOpen) triggerFileSearch(effectiveQuery);
+	});
+
+	// Debounced by the effect itself: its cleanup drops the lookup, and any
+	// answer still on its way, when the query changes or the palette closes.
+	$effect(() => {
+		const q = commandPaletteState.isOpen && !fileOnly ? effectiveQuery : '';
+		if (q.length < 2) {
+			noteResults = [];
+			return;
+		}
+		let stale = false;
+		const timer = setTimeout(async () => {
+			try {
+				const { hits } = await ws.http('notes:search', { projectId: projectState.currentProject?.id ?? null, query: q });
+				if (!stale) noteResults = hits;
+			} catch (err) {
+				debug.error('notes', 'Palette note search failed:', err);
+				if (!stale) noteResults = [];
+			}
+		}, 150);
+		return () => {
+			stale = true;
+			clearTimeout(timer);
+		};
 	});
 
 	// Verbs people type in front of what they want ("open terminal", "turn off
@@ -271,6 +309,12 @@
 		else revealFile(file.path);
 	}
 
+	async function selectNoteHit(hit: NoteHit) {
+		closeCommandPalette();
+		openNotesDialog();
+		await openNote(hit.id, hit.scope);
+	}
+
 	// Flat, ordered list — drives both keyboard navigation and grouping below.
 	const items = $derived.by(() => {
 		const list: PaletteItem[] = [];
@@ -311,6 +355,18 @@
 				description: s.description,
 				icon: s.icon,
 				run: () => openSettingsModal(s.id)
+			});
+		}
+
+		for (const hit of noteResults) {
+			const place = hit.scope === 'global' ? `${hit.collection} (global)` : hit.collection;
+			list.push({
+				kind: 'note',
+				id: `note-${hit.id}`,
+				label: hit.title,
+				description: hit.column ? `Task · ${hit.column} · ${place}` : `Note · ${place}`,
+				icon: hit.column ? 'lucide:square-check' : 'lucide:sticky-note',
+				run: () => selectNoteHit(hit)
 			});
 		}
 
@@ -358,6 +414,7 @@
 			{ label: 'Actions', items: indexedItems.filter((i) => i.kind === 'action') },
 			{ label: 'Quick Settings', items: indexedItems.filter((i) => i.kind === 'control') },
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
+			{ label: 'Notes & tasks', items: indexedItems.filter((i) => i.kind === 'note') },
 			{ label: 'Files & folders', items: indexedItems.filter((i) => i.kind === 'file') },
 			{ label: 'Sessions', items: indexedItems.filter((i) => i.kind === 'session') }
 		];
@@ -663,7 +720,7 @@
 					bind:this={inputEl}
 					bind:value={query}
 					type="text"
-					placeholder="Search projects, files, folders, actions, settings, sessions..."
+					placeholder="Search projects, files, folders, actions, settings, notes, sessions..."
 					class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
 				/>
 				{#if sessionsLoading || filesLoading}

@@ -317,10 +317,37 @@ export interface NoteCollection {
 	scope: NoteScope;
 	/** Set when `scope` is `project`, null when `scope` is `global`. */
 	project_id: string | null;
+	/** Place in the list the user arranged. */
+	position: number;
 	created_by: string | null;
 	created_at: string;
 	updated_at: string;
 }
+
+/** The stage of the work a column stands for; see `COLUMN_KINDS`. */
+export type NoteStatus = 'todo' | 'doing' | 'review' | 'waiting' | 'done' | 'cancelled';
+
+export type NoteColumnColor = 'slate' | 'blue' | 'cyan' | 'emerald' | 'amber' | 'orange' | 'red' | 'pink' | 'violet';
+
+/** A column of the task board. Every project has its own set, and so do the global tasks. */
+export interface NoteColumn {
+	id: string;
+	scope: NoteScope;
+	project_id: string | null;
+	name: string;
+	kind: NoteStatus;
+	color: NoteColumnColor;
+	position: number;
+	/** Where a task in it goes when it is sent to a chat; null leaves it here. */
+	sent_to: string | null;
+	/** Where one click moves a task on to; null offers no such click. */
+	next_to: string | null;
+	created_at: string;
+	updated_at: string;
+}
+
+/** 0 none, 1 low, 2 medium, 3 high. */
+export type NotePriority = 0 | 1 | 2 | 3;
 
 export interface Note {
 	/** Access is inherited from this collection; a note carries no scope of its own. */
@@ -328,8 +355,22 @@ export interface Note {
 	id: string;
 	title: string | null;
 	content: string;
+	/** Set on a task; null on a plain note. Always the kind of the column it is in. */
+	status: NoteStatus | null;
+	/** The board column a task is in; null on a plain note. */
+	column_id: string | null;
+	priority: NotePriority;
+	/** A calendar day, `YYYY-MM-DD` — no time, so no time zone. */
+	due_date: string | null;
+	/** When it was moved to `done`; null while it is anywhere else. */
+	completed_at: string | null;
+	/** 1 keeps it on top of its list. */
+	pinned: number;
+	/** Place in its list: its collection for a note, its status column for a task. */
+	position: number;
 	created_by: string | null;
 	created_at: string;
+	/** Last change to the title or the content; moving a note does not touch it. */
 	updated_at: string;
 }
 
@@ -344,7 +385,20 @@ export interface NoteImage {
 	created_at: string;
 }
 
-export type NoteWithImages = Note & { images: NoteImage[] };
+/**
+ * A chat a note was sent to. `answered` says the AI stopped writing, not that
+ * the work is finished — only the user can tell that.
+ */
+export interface NoteChat {
+	session_id: string;
+	project_id: string;
+	title: string | null;
+	state: 'working' | 'waiting' | 'answered' | 'failed' | 'stopped';
+	/** When the note was last sent there, or the chat's last turn ended, whichever is later. */
+	at: string;
+}
+
+export type NoteWithImages = Note & { images: NoteImage[]; chats: NoteChat[] };
 
 export type NoteCollectionWithNotes = NoteCollection & { notes: NoteWithImages[] };
 

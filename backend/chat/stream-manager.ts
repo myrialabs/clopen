@@ -1201,7 +1201,10 @@ class StreamManager extends EventEmitter {
 			);
 			userMessageId = savedMessage?.id;
 			streamState.turnMessageId = userMessageId;
-			if (savedMessage) this.emit('session:turn-started', chatSessionId);
+			if (savedMessage) {
+				this.emit('session:message-sent', { chatSessionId, content: userMessage.content });
+				this.emit('session:turn-started', chatSessionId);
+			}
 
 			streamState.messages.push({
 				processId: streamState.processId,
@@ -2111,7 +2114,10 @@ class StreamManager extends EventEmitter {
 			const timestamp = new Date().toISOString();
 			const placed: UserMessage = { ...message, createdAt: timestamp };
 			const saved = await this.saveMessage(placed, chatSessionId, timestamp, message.messageId);
-			if (saved) streamState.turnMessageId = saved.id;
+			if (saved) {
+				streamState.turnMessageId = saved.id;
+				this.emit('session:message-sent', { chatSessionId, content: placed.content });
+			}
 			const entry = {
 				processId: streamState.processId,
 				message: placed,

@@ -42,7 +42,9 @@ export interface WireAttachment {
   size?: number;
   blob?: string;
   data?: string;
+  context?: ContextSource;
 }
+import type { ContextSource } from '$shared/types/mentions';
 import ws from '$frontend/utils/ws';
 
 /**
@@ -564,6 +566,8 @@ class ChatService {
     // Build message content (text + optional file attachments)
     const contentBlocks: any[] = [];
     for (const file of attachedFiles ?? []) {
+      // What the user chose about a mentioned task goes with the message.
+      const choice = file.context?.referenceOnly ? { referenceOnly: true } : {};
       if (file.blob) {
         // Already on the server: the message names it, the server delivers it.
         contentBlocks.push({
@@ -572,6 +576,7 @@ class ChatService {
           title: file.fileName,
           size: file.size ?? 0,
           blob: file.blob,
+          ...choice,
         });
       } else if (file.type === 'image') {
         contentBlocks.push({
@@ -586,6 +591,7 @@ class ChatService {
           mediaType: file.mediaType,
           data: file.data,
           title: file.fileName,
+          ...choice,
         });
       }
     }
