@@ -224,8 +224,8 @@ export const fileSharesStore = {
 		return { id: result.shareId, url, oneTime: result.oneTime, expiresAt: result.expiresAt, source };
 	},
 
-	/** Create a protected, one-time Clopen database backup link. */
-	async createDatabaseBackupShare(): Promise<{
+	/** Create a protected Clopen database backup link. */
+	async createDatabaseBackupShare(options?: Partial<FileShareDefaults>): Promise<{
 		id: string;
 		url: string;
 		fileName: string;
@@ -233,8 +233,12 @@ export const fileSharesStore = {
 		expiresAt: string | null;
 		source: string;
 	}> {
+		const oneTime = options?.oneTime ?? state.defaults.oneTime;
+		const expiresInMinutes = options?.expiresInMinutes !== undefined
+			? options.expiresInMinutes
+			: state.defaults.expiresInMinutes;
 		const { origin, source } = await remoteAccessStore.ensureOrigin();
-		const result = await ws.http('files:create-database-backup-share', {});
+		const result = await ws.http('files:create-database-backup-share', { oneTime, expiresInMinutes });
 		const url = `${origin}/api/files/shared?share=${encodeURIComponent(result.shareToken)}`;
 		state.urls = { ...state.urls, [result.shareId]: url };
 		persistURLs();

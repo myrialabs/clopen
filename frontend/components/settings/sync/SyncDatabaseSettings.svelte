@@ -12,7 +12,12 @@
 		type DatabaseBackupManifest
 	} from '$shared/utils/database-backup-format';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
-	import { fileSharesStore } from '$frontend/stores/features/file-shares.svelte';
+import {
+	FILE_SHARE_EXPIRY_CHOICES,
+	fileSharesStore,
+	type FileShare,
+	type FileShareDefaults
+} from '$frontend/stores/features/file-shares.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { debug } from '$shared/utils/logger';
@@ -23,16 +28,19 @@
 	let importing = $state(false);
 	let previewingImport = $state(false);
 	let cloningProduction = $state(false);
-	let sharingBackup = $state(false);
+	let shareLoading = $state(false);
+	let shareError = $state<string | null>(null);
+	let shareOptions = $state<FileShareDefaults>({ ...fileSharesStore.defaults });
+	let showShareOptions = $state(false);
 	let revokingBackupShare = $state(false);
 	let exportDialogOpen = $state(false);
 	let importDialogOpen = $state(false);
 	let productionDialogOpen = $state(false);
-	let shareConfirmDialogOpen = $state(false);
 	let shareDialogOpen = $state(false);
 	let selectedFile = $state<File | null>(null);
 	let backupPreview = $state<DatabaseBackupManifest | null>(null);
-	let databaseBackupShare = $state<Pick<Awaited<ReturnType<typeof fileSharesStore.createDatabaseBackupShare>>, 'id' | 'url' | 'fileName' | 'expiresAt'> | null>(null);
+	type DatabaseBackupShare = Pick<Awaited<ReturnType<typeof fileSharesStore.createDatabaseBackupShare>>, 'id' | 'url' | 'fileName' | 'oneTime' | 'expiresAt'>;
+	let databaseBackupShare = $state<DatabaseBackupShare | null>(null);
 	let fileInput = $state<HTMLInputElement>();
 
 	$effect(() => { void refreshPending(); });
@@ -92,44 +100,72 @@
 	}
 
 	async function chooseShareBackup() {
-		if (sharingBackup || pending || importing) return;
-		sharingBackup = true;
+		if (shareLoading || pending || importing) return;
+		shareDialogOpen = true;
+		shareLoading = true;
+		shareError = null;
+		databaseBackupShare = null;
+		showShareOptions = false;
 		try {
+			shareOptions = { ...(await fileSharesStore.loadDefaults()) };
 			await fileSharesStore.load();
 			const existingShare = fileSharesStore.shares.find((share) =>
 				share.relativePath.includes('/.database-backup-shares/') &&
-				share.fileName.startsWith('clopen-backup-') && share.fileName.endsWith('.clopen-backup')
+					share.fileName.startsWith('clopen-backup-') && share.fileName.endsWith('.clopen-backup') && !share.consumedAt
 			);
 			if (existingShare) {
 				const url = fileSharesStore.shareURL(existingShare.id);
 				if (!url) {
-					addNotification({ type: 'error', title: 'Share link unavailable', message: 'An active backup link was created in another session. Open that session or wait for it to expire before creating another.', duration: 7000 });
+					shareError = 'An active backup link was created in another session. Open that session or wait for it to expire before creating another.';
 					return;
 				}
-				databaseBackupShare = { id: existingShare.id, url, fileName: existingShare.fileName, expiresAt: existingShare.expiresAt };
-				shareDialogOpen = true;
+				databaseBackupShare = {
+					id: existingShare.id,
+					url,
+					fileName: existingShare.fileName,
+					oneTime: existingShare.oneTime,
+					expiresAt: existingShare.expiresAt
+				};
+				shareOptions = shareOptionsFor(existingShare);
 				return;
 			}
-			shareConfirmDialogOpen = true;
+			databaseBackupShare = await fileSharesStore.createDatabaseBackupShare(shareOptions);
 		} catch (error) {
-			debug.error('settings', 'Could not check for an active database backup link:', error);
-			addNotification({ type: 'error', title: 'Share check failed', message: error instanceof Error ? error.message : 'Could not check for an active backup link.', duration: 7000 });
+			debug.error('settings', 'Database backup share setup failed:', error);
+			shareError = error instanceof Error ? error.message : 'Could not create a backup link.';
 		} finally {
-			sharingBackup = false;
+			shareLoading = false;
 		}
 	}
 
-	async function shareDatabaseBackup() {
-		shareConfirmDialogOpen = false;
-		sharingBackup = true;
+	function shareOptionsFor(share: FileShare): FileShareDefaults {
+		if (!share.expiresAt) return { oneTime: share.oneTime, expiresInMinutes: null };
+		const duration = Math.round((Date.parse(share.expiresAt) - Date.parse(share.createdAt)) / 60000);
+		const expiry = FILE_SHARE_EXPIRY_CHOICES.find((choice) => choice.value === duration)?.value
+			?? fileSharesStore.defaults.expiresInMinutes;
+		return { oneTime: share.oneTime, expiresInMinutes: expiry };
+	}
+
+	async function applyShareOptions(next: Partial<FileShareDefaults>) {
+		const previousShare = databaseBackupShare;
+		if (!previousShare || shareLoading || pending || importing) return;
+		const previousOptions = shareOptions;
+		const nextOptions = { ...previousOptions, ...next };
+		if (nextOptions.oneTime === previousOptions.oneTime && nextOptions.expiresInMinutes === previousOptions.expiresInMinutes) return;
+		shareOptions = nextOptions;
+		shareLoading = true;
+		shareError = null;
 		try {
-			databaseBackupShare = await fileSharesStore.createDatabaseBackupShare();
-			shareDialogOpen = true;
+			databaseBackupShare = await fileSharesStore.createDatabaseBackupShare(nextOptions);
+			await fileSharesStore.revoke(previousShare.id).catch((error) => {
+				debug.warn('settings', 'Could not revoke the previous database backup link:', error);
+			});
 		} catch (error) {
-			debug.error('settings', 'Database backup share failed:', error);
-			addNotification({ type: 'error', title: 'Share failed', message: error instanceof Error ? error.message : 'Could not create a backup link.', duration: 7000 });
+			debug.error('settings', 'Database backup share options update failed:', error);
+			shareOptions = previousOptions;
+			shareError = error instanceof Error ? error.message : 'Could not update the backup link.';
 		} finally {
-			sharingBackup = false;
+			shareLoading = false;
 		}
 	}
 
@@ -165,6 +201,12 @@
 		if (!expiresAt) return 'until revoked';
 		const date = new Date(expiresAt);
 		return Number.isNaN(date.getTime()) ? 'soon' : date.toLocaleString();
+	}
+
+	function shareLifetimeLabel(share: DatabaseBackupShare): string {
+		const access = share.oneTime ? 'Opens once' : 'Reusable';
+		if (!share.expiresAt) return share.oneTime ? access : `${access} · until revoked`;
+		return `${access} · expires ${shareExpiryLabel(share.expiresAt)}`;
 	}
 
 	async function exportDatabase() {
@@ -253,7 +295,7 @@
 <section class="space-y-4 py-1">
 	<div>
 		<h3 class="mb-1 text-base font-bold text-slate-900 dark:text-slate-100">Database</h3>
-		<p class="text-sm text-slate-600 dark:text-slate-400">{dev ? 'Export a backup here, then import it on the other device. Share backup creates a one-time link. Dev mode can also clone production data.' : 'Export a backup here, then import it on the other device. Share backup creates a one-time link.'}</p>
+		<p class="text-sm text-slate-600 dark:text-slate-400">{dev ? 'Export a backup here, then import it on the other device. Share a backup with a one-time or reusable link. Dev mode can also clone production data.' : 'Export a backup here, then import it on the other device. Share a backup with a one-time or reusable link.'}</p>
 	</div>
 
 	{#if pending}
@@ -275,8 +317,8 @@
 			<button type="button" onclick={chooseExport} disabled={exporting || pending} class="inline-flex items-center gap-1.5 rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold text-white enabled:hover:bg-violet-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
 				<Icon name={exporting ? 'lucide:loader-circle' : 'lucide:download'} class="h-3.5 w-3.5 {exporting ? 'animate-spin' : ''}" />Export backup
 			</button>
-			<button type="button" onclick={chooseShareBackup} disabled={sharingBackup || pending || importing} class="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 px-3 py-2 text-xs font-semibold text-violet-700 enabled:hover:bg-violet-500/10 dark:text-violet-300 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
-				<Icon name={sharingBackup ? 'lucide:loader-circle' : 'lucide:share-2'} class="h-3.5 w-3.5 {sharingBackup ? 'animate-spin' : ''}" />Share backup
+			<button type="button" onclick={chooseShareBackup} disabled={shareLoading || pending || importing} class="inline-flex items-center gap-1.5 rounded-lg border border-violet-500/30 px-3 py-2 text-xs font-semibold text-violet-700 enabled:hover:bg-violet-500/10 dark:text-violet-300 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
+				<Icon name="lucide:share-2" class="h-3.5 w-3.5" />Share backup
 			</button>
 		</div>
 	</div>
@@ -346,53 +388,82 @@
 	onConfirm={() => void importDatabase()}
 />
 
-<Dialog
-	bind:isOpen={shareConfirmDialogOpen}
-	onClose={() => (shareConfirmDialogOpen = false)}
-	title="Share database backup"
-	type="warning"
-	message="Create a one-time link that expires after five minutes. Anyone with the link can download the database and key."
-	confirmText={sharingBackup ? 'Preparing share…' : 'Create share link'}
-	cancelText="Cancel"
-	confirmDisabled={sharingBackup || pending}
-	onConfirm={() => void shareDatabaseBackup()}
-/>
-
-	{#if databaseBackupShare}
-		{@const backupShare = databaseBackupShare}
-		<Modal
-			isOpen={shareDialogOpen}
-			onClose={() => (shareDialogOpen = false)}
-			title="Share database backup"
-			size="md"
-		>
+	<Modal
+		isOpen={shareDialogOpen}
+		onClose={() => (shareDialogOpen = false)}
+		title="Share database backup"
+		size="md"
+	>
 		<div class="space-y-3">
-			<div class="flex items-center gap-2 min-w-0">
-				<Icon name="lucide:file-archive" class="h-4 w-4 shrink-0 text-slate-400" />
-				<p class="min-w-0 truncate text-sm font-medium text-slate-800 dark:text-slate-200" title={backupShare.fileName}>{backupShare.fileName}</p>
-			</div>
-			<ShareLinkCard
-				url={backupShare.url}
-				qr="always"
-				onCopied={(ok) => !ok && addNotification({ type: 'error', title: 'Copy failed', message: 'Could not copy the share link.', duration: 4000 })}
-			>
-				{#snippet meta()}
-					<Icon name="lucide:timer" class="h-3 w-3 shrink-0" />
-					<span>Opens once · expires {shareExpiryLabel(backupShare.expiresAt)}</span>
-				{/snippet}
-			</ShareLinkCard>
-			<p class="text-xs leading-relaxed text-amber-700 dark:text-amber-300">Anyone with this link can download all Clopen data and its key before it expires.</p>
-			<div class="grid grid-cols-[1fr_auto] gap-2">
-				<button type="button" onclick={() => void copyDatabaseBackupShare()} class="flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white hover:bg-violet-500 cursor-pointer">
-					<Icon name="lucide:copy" class="h-4 w-4" />Copy link
-				</button>
-				<button type="button" onclick={() => void revokeDatabaseBackupShare()} disabled={revokingBackupShare} class="flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:enabled:hover:bg-slate-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
-					<Icon name={revokingBackupShare ? 'lucide:loader-circle' : 'lucide:link-2-off'} class="h-4 w-4 {revokingBackupShare ? 'animate-spin' : ''}" />Revoke
-				</button>
-			</div>
+			{#if shareLoading}
+				<div class="flex flex-col items-center gap-3 py-8" role="status" aria-label="Preparing share link">
+					<Icon name="lucide:loader-circle" class="h-7 w-7 animate-spin text-violet-500" />
+					<p class="text-sm text-slate-500 dark:text-slate-400">Preparing share link…</p>
+				</div>
+			{:else if !databaseBackupShare}
+				<div class="flex flex-col items-center gap-3 py-6 text-center" role="alert">
+					<Icon name="lucide:circle-alert" class="h-8 w-8 text-red-500" />
+					<p class="text-sm text-slate-600 dark:text-slate-300">{shareError ?? 'Could not create a backup link.'}</p>
+					<button type="button" onclick={() => void chooseShareBackup()} class="rounded-md bg-violet-600 px-4 py-1.5 text-sm font-medium text-white enabled:hover:bg-violet-700 cursor-pointer">Try again</button>
+				</div>
+			{:else}
+				{@const backupShare = databaseBackupShare}
+				{#if shareError}<div class="rounded-lg border border-red-500/25 bg-red-500/5 px-3 py-2 text-xs text-red-600 dark:text-red-400" role="alert">{shareError}</div>{/if}
+				<div class="flex min-w-0 items-center gap-2">
+					<Icon name="lucide:file-archive" class="h-4 w-4 shrink-0 text-slate-400" />
+					<p class="min-w-0 truncate text-sm font-medium text-slate-800 dark:text-slate-200" title={backupShare.fileName}>{backupShare.fileName}</p>
+				</div>
+				<ShareLinkCard
+					url={backupShare.url}
+					qr="always"
+					onCopied={(ok) => !ok && addNotification({ type: 'error', title: 'Copy failed', message: 'Could not copy the share link.', duration: 4000 })}
+				>
+					{#snippet meta()}
+						<Icon name="lucide:timer" class="h-3 w-3 shrink-0" />
+						<span>{shareLifetimeLabel(backupShare)}</span>
+					{/snippet}
+				</ShareLinkCard>
+				<p class="text-xs leading-relaxed text-amber-700 dark:text-amber-300">{shareOptions.oneTime ? 'Anyone with this link can download all Clopen data and its key once.' : `Anyone with this link can download all Clopen data and its key repeatedly ${shareOptions.expiresInMinutes === null ? 'until you revoke it.' : 'until it expires.'}`}</p>
+				<div class="grid grid-cols-[1fr_auto] gap-2">
+					<button type="button" onclick={() => void copyDatabaseBackupShare()} disabled={shareLoading} class="flex items-center justify-center gap-2 rounded-lg bg-violet-600 px-3 py-2 text-sm font-medium text-white enabled:hover:bg-violet-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+						<Icon name="lucide:copy" class="h-4 w-4" />Copy link
+					</button>
+					<button type="button" onclick={() => void revokeDatabaseBackupShare()} disabled={revokingBackupShare || shareLoading} class="flex items-center justify-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:enabled:hover:bg-slate-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+						<Icon name={revokingBackupShare ? 'lucide:loader-circle' : 'lucide:link-2-off'} class="h-4 w-4 {revokingBackupShare ? 'animate-spin' : ''}" />{revokingBackupShare ? 'Revoking…' : 'Revoke'}
+					</button>
+				</div>
+				<div class="rounded-lg border border-slate-200 dark:border-slate-700">
+					<button type="button" onclick={() => (showShareOptions = !showShareOptions)} aria-expanded={showShareOptions} class="flex w-full items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-500 transition-colors enabled:hover:text-slate-700 dark:text-slate-400 dark:enabled:hover:text-slate-300 cursor-pointer">
+						<Icon name={showShareOptions ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="h-3.5 w-3.5" />Link options
+					</button>
+					{#if showShareOptions}
+						<div class="space-y-3 border-t border-slate-200 px-3 pb-3 pt-3 dark:border-slate-700">
+							<div class="space-y-1.5">
+								<div class="text-2xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Access</div>
+								<div class="grid grid-cols-2 gap-1.5">
+									{#each [{ value: true, label: 'Open once' }, { value: false, label: 'Reusable' }] as choice}
+										<button type="button" onclick={() => void applyShareOptions({ oneTime: choice.value })} disabled={shareLoading || pending || importing} class="rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 {shareOptions.oneTime === choice.value ? 'border-violet-500 bg-violet-500/10 text-violet-600 dark:text-violet-400' : 'border-slate-200 text-slate-600 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:enabled:hover:bg-slate-800'}">{choice.label}</button>
+									{/each}
+								</div>
+							</div>
+							<div class="space-y-1.5">
+								<div class="text-2xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Expires</div>
+								<div class="flex flex-wrap gap-1.5">
+									{#each FILE_SHARE_EXPIRY_CHOICES as choice}
+										<button type="button" onclick={() => void applyShareOptions({ expiresInMinutes: choice.value })} disabled={shareLoading || pending || importing} class="rounded-md border px-2.5 py-1.5 text-xs font-medium transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 {shareOptions.expiresInMinutes === choice.value ? 'border-violet-500 bg-violet-500/10 text-violet-600 dark:text-violet-400' : 'border-slate-200 text-slate-600 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:enabled:hover:bg-slate-800'}">{choice.label}</button>
+									{/each}
+								</div>
+							</div>
+							{#if !shareOptions.oneTime && shareOptions.expiresInMinutes === null}
+								<div class="flex items-start gap-2 rounded-md border border-amber-500/20 bg-amber-500/10 p-2 text-2xs text-amber-700 dark:text-amber-300"><Icon name="lucide:triangle-alert" class="mt-px h-3.5 w-3.5 shrink-0" /><span>Anyone with this link can download the full database until you revoke it.</span></div>
+							{/if}
+							<button type="button" onclick={() => void fileSharesStore.saveDefaults(shareOptions)} disabled={shareLoading} class="text-2xs font-medium text-slate-500 enabled:hover:text-slate-700 dark:text-slate-400 dark:enabled:hover:text-slate-300 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">Save as my default</button>
+						</div>
+					{/if}
+				</div>
+			{/if}
 		</div>
-		</Modal>
-	{/if}
+	</Modal>
 
 {#if dev}
 	<Dialog

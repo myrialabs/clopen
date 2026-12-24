@@ -29,8 +29,6 @@ import {
 	MAX_FILE_SHARE_TTL_MINUTES
 } from '../../files/file-shares';
 
-const DATABASE_BACKUP_SHARE_TTL_MINUTES = 5;
-
 const shareSummary = t.Object({
 	id: t.String(),
 	filePath: t.String(),
@@ -73,7 +71,12 @@ export const fileShareHandler = createRouter()
 	})
 
 	.http('files:create-database-backup-share', {
-		data: t.Object({}),
+		data: t.Object({
+			oneTime: t.Optional(t.Boolean()),
+			expiresInMinutes: t.Optional(
+				t.Union([t.Number({ minimum: 1, maximum: MAX_FILE_SHARE_TTL_MINUTES }), t.Null()])
+			)
+		}),
 		response: t.Object({
 			shareId: t.String(),
 			shareToken: t.String(),
@@ -81,7 +84,7 @@ export const fileShareHandler = createRouter()
 			oneTime: t.Boolean(),
 			expiresAt: t.Union([t.String(), t.Null()])
 		})
-	}, async ({ conn }) => {
+	}, async ({ conn, data }) => {
 		const userId = ws.getUserId(conn);
 		if (!userId) throw new Error('Access denied');
 
@@ -90,8 +93,8 @@ export const fileShareHandler = createRouter()
 		const backupFile = createDatabaseBackupShareFile(dataDir, bundle);
 		try {
 			const share = await createFileShareLink(backupFile.filePath, userId, {
-				oneTime: true,
-				expiresInMinutes: DATABASE_BACKUP_SHARE_TTL_MINUTES
+				oneTime: data.oneTime,
+				expiresInMinutes: data.expiresInMinutes
 			});
 			ws.emit.global('files:shares-changed', { kind: 'created' });
 			return { ...share, fileName: backupFile.fileName };
