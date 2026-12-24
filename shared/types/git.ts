@@ -62,6 +62,11 @@ export interface GitBranch {
 	lastCommitDate?: string;
 }
 
+export interface GitBranchConflictCheck {
+	checkedAgainst: string[];
+	conflictsWith: string[];
+}
+
 /** Outcome of updating a branch that is not checked out from its remote. */
 export interface GitUpdateBranchResult {
 	/** Where it was updated from, e.g. `origin/main`. */

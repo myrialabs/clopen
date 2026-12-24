@@ -50,6 +50,7 @@
 		GitStatus,
 		GitBranch,
 		GitBranchInfo,
+		GitBranchConflictCheck,
 		GitFileChange,
 		GitFileDiff,
 		GitCommit,
@@ -4897,6 +4898,53 @@
 	// One list per row, shared by the main repository and nested ones. The row
 	// shows what fits the panel's width as buttons; ⋯, a right-click or a
 	// long-press opens all of it (see RowActions).
+	async function handleBranchConflictCheck(
+		branchName: string,
+		targetRemote: string,
+		targetBranch: string,
+		repoPath?: string,
+		sourceRemote?: string
+	) {
+		if (!projectId) return;
+		try {
+			const result = await ws.http('git:check-branch-conflicts', {
+				projectId,
+				branchName,
+				targetRemote,
+				sourceRemote,
+				repoPath
+			}) as GitBranchConflictCheck;
+			if (result.checkedAgainst.length === 0) {
+				showWarning(`${targetRemote}/${targetBranch} unavailable`, `Fetch ${targetRemote}, then check again.`);
+				return;
+			}
+			if (result.conflictsWith.length > 0) {
+				showWarning('Merge conflicts found', `${branchName} conflicts with ${result.conflictsWith.join(', ')}.`);
+				return;
+			}
+			showInfo('No merge conflicts', `${branchName} merges cleanly with ${result.checkedAgainst.join(', ')}.`);
+		} catch (err) {
+			showError('Conflict check failed', err instanceof Error ? err.message : 'Could not check branch conflicts.');
+		}
+	}
+
+	function branchConflictTarget(nested?: GitNestedRepoInfo): { remote: string; branch: string; isFork: boolean } {
+		const isFork = !nested && gitHostingStore.repo?.isFork === true;
+		const remote = nested
+			? getNestedSelectedRemote(nested)
+			: isFork
+				? (gitHostingStore.repo?.home.remote ?? 'upstream')
+				: (gitHostingStore.repo?.home.remote ?? selectedRemote);
+		const info = nested?.info ?? branchInfo;
+		const branch = (!nested ? gitHostingStore.repo?.home.defaultBranch : null) ?? (
+			info?.remote.some((entry) => entry.name === `${remote}/main`)
+				? 'main'
+				: info?.remote.some((entry) => entry.name === `${remote}/master`)
+					? 'master'
+					: 'main'
+		);
+		return { remote, branch, isFork };
+	}
 
 	function localBranchActions(branch: GitBranch, nested?: GitNestedRepoInfo): RowAction[] {
 		const repoPath = nested?.path;
@@ -4912,6 +4960,17 @@
 		// then assume it has one, and let git say otherwise.
 		const hasRemote = nested ? nestedRemotesList[nested.relPath]?.length !== 0 : remotes.length > 0;
 		const copy: RowAction = { id: 'copy', label: 'Copy branch name', icon: 'lucide:copy', menuOnly: true, run: () => void copyBranchName(branch.name) };
+		const conflictTarget = branchConflictTarget(nested);
+		const checkConflicts: RowAction = {
+			id: 'check-conflicts',
+			label: conflictTarget.isFork
+				? `Check conflicts with upstream ${conflictTarget.branch}`
+				: `Check conflicts with ${conflictTarget.branch}`,
+			icon: 'lucide:git-compare-arrows',
+			menuOnly: true,
+			title: `Check this branch against ${conflictTarget.remote}/${conflictTarget.branch}`,
+			run: () => void handleBranchConflictCheck(branch.name, conflictTarget.remote, conflictTarget.branch, repoPath)
+		};
 
 		if (!branch.isCurrent) {
 			const list: RowAction[] = [
@@ -4931,7 +4990,10 @@
 				{ id: 'merge', label: `Merge into ${current ?? 'current branch'}`, icon: 'lucide:git-merge', tone: 'blue', disabled: !!more, title: more ?? undefined,
 					run: () => nested ? mergeNestedBranch(branch.name, nested.path) : mergeBranch(branch.name) },
 				{ id: 'rebase', label: `Rebase ${current ?? 'current branch'} onto this`, icon: 'lucide:git-pull-request-arrow', menuOnly: true, disabled: !!more,
-					run: () => rebaseOntoBranch(branch.name, current, repoPath) },
+					run: () => rebaseOntoBranch(branch.name, current, repoPath) }
+			);
+			if (hasRemote) list.push(checkConflicts);
+			list.push(
 				copy,
 				{ id: 'delete', label: 'Delete branch', icon: 'lucide:trash-2', tone: 'red', danger: true, disabled: !!branching, title: branching ?? undefined,
 					run: () => nested ? handleDeleteNestedBranch(nested, branch.name) : void deleteBranch(branch.name) }
@@ -4964,6 +5026,7 @@
 					run: () => void handleFetch(repoPath) }
 			);
 		}
+		if (hasRemote) list.push(checkConflicts);
 		list.push(
 			{ id: 'rename', label: 'Rename branch', icon: 'lucide:pen-line', tone: 'orange', primary: !needsPush && !needsPull, disabled: !!branching,
 				title: branching ?? undefined, run: () => void renameBranch(branch.name, repoPath) },
@@ -5027,13 +5090,17 @@
 		return list;
 	}
 
-	function remoteBranchActions(branch: GitBranch, remoteName: string, repoPath?: string): RowAction[] {
+	function remoteBranchActions(branch: GitBranch, remoteName: string, repoPath?: string, nested?: GitNestedRepoInfo): RowAction[] {
 		const shortName = branch.name.substring(remoteName.length + 1);
 		const branching = busyReason('isBranching', repoPath);
 		const deleting = getGitOpTarget(watchScope, 'isBranching', repoPath)?.target === `${remoteName}/${shortName}`;
+		const conflictTarget = branchConflictTarget(nested);
 		return [
 			{ id: 'checkout', label: 'Checkout locally', icon: 'lucide:arrow-right', primary: true, disabled: !!branching, title: branching ?? undefined,
 				run: () => void checkoutRemoteBranch(branch.name, repoPath) },
+			{ id: 'check-conflicts', label: conflictTarget.isFork ? `Check conflicts with upstream ${conflictTarget.branch}` : `Check conflicts with ${conflictTarget.branch}`,
+				icon: 'lucide:git-compare-arrows', menuOnly: true, title: `Check this branch against ${conflictTarget.remote}/${conflictTarget.branch}`,
+				run: () => void handleBranchConflictCheck(shortName, conflictTarget.remote, conflictTarget.branch, repoPath, remoteName) },
 			{ id: 'copy', label: 'Copy branch name', icon: 'lucide:copy', tone: 'blue', run: () => void copyBranchName(branch.name) },
 			{ id: 'delete', label: 'Delete branch', icon: 'lucide:trash-2', tone: 'red', danger: true, busy: deleting, disabled: !!branching,
 				title: branching ?? undefined, run: () => void handleDeleteRemoteBranch(remoteName, shortName, repoPath) }
@@ -6119,12 +6186,12 @@
 												{@const branchRelativeDate = formatRelativeTime(branch.lastCommitDate)}
 												{@const shortName = branch.name.substring(remoteName.length + 1)}
 												<!-- svelte-ignore a11y_no_static_element_interactions -->
-												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors" oncontextmenu={(e) => rowContextMenu(e, remoteBranchActions(branch, remoteName, nested.path), shortName)}>
+												<div class="group/rb flex items-center gap-1.5 px-2 py-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors" oncontextmenu={(e) => rowContextMenu(e, remoteBranchActions(branch, remoteName, nested.path, nested), shortName)}>
 													<div class="flex-1 min-w-0 flex flex-col justify-center overflow-hidden">
 														<span class="text-sm text-slate-700 dark:text-slate-300 whitespace-nowrap leading-tight truncate" title={branch.name}>{shortName}</span>
 														{#if branchRelativeDate}<span class="text-xs text-slate-500 leading-tight">{branchRelativeDate}</span>{/if}
 													</div>
-													<RowActions actions={remoteBranchActions(branch, remoteName, nested.path)} title={shortName} />
+													<RowActions actions={remoteBranchActions(branch, remoteName, nested.path, nested)} title={shortName} />
 												</div>
 											{/each}
 										</div>

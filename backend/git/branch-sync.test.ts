@@ -49,6 +49,79 @@ test('ahead and behind are reported for every branch, and follow new commits', a
 	expect(await branch('feat')).toMatchObject({ ahead: 1, behind: 1 });
 });
 
+test('checks conflicts only against the original repository default branch', async () => {
+	const common = await git(work, 'rev-parse', 'main');
+	await git(work, 'remote', 'rename', 'origin', 'fork');
+	await git(work, 'remote', 'set-head', 'fork', 'main');
+
+	await git(work, 'checkout', 'feat');
+	await writeFile(path.join(work, 'shared.txt'), 'feature version\n');
+	await git(work, 'add', 'shared.txt');
+	await git(work, 'commit', '-m', 'feature edit');
+	await git(work, 'push', 'fork', 'feat');
+
+	await git(work, 'checkout', 'main');
+	await writeFile(path.join(work, 'shared.txt'), 'fork main version\n');
+	await git(work, 'add', 'shared.txt');
+	await git(work, 'commit', '-m', 'fork main edit');
+	await git(work, 'push', 'fork', 'main');
+	await git(work, 'fetch', 'fork');
+
+	await git(base, 'init', '--bare', '-b', 'master', 'upstream.git');
+	await git(work, 'remote', 'add', 'upstream', path.join(base, 'upstream.git'));
+	await git(work, 'checkout', '-b', 'upstream-edit', common);
+	await writeFile(path.join(work, 'shared.txt'), 'upstream main version\n');
+	await git(work, 'add', 'shared.txt');
+	await git(work, 'commit', '-m', 'upstream main edit');
+	await git(work, 'push', 'upstream', 'upstream-edit:master');
+	await git(work, 'fetch', 'upstream');
+	await git(work, 'remote', 'set-head', 'upstream', 'master');
+
+	await git(work, 'checkout', '-b', 'clean', common);
+	await writeFile(path.join(work, 'only-clean.txt'), 'clean addition\n');
+	await git(work, 'add', 'only-clean.txt');
+	await git(work, 'commit', '-m', 'non-conflicting edit');
+
+	const featureCheck = await gitService.checkBranchConflicts(work, 'feat', 'upstream');
+	expect(featureCheck).toEqual({
+		checkedAgainst: ['upstream/master'],
+		conflictsWith: ['upstream/master']
+	});
+	const remoteFeatureCheck = await gitService.checkBranchConflicts(work, 'feat', 'upstream', 'fork');
+	expect(remoteFeatureCheck).toEqual(featureCheck);
+	const cleanCheck = await gitService.checkBranchConflicts(work, 'clean', 'upstream');
+	expect(cleanCheck.checkedAgainst).toEqual(['upstream/master']);
+	expect(cleanCheck.conflictsWith).toEqual([]);
+});
+
+test('checks fetched refs without fetching during an on-demand check', async () => {
+	const common = await git(work, 'rev-parse', 'main');
+	await git(work, 'remote', 'set-head', 'origin', 'main');
+	await git(work, 'remote', 'add', 'upstream', path.join(base, 'remote.git'));
+	await git(work, 'fetch', 'upstream');
+	await git(work, 'remote', 'set-head', 'upstream', 'main');
+	await git(work, 'checkout', '-b', 'conflict-check', common);
+	await writeFile(path.join(work, 'shared.txt'), 'feature version\n');
+	await git(work, 'add', 'shared.txt');
+	await git(work, 'commit', '-m', 'feature edit');
+	await git(work, 'checkout', 'main');
+
+	await git(other, 'checkout', 'main');
+	await writeFile(path.join(other, 'shared.txt'), 'remote main version\n');
+	await git(other, 'add', 'shared.txt');
+	await git(other, 'commit', '-m', 'remote main edit');
+	await git(other, 'push', 'origin', 'main');
+
+	const cachedTip = await git(work, 'rev-parse', 'upstream/main');
+	let check = await gitService.checkBranchConflicts(work, 'conflict-check', 'upstream');
+	expect(check).toEqual({ checkedAgainst: ['upstream/main'], conflictsWith: [] });
+	expect(await git(work, 'rev-parse', 'upstream/main')).toBe(cachedTip);
+
+	await git(work, 'fetch', 'upstream');
+	check = await gitService.checkBranchConflicts(work, 'conflict-check', 'upstream');
+	expect(check.conflictsWith).toContain('upstream/main');
+});
+
 test('pushing another branch sends that branch, not the checked-out one', async () => {
 	await git(work, 'checkout', 'feat');
 	const tip = await commit(work, 'mine').then(() => git(work, 'rev-parse', 'HEAD'));

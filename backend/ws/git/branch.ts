@@ -61,6 +61,22 @@ export const branchHandler = createRouter()
 		const { root } = requireProjectWorkspace(conn, data.projectId);
 		return await gitService.getBranches(root, data.selectedRemote);
 	})
+	.http('git:check-branch-conflicts', {
+		data: t.Object({
+			projectId: t.String(),
+			branchName: t.String({ minLength: 1 }),
+			targetRemote: t.String({ minLength: 1 }),
+			sourceRemote: t.Optional(t.String({ minLength: 1 })),
+			repoPath: t.Optional(t.String())
+		}),
+		response: t.Object({
+			checkedAgainst: t.Array(t.String()),
+			conflictsWith: t.Array(t.String())
+		})
+	}, async ({ data, conn }) => {
+		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
+		return await gitService.checkBranchConflicts(ctx.cwd, data.branchName, data.targetRemote, data.sourceRemote);
+	})
 
 	.http('git:create-branch', {
 		data: t.Object({
