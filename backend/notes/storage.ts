@@ -7,13 +7,19 @@
  * machine that uploaded it: `CLOPEN_DATA_DIR` is a supported override, and a
  * `~/.clopen` copied from macOS to Windows would carry `/Users/...` paths that
  * resolve nowhere on the target. Relative + POSIX separators survives both.
+ *
+ * `<collectionId>` is the collection the note was in when the image was
+ * uploaded. Moving a note leaves its files where they are, so a note's files
+ * may sit under a collection it has left, and a collection's directory may
+ * hold files of notes that now live elsewhere. Deleting goes by the rows, never
+ * by "everything in this collection's directory".
  */
 
-import { join, resolve } from 'node:path';
-import { rm } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
+import { readdir, rm, rmdir } from 'node:fs/promises';
 
 import { getClopenDir } from '../utils/paths';
-import { noteCollectionQueries } from '../database/queries/note-queries';
+import { noteCollectionQueries, noteImageQueries, noteQueries } from '../database/queries/note-queries';
 // One exported implementation already lives with the worktree paths; notes
 // resolve the same class of "is this inside the directory I own" question.
 import { isPathInside } from '../worktrees/paths';
@@ -84,19 +90,48 @@ export function resolveNoteImagePath(storagePath: string): string | null {
 	return isPathInside(getNotesRootDir(), absolute) ? absolute : null;
 }
 
-/** Remove one note's attachment directory. Best-effort: never throws. */
-export async function removeNoteFiles(collectionId: string, noteId: string): Promise<void> {
-	await rm(getNoteDir(collectionId, noteId), { recursive: true, force: true }).catch(() => {});
+/** Every directory holding files of this note. Ask before its rows are deleted. */
+export function noteFileDirs(noteId: string, collectionId: string): string[] {
+	const dirs = new Set([getNoteDir(collectionId, noteId)]);
+	for (const image of noteImageQueries.listByNote(noteId)) {
+		const absolute = resolveNoteImagePath(image.storage_path);
+		// Only a directory named after the note is the note's alone.
+		if (absolute && basename(dirname(absolute)) === noteId) dirs.add(dirname(absolute));
+	}
+	return [...dirs];
 }
 
-/** Remove one collection's attachment directory. Best-effort: never throws. */
-export async function removeCollectionFiles(collectionId: string): Promise<void> {
+/**
+ * Every directory that goes when these collections do: those of their notes,
+ * wherever they are, and leftovers in the collections' own directories that
+ * belong to no note at all. Ask before the rows are deleted.
+ */
+export async function collectionFileDirs(collectionIds: string[]): Promise<string[]> {
+	const leaving = new Set(collectionIds);
+	const dirs = new Set<string>();
+	for (const note of noteQueries.listByCollections(collectionIds)) {
+		for (const dir of noteFileDirs(note.id, note.collection_id)) dirs.add(dir);
+	}
+	for (const collectionId of collectionIds) {
+		const root = getCollectionNotesDir(collectionId);
+		for (const noteId of await readdir(root).catch(() => [] as string[])) {
+			const note = noteQueries.getRawById(noteId);
+			if (!note || leaving.has(note.collection_id)) dirs.add(join(root, noteId));
+		}
+	}
+	return [...dirs];
+}
+
+/** Remove attachment directories, and their parents once empty. Best-effort: never throws. */
+export async function removeNoteDirs(dirs: string[]): Promise<void> {
 	const root = getNotesRootDir();
-	const dir = getCollectionNotesDir(collectionId);
-	// The directory is derived from the id, so an empty or traversing id would
-	// aim this recursive delete at the notes root itself.
-	if (dir === root || !isPathInside(root, dir)) return;
-	await rm(dir, { recursive: true, force: true }).catch(() => {});
+	for (const dir of dirs) {
+		// These come from ids and stored paths, so an empty or traversing one would
+		// aim this recursive delete at a collection or at the notes root itself.
+		if (!isPathInside(root, dir) || dirname(dirname(dir)) !== root) continue;
+		await rm(dir, { recursive: true, force: true }).catch(() => {});
+		await rmdir(dirname(dir)).catch(() => {});
+	}
 }
 
 /**
@@ -108,7 +143,5 @@ export async function removeCollectionFiles(collectionId: string): Promise<void>
  * row is deleted, while the collection ids can still be resolved.
  */
 export async function removeProjectNotes(projectId: string): Promise<void> {
-	for (const collectionId of noteCollectionQueries.idsByProject(projectId)) {
-		await removeCollectionFiles(collectionId);
-	}
+	await removeNoteDirs(await collectionFileDirs(noteCollectionQueries.idsByProject(projectId)));
 }

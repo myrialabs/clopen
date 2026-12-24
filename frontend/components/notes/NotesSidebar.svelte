@@ -1,59 +1,38 @@
 <script lang="ts">
 	/**
-	 * The notes sidebar: scope switch, collections, and the notes inside them.
+	 * The notes sidebar: collections, and the notes inside them.
 	 *
-	 * Shaped after the DB Client connection list — one compact header row that
-	 * turns into a search box once there is enough to search, and a `+` beside
-	 * it rather than a button floating on a row of its own.
+	 * Its bar is the one the board has, so switching tabs moves nothing.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
-	import { showError } from '$frontend/stores/ui/notification.svelte';
-	import { debug } from '$shared/utils/logger';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
+	import NoteCheckMark from './NoteCheckMark.svelte';
+	import NotesListToolbar, { TOOLBAR_BUTTON } from './NotesListToolbar.svelte';
+	import NotesSelectionBar from './NotesSelectionBar.svelte';
+	import { rowContextMenu } from '$frontend/stores/ui/row-menu.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import {
 		notesState,
-		setScope,
-		selectNote,
+		activateRow,
 		createNote,
-		createCollection,
+		noteTitle,
+		notesOf,
+		plainText,
 		renameCollection,
 		deleteCollection,
+		selectedNotes,
+		shownNotes,
 		toggleCollection
 	} from '$frontend/stores/features/notes.svelte';
+	import { attempt, collectionActions, menuTitle, noteActions } from '$frontend/services/notes/note-actions';
+	import { checklistProgress } from '$shared/utils/note-content';
 	import type { NoteCollection, NoteWithImages } from '$shared/types/database/schema';
+	import { dragLeaveList, dragOverList, dropCollection, dropNotes, endDrag, noteDrag, startCollectionDrag, startNoteDrag } from './note-drag.svelte';
 
-	interface Props {
-		/** Requests deletion of a note; the owner renders the confirmation. */
-		onDeleteNote: (id: string) => void;
-	}
+	const query = $derived(notesState.search.trim());
 
-	const { onDeleteNote }: Props = $props();
-
-	// One size for every row action, so a collection's controls and a note's sit
-	// on the same visual grid instead of one looking like a smaller class of thing.
-	const ROW_ACTION =
-		'flex items-center justify-center w-6 h-6 shrink-0 rounded-md text-slate-400 transition-colors';
-	const ROW_ICON = 'w-3.5 h-3.5';
-
-	const query = $derived(notesState.search.trim().toLowerCase());
-
-	function plainText(note: NoteWithImages): string {
-		const host = document.createElement('div');
-		host.innerHTML = note.content;
-		return (host.textContent ?? '').replace(/\s+/g, ' ').trim();
-	}
-
-	function displayTitle(note: NoteWithImages): string {
-		return note.title?.trim() || 'Untitled';
-	}
-
-	/**
-	 * First line of the note as plain text.
-	 *
-	 * Content is stored as HTML, so tags are stripped and entities decoded —
-	 * without the decode a note reading `A & B` previews as `A &amp; B`.
-	 */
+	/** The first words of the note, or what it holds instead of words. */
 	function snippet(note: NoteWithImages): string {
 		const text = plainText(note);
 		if (text) return text.slice(0, 80);
@@ -62,113 +41,65 @@
 			: 'Empty note';
 	}
 
-	function notesIn(collection: NoteCollection): NoteWithImages[] {
-		return notesState.notes.filter((note) => {
-			if (note.collection_id !== collection.id) return false;
-			if (!query) return true;
-			return (
-				displayTitle(note).toLowerCase().includes(query) ||
-				plainText(note).toLowerCase().includes(query)
-			);
-		});
-	}
-
 	// While searching, a collection with no match is noise rather than structure.
 	const visibleCollections = $derived(
-		notesState.collections.filter((c) => !query || notesIn(c).length > 0)
+		notesState.collections.filter((c) => !query || shownNotes(c.id).length > 0)
 	);
 
-	const totalNotes = $derived(notesState.notes.length);
 	// Only the project scope needs one; global notes exist without any project.
 	const needsProject = $derived(notesState.scope === 'project' && !projectState.currentProject);
 
-	let newCollectionOpen = $state(false);
-	let newCollectionName = $state('');
 	let renameTarget = $state<NoteCollection | null>(null);
 	let renameName = $state('');
 	let deleteTarget = $state<NoteCollection | null>(null);
 
-	const deleteMessage = $derived(
-		deleteTarget
-			? `"${deleteTarget.name}" and the ${notesState.notes.filter((n) => n.collection_id === deleteTarget?.id).length} note(s) inside it will be deleted, along with every attached image. This cannot be undone.`
-			: ''
-	);
+	const deleteMessage = $derived.by(() => {
+		if (!deleteTarget) return '';
+		const inside = notesState.notes.filter((n) => n.collection_id === deleteTarget?.id);
+		if (inside.length === 0) return `"${deleteTarget.name}" is empty and will be deleted.`;
+		// Its tasks are on another tab, so they have to be named here.
+		const tasks = inside.filter((n) => n.status !== null).length;
+		const parts = [
+			...(inside.length > tasks ? [`${inside.length - tasks} note(s)`] : []),
+			...(tasks > 0 ? [`${tasks} task(s)`] : [])
+		];
+		return `"${deleteTarget.name}" and the ${parts.join(' and ')} inside it will be deleted, along with every attached image. This cannot be undone.`;
+	});
 
-	async function run(action: () => Promise<unknown>, failure: string): Promise<void> {
-		try {
-			await action();
-		} catch (error) {
-			debug.error('notes', `${failure}:`, error);
-			showError(failure, error instanceof Error ? error.message : String(error));
-		}
-	}
+	const menuOf = (collection: NoteCollection) =>
+		collectionActions(collection, {
+			add: () => void attempt(() => createNote(collection.id), 'Failed to create note'),
+			rename: () => {
+				renameTarget = collection;
+				renameName = collection.name;
+			},
+			remove: () => (deleteTarget = collection)
+		});
+
+	const isSelected = (note: NoteWithImages) => notesState.selecting && notesState.selectedIds.includes(note.id);
+	/** Acting on one of a selection acts on all of it. */
+	const targets = (note: NoteWithImages) => (isSelected(note) ? selectedNotes() : [note]);
 </script>
 
-<div class="flex flex-col h-full min-h-0">
-	<!-- Scope switch. Global collections are visible to every signed-in user on
-	     this instance, which the label has to say out loud. -->
-	<div class="flex items-center gap-1 p-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-		<div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800/60 w-full">
+<div class="flex flex-col h-full min-h-0 bg-white dark:bg-slate-900">
+	<!-- Adding a note belongs to a collection row, so what is here acts on the
+	     list as a whole. -->
+	<NotesListToolbar noun="notes">
+		{#snippet actions()}
 			<button
 				type="button"
-				onclick={() => run(() => setScope('project'), 'Failed to load notes')}
-				class="flex-1 flex items-center justify-center gap-1.5 h-7 px-2 text-xs font-medium rounded-md transition-colors {notesState.scope ===
-				'project'
-					? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-					: 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}"
+				class="{TOOLBAR_BUTTON} w-8"
+				onclick={() => (notesState.newCollection = { noteIds: [] })}
+				disabled={needsProject}
+				aria-label="New collection"
+				title="New collection"
 			>
-				<Icon name="lucide:folder-git-2" class="w-3.5 h-3.5" />
-				This project
+				<Icon name="lucide:folder-plus" class="w-3.5 h-3.5" />
 			</button>
-			<button
-				type="button"
-				onclick={() => run(() => setScope('global'), 'Failed to load notes')}
-				title="Shown in every project"
-				class="flex-1 flex items-center justify-center gap-1.5 h-7 px-2 text-xs font-medium rounded-md transition-colors {notesState.scope ===
-				'global'
-					? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-					: 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}"
-			>
-				<Icon name="lucide:globe" class="w-3.5 h-3.5" />
-				Global
-			</button>
-		</div>
-	</div>
+		{/snippet}
+	</NotesListToolbar>
 
-	<!-- Unified header: search once there is something to search. Adding a note
-	     belongs to a collection row, so the only thing here is adding a
-	     collection. -->
-	<div class="flex items-center gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-		{#if totalNotes > 0}
-			<div class="flex-1 flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md min-w-0">
-				<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-				<input
-					type="text"
-					bind:value={notesState.search}
-					placeholder="Search notes…"
-					class="py-1 flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-				/>
-			</div>
-		{:else}
-			<span class="flex-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-				Notes
-			</span>
-		{/if}
-		<button
-			type="button"
-			class="{ROW_ACTION} hover:text-violet-600 hover:bg-violet-500/10"
-			onclick={() => {
-				newCollectionName = '';
-				newCollectionOpen = true;
-			}}
-			aria-label="New collection"
-			title="New collection"
-		>
-			<Icon name="lucide:folder-plus" class={ROW_ICON} />
-		</button>
-	</div>
-
-	<div class="flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
+	<div class="@container flex-1 min-h-0 overflow-y-auto p-2 flex flex-col gap-1">
 		{#if notesState.isLoading && notesState.collections.length === 0}
 			<div class="flex items-center justify-center py-10">
 				<Icon name="lucide:loader-circle" class="w-5 h-5 animate-spin text-slate-400" />
@@ -186,7 +117,7 @@
 					<button
 						type="button"
 						class="text-xs text-violet-600 hover:text-violet-700 dark:text-violet-400 underline"
-						onclick={() => run(() => createNote(), 'Failed to create note')}
+						onclick={() => void attempt(() => createNote(), 'Failed to create note')}
 					>
 						Write your first note
 					</button>
@@ -194,13 +125,37 @@
 			</div>
 		{:else}
 			{#each visibleCollections as collection (collection.id)}
-				{@const notes = notesIn(collection)}
+				{@const notes = shownNotes(collection.id)}
 				{@const isCollapsed = notesState.collapsed[collection.id] && !query}
-				<div class="flex flex-col">
-					<div class="group/collection flex items-center gap-0.5 pr-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60">
+				{@const isOver = noteDrag.list === collection.id}
+				<div
+					role="group"
+					data-drag-whole
+					aria-label={collection.name}
+					class="relative flex flex-col rounded-lg {isOver && noteDrag.kind === 'note' && !noteDrag.overId ? 'ring-1 ring-inset ring-violet-400/60 bg-violet-500/5' : ''}
+						{noteDrag.kind === 'collection' && noteDrag.ids.includes(collection.id) ? 'opacity-40' : ''}"
+					ondragover={(event) => dragOverList(event, collection.id)}
+					ondragleave={dragLeaveList}
+					ondrop={(event) => {
+						if (noteDrag.kind === 'collection') dropCollection(event, collection.id);
+						else dropNotes(event, { collectionId: collection.id }, notesOf(collection.id).map((n) => n.id), undefined);
+					}}
+				>
+					{#if isOver && noteDrag.kind === 'collection' && !noteDrag.ids.includes(collection.id)}
+						<span class="absolute inset-x-0 z-10 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-[3px]' : '-top-[3px]'}"></span>
+					{/if}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						draggable="true"
+						ondragstart={(event) => startCollectionDrag(event, collection.id, collection.name)}
+						ondragend={endDrag}
+						oncontextmenu={(event) => rowContextMenu(event, menuOf(collection), collection.name)}
+						class="flex items-center gap-0.5 pr-2 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800/60"
+					>
 						<button
 							type="button"
 							onclick={() => toggleCollection(collection.id)}
+							aria-expanded={!isCollapsed}
 							class="flex-1 min-w-0 flex items-center gap-1.5 px-1.5 py-1.5 text-left"
 						>
 							<Icon
@@ -212,71 +167,56 @@
 							</span>
 							<span class="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">{notes.length}</span>
 						</button>
-						<!-- Adding lives on the collection that will receive the note,
-						     so there is no separate "which collection?" step. -->
-						<button
-							type="button"
-							onclick={() => run(() => createNote(collection.id), 'Failed to create note')}
-							class="{ROW_ACTION} hover:text-violet-600 hover:bg-violet-500/10"
-							aria-label="New note in {collection.name}"
-							title="New note"
-						>
-							<Icon name="lucide:plus" class={ROW_ICON} />
-						</button>
-						<button
-							type="button"
-							onclick={() => {
-								renameTarget = collection;
-								renameName = collection.name;
-							}}
-							class="{ROW_ACTION} hover:text-violet-600 hover:bg-violet-500/10"
-							aria-label="Rename {collection.name}"
-							title="Rename collection"
-						>
-							<Icon name="lucide:pencil" class={ROW_ICON} />
-						</button>
-						<button
-							type="button"
-							onclick={() => (deleteTarget = collection)}
-							class="{ROW_ACTION} hover:text-red-600 hover:bg-red-500/10"
-							aria-label="Delete {collection.name}"
-							title="Delete collection"
-						>
-							<Icon name="lucide:trash-2" class={ROW_ICON} />
-						</button>
+						<RowActions actions={menuOf(collection)} title={collection.name} />
 					</div>
 
 					{#if !isCollapsed}
 						{#each notes as note (note.id)}
+							{@const isOpen = notesState.currentNoteId === note.id && !notesState.selecting}
+							{@const progress = checklistProgress(note.content)}
 							<div
-								class="relative rounded-lg transition-colors {notesState.currentNoteId === note.id
+								role="group"
+								aria-label={noteTitle(note)}
+								data-note-id={note.id}
+								draggable="true"
+								ondragstart={(event) => startNoteDrag(event, note)}
+								ondragend={endDrag}
+								oncontextmenu={(event) => rowContextMenu(event, noteActions(targets(note)), menuTitle(targets(note)))}
+								class="relative rounded-lg transition-colors {isOpen || isSelected(note)
 									? 'bg-violet-500/10'
-									: 'hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
+									: 'hover:bg-slate-100 dark:hover:bg-slate-800/60'} {noteDrag.ids.includes(note.id) ? 'opacity-40' : ''}"
 							>
-								<button type="button" onclick={() => selectNote(note.id)} class="w-full text-left pl-3 pr-9 py-2">
-									<div
-										class="text-sm font-medium truncate {notesState.currentNoteId === note.id
-											? 'text-violet-700 dark:text-violet-300'
-											: 'text-slate-800 dark:text-slate-100'}"
-									>
-										{displayTitle(note)}
-									</div>
-									<!-- No timestamp here: a second right-aligned element under a
-									     right-aligned delete button read as two ragged columns. The
-									     editor header carries it for the note being read. -->
-									<div class="text-xs text-slate-500 dark:text-slate-400 truncate">{snippet(note)}</div>
-								</button>
-								<!-- Centred across both lines, and always visible: a destructive
-								     action hidden behind hover cannot be reached by touch. -->
+								{#if noteDrag.kind === 'note' && noteDrag.overId === note.id && !noteDrag.ids.includes(note.id)}
+									<span class="absolute inset-x-1 z-10 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-px' : '-top-px'}"></span>
+								{/if}
 								<button
 									type="button"
-									onclick={() => onDeleteNote(note.id)}
-									title="Delete note"
-									aria-label="Delete {displayTitle(note)}"
-									class="absolute right-2 top-1/2 -translate-y-1/2 {ROW_ACTION} hover:text-red-600 hover:bg-red-500/10"
+									onclick={(event) => activateRow(event, note.id)}
+									aria-pressed={notesState.selecting ? isSelected(note) : undefined}
+									class="w-full flex items-center gap-2.5 text-left pl-3 pr-9 py-2"
 								>
-									<Icon name="lucide:trash-2" class={ROW_ICON} />
+									{#if notesState.selecting}<NoteCheckMark checked={isSelected(note)} />{/if}
+									<span class="flex-1 min-w-0">
+										<span
+											class="flex items-center gap-1.5 text-sm font-medium {isOpen
+												? 'text-violet-700 dark:text-violet-300'
+												: 'text-slate-800 dark:text-slate-100'}"
+										>
+											<span class="truncate">{noteTitle(note)}</span>
+											{#if note.pinned}<Icon name="lucide:pin" class="w-3 h-3 shrink-0 text-amber-500" />{/if}
+										</span>
+										<!-- No timestamp here: the editor header carries it for the
+										     note being read. -->
+										<span class="block text-xs text-slate-500 dark:text-slate-400 truncate">{progress ? `${progress.done}/${progress.total} · ` : ''}{snippet(note)}</span>
+									</span>
 								</button>
+								{#if !notesState.selecting}
+									<!-- Always visible: what is hidden behind hover cannot be
+									     reached by touch. -->
+									<span class="absolute right-2 top-1/2 -translate-y-1/2">
+										<RowActions actions={noteActions([note])} title={noteTitle(note)} />
+									</span>
+								{/if}
 							</div>
 						{:else}
 							<div class="pl-8 py-1.5 text-xs text-slate-400 dark:text-slate-500">No notes here</div>
@@ -287,23 +227,10 @@
 		{/if}
 	</div>
 
+	{#if notesState.selecting}
+		<NotesSelectionBar />
+	{/if}
 </div>
-
-<Dialog
-	bind:isOpen={newCollectionOpen}
-	onClose={() => (newCollectionOpen = false)}
-	title="New collection"
-	message={notesState.scope === 'global'
-		? 'A global collection is shown in every project.'
-		: 'Groups notes inside this project.'}
-	bind:inputValue={newCollectionName}
-	inputPlaceholder="Collection name"
-	confirmText="Create"
-	onConfirm={(value) => {
-		const name = (value ?? '').trim();
-		if (name) void run(() => createCollection(name), 'Failed to create collection');
-	}}
-/>
 
 <Dialog
 	isOpen={renameTarget !== null}
@@ -316,7 +243,7 @@
 		const target = renameTarget;
 		const name = (value ?? '').trim();
 		renameTarget = null;
-		if (target && name) void run(() => renameCollection(target.id, name), 'Failed to rename collection');
+		if (target && name) void attempt(() => renameCollection(target.id, name), 'Failed to rename collection');
 	}}
 />
 
@@ -330,6 +257,6 @@
 	onConfirm={() => {
 		const target = deleteTarget;
 		deleteTarget = null;
-		if (target) void run(() => deleteCollection(target.id), 'Failed to delete collection');
+		if (target) void attempt(() => deleteCollection(target.id), 'Failed to delete collection');
 	}}
 />

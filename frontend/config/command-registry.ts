@@ -7,6 +7,7 @@
  */
 
 import type { IconName } from '$shared/types/ui/icons';
+import { setTab, type NotesTab } from '$frontend/stores/features/notes.svelte';
 import { projectState } from '$frontend/stores/core/projects.svelte';
 import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
 import { startNewChat } from '$frontend/services/project/project-actions';
@@ -181,6 +182,12 @@ function panelActions(): CommandAction[] {
  * they will do ("Hide Terminal Panel"), with keywords covering both states so
  * either word finds them.
  */
+/** The Notes & Tasks window, on the tab that was asked for. */
+function openNotes(tab: NotesTab): void {
+	setTab(tab);
+	openNotesDialog();
+}
+
 export function getCommandActions(): CommandAction[] {
 	const actions: CommandAction[] = [];
 	const project = projectState.currentProject;
@@ -444,10 +451,19 @@ export function getCommandActions(): CommandAction[] {
 	actions.push({
 		id: 'notes',
 		label: 'Notes',
-		description: 'Project notes with images',
+		description: 'Project and global notes with images',
 		icon: 'lucide:sticky-note',
-		keywords: ['note', 'notes', 'memo', 'scratchpad', 'jot', 'sticky', 'todo', 'write'],
-		run: openNotesDialog
+		keywords: ['note', 'notes', 'memo', 'scratchpad', 'jot', 'sticky', 'write', 'checklist'],
+		run: () => openNotes('notes')
+	});
+
+	actions.push({
+		id: 'tasks',
+		label: 'Tasks',
+		description: 'Plan and follow work on a board',
+		icon: 'lucide:square-kanban',
+		keywords: ['task', 'tasks', 'todo', 'to do', 'board', 'kanban', 'plan', 'notes'],
+		run: () => openNotes('tasks')
 	});
 
 	actions.push({

@@ -10,11 +10,13 @@
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 
-import { initializeDatabase, closeDatabase } from '../index';
+import { initializeDatabase, closeDatabase, getDatabase } from '../index';
+import { COLUMN_KINDS } from '$shared/utils/note-tasks';
 import { projectQueries } from './project-queries';
 import {
 	noteQueries,
 	noteCollectionQueries,
+	noteColumnQueries,
 	noteImageQueries,
 	DEFAULT_COLLECTION_NAME
 } from './note-queries';
@@ -175,7 +177,8 @@ describe('noteQueries', () => {
 		const target = noteCollectionQueries.create({ name: 'Moved', scope: 'global' });
 		const note = noteQueries.create({ collectionId, content: 'travelling' });
 
-		expect(noteQueries.update(note.id, { collectionId: target.id })?.collection_id).toBe(target.id);
+		noteQueries.move({ ids: [note.id], collectionId: target.id });
+		expect(noteQueries.getRawById(note.id)?.collection_id).toBe(target.id);
 		expect(noteCollectionQueries.getForNote(note.id)?.scope).toBe('global');
 
 		noteCollectionQueries.delete(target.id);
@@ -193,5 +196,126 @@ describe('noteQueries', () => {
 
 		noteQueries.delete(note.id);
 		expect(noteImageQueries.getById(image.id)).toBeNull();
+	});
+
+	it('opens and closes a task without touching when its text last changed', () => {
+		const [todo, , finished] = noteColumnQueries.ensure({ scope: 'project', project_id: projectId });
+		const task = noteQueries.create({ collectionId, title: 'Ship it', columnId: todo.id });
+		noteQueries.move({ ids: [task.id], columnId: finished.id });
+		const done = noteQueries.getRawById(task.id)!;
+		expect(done.status).toBe('done');
+		expect(done.completed_at).not.toBeNull();
+		expect(done.updated_at).toBe(task.updated_at);
+
+		// Reordering a finished task must not look like finishing it again.
+		noteQueries.move({ ids: [task.id], columnId: finished.id, beforeId: null });
+		expect(noteQueries.getRawById(task.id)?.completed_at).toBe(done.completed_at);
+
+		noteQueries.move({ ids: [task.id], columnId: null });
+		expect(noteQueries.getRawById(task.id)).toMatchObject({ status: null, completed_at: null });
+		noteQueries.delete(task.id);
+	});
+
+	it('keeps the order it was given, new notes first and pinned ones above all', () => {
+		const list = noteCollectionQueries.create({ name: 'Ordered', scope: 'project', projectId });
+		const titles = () => noteQueries.listByCollection(list.id).map((n) => n.title);
+		const [a, b, c] = ['a', 'b', 'c'].map((title) => noteQueries.create({ collectionId: list.id, title }));
+		expect(titles()).toEqual(['c', 'b', 'a']);
+
+		noteQueries.move({ ids: [a.id], beforeId: b.id });
+		expect(titles()).toEqual(['c', 'a', 'b']);
+		noteQueries.setDetails([b.id], { pinned: true, priority: 3, dueDate: '2030-01-02' });
+		expect(titles()).toEqual(['b', 'c', 'a']);
+		expect(noteQueries.getRawById(b.id)).toMatchObject({ pinned: 1, priority: 3, due_date: '2030-01-02' });
+
+		noteQueries.duplicate(noteQueries.getRawById(c.id)!, null);
+		expect(titles()).toEqual(['b', 'c', 'c (copy)', 'a']);
+		noteCollectionQueries.delete(list.id);
+	});
+
+	it('adds collections at the end and moves them where they are dropped', () => {
+		const owner = makeProject('note-query-collections');
+		const [a, b, c] = ['z', 'm', 'a'].map((name) => noteCollectionQueries.create({ name, scope: 'project', projectId: owner }));
+		const names = () => noteCollectionQueries.listByScope('project', owner).map((entry) => entry.name);
+		expect(names()).toEqual(['z', 'm', 'a']);
+		noteCollectionQueries.move(c, a.id);
+		expect(names()).toEqual(['a', 'z', 'm']);
+		noteCollectionQueries.move(c, null);
+		expect(names()).toEqual(['z', 'm', 'a']);
+		expect(b.position).toBe(1);
+		projectQueries.deleteProject(owner);
+	});
+});
+
+describe('noteColumnQueries', () => {
+	/** A project with one collection, away from the other tests' board. */
+	function board(name: string) {
+		const owner = makeProject(name);
+		const collection = noteCollectionQueries.create({ name: 'General', scope: 'project', projectId: owner });
+		return { owner, collection, place: { scope: 'project' as const, project_id: owner } };
+	}
+
+	it('starts every board with three columns of its own, once', () => {
+		const a = board('note-columns-a');
+		const b = board('note-columns-b');
+		const first = noteColumnQueries.ensure(a.place);
+		expect(first.map((c) => [c.name, c.kind])).toEqual([['To do', 'todo'], ['Doing', 'doing'], ['Done', 'done']]);
+		expect(noteColumnQueries.ensure(a.place).map((c) => c.id)).toEqual(first.map((c) => c.id));
+		expect(noteColumnQueries.ensure(b.place)[0].id).not.toBe(first[0].id);
+		projectQueries.deleteProject(a.owner);
+		expect(noteColumnQueries.listByScope(a.place)).toEqual([]);
+		projectQueries.deleteProject(b.owner);
+	});
+
+	it('puts tasks from before columns existed where their status says', () => {
+		const { owner, collection, place } = board('note-columns-old');
+		const note = noteQueries.create({ collectionId: collection.id, title: 'old' });
+		getDatabase().prepare("UPDATE notes SET status = 'doing' WHERE id = ?").run(note.id);
+		const [, doing] = noteColumnQueries.ensure(place);
+		expect(noteQueries.getRawById(note.id)?.column_id).toBe(doing.id);
+		projectQueries.deleteProject(owner);
+	});
+
+	it('changes what its tasks are when its kind changes', () => {
+		const { owner, collection, place } = board('note-columns-kind');
+		const [, doing] = noteColumnQueries.ensure(place);
+		const task = noteQueries.create({ collectionId: collection.id, title: 't', columnId: doing.id });
+		noteColumnQueries.update(doing.id, { name: 'Shipped', kind: 'done', color: 'pink' });
+		expect(noteQueries.getRawById(task.id)).toMatchObject({ status: 'done', completed_at: expect.any(String) });
+		projectQueries.deleteProject(owner);
+	});
+
+	it('takes every stage a column can stand for', () => {
+		const { owner, collection, place } = board('note-columns-kinds');
+		for (const { id: kind } of COLUMN_KINDS) {
+			const column = noteColumnQueries.create({ place, name: kind, kind, color: 'cyan' });
+			const task = noteQueries.create({ collectionId: collection.id, title: kind, columnId: column.id });
+			expect(task).toMatchObject({ status: kind, column_id: column.id });
+		}
+		projectQueries.deleteProject(owner);
+	});
+
+	it('hands its tasks over when deleted, and refuses to drop them', () => {
+		const { owner, collection, place } = board('note-columns-delete');
+		const [todo, doing] = noteColumnQueries.ensure(place);
+		const task = noteQueries.create({ collectionId: collection.id, title: 't', columnId: doing.id });
+		expect(() => noteColumnQueries.delete(doing.id, null)).toThrow();
+		expect(noteColumnQueries.getById(doing.id)).not.toBeNull();
+		noteColumnQueries.delete(doing.id, todo.id);
+		expect(noteQueries.getRawById(task.id)).toMatchObject({ column_id: todo.id, status: 'todo' });
+		expect(noteColumnQueries.listByScope(place).map((c) => c.name)).toEqual(['To do', 'Done']);
+		projectQueries.deleteProject(owner);
+	});
+
+	it('follows a task to the global board', () => {
+		const { owner, collection, place } = board('note-columns-scope');
+		const done = noteColumnQueries.ensure(place)[2];
+		const global = noteCollectionQueries.create({ name: 'Shared', scope: 'global' });
+		const task = noteQueries.create({ collectionId: collection.id, title: 't', columnId: done.id });
+		noteQueries.move({ ids: [task.id], collectionId: global.id });
+		const moved = noteQueries.getRawById(task.id)!;
+		expect(noteColumnQueries.getById(moved.column_id!)).toMatchObject({ scope: 'global', kind: 'done' });
+		noteCollectionQueries.delete(global.id);
+		projectQueries.deleteProject(owner);
 	});
 });
