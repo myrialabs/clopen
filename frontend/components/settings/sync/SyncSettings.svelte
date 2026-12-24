@@ -16,7 +16,7 @@
 
 <section class="py-1 @container">
 	<div class="mb-4">
-		<h3 class="mb-1 text-base font-bold text-slate-900 dark:text-slate-100">Sync</h3>
+		<h3 class="mb-1 text-base font-bold text-slate-900 dark:text-slate-100">Sync & Backup</h3>
 		<p class="text-sm text-slate-600 dark:text-slate-400">Sync settings across devices, transfer databases, and restore backups.</p>
 	</div>
 

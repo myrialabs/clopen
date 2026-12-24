@@ -120,7 +120,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 	},
 	{
 		id: 'sync',
-		label: 'Sync',
+		label: 'Sync & Backup',
 		icon: 'lucide:refresh-cw',
 		description: 'Git Sync, database transfer and backups',
 		group: 'infrastructure',
