@@ -68,7 +68,7 @@
 	let committingAndPushing = $state(false);
 	let pushingOnly = $state(false);
 	let syncingBothWays = $state(false);
-	const commitPushLabel = $derived(committingAndPushing ? pushingOnly ? 'Pushing…' : 'Committing and pushing…' : pushOnly ? 'Push' : 'Commit and push');
+	const commitPushLabel = $derived(committingAndPushing ? pushingOnly ? 'Pushing…' : 'Publishing…' : pushOnly ? 'Push' : 'Commit and push');
 	let syncDialogOpen = $state(false);
 	let syncExpectedChanges = $state(0);
 	let syncHadWorkAtStart = $state(false);
@@ -324,11 +324,12 @@
 		{#if status?.configured && !status.initialSync}
 			<div class="ml-auto flex max-w-full flex-col items-end gap-1">
 				<div class="flex items-center gap-2">
-					<button type="button" onclick={() => void action('pull')} aria-busy={pullingRemote} disabled={busy || dryRun || status.needsImport || status.hasUncommitted || !status.remoteUrl} class="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:enabled:hover:bg-slate-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
+					<button type="button" onclick={() => void action('pull')} aria-label={pullingRemote ? 'Pulling remote changes' : status.behind > 0 ? `Pull ${status.behind} new remote commit${status.behind === 1 ? '' : 's'}` : 'Pull'} aria-busy={pullingRemote} disabled={busy || dryRun || status.needsImport || status.hasUncommitted || !status.remoteUrl} class="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-semibold text-slate-700 enabled:hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:enabled:hover:bg-slate-800 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
 						<Icon name={pullingRemote ? 'lucide:loader-circle' : 'lucide:download'} class="h-4 w-4 {pullingRemote ? 'animate-spin' : ''}" />{pullingRemote ? 'Pulling…' : 'Pull'}
+						{#if status.behind > 0}<span aria-hidden="true" class="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-500/10 px-1.5 text-[11px] font-bold leading-none text-violet-700 dark:text-violet-300">{status.behind}</span>{/if}
 					</button>
 					<button type="button" onclick={openSyncDialog} aria-busy={syncingBothWays || committingAndPushing} disabled={busy || dryRun || status.needsImport || !status.remoteUrl || status.outOfScopeChanges > 0 || (status.hasUncommitted && !commitMessage.trim())} class="inline-flex min-w-[8.75rem] items-center justify-center gap-2 rounded-lg bg-violet-600 px-3.5 py-2 text-sm font-semibold text-white enabled:hover:bg-violet-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-45">
-						<Icon name={syncingBothWays || committingAndPushing ? 'lucide:loader-circle' : pushOnly ? 'lucide:cloud-upload' : 'lucide:refresh-cw'} class="h-4 w-4 {(syncingBothWays || committingAndPushing) ? 'animate-spin' : ''}" />{syncingBothWays ? 'Syncing…' : committingAndPushing ? pushingOnly ? 'Pushing…' : 'Committing and pushing…' : pushOnly ? 'Push' : 'Sync both ways'}
+						<Icon name={syncingBothWays || committingAndPushing ? 'lucide:loader-circle' : pushOnly ? 'lucide:cloud-upload' : 'lucide:refresh-cw'} class="h-4 w-4 {(syncingBothWays || committingAndPushing) ? 'animate-spin' : ''}" />{syncingBothWays ? 'Syncing…' : committingAndPushing ? pushingOnly ? 'Pushing…' : 'Publishing…' : pushOnly ? 'Push' : 'Sync both ways'}
 					</button>
 				</div>
 			</div>
@@ -403,8 +404,6 @@
 	{:else}
 		{#if status.hasUncommitted}
 			<div class="mb-4 flex items-start gap-2.5 rounded-xl bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"><Icon name="lucide:triangle-alert" class="mt-0.5 h-4 w-4 shrink-0" /><p>Pull is blocked while there are uncommitted changes. Commit or discard them first.</p></div>
-		{:else if status.behind > 0}
-			<div class="mb-4 flex items-start gap-2.5 rounded-xl bg-violet-500/10 px-4 py-3 text-sm text-violet-800 dark:text-violet-300"><Icon name="lucide:info" class="mt-0.5 h-4 w-4 shrink-0" /><p>Remote has {status.behind} new commit{status.behind === 1 ? '' : 's'}.</p></div>
 		{/if}
 		{#if status.outOfScopeChanges > 0}<div class="mb-4 rounded-lg border border-amber-500/25 bg-amber-500/5 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">{status.outOfScopeChanges} changed file{status.outOfScopeChanges === 1 ? '' : 's'} outside this Git scope won’t be committed.</div>{/if}
 		<div class="grid grid-cols-1 gap-4 @xl:grid-cols-[minmax(0,1.45fr)_minmax(17rem,0.85fr)]">
