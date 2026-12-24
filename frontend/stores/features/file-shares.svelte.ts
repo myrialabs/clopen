@@ -224,6 +224,31 @@ export const fileSharesStore = {
 		return { id: result.shareId, url, oneTime: result.oneTime, expiresAt: result.expiresAt, source };
 	},
 
+	/** Create a protected, one-time Clopen database backup link. */
+	async createDatabaseBackupShare(): Promise<{
+		id: string;
+		url: string;
+		fileName: string;
+		oneTime: boolean;
+		expiresAt: string | null;
+		source: string;
+	}> {
+		const { origin, source } = await remoteAccessStore.ensureOrigin();
+		const result = await ws.http('files:create-database-backup-share', {});
+		const url = `${origin}/api/files/shared?share=${encodeURIComponent(result.shareToken)}`;
+		state.urls = { ...state.urls, [result.shareId]: url };
+		persistURLs();
+		await this.load().catch(() => {});
+		return {
+			id: result.shareId,
+			url,
+			fileName: result.fileName,
+			oneTime: result.oneTime,
+			expiresAt: result.expiresAt,
+			source
+		};
+	},
+
 	/** Kill a link by row id — no raw token needed, so this works from anywhere. */
 	async revoke(id: string): Promise<void> {
 		await ws.http('files:revoke-share', { shareId: id });

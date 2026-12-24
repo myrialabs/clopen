@@ -45,6 +45,7 @@ export interface CreateFileShareParams {
 
 /** Rows that have not passed their deadline — including the ones without one. */
 const LIVE = '(expires_at IS NULL OR expires_at > ?)';
+const STALE = '(expires_at IS NOT NULL AND expires_at < ?) OR (consumed_at IS NOT NULL AND consumed_at < ?)';
 
 export const fileShareQueries = {
 	create(params: CreateFileShareParams): FileShareRow {
@@ -137,9 +138,13 @@ export const fileShareQueries = {
 		const now = new Date().toISOString();
 		const result = db.prepare(`
 			DELETE FROM file_shares
-			WHERE (expires_at IS NOT NULL AND expires_at < ?)
-				OR (consumed_at IS NOT NULL AND consumed_at < ?)
+			WHERE ${STALE}
 		`).run(now, drainCutoff) as { changes: number };
 		return result.changes;
-	}
+	},
+
+	listStale(now: string, drainCutoff: string): FileShareRow[] {
+		const db = getDatabase();
+		return db.prepare(`SELECT * FROM file_shares WHERE ${STALE}`).all(now, drainCutoff) as FileShareRow[];
+	},
 };

@@ -19,7 +19,9 @@
 
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
+import { ws } from '$backend/utils/ws';
 import { debug } from '$shared/utils/logger';
+import { emitGitSyncChanged } from '$backend/git-sync/events';
 import { skillService, syncSkillsAllEngines } from '$backend/skills';
 import { resolveActiveProfileId, artifactFilter } from '$backend/profiles';
 import type { SkillTrigger } from '$backend/database/queries';
@@ -86,21 +88,23 @@ export const skillCrudHandler = createRouter()
 		// `slug` is create-only — see SkillInputFields for why it can't be renamed.
 		data: t.Object({ slug: t.Optional(t.String()), ...FIELDS_SCHEMA }),
 		response: t.Object({ skill: SKILL_SCHEMA })
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', `skills:create ${data.name}`);
 		assertFields(data);
 		const skill = await skillService.create(toInput(data));
 		await syncSkillsAllEngines();
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { skill };
 	})
 	.http('skills:update', {
 		data: t.Object({ slug: t.String(), ...FIELDS_SCHEMA }),
 		response: t.Object({ skill: SKILL_SCHEMA })
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', `skills:update ${data.slug}`);
 		assertFields(data);
 		const skill = await skillService.update(data.slug, toInput(data));
 		await syncSkillsAllEngines();
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { skill };
 	})
 	.http('skills:configure', {
@@ -111,11 +115,12 @@ export const skillCrudHandler = createRouter()
 			location: t.Optional(t.Union([LOCATION_SCHEMA, t.Null()]))
 		}),
 		response: t.Object({ skill: SKILL_SCHEMA })
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', `skills:configure ${data.slug}`);
 		const { slug, ...settings } = data;
 		const skill = skillService.configure(slug, settings);
 		await syncSkillsAllEngines();
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { skill };
 	})
 	.http('skills:parse-import', {
@@ -138,20 +143,22 @@ export const skillCrudHandler = createRouter()
 	.http('skills:import', {
 		data: t.Object({ text: t.String(), name: t.Optional(t.String()) }),
 		response: t.Object({ skill: SKILL_SCHEMA })
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', 'skills:import');
 		const skill = await skillService.import(data.text, data.name);
 		await syncSkillsAllEngines();
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { skill };
 	})
 	.http('skills:delete', {
 		// Without `location`, the copy in use goes.
 		data: t.Object({ slug: t.String(), location: t.Optional(LOCATION_SCHEMA) }),
 		response: t.Object({ success: t.Boolean() })
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		debug.log('path', `skills:delete ${data.slug}${data.location ? ` (${data.location})` : ''}`);
 		await skillService.remove(data.slug, data.location);
 		await syncSkillsAllEngines();
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { success: true };
 	})
 	.http('skills:available', {

@@ -13,7 +13,9 @@
 
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
+import { ws } from '$backend/utils/ws';
 import { debug } from '$shared/utils/logger';
+import { emitGitSyncChanged } from '$backend/git-sync/events';
 import { profileService } from '$backend/profiles';
 import { permissionService } from '$backend/permissions';
 import { projectQueries } from '$backend/database/queries';
@@ -77,25 +79,30 @@ export const profilesCrudHandler = createRouter()
 	.http('profiles:create', {
 		data: t.Object({ name: t.String(), description: t.String(), items: ITEM_INPUT_SCHEMA }),
 		response: t.Object({ profile: PROFILE_SCHEMA })
-	}, ({ data }) => {
+	}, ({ data, conn }) => {
 		debug.log('path', `profiles:create ${data.name}`);
 		if (!data.name.trim()) throw new Error('A profile name is required');
-		return { profile: profileService.create(data.name.trim(), data.description, data.items) };
+		const profile = profileService.create(data.name.trim(), data.description, data.items);
+		emitGitSyncChanged(ws.getUserId(conn));
+		return { profile };
 	})
 	.http('profiles:update', {
 		data: t.Object({ id: t.Number(), name: t.String(), description: t.String(), items: ITEM_INPUT_SCHEMA }),
 		response: t.Object({ profile: PROFILE_SCHEMA })
-	}, ({ data }) => {
+	}, ({ data, conn }) => {
 		debug.log('path', `profiles:update ${data.id}`);
 		if (!data.name.trim()) throw new Error('A profile name is required');
-		return { profile: profileService.update(data.id, data.name.trim(), data.description, data.items) };
+		const profile = profileService.update(data.id, data.name.trim(), data.description, data.items);
+		emitGitSyncChanged(ws.getUserId(conn));
+		return { profile };
 	})
 	.http('profiles:delete', {
 		data: t.Object({ id: t.Number() }),
 		response: t.Object({ success: t.Boolean() })
-	}, ({ data }) => {
+	}, ({ data, conn }) => {
 		debug.log('path', `profiles:delete ${data.id}`);
 		profileService.remove(data.id);
+		emitGitSyncChanged(ws.getUserId(conn));
 		return { success: true };
 	})
 

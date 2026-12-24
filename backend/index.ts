@@ -41,6 +41,7 @@ import { runningAsService } from './deploy/service';
 import { LAUNCHER_FINGERPRINT_ENV } from '$shared/utils/launcher-fingerprint';
 import { launcherPid, restartOwner, supervisorPid, watchSupervisor } from '$shared/utils/supervised-child';
 import { onRestartRequested } from './update/restart';
+import { applyStagedDatabaseSnapshot, restorePreviousDatabaseFiles, stagedDatabaseSource } from './system/database-snapshots';
 import { isUpdating, startUpdate, startUpdateWatch } from './update/run';
 import { installedOverRunning } from './update/versions';
 import { updatePageResponse, updatePageUrl, updateStatusResponse } from './update/page';
@@ -90,6 +91,7 @@ import { filesSharedRoute } from './http/files-shared';
 
 // HTTP routes for custom notification sounds (upload / serve / delete).
 import { audioRoute } from './http/audio';
+import { databaseTransferRoute } from './http/database-transfer';
 
 // HTTP routes for Web Push subscriptions + test (mobile background notifications).
 import { pushRoute } from './http/push';
@@ -320,6 +322,9 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	// Per-user notification sound upload/serve/delete.
 	.use(audioRoute)
 
+	// Full Clopen database backup/import — streamed as one checked bundle.
+	.use(databaseTransferRoute)
+
 	// Web Push subscriptions + test (mobile background notifications).
 	.use(pushRoute)
 
@@ -422,7 +427,27 @@ async function startServer() {
 	// report a configured instance as unconfigured — an empty project list, an
 	// unfinished setup wizard. Refusing to start is both louder and safer.
 	try {
-		await initializeDatabase();
+		let previousDatabaseBackup: string | null = null;
+		const stagedSource = stagedDatabaseSource(SERVER_ENV.DATA_DIR);
+		const shouldApplyStagedData = SERVER_ENV.NODE_ENV === 'development' || stagedSource === 'database-import' || stagedSource === 'backup-restore';
+		if (stagedSource && shouldApplyStagedData) {
+			if (process.env.CLOPEN_MASTER_KEY?.trim()) {
+				debug.warn('database', 'Staged database data cannot apply while CLOPEN_MASTER_KEY is set.');
+			} else {
+				previousDatabaseBackup = applyStagedDatabaseSnapshot(SERVER_ENV.DATA_DIR);
+				if (previousDatabaseBackup) debug.log('database', 'Applied staged database snapshot; backup saved:', previousDatabaseBackup);
+			}
+		}
+		try {
+			await initializeDatabase();
+		} catch (error) {
+			if (previousDatabaseBackup) {
+				closeDatabase();
+				restorePreviousDatabaseFiles(SERVER_ENV.DATA_DIR, previousDatabaseBackup);
+				debug.warn('database', 'Staged database snapshot failed to initialize; restored previous database data.');
+			}
+			throw error;
+		}
 		debug.log('database', `✅ Database initialized successfully (data dir: ${SERVER_ENV.DATA_DIR})`);
 		// Re-establish code-defined built-ins that live outside migrations/seeders
 		// (internal MCP servers like Browser Automation + the default engine).

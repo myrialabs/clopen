@@ -8,6 +8,8 @@
  */
 
 import { t } from 'elysia';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { createRouter } from '$shared/utils/ws-server';
 import { closeDatabase, initializeDatabase } from '../../database';
 import { debug } from '$shared/utils/logger';
@@ -16,12 +18,34 @@ import { resetEnvironment } from '$backend/engine/adapters/claude/environment';
 import { bootstrapAfterDbInit } from '$backend/bootstrap';
 import { fetchReleaseNotes } from '$backend/update/release-notes';
 import { fetchLatestManifest } from '$backend/update/registry';
-import { getRestartReadiness } from '$backend/update/restart';
+import { getRestartReadiness, requestDevelopmentRestart, requestRestart } from '$backend/update/restart';
 import { cancelUpdate, dismissUpdateFailure, getUpdateRun, startUpdate } from '$backend/update/run';
 import { installedOverRunning, RUNNING_VERSION } from '$backend/update/versions';
 import { inContainer, updateInstallBlocker } from '$backend/update/install-method';
 import { emptyDirectory } from '$backend/utils/empty-dir';
 import { isNewerVersion } from '$shared/utils/semver';
+import {
+	assertFileBasedMasterKey,
+	hasStagedDatabaseSnapshot,
+	listDatabaseBackups,
+	readDatabaseBackupSnapshot,
+	readDatabaseSnapshot,
+	stageDatabaseSnapshot
+} from '$backend/system/database-snapshots';
+
+function requireDevelopmentClone(): void {
+	if (process.env.NODE_ENV !== 'development') throw new Error('Production-to-dev clone is only available in dev mode.');
+}
+
+function requestDatabaseRestart(): boolean {
+	if (process.env.NODE_ENV === 'development') return requestDevelopmentRestart();
+	try {
+		requestRestart();
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 const restartReadinessSchema = t.Object({
 	available: t.Boolean(),
@@ -194,4 +218,45 @@ export const operationsHandler = createRouter()
 			cleared: true,
 			tablesCount: 0
 		};
+	})
+	.http('system:sync-status', {
+		data: t.Object({}),
+		response: t.Object({ pending: t.Boolean() })
+	}, async () => {
+		return { pending: hasStagedDatabaseSnapshot(getClopenDir()) };
+	})
+	.http('system:dev-clone-production', {
+		data: t.Object({}),
+		response: t.Object({ staged: t.Boolean(), restarting: t.Boolean() })
+	}, async () => {
+		requireDevelopmentClone();
+		assertFileBasedMasterKey();
+
+		const sourceDir = join(homedir(), '.clopen');
+		if (resolve(sourceDir) === resolve(getClopenDir())) throw new Error('Production and dev data paths are the same.');
+
+		const snapshot = readDatabaseSnapshot(sourceDir);
+		stageDatabaseSnapshot(getClopenDir(), snapshot);
+		return { staged: true, restarting: requestDevelopmentRestart() };
+	})
+	.http('system:sync-backups', {
+		data: t.Object({}),
+		response: t.Array(t.Object({
+			id: t.String(),
+			createdAt: t.Number(),
+			sizeBytes: t.Number(),
+			source: t.Union([t.Literal('production-clone'), t.Literal('production-sync'), t.Literal('backup-restore'), t.Literal('database-import')])
+		}))
+	}, async () => {
+		return listDatabaseBackups(getClopenDir());
+	})
+	.http('system:sync-restore-backup', {
+		data: t.Object({ id: t.String({ minLength: 1, maxLength: 255 }) }),
+		response: t.Object({ staged: t.Boolean(), restarting: t.Boolean() })
+	}, async ({ data }) => {
+		assertFileBasedMasterKey();
+
+		const snapshot = readDatabaseBackupSnapshot(getClopenDir(), data.id);
+		stageDatabaseSnapshot(getClopenDir(), snapshot, 'backup-restore');
+		return { staged: true, restarting: requestDatabaseRestart() };
 	});

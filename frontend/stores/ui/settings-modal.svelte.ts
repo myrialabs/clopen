@@ -10,6 +10,7 @@ export type SettingsSection =
 	| 'assistant'
 	| 'commit-message'
 	| 'git-identities'
+	| 'sync'
 	| 'ssh-keys'
 	| 'artifacts'
 	| 'engines'
@@ -116,6 +117,14 @@ export const settingsSections: SettingsSectionMeta[] = [
 		description: 'GitHub, GitLab… and commit identity',
 		group: 'infrastructure',
 		keywords: ['github', 'gitlab', 'gitea', 'bitbucket', 'login', 'sign in', 'token', 'author', 'email', 'identity', 'credentials']
+	},
+	{
+		id: 'sync',
+		label: 'Sync',
+		icon: 'lucide:refresh-cw',
+		description: 'Git Sync, database transfer and backups',
+		group: 'infrastructure',
+		keywords: ['git sync', 'device sync', 'portable config', 'remote repository', 'database export', 'database import', 'backup']
 	},
 	{
 		id: 'ssh-keys',
