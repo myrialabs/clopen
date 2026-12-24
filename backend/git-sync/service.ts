@@ -425,10 +425,16 @@ async function importFromRepo(userId: string): Promise<string> {
 	const scope = readActiveScope();
 	const cwd = repoDirForScope(scope);
 	if (scope === 'root' && !existsSync(join(cwd, MANIFEST))) throw new Error('This branch has no Clopen portable config yet.');
+	const previousState = readState(scope);
 	writeState({ initialized: true, needsImport: true }, scope);
-	const result = scope === 'root' ? applyPortableSnapshot(cwd, userId) : applySkillsScopeSnapshot(cwd);
-	writeState({ initialized: true, needsImport: false }, scope);
-	return result.backupDir;
+	try {
+		const result = scope === 'root' ? applyPortableSnapshot(cwd, userId) : applySkillsScopeSnapshot(cwd);
+		writeState({ initialized: true, needsImport: false }, scope);
+		return result.backupDir;
+	} catch (error) {
+		writeState(previousState, scope);
+		throw error;
+	}
 }
 
 export const gitSyncService = {

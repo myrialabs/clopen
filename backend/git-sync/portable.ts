@@ -352,7 +352,9 @@ function ensureSkillDirectories(root: string, relativeFile: string): string {
 		current = join(current, part);
 		if (existsSync(current)) {
 			const stat = lstatSync(current);
-			if (stat.isSymbolicLink() || !stat.isDirectory()) throw new Error(`Unsafe path in Git Sync scope: ${path}`);
+			if (stat.isSymbolicLink() || !stat.isDirectory()) {
+				throw new Error(`Cannot apply ${path}: its parent path is a symlink or not a directory.`);
+			}
 		} else {
 			mkdirSync(current);
 		}
