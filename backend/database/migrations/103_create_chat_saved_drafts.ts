@@ -24,3 +24,4 @@ export const down = (db: DatabaseConnection): void => {
 	db.exec('DROP INDEX IF EXISTS idx_chat_saved_drafts_session');
 	db.exec('DROP TABLE IF EXISTS chat_saved_drafts');
 };
+
