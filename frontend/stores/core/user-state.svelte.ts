@@ -30,6 +30,7 @@ export interface UserServerState {
 	todoPanelState: RestoredValue;
 	projectOrder: string[] | null;
 	pinnedProjectIds: string[] | null;
+	pinnedSessionIds: string[] | null;
 	archivedProjectIds: string[] | null;
 	projectGroups: RestoredValue;
 	commandUsage: RestoredValue;

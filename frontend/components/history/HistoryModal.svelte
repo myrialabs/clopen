@@ -1,6 +1,14 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { sessionState, setCurrentSession, removeSession, reloadSessionsForProject } from '$frontend/stores/core/sessions.svelte';
+	import {
+		sessionState,
+		setCurrentSession,
+		updateSession,
+		removeSession,
+		reloadSessionsForProject,
+		isSessionPinned,
+		toggleSessionPin
+	} from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import ws from '$frontend/utils/ws';
@@ -160,8 +168,9 @@
 		if (projectId) markAllSessionsRead(projectId);
 	}
 
-	const filteredSessions = $derived(
-		sessions
+	const filteredSessions = $derived.by(() => {
+		const pinnedSessionIds = new Set(sessionState.pinnedSessionIds);
+		return sessions
 			.filter(session => {
 				const messageCount = session.message_count ?? 0;
 
@@ -190,11 +199,13 @@
 				return localMatch || deepMatch;
 			})
 			.sort((a, b) => {
+				const pinOrder = Number(pinnedSessionIds.has(b.id)) - Number(pinnedSessionIds.has(a.id));
+				if (pinOrder !== 0) return pinOrder;
 				const aTime = a.last_message_at || a.started_at;
 				const bTime = b.last_message_at || b.started_at;
 				return new Date(bTime).getTime() - new Date(aTime).getTime();
-			})
-	);
+			});
+	});
 
 	// Refresh sessions from server each time the modal opens.
 	$effect(() => {
@@ -207,6 +218,43 @@
 
 	function isActiveSession(session: ChatSession): boolean {
 		return sessionState.currentSession?.id === session.id;
+	}
+
+	function handlePinClick(session: ChatSession, event: MouseEvent): void {
+		event.stopPropagation();
+		toggleSessionPin(session.id);
+	}
+
+	let showRenameDialog = $state(false);
+	let sessionToRename = $state<ChatSession | null>(null);
+	let renameTitle = $state('');
+
+	function handleRenameClick(session: ChatSession, event: MouseEvent): void {
+		event.stopPropagation();
+		sessionToRename = session;
+		renameTitle = session.title || '';
+		showRenameDialog = true;
+	}
+
+	function closeRenameDialog(): void {
+		showRenameDialog = false;
+		sessionToRename = null;
+		renameTitle = '';
+	}
+
+	async function confirmRenameSession(value?: string): Promise<void> {
+		const target = sessionToRename;
+		const title = (value ?? renameTitle).trim();
+		if (!target || !title) return;
+
+		try {
+			const updatedSession = await ws.http('sessions:update', { id: target.id, title });
+			updateSession(updatedSession);
+			addNotification({ type: 'success', title: 'Session renamed', message: title, duration: 3000 });
+		} catch (error) {
+			debug.error('session', 'Failed to rename session:', error);
+			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename session', duration: 5000 });
+		}
 	}
 
 	async function resumeSession(session: ChatSession | null) {
@@ -508,6 +556,7 @@
 			<div class="space-y-2">
 				{#each visibleSessions as session (session.id)}
 					{@const isActive = isActiveSession(session)}
+					{@const pinned = isSessionPinned(session.id)}
 					{@const streaming = isSessionStreaming(session.id)}
 					{@const modelName = getSessionModel(session)}
 					{@const title = session.title || session.head_title || 'New Conversation'}
@@ -555,6 +604,9 @@
 									<p class="font-semibold text-slate-900 dark:text-slate-100 truncate text-sm">
 										{title}
 									</p>
+									{#if pinned}
+										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500 shrink-0" />
+									{/if}
 									{#if isActive}
 										<span
 											class="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300 text-xs font-medium rounded-full shrink-0"
@@ -616,6 +668,27 @@
 						</button>
 						<button
 							type="button"
+							class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg cursor-pointer transition-all duration-150 shrink-0
+								{pinned
+									? 'text-violet-500 hover:bg-violet-500/15 hover:text-violet-600'
+									: 'text-slate-400 dark:text-slate-500 hover:bg-violet-500/15 hover:text-violet-500'}"
+							onclick={(event) => handlePinClick(session, event)}
+							aria-label={pinned ? 'Unpin session' : 'Pin session'}
+							title={pinned ? 'Unpin session' : 'Pin session'}
+						>
+							<Icon name={pinned ? 'lucide:pin-off' : 'lucide:pin'} class="w-4 h-4" />
+						</button>
+						<button
+							type="button"
+							class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg text-slate-400 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/15 hover:text-violet-500 shrink-0"
+							onclick={(event) => handleRenameClick(session, event)}
+							aria-label="Rename session"
+							title="Rename session"
+						>
+							<Icon name="lucide:pencil" class="w-4 h-4" />
+						</button>
+						<button
+							type="button"
 							class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg text-slate-400 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-red-500/15 hover:text-red-500 shrink-0"
 							onclick={(e) => handleDeleteClick(session, e)}
 							aria-label="Delete session"
@@ -632,6 +705,17 @@
 		{/if}
 	{/snippet}
 </Modal>
+
+<Dialog
+	bind:isOpen={showRenameDialog}
+	onClose={closeRenameDialog}
+	title="Rename session"
+	bind:inputValue={renameTitle}
+	inputPlaceholder="Enter new session name"
+	confirmText="Rename"
+	confirmDisabled={!renameTitle.trim()}
+	onConfirm={(value) => void confirmRenameSession(value)}
+/>
 
 <!-- Delete Single Session Confirmation Dialog -->
 <Dialog

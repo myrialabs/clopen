@@ -36,7 +36,7 @@
 		restorePinnedIds
 	} from '$frontend/stores/ui/project-selection.svelte';
 	import { restoreProjectGroups } from '$frontend/stores/ui/project-groups.svelte';
-	import { initializeSessions } from '$frontend/stores/core/sessions.svelte';
+	import { initializeSessions, restorePinnedSessionIds } from '$frontend/stores/core/sessions.svelte';
 	import { initializeNotifications, notificationStore } from '$frontend/stores/ui/notification.svelte';
 	import { applyServerSettings, loadSystemSettings } from '$frontend/stores/features/settings.svelte';
 	import { loadUserState } from '$frontend/stores/core/user-state.svelte';
@@ -119,6 +119,7 @@
 			restoreUnreadSessions(serverState?.unreadSessions);
 			restoreProjectOrder(serverState?.projectOrder);
 			restorePinnedIds(serverState?.pinnedProjectIds);
+			restorePinnedSessionIds(serverState?.pinnedSessionIds);
 			restoreArchivedIds(serverState?.archivedProjectIds);
 			restoreProjectGroups(serverState?.projectGroups);
 			await loadSystemSettings();
