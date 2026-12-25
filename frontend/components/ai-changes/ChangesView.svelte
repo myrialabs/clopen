@@ -679,6 +679,7 @@
 					type="button"
 					class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
 					onclick={requestClose}
+					title="Close"
 					aria-label="Close"
 				>
 					<Icon name="lucide:x" class="w-5 h-5" />

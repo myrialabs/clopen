@@ -3,6 +3,8 @@ import { createRouter } from '$shared/utils/ws-server';
 import { needsSetup, getUserById, isOnboardingComplete, markOnboardingComplete, ownerHasPassword } from '$backend/auth/auth-service';
 import { hasPasskeys } from '$backend/auth/passkeys';
 import { getAuthMode } from '$backend/settings/system-settings';
+import { blockedAddress } from '$backend/auth/ip-allowlist';
+import { clientIpFromConnection } from '$backend/utils/client-ip';
 import { ws } from '$backend/utils/ws';
 
 export const statusHandler = createRouter()
@@ -21,6 +23,8 @@ export const statusHandler = createRouter()
 			hasPasskeys: t.Boolean(),
 			/** Setting up from here needs the code in the server log. */
 			setupCodeRequired: t.Boolean(),
+			/** This device's address, when it is not on the allowed list; nothing else works then. */
+			blockedIp: t.Union([t.String(), t.Null()]),
 			user: t.Optional(t.Object({
 				id: t.String(),
 				name: t.String(),
@@ -60,6 +64,7 @@ export const statusHandler = createRouter()
 			hasPassword: !setup && ownerHasPassword(),
 			hasPasskeys: !setup && hasPasskeys(),
 			setupCodeRequired: setup && !local,
+			blockedIp: blockedAddress({ local, clientIp: clientIpFromConnection(conn) }),
 			user
 		};
 	})

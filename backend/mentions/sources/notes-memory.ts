@@ -2,16 +2,23 @@
  * Notes (this project's and the global ones) and memories from the memory
  * graph.
  *
- * A note is attached as its markdown. A memory is attached with the memories
+ * A note or a task is attached as its markdown, with its images beside it. A memory is attached with the memories
  * it is connected to, because the one that answers the question is often
  * next to the one that was found.
  */
 
-import type { MentionCandidate } from '$shared/types/mentions';
+import { readFile } from 'node:fs/promises';
+
+import type { CapturedAttachment, MentionCandidate } from '$shared/types/mentions';
+import type { NoteWithImages } from '$shared/types/database/schema';
 import type { GraphNode } from '$shared/types/memory';
 import { buildContextDocument } from '$shared/utils/context-document';
-import { noteCollectionQueries, noteQueries } from '$backend/database/queries/note-queries';
+import { noteHtmlToMarkdown, noteImageIds } from '$shared/utils/note-content';
+import { COLUMN_KINDS, PRIORITY_LABELS } from '$shared/utils/note-tasks';
+import { noteCollectionQueries, noteColumnQueries, noteQueries } from '$backend/database/queries/note-queries';
 import { canAccessCollection } from '$backend/notes/access';
+import { noteTitle } from '$backend/notes/search';
+import { resolveNoteImagePath } from '$backend/notes/storage';
 import { retrieve } from '$backend/memory/retrieval';
 import { buildNodeDetail } from '$backend/memory/view';
 import { graphQueries } from '$backend/database/queries';
@@ -33,8 +40,26 @@ function notesOf(ctx: MentionContext) {
 		.map((note) => ({ note, collection: names.get(note.collection_id)! }));
 }
 
-function noteTitle(note: { title: string | null; content: string }): string {
-	return note.title?.trim() || note.content.trim().split('\n')[0].replace(/^#+\s*/, '').slice(0, 80) || 'Untitled note';
+/** A task's column by its own name; what the column means follows, since a name alone may not say. */
+function taskStatus(note: Pick<NoteWithImages, 'status' | 'column_id'>): string | null {
+	if (!note.status) return null;
+	const kind = COLUMN_KINDS.find((entry) => entry.id === note.status)!.label.toLowerCase();
+	const column = note.column_id ? noteColumnQueries.getById(note.column_id) : null;
+	return column ? `${column.name} (${kind})` : kind;
+}
+
+/** The note's pictures in the order the text shows them; one that cannot be read is left out. */
+async function noteImages(note: NoteWithImages): Promise<CapturedAttachment[]> {
+	const shown = noteImageIds(note.content);
+	const images = await Promise.all(
+		shown.map(async (id): Promise<CapturedAttachment | null> => {
+			const image = note.images.find((entry) => entry.id === id);
+			const path = image ? resolveNoteImagePath(image.storage_path) : null;
+			const bytes = path ? await readFile(path).catch(() => null) : null;
+			return image && bytes ? { fileName: image.file_name, mediaType: image.mime_type, data: bytes.toString('base64') } : null;
+		})
+	);
+	return images.filter((image) => image !== null);
 }
 
 function memoryRow(node: GraphNode): MentionCandidate {
@@ -64,16 +89,16 @@ export const notesMemorySource: MentionSource = {
 	kinds: ['note', 'memory'],
 
 	categories: () => [
-		{ id: NOTES, label: 'Notes', detail: 'This project’s notes and global ones', icon: 'lucide:notebook-pen', group: 'Knowledge' },
+		{ id: NOTES, label: 'Notes & tasks', detail: 'This project’s and the global ones', icon: 'lucide:notebook-pen', group: 'Knowledge' },
 		{ id: MEMORY, label: 'Memory', detail: 'Search what past sessions learned', icon: 'lucide:brain', group: 'Knowledge' }
 	],
 
 	async list(ctx, request) {
 		const noteRows = () =>
 			notesOf(ctx).map(({ note, collection }): MentionCandidate => ({
-				key: `note:${note.id}`, kind: 'note', group: 'Notes', label: noteTitle(note),
-				detail: `${collection.name}${collection.scope === 'global' ? ' (global)' : ''} · ${ago(note.updated_at)}`,
-				icon: 'lucide:notebook-pen', ref: { noteId: note.id }
+				key: `note:${note.id}`, kind: 'note', group: 'Notes & tasks', label: noteTitle(note),
+				detail: `${note.status ? 'Task' : 'Note'} · ${collection.name}${collection.scope === 'global' ? ' (global)' : ''} · ${ago(note.updated_at)}`,
+				icon: note.status ? 'lucide:square-check' : 'lucide:notebook-pen', ref: { noteId: note.id }
 			}));
 
 		if (wants(request.category, NOTES) === 'own') return rank(noteRows(), request.query, (row) => [row.label, row.detail], request.limit);
@@ -91,13 +116,19 @@ export const notesMemorySource: MentionSource = {
 			if (!collection || !canAccessCollection(collection)) throw new Error('That note is gone');
 			const note = noteQueries.getById(noteId);
 			if (!note) throw new Error('That note is gone');
+			const names = new Map(note.images.map((image) => [image.id, image.file_name]));
+			const body = noteHtmlToMarkdown(note.content, (id) => (id && names.has(id) ? `[image: ${names.get(id)}]` : ''));
 			return {
 				documents: [buildContextDocument({
-					kind, label: noteTitle(note), detail: collection.name,
-					facts: [['Collection', `${collection.name} (${collection.scope})`], ['Updated', note.updated_at],
+					kind, label: noteTitle(note), detail: collection.name, noteId: note.id, task: note.status !== null,
+					facts: [['Collection', `${collection.name} (${collection.scope})`],
+						['Task status', taskStatus(note)],
+						['Priority', note.priority ? PRIORITY_LABELS[note.priority] : null], ['Due', note.due_date],
+						['Updated', note.updated_at],
 						['Images', note.images.length ? note.images.map((image) => image.file_name).join(', ') : null]],
-					sections: [{ title: 'Note', body: note.content }]
-				})]
+					sections: [{ title: note.status ? 'Task' : 'Note', body: body || 'No text beyond the title.' }]
+				})],
+				images: await noteImages(note)
 			};
 		}
 

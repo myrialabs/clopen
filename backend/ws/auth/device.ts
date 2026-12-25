@@ -21,6 +21,7 @@ import {
 	getRemoteAccessSummary
 } from '$backend/auth/auth-service';
 import { auditLogQueries } from '$backend/database/queries';
+import { recordSignIn } from '$backend/auth/sign-in-alerts';
 import { authRateLimiter } from '$backend/auth/rate-limiter';
 import { ws } from '$backend/utils/ws';
 import { clientIpFromConnection } from '$backend/utils/client-ip';
@@ -97,11 +98,10 @@ export const deviceHandler = createRouter()
 
 			authRateLimiter.recordSuccess(ip, 'auth:claim-device-code');
 
-			auditLogQueries.logEvent({
+			recordSignIn({
 				userId: result.user.id,
-				actorUserId: result.user.id,
-				eventType: 'auth:claim-device-code',
-				eventDetails: result.purpose === 'recovery' ? 'Signed in with a recovery link' : 'A new device signed in',
+				source: result.purpose === 'recovery' ? 'recovery' : 'device-link',
+				userAgent: data.userAgent,
 				ipAddress: clientIpFromConnection(conn)
 			});
 

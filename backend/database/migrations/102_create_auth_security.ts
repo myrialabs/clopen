@@ -38,4 +38,3 @@ export const up = (db: DatabaseConnection): void => {
 export const down = (db: DatabaseConnection): void => {
 	db.exec('DROP TABLE IF EXISTS auth_security');
 };
-

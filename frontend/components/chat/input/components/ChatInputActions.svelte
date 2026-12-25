@@ -173,6 +173,7 @@
 			type="button"
 			disabled
 			class="inline-flex shrink-0 w-10 h-8 pointer-coarse:h-10 bg-red-500 opacity-70 rounded-lg items-center justify-center cursor-not-allowed"
+			title="Stopping..."
 			aria-label="Stopping..."
 		>
 			<Icon name="lucide:loader-circle" class="text-white w-4.5 h-4.5 animate-spin" />

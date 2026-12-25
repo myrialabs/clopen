@@ -155,6 +155,12 @@ function promptAttachmentCount(prompt: any): number {
 	return content.filter((block: any) => block?.type === 'image' || block?.type === 'document' || block?.type === 'file').length;
 }
 
+/** What a queued snapshot is, with the choice its message made about it. */
+function queuedContext(block: { blob: string; referenceOnly?: unknown }) {
+	const context = storedContext(block.blob);
+	return context ? { ...context, ...(block.referenceOnly === true && { referenceOnly: true }) } : undefined;
+}
+
 /**
  * A queued message's files: uploaded ones by their stored id, snapshots by
  * their bytes — what taking it back, or copying it, needs to bring them along.
@@ -174,7 +180,7 @@ function queuedAttachments(item: QueuedMessage) {
 			...(typeof block.size === 'number' && { size: block.size as number }),
 			// A snapshot taken back shows on its card as what it is, as it did before.
 			...(typeof block.blob === 'string' && block.mediaType === CONTEXT_MEDIA_TYPE && isBlobId(block.blob) && hasBlob(block.blob) && {
-				context: storedContext(block.blob) ?? undefined
+				context: queuedContext(block)
 			})
 		})) as Array<{ type: string; mediaType: string; fileName: string; data?: string; blob?: string; size?: number; context?: unknown }>;
 }

@@ -41,7 +41,10 @@ export const SECRET_COLUMNS: Record<string, readonly string[]> = {
 	// copy-to-GitHub without opening the envelope.
 	git_identities: ['ssh_private_key', 'ssh_passphrase', 'https_token'],
 	// The shared key store. Public key and fingerprints stay readable for display.
-	ssh_keys: ['private_key', 'passphrase']
+	ssh_keys: ['private_key', 'passphrase'],
+	// The key an authenticator app makes sign-in codes from. Backup codes in the
+	// same row are hashes, not secrets.
+	auth_security: ['totp_secret']
 } as const;
 
 /** Column names of one table, or an empty list when the table holds no secrets. */

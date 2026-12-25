@@ -74,6 +74,11 @@
 	/** The submenus drilled into, outermost first; empty at the top level. */
 	let trail = $state<ContextMenuItem[]>([]);
 
+	/** An item was picked: the menu goes at once instead of fading over what the item opened. */
+	let chosen = $state(false);
+	/** What had focus before the menu took it. */
+	let previousFocus: HTMLElement | null = null;
+
 	const parent = $derived(trail.length > 0 ? trail[trail.length - 1] : null);
 	const visible = $derived(parent?.children ?? items);
 	const BACK_ID = '\u0000back';
@@ -83,6 +88,7 @@
 	$effect(() => {
 		void items;
 		trail = [];
+		chosen = false;
 		untrack(() => {
 			if (placement && !asSheet) void tick().then(place);
 		});
@@ -131,7 +137,25 @@
 			enter(item);
 			return;
 		}
-		onSelect(item.id);
+		// Focus goes back before the action runs, not after the menu is gone: an
+		// action that opens a dialog must find it on the row, to return it there
+		// later, and must not have it taken from the dialog's input.
+		chosen = true;
+		restoreFocus();
+		try {
+			onSelect(item.id);
+		} finally {
+			onClose();
+		}
+	}
+
+	/** Back to where the user was, unless that would raise a phone keyboard. */
+	function restoreFocus() {
+		if (!isTouch && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+	}
+
+	function dismissByKey() {
+		restoreFocus();
 		onClose();
 	}
 
@@ -217,17 +241,22 @@
 			case 'Escape':
 			case 'Tab':
 				event.preventDefault();
-				onClose();
+				dismissByKey();
 				break;
 		}
 	}
 
 	$effect(() => {
 		const sheet = asSheet;
-		const previousFocus = document.activeElement as HTMLElement | null;
+		previousFocus = document.activeElement as HTMLElement | null;
 
 		if (!sheet) place();
-		menuElement?.focus({ preventScroll: true });
+		// After the placement is on screen: until then the popover is hidden, and
+		// a hidden element refuses focus, leaving the arrows and Enter on the row.
+		let closed = false;
+		void tick().then(() => {
+			if (!closed) menuElement?.focus({ preventScroll: true });
+		});
 
 		const isInside = (event: Event) => !!menuElement && menuElement.contains(event.target as Node);
 		const dismissOutside = (event: Event) => {
@@ -245,7 +274,7 @@
 			if (event.key !== 'Escape') return;
 			event.preventDefault();
 			event.stopPropagation();
-			onClose();
+			dismissByKey();
 		};
 
 		// Deferred so the gesture that opened the menu does not close it again.
@@ -261,6 +290,7 @@
 		if (!sheet && !isTouch) window.addEventListener('resize', dismiss);
 
 		return () => {
+			closed = true;
 			clearTimeout(timer);
 			document.removeEventListener('pointerdown', dismissOutside, true);
 			document.removeEventListener('contextmenu', dismissOutside, true);
@@ -268,8 +298,10 @@
 			window.removeEventListener('keydown', escape, true);
 			window.removeEventListener('blur', dismiss);
 			window.removeEventListener('resize', dismiss);
-			// Back to where the user was, unless that would raise a phone keyboard.
-			if (!isTouch && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+			// Only when focus is lost with the menu: by now the closing transition
+			// has run, and the user or a dialog may have put it somewhere else.
+			const active = document.activeElement;
+			if (!active || active === document.body || menuElement?.contains(active)) restoreFocus();
 		};
 	});
 </script>
@@ -348,7 +380,7 @@
 	<div
 		use:portal
 		class="fixed inset-0 z-[10001] bg-black/40"
-		transition:fade|global={{ duration: 180, easing: cubicOut }}
+		transition:fade|global={{ duration: chosen ? 0 : 180, easing: cubicOut }}
 		aria-hidden="true"
 	></div>
 	<div
@@ -359,7 +391,7 @@
 		aria-label={title ?? 'Menu'}
 		tabindex="-1"
 		onkeydown={handleKeydown}
-		transition:fly|global={{ y: 320, duration: 240, easing: cubicOut, opacity: 1 }}
+		transition:fly|global={{ y: 320, duration: chosen ? 0 : 240, easing: cubicOut, opacity: 1 }}
 	>
 		<div class="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden="true"></div>
 		{#if title}
@@ -381,7 +413,7 @@
 		aria-label={title ?? 'Menu'}
 		tabindex="-1"
 		onkeydown={handleKeydown}
-		transition:scale|global={{ duration: 140, easing: cubicOut, start: 0.95, opacity: 0 }}
+		transition:scale|global={{ duration: chosen ? 0 : 140, easing: cubicOut, start: 0.95, opacity: 0 }}
 	>
 		{@render entries('py-1.5')}
 	</div>

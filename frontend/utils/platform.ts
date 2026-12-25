@@ -85,6 +85,40 @@ export function mentionShortcutLabel(): string {
 }
 
 /**
+ * New untitled file — ⌘N / Ctrl+N, and ⌥N / Alt+N.
+ *
+ * A browser keeps the first for its own new window and never shows it to the
+ * page; it arrives only when Clopen is installed as an app. The second works
+ * everywhere. ⌥N on a Mac also starts an "ñ", and Alt+N is a terminal key, so
+ * neither is taken from someone typing outside the code editor.
+ */
+export function isNewFileKeyCombo(event: KeyboardEvent): boolean {
+	if (event.shiftKey || event.repeat) return false;
+	const target = event.target as Element | null;
+	const within = (selector: string) => !!target?.closest?.(selector);
+	if (within('.xterm')) return false;
+	const mac = detectPlatform() === 'mac';
+	const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+	if (mod && !event.altKey) return event.key.toLowerCase() === 'n';
+	// With ⌥ held the key reads "Dead", so this one goes by its place.
+	if (event.code !== 'KeyN' || !event.altKey || event.ctrlKey || event.metaKey) return false;
+	return !within('input, textarea, select, [contenteditable="true"]') || within('.monaco-editor');
+}
+
+export function newFileShortcutLabel(): string {
+	return detectPlatform() === 'mac' ? '⌥N' : 'Alt+N';
+}
+
+/** Reopen the editor tab closed last — ⌥⇧T / Alt+Shift+T; browsers keep Ctrl+Shift+T. */
+export function isReopenTabKeyCombo(event: KeyboardEvent): boolean {
+	return event.code === 'KeyT' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey;
+}
+
+export function reopenTabShortcutLabel(): string {
+	return detectPlatform() === 'mac' ? '⌥⇧T' : 'Alt+Shift+T';
+}
+
+/**
  * Get the display name for keyboard shortcuts based on platform
  */
 export function getShortcutLabels() {

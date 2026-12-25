@@ -1186,6 +1186,7 @@
 						type="button"
 						class="shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
 						onclick={() => (searchQuery = '')}
+						title="Clear filter"
 						aria-label="Clear filter"
 					>
 						<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -1365,6 +1366,7 @@
 				type="button"
 				class="shrink-0 mt-0.5 opacity-70 hover:opacity-100"
 				onclick={() => (noticeText = null)}
+				title="Dismiss"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -1381,6 +1383,7 @@
 				type="button"
 				class="shrink-0 mt-0.5 opacity-70 hover:opacity-100"
 				onclick={() => (listError = null)}
+				title="Dismiss"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -1654,6 +1657,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
 				onclick={() => (compressOpen = false)}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-5 h-5" />
@@ -1735,6 +1739,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
 				onclick={() => (transferMode = null)}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-5 h-5" />
@@ -1823,6 +1828,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
 				onclick={() => (conflictPrompt = null)}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-5 h-5" />
@@ -1909,6 +1915,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10 shrink-0"
 				onclick={() => (extractTarget = null)}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-5 h-5" />

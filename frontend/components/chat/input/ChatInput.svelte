@@ -859,6 +859,11 @@
 		void afterAttachmentChange(fileHandling.removeAttachment(id));
 	}
 
+	function handleReferenceOnly(id: string, referenceOnly: boolean) {
+		fileHandling.setReferenceOnly(id, referenceOnly);
+		inputState.saveAttachments(fileHandling.attachedFiles);
+	}
+
 	function handleClearAllAttachments() {
 		replaceTextKeepingDraft(removeAllMentions(messageText, fileHandling.attachedFiles.length));
 		void afterAttachmentChange(fileHandling.clearAllAttachments());
@@ -1220,6 +1225,7 @@
 			highlighted={caretAttachment}
 			pendingCount={fileHandling.pendingCount}
 			onRemove={handleRemoveAttachment}
+			onReferenceOnly={handleReferenceOnly}
 			onClearAll={handleClearAllAttachments}
 		/>
 
@@ -1261,6 +1267,9 @@
 			aria-label="Message input"
 		>
 			<div class="flex-1 min-w-0">
+				<!-- What the AI is doing and has running -->
+				<LoadingIndicator visibleLoadingText={loadingTextAnimation.visibleLoadingText} />
+
 				<!-- What this chat has changed so far, and the way into the detail -->
 				<AiChangesSummary />
 
@@ -1343,13 +1352,7 @@
 			</div>
 		</div>
 
-		<!-- Loading indicator -->
-		<LoadingIndicator
-			visibleLoadingText={loadingTextAnimation.visibleLoadingText}
-			isWelcomeState={isWelcomeState}
-		/>
-
-		<!-- What runs in the background, opened from the indicator or a tool's badge -->
+		<!-- What runs in the background, opened from the status row or a tool's badge -->
 		<BackgroundTasksPopover />
 	</div>
 </div>

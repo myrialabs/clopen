@@ -119,7 +119,7 @@
 	{#snippet header()}
 		<div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4">
 			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure {label}</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => (showConfig = false)}>
+			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => (showConfig = false)} title="Close" aria-label="Close">
 				<Icon name="lucide:x" class="w-4 h-4" />
 			</button>
 		</div>
@@ -151,7 +151,7 @@
 					{#each activeTools as tool (tool)}
 						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{tool}
-							<button type="button" onclick={() => removeTool(tool)} aria-label="Remove {tool}" class="hover:opacity-70">
+							<button type="button" onclick={() => removeTool(tool)} title="Remove {tool}" aria-label="Remove {tool}" class="hover:opacity-70">
 								<Icon name="lucide:x" class="w-3 h-3" />
 							</button>
 						</span>

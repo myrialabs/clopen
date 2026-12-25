@@ -11,13 +11,8 @@
 </script>
 
 <div class="py-1">
-	<div class="flex items-start justify-between gap-3 mb-5">
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Signed-in Devices</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">
-				Browsers signed in to Clopen.
-			</p>
-		</div>
+	<div class="flex items-center justify-between gap-3 mb-3">
+		<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Signed-in devices</h3>
 		<button
 			type="button"
 			onclick={addDevice}

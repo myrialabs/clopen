@@ -4,6 +4,7 @@
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Input from '$frontend/components/common/form/Input.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import PillPicker from '$frontend/components/settings/common/PillPicker.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import type { EngineType } from '$shared/types/unified';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -133,12 +134,6 @@
 	function closeEditor() {
 		editorOpen = false;
 		editorError = null;
-	}
-
-	function toggleItem(type: ProfileItemType, slug: string) {
-		const set = new Set(edSelected[type]);
-		if (set.has(slug)) set.delete(slug); else set.add(slug);
-		edSelected = { ...edSelected, [type]: set };
 	}
 
 	const totalSelected = $derived(TYPE_META.reduce((n, t) => n + edSelected[t.type].size, 0));
@@ -344,41 +339,20 @@
 			<Input label="Description" type="text" placeholder="What this profile is for" bind:value={edDescription} />
 
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Pick the artifacts this profile activates. An item stays active even if globally disabled;
-				a type left empty is not restricted.
+				Pick only what this profile should use. Picked items work even if they are turned off globally,
+				and anything you add later stays out until you pick it. Leave a group empty to use everything
+				that is turned on, including what you add later.
 			</p>
 
-			{#each TYPE_META as tm}
-				{@const entries = invFor(tm.type)}
-				<div class="space-y-1.5">
-					<p class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
-						<Icon name={tm.icon} class="w-4 h-4" />
-						{tm.label}
-						{#if edSelected[tm.type].size > 0}
-							<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300">{edSelected[tm.type].size}</span>
-						{/if}
-					</p>
-					{#if entries.length === 0}
-						<p class="text-xs text-slate-400 dark:text-slate-500">None available.</p>
-					{:else}
-						<div class="flex flex-wrap gap-1.5">
-							{#each entries as entry (entry.slug)}
-								{@const selected = edSelected[tm.type].has(entry.slug)}
-								<button
-									type="button"
-									onclick={() => toggleItem(tm.type, entry.slug)}
-									class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border transition-colors {selected
-										? 'bg-violet-600 border-violet-600 text-white'
-										: 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-violet-400'}"
-									title={entry.name}
-								>
-									{#if selected}<Icon name="lucide:check" class="w-3 h-3" />{/if}
-									{entry.name}
-								</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
+			{#each TYPE_META as tm (tm.type)}
+				<PillPicker
+					label={tm.label}
+					icon={tm.icon}
+					options={invFor(tm.type).map(entry => ({ id: entry.slug, label: entry.name }))}
+					selected={[...edSelected[tm.type]]}
+					showCount
+					onChange={(ids) => (edSelected = { ...edSelected, [tm.type]: new Set(ids) })}
+				/>
 			{/each}
 
 			<!-- Permission overlay (optional) -->
@@ -425,7 +399,7 @@
 											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold
 												{isDeny ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}">
 												{pattern}
-												<button type="button" onclick={() => removePattern(list, pattern)} aria-label="Remove {pattern}" class="hover:opacity-70">
+												<button type="button" onclick={() => removePattern(list, pattern)} title="Remove {pattern}" aria-label="Remove {pattern}" class="hover:opacity-70">
 													<Icon name="lucide:x" class="w-3 h-3" />
 												</button>
 											</span>

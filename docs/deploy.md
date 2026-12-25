@@ -125,6 +125,7 @@ Everything lives in the `/data` volume: data, engine sign-ins, projects, and Clo
 | `CLOPEN_PORT` | Port Clopen opens on (default 9141) |
 | `CLOPEN_TUNNEL=1` | A free https address |
 | `CLOPEN_RECOVERY=1` | Print a one-time sign-in link at start |
+| `CLOPEN_PROXY_HOPS=2` | How many proxies stand in front of Clopen, when there is more than one (see [Your own proxy](#your-own-proxy)) |
 | `CLOPEN_DEBUG=true` | More detail in the log |
 
 **More tools:** the image has git, ssh and what the browser preview needs. Engines and Chrome install from **Settings → Stack**. For system packages of your own, build on it:
@@ -244,6 +245,8 @@ clopen.example.com {
 }
 ```
 
+The `X-Forwarded-For` line tells Clopen each visitor's address, which sign-in limits and **Allowed addresses** (Settings → Sign-in & Devices) go by. If another proxy with a public address stands in front of yours, such as Cloudflare before nginx, set `CLOPEN_PROXY_HOPS=2` so Clopen looks past it, and make sure your server only accepts traffic from that proxy. With a single proxy that people on your own network or VPN also go through, set `CLOPEN_PROXY_HOPS=1` so they can't claim another address.
+
 Keep Clopen on `localhost` (the default) behind a proxy on the same machine — then nothing but the proxy can reach it. [Tailscale](https://tailscale.com) works too: `tailscale serve --bg 9141` gives an https address only your devices can open.
 
 ---
@@ -256,6 +259,6 @@ Run `clopen doctor` (or open **Settings → Machine → Health**). It checks tha
 | --- | --- |
 | The page says it needs https | Open it over https (above), or at `http://localhost:9141` on that computer |
 | It loads, then never connects | The proxy doesn't pass WebSockets — see [Your own proxy](#your-own-proxy) |
-| Forgot the password | `clopen recover` |
+| Forgot the password, lost the phone with your codes, or your address is no longer allowed | `clopen recover` |
 | The setup code | `clopen logs` (or the container's log) |
 | Port taken | `clopen --port 9142` |

@@ -6023,7 +6023,7 @@
 							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
 							<input type="text" value={nestedQ} oninput={(e) => setNestedSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
 							{#if nestedQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedSearchQuery(nested.relPath, '')}><Icon name="lucide:x" class="w-3 h-3" /></button>
+								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
 							{/if}
 						</div>
 					</div>
@@ -6046,7 +6046,7 @@
 							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
 							<input type="text" value={nestedRemoteQ} oninput={(e) => setNestedRemoteSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
 							{#if nestedRemoteQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedRemoteSearchQuery(nested.relPath, '')}><Icon name="lucide:x" class="w-3 h-3" /></button>
+								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedRemoteSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
 							{/if}
 						</div>
 					</div>
@@ -7187,7 +7187,7 @@
 					<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
 					<input type="text" bind:value={branchesSearchQuery} placeholder="Search branches..." class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
 					{#if branchesSearchQuery}
-						<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => (branchesSearchQuery = '')}><Icon name="lucide:x" class="w-3 h-3" /></button>
+						<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => (branchesSearchQuery = '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
 					{/if}
 				</div>
 			</div>
@@ -7903,6 +7903,7 @@
 					type="button"
 					class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
 					onclick={closeMergeBranchModal}
+					title="Close merge branch modal"
 					aria-label="Close merge branch modal"
 				>
 					<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
@@ -8093,6 +8094,7 @@
 					type="button"
 					class="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 md:p-2 dark:hover:text-slate-100"
 					onclick={() => (showUpstreamModal = false)}
+					title="Close upstream modal"
 					aria-label="Close upstream modal"
 				>
 					<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
@@ -8202,6 +8204,7 @@
 					type="button"
 					class="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 md:p-2 dark:hover:text-slate-100"
 					onclick={() => (divergedPull = null)}
+					title="Close diverged pull dialog"
 					aria-label="Close diverged pull dialog"
 				>
 					<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />

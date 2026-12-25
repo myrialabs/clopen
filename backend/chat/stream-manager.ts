@@ -795,6 +795,7 @@ class StreamManager extends EventEmitter {
 			...(kind === 'shell' && { command: shown }),
 			toolUseId: block.id,
 			startedAt: new Date().toISOString(),
+			canMoveToBackground: typeof streamState.engineInstance?.moveToBackground === 'function',
 			status: 'running'
 		});
 		this.announceBackground(streamState);
@@ -1200,7 +1201,10 @@ class StreamManager extends EventEmitter {
 			);
 			userMessageId = savedMessage?.id;
 			streamState.turnMessageId = userMessageId;
-			if (savedMessage) this.emit('session:turn-started', chatSessionId);
+			if (savedMessage) {
+				this.emit('session:message-sent', { chatSessionId, content: userMessage.content });
+				this.emit('session:turn-started', chatSessionId);
+			}
 
 			streamState.messages.push({
 				processId: streamState.processId,
@@ -2110,7 +2114,10 @@ class StreamManager extends EventEmitter {
 			const timestamp = new Date().toISOString();
 			const placed: UserMessage = { ...message, createdAt: timestamp };
 			const saved = await this.saveMessage(placed, chatSessionId, timestamp, message.messageId);
-			if (saved) streamState.turnMessageId = saved.id;
+			if (saved) {
+				streamState.turnMessageId = saved.id;
+				this.emit('session:message-sent', { chatSessionId, content: placed.content });
+			}
 			const entry = {
 				processId: streamState.processId,
 				message: placed,
@@ -2192,6 +2199,20 @@ class StreamManager extends EventEmitter {
 		if (!found?.task.canStop || !found.engine.stopBackgroundTask) return false;
 		debug.log('chat', `Stopping background task ${taskId} of session ${chatSessionId}`);
 		return found.engine.stopBackgroundTask(found.owner, taskId);
+	}
+
+	/**
+	 * Move a command or agent a session's turn waits on to the background. The
+	 * engine then answers the call and lists the work, which updates every device.
+	 */
+	async moveToBackground(chatSessionId: string, projectId: string | undefined, taskId: string): Promise<boolean> {
+		const streamState = this.getSessionStream(chatSessionId, projectId);
+		if (streamState?.status !== 'active' || !streamState.abortController) return false;
+		const task = [...streamState.runningTools?.values() ?? []].find((t) => t.id === taskId);
+		const engine = streamState.engineInstance;
+		if (!task?.toolUseId || !engine?.moveToBackground) return false;
+		debug.log('chat', `Moving ${task.toolUseId} of session ${chatSessionId} to the background`);
+		return engine.moveToBackground(streamState.abortController, task.toolUseId);
 	}
 
 	/**

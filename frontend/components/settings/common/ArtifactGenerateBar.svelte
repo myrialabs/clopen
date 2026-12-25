@@ -54,7 +54,7 @@
 				<Icon name="lucide:sparkles" class="w-3.5 h-3.5" />
 				Generate with AI
 			</span>
-			<button type="button" onclick={() => (open = false)} class="flex p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" aria-label="Close">
+			<button type="button" onclick={() => (open = false)} class="flex p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" title="Close" aria-label="Close">
 				<Icon name="lucide:x" class="w-3.5 h-3.5" />
 			</button>
 		</div>

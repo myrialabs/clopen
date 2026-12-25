@@ -131,7 +131,8 @@ import { WS_SERVER_OPTIONS } from './utils/ws-wire';
 import { serveIndexHtml, serveStaticFile } from './http/static-assets';
 import { resolvePreviewPackFile } from './preview-pack';
 import { noteDirectRequest } from './http/bearer-auth';
-import { isDirectLoopbackRequest } from './utils/client-ip';
+import { blockedAddress, isOpenPath } from './auth/ip-allowlist';
+import { clientIpFromRequest, isDirectLoopbackRequest } from './utils/client-ip';
 import { closePlatformPort, openPlatformPort } from './deploy/platform-port';
 
 /** How often (ms) the auth gate re-confirms a connection's session against the DB. */
@@ -139,6 +140,13 @@ const SESSION_REVALIDATE_MS = 15_000;
 
 // Register auth gate on WebSocket router — blocks unauthenticated access
 wsRouter.setAuthMiddleware(async (conn, action) => {
+	// Not an allowed address: only auth:status answers, so the page can say why.
+	const blockedIp = action === 'auth:status' ? null : wsServer.blockedAddress(conn);
+	if (blockedIp) {
+		wsServer.notifyBlocked(conn, blockedIp);
+		return { allowed: false, error: `Clopen does not open from this address (${blockedIp})` };
+	}
+
 	const isAuth = wsServer.isAuthenticated(conn);
 	const result = checkRouteAccess(action, { authenticated: isAuth, local: wsServer.isLocal(conn), virtual: wsServer.isVirtual(conn) });
 	if (!result.allowed) return result;
@@ -209,7 +217,13 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	// Whether each request comes straight from this machine — what No Login
 	// allows on the HTTP routes (backend/http/bearer-auth.ts).
 	.onRequest(({ request, server }) => {
-		noteDirectRequest(request, isDirectLoopbackRequest(request, server));
+		const direct = isDirectLoopbackRequest(request, server);
+		noteDirectRequest(request, direct);
+		// The list of allowed addresses, for everything that is not the page itself.
+		if (!isOpenPath(new URL(request.url).pathname)) {
+			const ip = blockedAddress({ local: direct, clientIp: clientIpFromRequest(request, server) });
+			if (ip) return Response.json({ error: `Clopen does not open from this address (${ip})` }, { status: 403 });
+		}
 	})
 	// Apply middleware
 	.use(corsMiddleware)

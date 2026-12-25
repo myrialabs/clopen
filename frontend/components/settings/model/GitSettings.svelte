@@ -215,7 +215,7 @@
 	{#snippet header()}
 		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
 			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure Commit Message</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showCommitConfig = false}>
+			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showCommitConfig = false} title="Close" aria-label="Close">
 				<Icon name="lucide:x" class="w-4 h-4" />
 			</button>
 		</div>
@@ -280,7 +280,7 @@
 	{#snippet header()}
 		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
 			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure Branch Name</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showBranchConfig = false}>
+			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showBranchConfig = false} title="Close" aria-label="Close">
 				<Icon name="lucide:x" class="w-4 h-4" />
 			</button>
 		</div>
@@ -334,7 +334,7 @@
 			<button
 				type="button"
 				class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer"
-				onclick={() => showModelConfig = false}
+				onclick={() => showModelConfig = false} title="Close" aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-4 h-4" />
 			</button>

@@ -220,6 +220,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 shrink-0 bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-colors duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 				onclick={onClose}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-4.5 h-4.5" />
@@ -364,6 +365,7 @@
 										branchInput = '';
 										deploymentsStore.setBranch('');
 									}}
+									title="Clear the branch filter"
 									aria-label="Clear the branch filter"
 								>
 									<Icon name="lucide:x" class="w-3 h-3" />

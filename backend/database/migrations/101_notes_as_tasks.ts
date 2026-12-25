@@ -102,4 +102,3 @@ export const down = (db: DatabaseConnection): void => {
 	db.exec('DROP INDEX IF EXISTS idx_note_columns_project');
 	db.exec('DROP TABLE IF EXISTS note_columns');
 };
-

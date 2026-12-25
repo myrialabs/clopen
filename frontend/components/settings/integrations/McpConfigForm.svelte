@@ -56,6 +56,7 @@
 				type="button"
 				onclick={() => onRemove(i)}
 				class="flex p-2 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors"
+				title="Remove field"
 				aria-label="Remove field"
 			>
 				<Icon name="lucide:x" class="w-4 h-4" />

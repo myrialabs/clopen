@@ -36,6 +36,7 @@
 	<button
 		class="p-2 rounded-lg text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
 		onclick={toggleTheme}
+		title="Toggle theme"
 		aria-label="Toggle theme"
 	>
 		<Icon name={getThemeIcon(currentMode)} class="w-5 h-5" />

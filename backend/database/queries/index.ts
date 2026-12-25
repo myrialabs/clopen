@@ -18,6 +18,8 @@ export { checkpointQueries } from './checkpoint-queries';
 export { engineQueries } from './engine-queries';
 export { authQueries } from './auth-queries';
 export type { DBPasskey, DBUser, DBAuthSession, DBDeviceCode } from './auth-queries';
+export { authSecurityQueries } from './auth-security-queries';
+export type { DBAuthSecurity } from './auth-security-queries';
 export { dbClientConnectionQueries } from './db-client-connection-queries';
 export { dbClientQueryHistoryQueries } from './db-client-query-history-queries';
 export { dbClientSavedQueryQueries } from './db-client-saved-query-queries';
@@ -44,7 +46,7 @@ export { graphQueries, deriveDigest, entityKeyFor, DIGEST_VERSION } from './grap
 export { memoryQueueQueries, type QueuedExtraction } from './memory-queue-queries';
 export { profileQueries, PROFILE_ITEM_TYPES } from './profile-queries';
 export type { ProfileRow, ProfileItemRow, ProfileInput, ProfileItemInput, ProfileItemType } from './profile-queries';
-export { noteQueries, noteCollectionQueries, noteImageQueries } from './note-queries';
+export { noteQueries, noteCollectionQueries, noteColumnQueries, noteChatQueries, noteImageQueries } from './note-queries';
 export { integrationAccountQueries, integrationProjectionQueries, integrationWebhookQueries } from './integration-queries';
 export type { IntegrationAccountRow, IntegrationAccountInput, IntegrationProjectionRow } from './integration-queries';
 export { integrationDbLinkQueries } from './integration-db-link-queries';

@@ -23,6 +23,8 @@ const RATE_LIMITED_ROUTES = new Set([
 	'auth:login',
 	'auth:login-password',
 	'auth:passkey-login',
+	'auth:login-two-factor',
+	'auth:two-factor-manage',
 	'auth:set-password',
 	'auth:claim-device-code',
 	'auth:setup'

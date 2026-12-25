@@ -38,10 +38,17 @@ export class BackgroundTaskTracker {
 	private toolUseIds = new Map<string, string>();
 	private endStatus = new Map<string, BackgroundTaskEndStatus>();
 	private commands = new Map<string, string>();
+	private calledAt = new Map<string, string>();
 
-	/** Remember the command a tool call ran, to show it once that call goes to the background. */
-	noteCommand(toolUseId: string, command: string): void {
-		if (toolUseId && command) this.commands.set(toolUseId, command);
+	/**
+	 * Remember a tool call that may go to the background: the command it ran,
+	 * and when — work moved there while running started with its call, not with
+	 * the move.
+	 */
+	noteCall(toolUseId: string, command?: string, at = new Date().toISOString()): void {
+		if (!toolUseId) return;
+		if (command) this.commands.set(toolUseId, command);
+		if (!this.calledAt.has(toolUseId)) this.calledAt.set(toolUseId, at);
 	}
 
 	/**
@@ -76,8 +83,11 @@ export class BackgroundTaskTracker {
 	replace(sessionId: string, tasks: ReportedBackgroundTask[]): BackgroundWorkEvent {
 		const next = new Map<string, BackgroundTask>();
 		for (const task of tasks) {
-			if (!this.startedAt.has(task.id)) this.startedAt.set(task.id, task.startedAt ?? new Date().toISOString());
 			if (task.toolUseId) this.toolUseIds.set(task.id, task.toolUseId);
+			if (!this.startedAt.has(task.id)) {
+				const calledAt = this.calledAt.get(this.toolUseIds.get(task.id) ?? '');
+				this.startedAt.set(task.id, task.startedAt ?? calledAt ?? new Date().toISOString());
+			}
 			next.set(task.id, { ...task, startedAt: this.startedAt.get(task.id)! });
 		}
 
