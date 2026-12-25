@@ -10,6 +10,7 @@ export { agentProcessQueries } from './agent-process-queries';
 export type { AgentProcessRow } from './agent-process-queries';
 export type { SessionFileTree, OutsideChangeRow } from './file-history-queries';
 export { attachmentRefQueries } from './attachment-ref-queries';
+export { savedChatDraftQueries } from './saved-chat-draft-queries';
 export { blobLineStatsQueries } from './blob-line-stats-queries';
 export type { BlobLineStatsRow } from './blob-line-stats-queries';
 export { worktreeQueries } from './worktree-queries';

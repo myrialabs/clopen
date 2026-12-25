@@ -31,6 +31,7 @@
 	import FileAttachmentPreview from './components/FileAttachmentPreview.svelte';
 	import EditModeIndicator from './components/EditModeIndicator.svelte';
 	import QueuedMessages from './components/QueuedMessages.svelte';
+	import SavedChatDrafts from './components/SavedChatDrafts.svelte';
 	import ChatInputActions from './components/ChatInputActions.svelte';
 	import LoadingIndicator from './components/LoadingIndicator.svelte';
 	import BackgroundTasksPopover from './components/BackgroundTasksPopover.svelte';
@@ -50,6 +51,7 @@
 		attachmentFromBase64,
 		attachmentFromSource,
 		attachmentFromStored,
+		attachmentToSource,
 		type AttachmentSource,
 		type FileAttachment
 	} from './composables/use-file-handling.svelte';
@@ -63,6 +65,7 @@
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { mentionToken, removeAllMentions, removeMention, shiftMentions } from '$shared/utils/attachment-mentions';
+	import type { SavedChatDraft } from '$shared/types/chat-composer';
 	import {
 		chatTextClip,
 		inlineClipText,
@@ -80,6 +83,8 @@
 	import { CONTEXT_MEDIA_TYPE, isReferenceKind, referenceDocument, textToBase64 } from '$shared/utils/context-document';
 
 	let messageText = $state('');
+	let editingSavedDraftId = $state<string | null>(null);
+	let savedChatDraftsRef = $state<{ saveCurrentDraft: () => Promise<void> } | null>(null);
 	// Where the caret is in the box, for the `@` picker.
 	let caret = $state(0);
 	let textareaElement: HTMLTextAreaElement;
@@ -197,7 +202,8 @@
 		setMessageText,
 		adjustTextareaHeight,
 		focusTextarea,
-		clearDraft: inputState.clearDraft
+		clearDraft: inputState.clearDraft,
+		onComposerConsumed: () => { editingSavedDraftId = null; }
 	});
 
 	const submitMode = $derived<'send' | 'queue' | 'edit'>(
@@ -215,6 +221,7 @@
 		if (fileHandling.hasFailedUploads) return 'An attachment failed to upload — retry or remove it';
 		if (appState.isWaitingInput) return 'Answer the question above first';
 		if (appState.isCancelling) return 'Stopping…';
+		if (editingSavedDraftId) return 'Press Enter to save the edited draft';
 		if (editModeState.isEditing && appState.isLoading) return 'Stop the response before sending an edit';
 		if (chatActions.isSubmitting) return 'Sending…';
 		return null;
@@ -905,7 +912,12 @@
 				return;
 			}
 		}
-		if (event.key === 'Enter' && !event.shiftKey && submitBlockedReason) {
+		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && editingSavedDraftId) {
+			event.preventDefault();
+			if (hasContent) void savedChatDraftsRef?.saveCurrentDraft();
+			return;
+		}
+		if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && submitBlockedReason) {
 			// Enter can't send right now: keep it from inserting a line the user
 			// didn't ask for (desktop) — the button's tooltip says why.
 			if (!isTouchKeyboard) event.preventDefault();
@@ -917,6 +929,40 @@
 		if (submitBlockedReason) return;
 		void chatActions.submit(messageText);
 	};
+	function openSavedDraft(draft: SavedChatDraft) {
+		if (sessionState.currentSession?.id !== draft.sessionId) return;
+		const restored = draft.attachments.map(attachment => attachmentFromStored(attachment));
+		setMessageText(draft.text);
+		fileHandling.replaceAttachments(restored);
+		inputState.saveText();
+		inputState.saveAttachments(restored);
+		adjustTextareaHeight();
+		focusTextarea();
+	}
+	function clearComposerForSavedDraft() {
+		inputState.clearDraft();
+		messageText = '';
+		fileHandling.clearAllAttachments();
+		adjustTextareaHeight();
+		focusTextarea();
+	}
+	async function runSavedDraft(draft: SavedChatDraft): Promise<boolean> {
+		if (
+			sessionState.currentSession?.id !== draft.sessionId ||
+			!hasActiveProject ||
+			chatBlockedReason ||
+			appState.isWaitingInput ||
+			appState.isCancelling ||
+			editModeState.isEditing ||
+			chatActions.isSubmitting
+		) return false;
+		const attachedFiles = draft.attachments.flatMap(attachment => {
+			const file = attachmentFromStored(attachment);
+			const source = attachmentToSource(file);
+			return source ? [{ type: file.type, ...source }] : [];
+		});
+		return chatService.queueMessage(draft.text, attachedFiles.length > 0 ? attachedFiles : undefined);
+	}
 	const handleCancelEdit = () => {
 		chatActions.handleCancelEdit();
 	};
@@ -1235,6 +1281,20 @@
 
 				<!-- Messages waiting for the current response -->
 				<QueuedMessages isLoading={appState.isLoading} onEdit={handleEditQueued} />
+				<SavedChatDrafts
+					bind:this={savedChatDraftsRef}
+					chatSessionId={sessionState.currentSession?.id ?? null}
+					bind:editingDraftId={editingSavedDraftId}
+					text={messageText}
+					attachments={fileHandling.attachedFiles}
+					hasComposerContent={hasContent}
+					canSave={!!sessionState.currentSession?.id && !editModeState.isEditing && !fileHandling.isProcessingFiles && !fileHandling.isUploading && !fileHandling.hasFailedUploads}
+					canSend={hasActiveProject && !chatBlockedReason && !appState.isWaitingInput && !appState.isCancelling && !editModeState.isEditing && !chatActions.isSubmitting}
+					isLoading={appState.isLoading}
+					onOpenDraft={openSavedDraft}
+					onClearComposer={clearComposerForSavedDraft}
+					onSendDraft={runSavedDraft}
+				/>
 
 				<!-- Edit Mode Indicator (own edit, or who else is editing) -->
 				<EditModeIndicator onCancel={handleCancelEdit} />
