@@ -50,7 +50,11 @@ test('ahead and behind are reported for every branch, and follow new commits', a
 });
 
 test('checks conflicts only against the original repository default branch', async () => {
+	await writeFile(path.join(work, 'shared.txt'), 'common version\n');
+	await git(work, 'add', 'shared.txt');
+	await git(work, 'commit', '-m', 'common file');
 	const common = await git(work, 'rev-parse', 'main');
+	await git(work, 'branch', '-f', 'feat', common);
 	await git(work, 'remote', 'rename', 'origin', 'fork');
 	await git(work, 'remote', 'set-head', 'fork', 'main');
 

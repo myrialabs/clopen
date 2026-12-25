@@ -648,7 +648,7 @@ export class GitService {
 		if (!ref || !tip) return { checkedAgainst: [], conflictsWith: [] };
 
 		const result = await execGit(
-			['merge-tree', '--write-tree', '--quiet', tip, branch.stdout.trim()],
+			['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, branch.stdout.trim()],
 			cwd,
 			{ okExitCodes: [1, 129] }
 		);
