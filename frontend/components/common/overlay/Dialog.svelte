@@ -34,6 +34,7 @@
 		/** Tailwind max-width class for the dialog box. Default 'max-w-md'; use a wider class for content-heavy dialogs (lists, changelogs). */
 		maxWidth?: string;
 		children?: import('svelte').Snippet;
+		extraContent?: import('svelte').Snippet;
 	}
 
 	let {
@@ -55,7 +56,8 @@
 		extraText,
 		onExtra,
 		maxWidth = 'max-w-md',
-		children
+		children,
+		extraContent
 	}: Props = $props();
 
 	let inputElement = $state<HTMLInputElement>();
@@ -241,6 +243,9 @@
 									<p>{line}</p>
 								{/each}
 							</div>
+						{/if}
+						{#if extraContent}
+							{@render extraContent()}
 						{/if}
 						
 						{#if inputValue !== undefined}
