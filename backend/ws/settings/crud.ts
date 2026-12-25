@@ -9,6 +9,8 @@
 
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
+import { ws } from '$backend/utils/ws';
+import { emitGitSyncChanged } from '$backend/git-sync/events';
 import { settingsQueries, engineQueries } from '../../database/queries';
 import { SYSTEM_SETTINGS_KEY, writeSystemSettings } from '../../settings/system-settings';
 import { initializeEngine } from '../../engine';
@@ -23,7 +25,7 @@ export const crudHandler = createRouter()
 			key: t.Optional(t.String())
 		}),
 		response: t.Any()
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		if (data.key) {
 			const setting = settingsQueries.get(data.key);
 			if (!setting) {
@@ -43,7 +45,7 @@ export const crudHandler = createRouter()
 			value: t.Any()
 		}),
 		response: t.Any()
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
 		const { key, value } = data;
 
 		if (!key || value === undefined) {
@@ -58,6 +60,7 @@ export const crudHandler = createRouter()
 		}
 
 		settingsQueries.set(key, value);
+		if (key === `user:${ws.getUserId(conn)}:settings`) emitGitSyncChanged(ws.getUserId(conn));
 		const setting = settingsQueries.get(key);
 
 		return setting;
@@ -92,12 +95,15 @@ export const crudHandler = createRouter()
 			)
 		}),
 		response: t.Any()
-	}, async ({ data }) => {
+	}, async ({ data, conn }) => {
+		const userSettingsKey = `user:${ws.getUserId(conn)}:settings`;
+		const updatesUserSettings = data.settings.some(setting => setting.key === userSettingsKey);
 		for (const { key, value } of data.settings) {
 			if (key && value !== undefined) {
 				settingsQueries.set(key, value);
 			}
 		}
+		if (updatesUserSettings) emitGitSyncChanged(ws.getUserId(conn));
 
 		const settings = settingsQueries.getAll();
 		return settings;

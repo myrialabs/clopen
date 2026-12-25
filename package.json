@@ -155,6 +155,7 @@
     "ssh2": "1.17.0",
     "systeminformation": "5.33.1",
     "typebox": "1.1.38",
+    "yaml": "2.9.0",
     "zod": "4.6.7"
   },
   "trustedDependencies": [

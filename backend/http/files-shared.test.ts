@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +27,8 @@ import { authQueries, fileShareQueries } from '../database/queries';
 import { hashToken } from '../auth/tokens';
 import { projectQueries } from '../database/queries/project-queries';
 import { initializeDatabase, closeDatabase, getDatabase } from '../database';
+import { getClopenDir } from '../utils/paths';
+import { createDatabaseBackupShareFile, removeDatabaseBackupShareFile } from '../system/database-backup-share-file';
 
 const TEST_DIR = join(import.meta.dir, '.test-shared-integration');
 const TEST_WORKSPACE = join(TEST_DIR, 'workspace');
@@ -230,6 +233,18 @@ describe('File share links', () => {
 
 		// Revoking the same id twice is a no-op, not an error.
 		expect(revokeFileShareLink(shareId)).toBe(false);
+	});
+
+	it('removes temporary database backup files when their share is revoked', async () => {
+		const file = createDatabaseBackupShareFile(getClopenDir(), Buffer.from('database backup test'));
+		try {
+			const { shareId } = await createFileShareLink(file.filePath, testUserId, { oneTime: true, expiresInMinutes: 5 });
+			expect(existsSync(file.filePath)).toBe(true);
+			expect(revokeFileShareLink(shareId)).toBe(true);
+			expect(existsSync(file.filePath)).toBe(false);
+		} finally {
+			removeDatabaseBackupShareFile(getClopenDir(), file.filePath);
+		}
 	});
 
 	it('lists live links with no token material', async () => {

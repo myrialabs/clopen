@@ -40,6 +40,11 @@ import { projectQueries } from '../database/queries/project-queries';
 import { worktreeQueries } from '../database/queries/worktree-queries';
 import { generateFileShareToken, hashToken } from '../auth/tokens';
 import { resolveFilePath } from '../ws/files/path-access';
+import { getClopenDir } from '../utils/paths';
+import {
+	removeDatabaseBackupShareFile,
+	sweepStaleDatabaseBackupShareFiles
+} from '../system/database-backup-share-file';
 
 /**
  * Default lifetime of a new link, in minutes.
@@ -236,6 +241,7 @@ export async function peekFileShare(shareToken: string, fingerprint: string): Pr
 
 	const now = Date.now();
 	if (row.expires_at && new Date(row.expires_at).getTime() <= now) {
+		removeDatabaseBackupShareFile(getClopenDir(), row.file_path);
 		fileShareQueries.deleteByHash(hash);
 		throw new FileShareGoneError();
 	}
@@ -288,6 +294,8 @@ export function recordFileShareOpen(shareToken: string): void {
  * window, so a stream in progress stops on the next range request.
  */
 export function revokeFileShareLink(shareId: string): boolean {
+	const row = fileShareQueries.getById(shareId);
+	if (row) removeDatabaseBackupShareFile(getClopenDir(), row.file_path);
 	return fileShareQueries.deleteById(shareId) > 0;
 }
 
@@ -341,5 +349,12 @@ export function listFileShares(): FileShareSummary[] {
 /** Drop links that can never serve bytes again (lapsed, or drained out). */
 export function sweepStaleFileShares(): number {
 	const drainCutoff = new Date(Date.now() - FILE_SHARE_DRAIN_MS).toISOString();
-	return fileShareQueries.deleteStale(drainCutoff);
+	const now = new Date().toISOString();
+	for (const row of fileShareQueries.listStale(now, drainCutoff)) {
+		removeDatabaseBackupShareFile(getClopenDir(), row.file_path);
+	}
+	const deleted = fileShareQueries.deleteStale(drainCutoff);
+	const livePaths = new Set(fileShareQueries.listLive(new Date().toISOString()).map((row) => row.file_path));
+	sweepStaleDatabaseBackupShareFiles(getClopenDir(), Date.now(), (filePath) => livePaths.has(filePath));
+	return deleted;
 }

@@ -19,6 +19,9 @@
 import { t } from 'elysia';
 import { createRouter } from '$shared/utils/ws-server';
 import { ws } from '$backend/utils/ws';
+import { getClopenDir } from '$backend/utils/paths';
+import { exportCurrentDatabaseBundle } from '$backend/system/database-backup-bundle';
+import { createDatabaseBackupShareFile, removeDatabaseBackupShareFile } from '$backend/system/database-backup-share-file';
 import {
 	createFileShareLink,
 	listFileShares,
@@ -65,6 +68,40 @@ export const fileShareHandler = createRouter()
 		});
 		ws.emit.global('files:shares-changed', { kind: 'created' });
 		return result;
+	})
+
+	.http('files:create-database-backup-share', {
+		data: t.Object({
+			oneTime: t.Optional(t.Boolean()),
+			expiresInMinutes: t.Optional(
+				t.Union([t.Number({ minimum: 1, maximum: MAX_FILE_SHARE_TTL_MINUTES }), t.Null()])
+			)
+		}),
+		response: t.Object({
+			shareId: t.String(),
+			shareToken: t.String(),
+			fileName: t.String(),
+			oneTime: t.Boolean(),
+			expiresAt: t.Union([t.String(), t.Null()])
+		})
+	}, async ({ conn, data }) => {
+		const userId = ws.getUserId(conn);
+		if (!userId) throw new Error('Access denied');
+
+		const dataDir = getClopenDir();
+		const bundle = exportCurrentDatabaseBundle(dataDir);
+		const backupFile = createDatabaseBackupShareFile(dataDir, bundle);
+		try {
+			const share = await createFileShareLink(backupFile.filePath, userId, {
+				oneTime: data.oneTime,
+				expiresInMinutes: data.expiresInMinutes
+			});
+			ws.emit.global('files:shares-changed', { kind: 'created' });
+			return { ...share, fileName: backupFile.fileName };
+		} catch (error) {
+			removeDatabaseBackupShareFile(dataDir, backupFile.filePath);
+			throw error;
+		}
 	})
 
 	.http('files:list-shares', {

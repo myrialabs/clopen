@@ -175,3 +175,11 @@ export function requestRestart(): void {
 	if (exitCode !== RELAUNCH_EXIT_CODE) writeRestartIntent(SERVER_ENV.DATA_DIR, SERVER_ENV.PORT, restartOwner());
 	setTimeout(() => handler(exitCode), 250);
 }
+
+/** Restart a supervised source checkout after a development-only data swap. */
+export function requestDevelopmentRestart(): boolean {
+	if (SERVER_ENV.NODE_ENV !== 'development' || !isSupervised() || !restartHandler) return false;
+	const handler = restartHandler;
+	setTimeout(() => handler(RESTART_EXIT_CODE), 250);
+	return true;
+}

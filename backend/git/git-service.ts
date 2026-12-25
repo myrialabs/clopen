@@ -192,6 +192,16 @@ export class GitService {
 		}
 	}
 
+	async stageFiles(cwd: string, filePaths: string[]): Promise<void> {
+		if (filePaths.length === 0) return;
+		for (const filePath of filePaths) assertSafeGitPathOperand(filePath, 'stage path');
+		const result = await execGit(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], cwd, {
+			stdin: filePaths.join('\0') + '\0',
+			env: { GIT_LITERAL_PATHSPECS: '1' }
+		});
+		if (result.exitCode !== 0) throw new Error(`git add failed: ${result.stderr}`);
+	}
+
 	/**
 	 * Stage everything. Git will happily record a conflicted file that still has
 	 * `<<<<<<<` in it as resolved, so we check first and refuse — committing the

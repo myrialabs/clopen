@@ -51,8 +51,7 @@ export async function writeSkillResource(dir: string, relativePath: string, cont
 }
 
 /**
- * Remove a skill folder. A linked folder loses only the link: what it points
- * at belongs to whoever made the link (skillshare, `npx skills`, the user).
+ * Remove a skill folder. A linked folder loses only the link, never its target.
  */
 export async function deleteSkillFolder(dir: string): Promise<void> {
 	try {
