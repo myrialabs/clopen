@@ -8348,7 +8348,7 @@
 				<div class="mt-4 overflow-hidden rounded-lg border border-violet-500/20 bg-violet-500/5">
 					<div class="flex items-center gap-2 px-3 pb-2 pt-3 text-violet-700 dark:text-violet-300">
 						<Icon name="lucide:git-branch" class="h-4 w-4 shrink-0 text-violet-500" />
-						<span class="text-xs font-semibold">Delete upstream</span>
+						<span class="text-xs font-semibold">Also delete remote branches</span>
 					</div>
 					<div class="max-h-64 divide-y divide-violet-500/15 overflow-y-auto">
 						{#each upstreamItems as item, index (item.name)}
