@@ -686,6 +686,7 @@
 								type="button"
 								onclick={(e) => previewPreset(preset.id, e)}
 								class="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors shrink-0"
+								title="Preview {preset.label}"
 								aria-label="Preview {preset.label}"
 							>
 								<Icon name="lucide:play" class="w-3 h-3" />
@@ -731,6 +732,7 @@
 								type="button"
 								onclick={previewCustom}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+								title="Preview custom sound"
 								aria-label="Preview custom sound"
 							>
 								<Icon name="lucide:play" class="w-3.5 h-3.5" />
@@ -740,6 +742,7 @@
 								onclick={pickCustomFile}
 								disabled={isUploading}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
+								title="Replace custom sound"
 								aria-label="Replace custom sound"
 							>
 								<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
@@ -748,6 +751,7 @@
 								type="button"
 								onclick={removeCustomSound}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
+								title="Remove custom sound"
 								aria-label="Remove custom sound"
 							>
 								<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />

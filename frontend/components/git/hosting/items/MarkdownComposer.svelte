@@ -340,6 +340,7 @@
 				type="button"
 				class="shrink-0 w-6 h-6 flex items-center justify-center bg-transparent border-none rounded text-amber-700 dark:text-amber-400 cursor-pointer hover:bg-amber-500/20"
 				onclick={() => (imageNotice = false)}
+				title="Dismiss"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3.5 h-3.5" />

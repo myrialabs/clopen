@@ -86,6 +86,7 @@
 			type="button"
 			class="shrink-0 flex items-center justify-center w-7 h-7 rounded-md border-none bg-transparent text-slate-400 cursor-pointer hover:bg-violet-500/10"
 			onclick={onClose}
+			title="Close details"
 			aria-label="Close details"
 		>
 			<Icon name="lucide:x" class="w-4 h-4" />

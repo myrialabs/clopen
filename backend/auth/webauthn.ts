@@ -21,6 +21,7 @@
  */
 
 const FLAG_USER_PRESENT = 0x01;
+const FLAG_USER_VERIFIED = 0x04;
 const FLAG_ATTESTED_CREDENTIAL = 0x40;
 
 export const COSE_ES256 = -7;
@@ -307,12 +308,16 @@ export interface StoredCredential extends StoredKey {
 	signCount: number;
 }
 
-/** Verify a sign-in; resolves with the authenticator's new signature counter. */
+/**
+ * Verify a sign-in; resolves with the authenticator's new signature counter,
+ * and whether it checked who was there (fingerprint, face, PIN) rather than
+ * only that somebody touched it.
+ */
 export async function verifyAuthentication(
 	response: AuthenticationResponse,
 	credential: StoredCredential,
 	isChallengeValid: (challenge: string) => boolean
-): Promise<{ signCount: number }> {
+): Promise<{ signCount: number; userVerified: boolean }> {
 	const clientDataJSON = fromBase64Url(response.clientDataJSON);
 	const { rpId } = checkClientData(clientDataJSON, 'webauthn.get', isChallengeValid);
 	if (rpId !== credential.rpId) throw new Error('This passkey belongs to another address of Clopen');
@@ -329,5 +334,5 @@ export async function verifyAuthentication(
 	if (authData.signCount !== 0 && credential.signCount !== 0 && authData.signCount <= credential.signCount) {
 		throw new Error('This passkey may have been copied — remove it and add it again');
 	}
-	return { signCount: authData.signCount };
+	return { signCount: authData.signCount, userVerified: (authData.flags & FLAG_USER_VERIFIED) !== 0 };
 }

@@ -394,7 +394,6 @@
 		if (estimateTimer) clearTimeout(estimateTimer);
 		if (closeTimer) clearTimeout(closeTimer);
 		if (histTimer) clearTimeout(histTimer);
-		document.body.style.overflow = '';
 	});
 
 	// Render the oriented base image into the preview canvas. This effect ONLY
@@ -1130,7 +1129,7 @@
 				<button onclick={resetAll} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" title="Reset all changes" aria-label="Reset all changes">
 					<Icon name="lucide:rotate-ccw" class="w-4 h-4" />
 				</button>
-				<button onclick={requestClose} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" aria-label="Close editor">
+				<button onclick={requestClose} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" title="Close editor" aria-label="Close editor">
 					<Icon name="lucide:x" class="w-5 h-5" />
 				</button>
 			</div>
@@ -1257,7 +1256,7 @@
 							</div>
 							<div class="flex items-center gap-1.5 flex-wrap">
 								{#each SWATCHES as c (c)}
-									<button class="w-6 h-6 rounded-full border-2 transition-transform {penColor === c ? 'border-slate-900 dark:border-white scale-110' : 'border-slate-300 dark:border-slate-600'}" style="background: {c};" onclick={() => (penColor = c)} aria-label="Color {c}"></button>
+									<button class="w-6 h-6 rounded-full border-2 transition-transform {penColor === c ? 'border-slate-900 dark:border-white scale-110' : 'border-slate-300 dark:border-slate-600'}" style="background: {c};" onclick={() => (penColor = c)} title="Color {c}" aria-label="Color {c}"></button>
 								{/each}
 								<input type="color" bind:value={penColor} class="w-6 h-6 rounded bg-transparent border border-slate-300 dark:border-slate-600 p-0" aria-label="Custom color" />
 							</div>

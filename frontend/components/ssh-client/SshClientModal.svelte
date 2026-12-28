@@ -118,6 +118,7 @@
 					type="button"
 					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 					onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
+					title="Toggle menu"
 					aria-label="Toggle menu"
 				>
 					<Icon name={isMobileMenuOpen ? 'lucide:arrow-left' : 'lucide:menu'} class="w-5 h-5" />
@@ -132,6 +133,7 @@
 					type="button"
 					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 					onclick={onClose}
+					title="Close"
 					aria-label="Close"
 				>
 					<Icon name="lucide:x" class="w-5 h-5" />
@@ -160,6 +162,7 @@
 							type="button"
 							class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 							onclick={onClose}
+							title="Close"
 							aria-label="Close"
 						>
 							<Icon name="lucide:x" class="w-5 h-5" />

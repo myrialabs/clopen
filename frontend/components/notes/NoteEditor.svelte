@@ -3,16 +3,24 @@
 	import {
 		notesState,
 		currentNote,
-		deleteNote,
+		requestDeleteNotes,
+		moveNotes,
+		noteTitle,
+		setNoteDetails,
 		queueNoteSave,
 		flushNoteSave,
 		uploadNoteImage,
 		deleteNoteImage,
 		resolveNoteImageUrl
 	} from '$frontend/stores/features/notes.svelte';
+	import { openRowMenu } from '$frontend/stores/ui/row-menu.svelte';
+	import { attempt, noteActions, sendToChat, setColumn } from '$frontend/services/notes/note-actions';
+	import { NOTE_PRIORITIES, PRIORITY_LABELS } from '$shared/utils/note-tasks';
+	import type { NotePriority } from '$shared/types/database/schema';
+	import { noteDrag } from './note-drag.svelte';
+	import NoteChats from './NoteChats.svelte';
 	import NoteToolbar from './NoteToolbar.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
 	import Lightbox, { type ViewerItem } from '$frontend/components/common/overlay/Lightbox.svelte';
 	import { clipboardBlocker, copyImage, saveImageToDevice } from '$frontend/utils/image-clipboard';
@@ -43,7 +51,6 @@
 	let editorEl: HTMLDivElement | null = $state(null);
 	let editorWrapperEl: HTMLDivElement | null = $state(null);
 	let fileInputEl: HTMLInputElement | null = $state(null);
-	let deleteDialogOpen = $state(false);
 
 	interface PendingImage {
 		id: string;
@@ -228,7 +235,9 @@
 	});
 
 	// Keep content in sync when user types in contenteditable
-	function handleEditorInput(): void {
+	function handleEditorInput(e?: Event): void {
+		if ((e as InputEvent | undefined)?.inputType === 'insertParagraph') uncheckNewItem();
+		tidyChecklists();
 		if (editorEl) content = editorEl.innerHTML;
 		updateImageOverlayPos();
 		scheduleSave();
@@ -382,7 +391,7 @@
 		if (!range) return;
 		const markdown = htmlToMarkdown(range.cloneContents()).trim() || range.toString();
 		const noteTitle = title.trim() || 'Untitled note';
-		if (mentionNoteSelection({ title: noteTitle, markdown })) {
+		if (mentionNoteSelection({ title: noteTitle, markdown, noteId: selectedNote?.id, task: !!selectedNote?.status })) {
 			window.getSelection()?.removeAllRanges();
 		}
 	}
@@ -512,6 +521,8 @@
 	 * Touch only: with a mouse the press is also how an image is dragged.
 	 */
 	function handleEditorMouseDown(e: MouseEvent): void {
+		// Ticking a box is not placing the caret, nor a reason for the keyboard.
+		if (checkboxAt(e)) e.preventDefault();
 		if (lastPointerType === 'touch' && (e.target as HTMLElement).tagName === 'IMG') e.preventDefault();
 	}
 
@@ -520,6 +531,13 @@
 		if (suppressNextClick) {
 			suppressNextClick = false;
 			e.preventDefault();
+			return;
+		}
+		const checkbox = checkboxAt(e);
+		if (checkbox && target.tagName !== 'IMG') {
+			e.preventDefault();
+			checkbox.setAttribute('data-checked', checkbox.getAttribute('data-checked') === 'true' ? 'false' : 'true');
+			handleEditorInput();
 			return;
 		}
 		if (target.tagName === 'IMG') {
@@ -926,7 +944,8 @@
 
 	function handleDragOver(e: DragEvent): void {
 		e.preventDefault();
-		isDragging = true;
+		// A note dragged from the list passes over here; it is not a file to attach.
+		isDragging = noteDrag.kind === null;
 	}
 	function handleDragLeave(e: DragEvent): void {
 		e.preventDefault();
@@ -971,25 +990,6 @@
 	 * flushes on blur, note switch and unload, so there is nothing for the user
 	 * to press and nothing to lose by closing the panel mid-sentence.
 	 */
-	async function handleDelete(): Promise<void> {
-		const note = selectedNote;
-		deleteDialogOpen = false;
-		if (!note) return;
-		try {
-			await deleteNote(note.id);
-			for (const p of pendingImages) URL.revokeObjectURL(p.previewUrl);
-			pendingImages = [];
-			pendingUploads.clear();
-		} catch (error) {
-			addNotification({
-				type: 'error',
-				title: 'Delete Failed',
-				message: error instanceof Error ? error.message : String(error),
-				duration: 3000
-			});
-		}
-	}
-
 	function scheduleSave(): void {
 		const noteId = selectedNote?.id;
 		if (!noteId) return;
@@ -1012,6 +1012,77 @@
 		} catch (error) {
 			addNotification({ type: 'error', title: 'Failed', message: String(error), duration: 3000 });
 		}
+	}
+
+	const FIELD =
+		'h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 outline-none focus:border-violet-500';
+
+	function setDetails(patch: { priority?: NotePriority; dueDate?: string | null }): void {
+		const id = selectedNote?.id;
+		if (id) void attempt(() => setNoteDetails([id], patch), 'Could not change the task');
+	}
+
+	const NEW_COLLECTION = 'new';
+
+	function moveToColumn(columnId: string): void {
+		const column = notesState.columns.find((c) => c.id === columnId);
+		if (selectedNote && column) void setColumn([selectedNote], column);
+	}
+
+	function moveToCollection(select: HTMLSelectElement): void {
+		const id = selectedNote?.id;
+		if (!id) return;
+		const collectionId = select.value;
+		if (collectionId === NEW_COLLECTION) {
+			// Until it is named the task is where it was, and the list should say so.
+			select.value = selectedNote?.collection_id ?? '';
+			notesState.newCollection = { noteIds: [id] };
+			return;
+		}
+		void attempt(() => moveNotes({ ids: [id], collectionId }), 'Could not move');
+	}
+
+	function openNoteMenu(event: MouseEvent): void {
+		if (!selectedNote) return;
+		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+		openRowMenu(noteActions([selectedNote]), noteTitle(selectedNote), rect.right, rect.bottom + 4);
+	}
+
+	// ── Checklists ────────────────────────────────────────────────
+	// `<ul data-checklist><li data-checked="true|false">`: plain list markup, so
+	// typing, Enter and Tab work as in any list, and the box is drawn by CSS.
+
+	/** Width of the strip in front of an item that holds its box. */
+	const CHECKBOX_STRIP = 24;
+
+	/** The checklist item whose box is under the pointer. */
+	function checkboxAt(e: MouseEvent): HTMLElement | null {
+		const item = (e.target as Element).closest<HTMLElement>('ul[data-checklist] > li');
+		if (!item || !editorEl?.contains(item)) return null;
+		const rect = item.getBoundingClientRect();
+		const inStrip = e.clientX >= rect.left && e.clientX < rect.left + CHECKBOX_STRIP && e.clientY < rect.top + 28;
+		return inStrip ? item : null;
+	}
+
+	/** Items the browser made — Enter, a paste, bullets turned into a checklist — get a state of their own. */
+	function tidyChecklists(): void {
+		for (const item of editorEl?.querySelectorAll('ul[data-checklist] > li:not([data-checked])') ?? []) {
+			item.setAttribute('data-checked', 'false');
+		}
+		for (const item of editorEl?.querySelectorAll('ol > li[data-checked], ul:not([data-checklist]) > li[data-checked]') ?? []) {
+			item.removeAttribute('data-checked');
+		}
+	}
+
+	/** Enter copies the item with its tick; the new, still empty line is not done. */
+	function uncheckNewItem(): void {
+		const anchor = window.getSelection()?.anchorNode;
+		const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+		const item = element?.closest<HTMLElement>('ul[data-checklist] > li');
+		if (!item || !editorEl?.contains(item)) return;
+		const above = item.previousElementSibling;
+		const fresh = above && !above.textContent?.trim() ? above : item;
+		fresh.setAttribute('data-checked', 'false');
 	}
 
 	// Global notes do not need a project, so only the project scope is blocked by
@@ -1068,7 +1139,7 @@
 	{:else if !selectedNote}
 		<div class="{SURFACE} flex-1 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-slate-400 text-sm p-6">
 			<Icon name="lucide:sticky-note" class="w-10 h-10 opacity-30" />
-			<span>Select a note, or create one with New</span>
+			<span>Select a note, or add one with + on a collection</span>
 		</div>
 	{:else}
 		<input bind:this={fileInputEl} type="file" accept="image/jpeg,image/png,image/gif,image/webp" multiple onchange={handleFileInputChange} class="hidden" />
@@ -1101,6 +1172,15 @@
 			</span>
 			<button
 				type="button"
+				onclick={() => void sendToChat([selectedNote])}
+				title="Send to chat"
+				aria-label="Send to chat"
+				class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg text-slate-500 hover:text-violet-600 hover:bg-violet-500/10 transition-colors"
+			>
+				<Icon name="lucide:message-square-plus" class="w-4 h-4" />
+			</button>
+			<button
+				type="button"
 				onclick={copyWholeNote}
 				title="Copy note with its images"
 				aria-label="Copy note"
@@ -1110,14 +1190,56 @@
 			</button>
 			<button
 				type="button"
-				onclick={() => (deleteDialogOpen = true)}
-				title="Delete note"
-				aria-label="Delete note"
+				onclick={() => requestDeleteNotes([selectedNote.id])}
+				title="Delete"
+				aria-label="Delete"
 				class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg text-slate-500 hover:text-red-600 hover:bg-red-500/10 transition-colors"
 			>
 				<Icon name="lucide:trash-2" class="w-4 h-4" />
 			</button>
+			<button
+				type="button"
+				onclick={openNoteMenu}
+				title="More actions"
+				aria-label="More actions"
+				aria-haspopup="menu"
+				class="flex items-center justify-center w-8 h-8 shrink-0 rounded-lg text-slate-500 hover:text-violet-600 hover:bg-violet-500/10 transition-colors"
+			>
+				<Icon name="lucide:ellipsis" class="w-4 h-4" />
+			</button>
 		</div>
+
+		{#if selectedNote.status}
+			<div class="{SURFACE} flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 shrink-0 text-xs text-slate-500 dark:text-slate-400">
+				<label class="flex items-center gap-2">
+					Column
+					<select class={FIELD} value={selectedNote.column_id} onchange={(e) => moveToColumn(e.currentTarget.value)}>
+						{#each notesState.columns as column (column.id)}<option value={column.id}>{column.name}</option>{/each}
+					</select>
+				</label>
+				<label class="flex items-center gap-2">
+					Priority
+					<select class={FIELD} value={selectedNote.priority} onchange={(e) => setDetails({ priority: Number(e.currentTarget.value) as NotePriority })}>
+						{#each NOTE_PRIORITIES as priority (priority)}<option value={priority}>{PRIORITY_LABELS[priority]}</option>{/each}
+					</select>
+				</label>
+				<label class="flex items-center gap-2">
+					Due
+					<input type="date" class="{FIELD} dark:[color-scheme:dark]" value={selectedNote.due_date ?? ''} onchange={(e) => setDetails({ dueDate: e.currentTarget.value || null })} />
+				</label>
+				<label class="flex items-center gap-2 min-w-0">
+					Collection
+					<select class="{FIELD} max-w-40" value={selectedNote.collection_id} onchange={(e) => moveToCollection(e.currentTarget)}>
+						{#each notesState.collections as collection (collection.id)}<option value={collection.id}>{collection.name}</option>{/each}
+						<option value={NEW_COLLECTION}>+ New collection…</option>
+					</select>
+				</label>
+			</div>
+		{/if}
+
+		{#if selectedNote.chats.length > 0}
+			<div class="{SURFACE} px-3 py-2 shrink-0"><NoteChats chats={selectedNote.chats} /></div>
+		{/if}
 
 		<div class="{SURFACE} flex-1 min-h-0 flex flex-col overflow-hidden">
 			<NoteToolbar editor={editorEl} onUploadClick={() => fileInputEl?.click()} />
@@ -1197,16 +1319,6 @@
 
 <Lightbox isOpen={viewerOpen} items={viewerItems} onClose={closeImageViewer} />
 
-<Dialog
-	bind:isOpen={deleteDialogOpen}
-	onClose={() => (deleteDialogOpen = false)}
-	title="Delete note"
-	type="warning"
-	message="This note and every image attached to it will be deleted. This cannot be undone."
-	confirmText="Delete"
-	onConfirm={handleDelete}
-/>
-
 <style>
 	/* Ensure contenteditable placeholder and formatting look like editor */
 	[contenteditable]:empty:before {
@@ -1219,6 +1331,18 @@
 	[contenteditable] :global(h3) { font-size: 1.1rem; font-weight: 600; margin: 0.5rem 0 0.25rem; }
 	[contenteditable] :global(ul) { list-style: disc; padding-left: 1.5rem; margin: 0.5rem 0; }
 	[contenteditable] :global(ol) { list-style: decimal; padding-left: 1.5rem; margin: 0.5rem 0; }
+	/* The box is drawn in the item's own padding, where `checkboxAt` looks for it. */
+	[contenteditable] :global(ul[data-checklist]) { list-style: none; padding-left: 0; }
+	[contenteditable] :global(ul[data-checklist] > li) { position: relative; list-style: none; padding-left: 1.75rem; margin: 0.25rem 0; }
+	[contenteditable] :global(ul[data-checklist] > li::before) {
+		content: ''; position: absolute; left: 0.125rem; top: 0.2rem; width: 1rem; height: 1rem; border-radius: 4px; cursor: pointer;
+		border: 1.5px solid rgb(148 163 184); background: transparent center / 0.75rem no-repeat;
+	}
+	[contenteditable] :global(ul[data-checklist] > li[data-checked='true']) { color: rgb(148 163 184); text-decoration: line-through; }
+	[contenteditable] :global(ul[data-checklist] > li[data-checked='true']::before) {
+		border-color: rgb(124 58 237); background-color: rgb(124 58 237);
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+	}
 	[contenteditable] :global(a) { color: rgb(124 58 237); text-decoration: underline; }
 	[contenteditable] :global(code) { background: rgb(241 245 249); padding: 0.15rem 0.3rem; border-radius: 4px; font-family: monospace; font-size: 0.85em; }
 	:global(.dark) [contenteditable] :global(code) { background: rgb(30 41 59); }

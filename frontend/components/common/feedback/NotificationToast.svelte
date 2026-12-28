@@ -97,6 +97,7 @@
 					<button
 						onclick={handleDismiss}
 						class="flex flex-shrink-0 ml-2 p-1 rounded opacity-60 hover:opacity-100 transition-opacity"
+						title="Dismiss notification"
 						aria-label="Dismiss notification"
 					>
 						<Icon name="lucide:x" class="w-4 h-4" />

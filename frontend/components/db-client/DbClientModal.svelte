@@ -934,6 +934,7 @@
 					type="button"
 					class="justify-self-end flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
 					onclick={onClose}
+					title="Close DB Client"
 					aria-label="Close DB Client"
 				>
 					<Icon name="lucide:x" class="w-5 h-5" />
@@ -956,6 +957,7 @@
 							type="button"
 							class="flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
 							onclick={onClose}
+							title="Close DB Client"
 							aria-label="Close DB Client"
 						>
 							<Icon name="lucide:x" class="w-5 h-5" />

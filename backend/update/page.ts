@@ -21,6 +21,7 @@
  */
 
 import { authenticateRequest } from '$backend/http/bearer-auth';
+import { contentSecurityPolicy } from '$backend/middleware/security';
 import { getUpdateLog, getUpdateRun } from './run';
 import { planRestart } from './restart';
 import { installedOverRunning, RUNNING_VERSION } from './versions';
@@ -83,7 +84,7 @@ export function updateStatusResponse(request: Request): Response {
 
 export function updatePageResponse(): Response {
 	return new Response(PAGE, {
-		headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
+		headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': contentSecurityPolicy(PAGE) }
 	});
 }
 

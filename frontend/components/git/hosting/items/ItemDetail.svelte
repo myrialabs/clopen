@@ -261,6 +261,7 @@
 						type="button"
 						class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 						onclick={() => (menuOpen = !menuOpen)}
+						title="More actions"
 						aria-label="More actions"
 					>
 						<Icon name="lucide:ellipsis" class="w-4 h-4" />

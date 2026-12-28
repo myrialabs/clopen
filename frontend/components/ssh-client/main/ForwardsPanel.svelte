@@ -315,6 +315,7 @@
 				type="button"
 				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
 				onclick={() => (formOpen = false)}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-5 h-5" />

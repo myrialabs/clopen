@@ -8,7 +8,7 @@
  */
 
 import { getVisiblePanels, openPanel, workspaceState } from '$frontend/stores/ui/workspace.svelte';
-import { requestRevealFile } from '$frontend/stores/core/files.svelte';
+import { fileState, requestRevealFile } from '$frontend/stores/core/files.svelte';
 
 interface FilePeekState {
 	// Absolute path of the file currently peeked, or null when the modal is closed.
@@ -50,4 +50,10 @@ export function revealFolder(path: string): void {
 	if (!path) return;
 	openPanel('files');
 	requestRevealFile(path);
+}
+
+/** Open an empty tab that exists nowhere on disk yet, bringing the Files panel up for it. */
+export function newUntitledFile(): void {
+	openPanel('files');
+	fileState.untitledRequested = true;
 }

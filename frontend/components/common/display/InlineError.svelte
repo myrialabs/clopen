@@ -65,6 +65,7 @@
 			type="button"
 			class="flex items-center justify-center w-5 h-5 shrink-0 bg-transparent border-none rounded text-rose-500 cursor-pointer hover:text-rose-800 dark:hover:text-rose-200"
 			onclick={onDismiss}
+			title="Dismiss"
 			aria-label="Dismiss"
 		>
 			<Icon name="lucide:x" class="w-3 h-3" />

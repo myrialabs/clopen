@@ -14,6 +14,8 @@ interface FileState {
 	revealRequest: string | null;
 	/** Line to put the cursor on once the revealed file is open. */
 	revealLine: number | null;
+	/** Asked for an untitled tab; the Files panel opens it once its tabs are restored. */
+	untitledRequested: boolean;
 }
 
 // File state using Svelte 5 runes
@@ -24,7 +26,8 @@ export const fileState = $state<FileState>({
 	isLoading: false,
 	error: null,
 	revealRequest: null,
-	revealLine: null
+	revealLine: null,
+	untitledRequested: false
 });
 
 // ========================================

@@ -17,6 +17,24 @@ import { Elysia } from 'elysia';
 import { handleInboundDelivery, MAX_BODY_BYTES } from '$backend/integrations';
 import { debug } from '$shared/utils/logger';
 
+/** The body, or null as soon as it is longer than `limit`. */
+export async function readUpTo(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> {
+	if (!body) return new Uint8Array();
+	const chunks: Uint8Array[] = [];
+	let size = 0;
+	const reader = body.getReader();
+	for (;;) {
+		const { done, value } = await reader.read();
+		if (done) return new Uint8Array(Buffer.concat(chunks));
+		size += value.byteLength;
+		if (size > limit) {
+			await reader.cancel().catch(() => {});
+			return null;
+		}
+		chunks.push(value);
+	}
+}
+
 export const integrationHooksRoute = new Elysia()
 	.post('/api/integrations/hooks/:provider', async ({ params, request }) => {
 		// Cap on the declared length first — cheap, and it rejects the obvious
@@ -27,12 +45,12 @@ export const integrationHooksRoute = new Elysia()
 			return new Response('Not found', { status: 404 });
 		}
 
-		const raw = new Uint8Array(await request.arrayBuffer());
-
-		// And again on what actually arrived: `content-length` is a claim, and a
-		// chunked request does not carry one at all.
-		if (raw.byteLength > MAX_BODY_BYTES) {
-			debug.warn('integrations', `Rejected oversized ${params.provider} delivery (${raw.byteLength} bytes)`);
+		// And again while reading: `content-length` is a claim, and a chunked
+		// request carries none. Reading stops at the limit instead of holding
+		// whatever a stranger keeps sending in memory.
+		const raw = await readUpTo(request.body, MAX_BODY_BYTES);
+		if (!raw) {
+			debug.warn('integrations', `Rejected oversized ${params.provider} delivery`);
 			return new Response('Not found', { status: 404 });
 		}
 

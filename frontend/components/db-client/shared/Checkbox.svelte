@@ -41,6 +41,7 @@
 	type="button"
 	role="checkbox"
 	aria-checked={indeterminate ? 'mixed' : checked}
+	title={ariaLabel}
 	aria-label={ariaLabel}
 	{disabled}
 	class="inline-flex items-center justify-center {dim} rounded border transition-colors shrink-0

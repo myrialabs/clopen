@@ -26,7 +26,7 @@ jobs:
           bun-version: latest
 
       - name: Install
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Type check
         run: bun run check
@@ -148,7 +148,7 @@ jobs:
           registry-url: 'https://registry.npmjs.org'
 
       - name: Install
-        run: bun install
+        run: bun install --frozen-lockfile
 
       # One build for both packages: the preview pack's chunks are named by the
       # same build that references them, so they must come from the same run.

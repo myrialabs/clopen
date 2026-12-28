@@ -13,6 +13,9 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Markdown from '$frontend/components/common/display/Markdown.svelte';
+	import BulkButton from '$frontend/components/settings/common/BulkButton.svelte';
+	import ListSearch from '$frontend/components/settings/common/ListSearch.svelte';
+	import { SEARCH_THRESHOLD, bulkLabel, matchItems } from '$frontend/utils/pick-list';
 	import { ENGINES } from '$shared/constants/engines';
 	import { mcpServersStore, type InstalledMcpServer, type McpToolInfo } from '$frontend/stores/features/mcp-servers.svelte';
 
@@ -35,6 +38,7 @@
 	// Reload whenever a different server is shown.
 	$effect(() => {
 		const id = server.id;
+		query = '';
 		void load(id);
 	});
 
@@ -66,6 +70,36 @@
 		const current = draft[name];
 		if (!current || !current.enabled) return;
 		draft = { ...draft, [name]: { ...current, engines: { ...current.engines, [engine]: !current.engines[engine] } } };
+		saved = false;
+	}
+
+	/** Every engine on, or every engine off, for one tool. */
+	function setAllEngines(name: string, on: boolean) {
+		const current = draft[name];
+		if (!current || !current.enabled) return;
+		const engines = { ...current.engines };
+		for (const engine of ENGINES) engines[engine.type] = on;
+		draft = { ...draft, [name]: { ...current, engines } };
+		saved = false;
+	}
+
+	// --- Search, and one switch for every tool it shows ---
+	let query = $state('');
+	const searchable = $derived(tools.length > SEARCH_THRESHOLD);
+	const searching = $derived(searchable && query.trim() !== '');
+	const visibleTools = $derived(
+		searching ? matchItems(tools, query, tool => `${tool.name} ${tool.description ?? ''}`) : tools
+	);
+	const allToolsOn = $derived(visibleTools.every(tool => draft[tool.name]?.enabled));
+
+	/** Turn the shown tools on or off; which engines each one reaches is kept. */
+	function setVisibleTools(on: boolean) {
+		const next = { ...draft };
+		for (const tool of visibleTools) {
+			const current = next[tool.name];
+			if (current) next[tool.name] = { ...current, enabled: on };
+		}
+		draft = next;
 		saved = false;
 	}
 
@@ -221,21 +255,41 @@
 		<p class="text-sm text-slate-500 dark:text-slate-400 text-center py-8">This server exposes no tools.</p>
 	{:else}
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-xs text-slate-500 dark:text-slate-400">
-				{tools.length} tool{tools.length === 1 ? '' : 's'} ·
-				{restrictedCount > 0 ? `${restrictedCount} restricted` : 'all exposed'}
-			</p>
-			{#if dirty}
-				<Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
-			{:else if saved}
-				<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-					<Icon name="lucide:check" class="w-3.5 h-3.5" /> Saved
-				</span>
-			{/if}
+			<div class="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+				<p class="text-xs text-slate-500 dark:text-slate-400">
+					{tools.length} tool{tools.length === 1 ? '' : 's'} ·
+					{restrictedCount > 0 ? `${restrictedCount} restricted` : 'all exposed'}
+				</p>
+				{#if tools.length > 1 && visibleTools.length > 0}
+					<BulkButton
+						label={searching
+							? bulkLabel(allToolsOn, visibleTools.length, 'Turn on', 'Turn off')
+							: allToolsOn ? 'Turn all off' : 'Turn all on'}
+						of="tools"
+						onclick={() => setVisibleTools(!allToolsOn)}
+					/>
+				{/if}
+			</div>
+			<div class="flex items-center gap-2 shrink-0">
+				{#if dirty}
+					<Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
+				{:else if saved}
+					<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+						<Icon name="lucide:check" class="w-3.5 h-3.5" /> Saved
+					</span>
+				{/if}
+			</div>
 		</div>
 
+		{#if searchable}
+			<ListSearch bind:value={query} placeholder="Search tools…" />
+		{/if}
+
 		<div class="space-y-2">
-			{#each tools as tool (tool.name)}
+			{#if visibleTools.length === 0}
+				<p class="text-sm text-slate-500 dark:text-slate-400 text-center py-6">No tool matches “{query.trim()}”.</p>
+			{/if}
+			{#each visibleTools as tool (tool.name)}
 				{@const entry = draft[tool.name]}
 				{@const open = expandedTool === tool.name}
 				<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden {entry?.enabled ? '' : 'opacity-70'}">
@@ -265,6 +319,7 @@
 								aria-checked={entry?.enabled ?? true}
 								onclick={() => toggleTool(tool.name)}
 								class="relative w-10 h-6 rounded-full transition-colors shrink-0 {entry?.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
+								title={entry?.enabled ? 'Disable tool' : 'Enable tool'}
 								aria-label={entry?.enabled ? 'Disable tool' : 'Enable tool'}
 							>
 								<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {entry?.enabled ? 'translate-x-4' : ''}"></span>
@@ -277,6 +332,7 @@
 					     A disabled tool is hidden from every engine, full stop. -->
 					<div class="px-3 pb-3">
 						{#if entry?.enabled}
+							{@const allEnginesOn = ENGINES.every(engine => entry.engines[engine.type] ?? true)}
 							<div class="flex flex-wrap items-center gap-1.5">
 								<span class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 mr-1">Exposed to</span>
 								{#each ENGINES as engine (engine.type)}
@@ -294,6 +350,11 @@
 										{engine.name}
 									</button>
 								{/each}
+								<BulkButton
+									label={bulkLabel(allEnginesOn, null)}
+									of="engines for {tool.name}"
+									onclick={() => setAllEngines(tool.name, !allEnginesOn)}
+								/>
 							</div>
 						{:else}
 							<p class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">

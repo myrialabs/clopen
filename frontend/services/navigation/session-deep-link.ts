@@ -42,19 +42,24 @@ async function openFromHash(): Promise<void> {
 	if (!target) return;
 	history.replaceState(null, '', window.location.pathname + window.location.search);
 
+	await openSession(target.projectId, target.chatSessionId);
+}
+
+/** Open a chat of any project, switching to the project first. Says so when it can't. */
+export async function openSession(projectId: string, chatSessionId: string): Promise<void> {
 	try {
 		await waitForProjects();
-		const project = projectState.projects.find((entry) => entry.id === target.projectId);
+		const project = projectState.projects.find((entry) => entry.id === projectId);
 		if (!project) {
 			addNotification({ type: 'error', title: 'Session not available', message: 'That project is not one you can open.' });
 			return;
 		}
 		if (project.id !== projectState.currentProject?.id) await setCurrentProject(project);
-		const { session } = await ws.http('sessions:get', { id: target.chatSessionId });
+		const { session } = await ws.http('sessions:get', { id: chatSessionId });
 		await setCurrentSession(session);
 		setCurrentView('chat');
 	} catch (error) {
-		debug.warn('session', 'Opening a session from a link failed:', error);
+		debug.warn('session', 'Opening a session failed:', error);
 		addNotification({ type: 'error', title: 'Session not available', message: 'That session no longer exists or you cannot open it.' });
 	}
 }

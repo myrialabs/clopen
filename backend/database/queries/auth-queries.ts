@@ -35,6 +35,8 @@ export interface DBDeviceCode {
 	expires_at: string;
 	claimed_at: string | null;
 	created_at: string;
+	/** The session it was made in, which it ends with; null for a recovery link. */
+	session_id: string | null;
 }
 
 export interface DBPasskey {
@@ -202,8 +204,8 @@ export const authQueries = {
 	createDeviceCode(code: DBDeviceCode): DBDeviceCode {
 		const db = getDatabase();
 		db.prepare(`
-			INSERT INTO device_codes (id, code_hash, user_id, label, purpose, expires_at, claimed_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO device_codes (id, code_hash, user_id, label, purpose, expires_at, claimed_at, session_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`).run(
 			code.id,
 			code.code_hash,
@@ -212,6 +214,7 @@ export const authQueries = {
 			code.purpose,
 			code.expires_at,
 			code.claimed_at,
+			code.session_id,
 			code.created_at
 		);
 		return db.prepare('SELECT * FROM device_codes WHERE id = ?').get(code.id) as DBDeviceCode;

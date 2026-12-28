@@ -144,6 +144,7 @@
 			type="button"
 			onclick={dismissWhatsNew}
 			class="p-1.5 -mr-1.5 -mt-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer"
+			title="Close"
 			aria-label="Close"
 		>
 			<Icon name="lucide:x" class="w-4 h-4" />

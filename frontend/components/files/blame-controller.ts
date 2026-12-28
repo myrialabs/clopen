@@ -4,15 +4,18 @@
  * Two views over one `git blame`:
  * - the line under the cursor carries its author, age and commit subject
  *   after the code, faint, the way GitLens does — always on;
- * - "full file" puts a column before every line instead, with the author and
- *   age on the first line of each run of lines from the same commit.
+ * - "full file" puts a column in the gutter instead, before the line numbers,
+ *   with the author and age on the first line of each run of lines from the
+ *   same commit. In the gutter and not in the text: a column in the text
+ *   pushes the code away from its indent guides and breaks wrapped lines.
  *
  * Hovering either shows the commit; clicking it opens the file's history at
  * that commit. The text blamed is the editor's own (`--contents`), so the
  * lines match what is on screen, unsaved edits included: those come back as
  * "not committed yet". While an edit waits for the next blame, the column
- * moves with the text (Monaco moves decorations) and the cursor line's note
- * is hidden, since its line number may now point at another line's author.
+ * moves with the text (each line is tracked by a decoration) and the cursor
+ * line's note is hidden, since its line number may now point at another
+ * line's author.
  */
 
 import type * as Monaco from 'monaco-editor';
@@ -20,10 +23,15 @@ import type { editor, IDisposable } from 'monaco-editor';
 import type { GitBlame, GitBlameCommit } from '$shared/types/git';
 import { shortRelativeTime } from '$frontend/utils/relative-time';
 import { debug } from '$shared/utils/logger';
+import { escapeHtml } from '$frontend/utils/terminal-formatter';
+import { setGutterWidth } from '$frontend/components/common/editor/gutter-width';
 
-/** Width of the full-file column, in characters. */
-const COLUMN_WIDTH = 26;
+/** Author and age in the full-file column, in characters. */
 const AUTHOR_WIDTH = 16;
+const AGE_WIDTH = 8;
+/** On a narrow panel the age goes and the author shortens; hovering still says both. */
+const NARROW_AUTHOR_WIDTH = 10;
+const NARROW_PANEL = 480;
 /** Edits settle this long before the buffer is blamed again. */
 const EDIT_DEBOUNCE_MS = 1000;
 const OPEN_COMMIT_COMMAND = 'clopen.blame.openCommit';
@@ -55,7 +63,7 @@ function ageLabel(commit: GitBlameCommit): string {
 }
 
 function fit(text: string, width: number): string {
-	return text.length > width ? `${text.slice(0, width - 1)}…` : text.padEnd(width, ' ');
+	return text.length > width ? `${text.slice(0, width - 1)}…` : text;
 }
 
 export class BlameController {
@@ -66,7 +74,12 @@ export class BlameController {
 	private generation = 0;
 	private editTimer: ReturnType<typeof setTimeout> | null = null;
 	private lineDecorations: string[] = [];
+	/** One per blamed line, in line order: carries the hover and follows the line through edits. */
 	private columnDecorations: string[] = [];
+	/** The commit index each decoration in `columnDecorations` stands for. */
+	private columnCommits: number[] = [];
+	private columnLineCount = 0;
+	private columnNarrow = false;
 	private subscriptions: IDisposable[] = [];
 	private disposed = false;
 
@@ -88,6 +101,9 @@ export class BlameController {
 		this.subscriptions.push(
 			editor.onDidChangeCursorPosition(() => this.paintCursorLine()),
 			editor.onDidFocusEditorText(() => this.paintCursorLine()),
+			editor.onDidLayoutChange(() => {
+				if (this.columnDecorations.length > 0 && this.isNarrow() !== this.columnNarrow) this.paintGutter();
+			}),
 			editor.onMouseDown((event) => this.handleMouseDown(event))
 		);
 	}
@@ -110,6 +126,10 @@ export class BlameController {
 	contentChanged(): void {
 		this.stale = true;
 		this.paintCursorLine();
+		// Only a line added or removed moves the authors.
+		if (this.columnDecorations.length > 0 && this.editor.getModel()?.getLineCount() !== this.columnLineCount) {
+			this.paintGutter();
+		}
 		if (this.editTimer) clearTimeout(this.editTimer);
 		this.editTimer = setTimeout(() => {
 			this.editTimer = null;
@@ -200,8 +220,14 @@ export class BlameController {
 				hoverMessage: this.hover(commit),
 				// The range is empty; without this Monaco never shows its hover.
 				showIfCollapsed: true,
+				// The gap is a piece of its own, so a click in it lands at the end
+				// of the line like any click past the code; only the note is a link.
+				before: {
+					content: NBSP.repeat(4),
+					cursorStops: this.monaco.editor.InjectedTextCursorStops.None
+				},
 				after: {
-					content: `${NBSP.repeat(4)}${text}`,
+					content: text,
 					inlineClassName: `blame-inline blame-ref-${index}`,
 					cursorStops: this.monaco.editor.InjectedTextCursorStops.None
 				}
@@ -209,41 +235,78 @@ export class BlameController {
 		}]);
 	}
 
-	/** The column before every line, labelled at the start of each run from one commit. */
+	/** The column in the gutter, labelled at the start of each run from one commit. */
 	private paintColumn(): void {
 		if (this.disposed) return;
 		if (!this.fullFile || !this.blame) {
+			if (this.columnDecorations.length === 0) return;
 			this.columnDecorations = this.editor.deltaDecorations(this.columnDecorations, []);
+			this.columnCommits = [];
+			setGutterWidth(this.editor, { column: 0 });
+			this.editor.updateOptions({ lineNumbers: 'on' });
 			return;
 		}
 		const decorations: editor.IModelDeltaDecoration[] = [];
+		this.columnCommits = [];
 		const lineCount = this.editor.getModel()?.getLineCount() ?? 0;
 		// One hover per commit, shared by its lines — a long file has few commits.
 		const hovers = new Map<number, Monaco.IMarkdownString>();
-		let previous = -1;
 		for (let line = 1; line <= Math.min(lineCount, this.blame.lines.length); line++) {
 			const index = this.blame.lines[line - 1];
 			const commit = this.blame.commits[index];
 			if (!commit) continue;
-			const head = index !== previous;
-			previous = index;
-			const label = head
-				? `${fit(authorLabel(commit), AUTHOR_WIDTH)} ${ageLabel(commit).padStart(COLUMN_WIDTH - AUTHOR_WIDTH - 2, ' ')} `
-				: '';
+			const hover = hovers.get(index) ?? this.hover(commit);
+			hovers.set(index, hover);
 			decorations.push({
-				range: new this.monaco.Range(line, 1, line, 1),
+				range: new this.monaco.Range(line, 1, line, this.editor.getModel()?.getLineMaxColumn(line) ?? 1),
 				options: {
-					hoverMessage: hovers.get(index) ?? hovers.set(index, this.hover(commit)).get(index),
-					showIfCollapsed: true,
-					before: {
-						content: fit(label, COLUMN_WIDTH).replace(/ /g, NBSP),
-						inlineClassName: `blame-column ${head ? 'blame-column-head' : ''} ${commit.uncommitted ? 'blame-column-uncommitted' : ''} blame-ref-${index}`,
-						cursorStops: this.monaco.editor.InjectedTextCursorStops.None
-					}
+					lineNumberHoverMessage: hover,
+					// A line inserted right above must not take this one's author.
+					stickiness: this.monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges
 				}
 			});
+			this.columnCommits.push(index);
 		}
 		this.columnDecorations = this.editor.deltaDecorations(this.columnDecorations, decorations);
+		this.paintGutter();
+	}
+
+	private isNarrow(): boolean {
+		return this.editor.getLayoutInfo().width < NARROW_PANEL;
+	}
+
+	/** Draw the labels beside the lines their decorations are on now. */
+	private paintGutter(): void {
+		const model = this.editor.getModel();
+		if (this.disposed || !model || !this.blame) return;
+		const commits = this.blame.commits;
+		const commitOfLine = new Map<number, number>();
+		this.columnDecorations.forEach((id, position) => {
+			const range = model.getDecorationRange(id);
+			if (range) commitOfLine.set(range.startLineNumber, this.columnCommits[position]);
+		});
+		this.columnLineCount = model.getLineCount();
+		this.columnNarrow = this.isNarrow();
+		const authorWidth = this.columnNarrow ? NARROW_AUTHOR_WIDTH : AUTHOR_WIDTH;
+		// Room for the padding and the gap between the two as well.
+		const column = this.columnNarrow ? authorWidth + 2 : authorWidth + AGE_WIDTH + 3;
+		const withAge = !this.columnNarrow;
+
+		setGutterWidth(this.editor, { column });
+		// Monaco puts what this returns into the page as HTML, so names are escaped.
+		this.editor.updateOptions({
+			lineNumbers: (line) => {
+				const index = commitOfLine.get(line);
+				const commit = index === undefined ? undefined : commits[index];
+				if (!commit) return String(line);
+				const head = commitOfLine.get(line - 1) !== index;
+				const classes = `blame-column blame-ref-${index}${head ? ' blame-column-head' : ''}${commit.uncommitted ? ' blame-column-uncommitted' : ''}`;
+				const label = head
+					? `<span class="blame-ref-${index}">${escapeHtml(fit(authorLabel(commit), authorWidth))}</span>${withAge ? `<span class="blame-ref-${index}">${escapeHtml(ageLabel(commit))}</span>` : ''}`
+					: '';
+				return `<span class="${classes}" style="width:${column - 1}ch">${label}</span>${line}`;
+			}
+		});
 	}
 
 	private handleMouseDown(event: editor.IEditorMouseEvent): void {

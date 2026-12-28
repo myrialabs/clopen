@@ -631,7 +631,7 @@
 {#if items.length >= 1}
 	<div
 		bind:this={bandEl}
-		class="absolute top-3 bottom-14 lg:bottom-16 w-4 lg:w-5 pointer-events-none z-20 flex flex-col items-end justify-center"
+		class="absolute top-3 bottom-6 lg:bottom-8 w-4 lg:w-5 pointer-events-none z-20 flex flex-col items-end justify-center"
 		style="right: {scrollbarWidth}px"
 		bind:clientHeight={bandHeight}
 	>

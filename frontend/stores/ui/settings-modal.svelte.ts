@@ -276,7 +276,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 		icon: 'lucide:shield',
 		description: 'Login and devices',
 		group: 'system',
-		keywords: ['login', 'password', 'passkey', 'sign in', 'sign out', 'logout', 'devices', 'sessions', 'security', 'authentication', 'auth', 'pin']
+		keywords: ['login', 'password', 'passkey', 'sign in', 'sign out', 'logout', 'devices', 'sessions', 'security', 'authentication', 'auth', 'pin', '2fa', 'mfa', 'two-factor', 'two-step', 'authenticator', 'totp', 'backup codes', 'ip', 'whitelist', 'allowlist', 'allowed addresses', 'sign-in history']
 	},
 	{
 		id: 'files',

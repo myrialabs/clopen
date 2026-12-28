@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
+	import { firstFocusable, openOverlayLayer } from '$frontend/utils/overlay-layers';
 
 	interface Props {
 		isOpen: boolean;
@@ -52,9 +53,9 @@
 
 	let modalElement = $state<HTMLDivElement>();
 
-	// Handle escape key
+	// Escape that nothing inside kept for itself, while this modal is on top
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && closable && isOpen) {
+		if (event.key === 'Escape' && closable) {
 			onClose();
 		}
 	}
@@ -75,39 +76,14 @@
 		full: 'max-w-[95vw] md:max-w-[90vw]'
 	};
 
-	// Auto-focus management
-	onMount(() => {
-		if (isOpen) {
-			// Focus the modal when it opens
-			const focusableElement = modalElement?.querySelector(
-				'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-			) as HTMLElement;
-			focusableElement?.focus();
-		}
-	});
-
-	// Watch for isOpen changes to manage focus
 	$effect(() => {
-		if (isOpen) {
-			// Prevent body scroll when modal is open
-			document.body.style.overflow = 'hidden';
-
-			// Focus management
-			setTimeout(() => {
-				const focusableElement = modalElement?.querySelector(
-					'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-				) as HTMLElement;
-				focusableElement?.focus();
-			}, 50);
-		} else {
-			// Restore body scroll when modal is closed
-			document.body.style.overflow = '';
-		}
+		const element = modalElement;
+		if (!isOpen || !element) return;
+		return untrack(() =>
+			openOverlayLayer(element, { onKeydown: handleKeydown, initialFocus: () => firstFocusable(element) })
+		);
 	});
 </script>
-
-<!-- Keyboard event listener -->
-<svelte:window on:keydown={handleKeydown} />
 
 {#if isOpen}
 	<!-- Modal backdrop -->
@@ -120,7 +96,6 @@
 		aria-labelledby={ariaLabelledBy ?? (title ? 'modal-title' : undefined)}
 		tabindex="-1"
 		onclick={handleBackdropClick}
-		onkeydown={handleKeydown}
 		in:fade={{ duration: 200, easing: cubicOut }}
 		out:fade={{ duration: 150, easing: cubicOut }}
 	>
@@ -163,6 +138,7 @@
 										type="button"
 										class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
 										onclick={onClose}
+										title="Close modal"
 										aria-label="Close modal"
 									>
 										<svg

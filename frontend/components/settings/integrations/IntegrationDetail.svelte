@@ -299,6 +299,7 @@
 					type="button"
 					class="p-1.5 md:p-2 -mt-1 -mr-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors shrink-0"
 					onclick={onClose}
+					title="Close"
 					aria-label="Close"
 				>
 					<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
@@ -359,6 +360,7 @@
 						aria-checked={server.enabled}
 						onclick={toggleEnabled}
 						class="relative w-10 h-6 rounded-full transition-colors shrink-0 {server.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
+						title={server.enabled ? 'Disable' : 'Enable'}
 						aria-label={server.enabled ? 'Disable' : 'Enable'}
 					>
 						<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {server.enabled ? 'translate-x-4' : ''}"></span>

@@ -201,6 +201,7 @@
 								type="button"
 								class="shrink-0 bg-transparent border-none p-0 text-slate-400 dark:text-slate-600 cursor-pointer hover:text-slate-700 dark:hover:text-slate-200"
 								onclick={() => copyValue(detail.commitSha ?? '', 'Commit')}
+								title="Copy the commit sha"
 								aria-label="Copy the commit sha"
 							>
 								<Icon name="lucide:copy" class="w-3 h-3" />

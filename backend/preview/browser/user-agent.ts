@@ -15,6 +15,7 @@
 
 import puppeteer, { type Browser } from 'puppeteer';
 import { debug } from '$shared/utils/logger';
+import { launchSandboxed } from './chrome-sandbox';
 
 /** Chrome's own User-Agent with the headless marker taken out. */
 export function toHeadfulUserAgent(userAgent: string): string {
@@ -70,13 +71,13 @@ async function readUserAgent(executablePath: string): Promise<string | null> {
 		// closing one pipe-connected Chrome and launching the next in the same
 		// process leaves the new one's connection dropping replies, so a probe
 		// on a pipe would hang the very launch it exists to serve.
-		const browser = await puppeteer.launch({
+		const browser = await launchSandboxed((sandboxArgs) => puppeteer.launch({
 			headless: true,
 			executablePath,
-			args: ['--no-sandbox', '--no-first-run', '--no-default-browser-check'],
+			args: [...sandboxArgs, '--no-first-run', '--no-default-browser-check'],
 			pipe: false,
 			timeout: READ_TIMEOUT_MS
-		});
+		}));
 		probe = browser;
 		// Started only after the wait was given up on.
 		if (timedOut) kill(browser);

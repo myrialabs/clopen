@@ -144,8 +144,8 @@
 					accent: 'text-violet-600 dark:text-violet-400'
 				},
 				{
-					label: 'Notes',
-					description: 'Project notes with images',
+					label: 'Notes & Tasks',
+					description: 'Notes with images, and a task board',
 					icon: 'lucide:sticky-note',
 					onClick: onNotes,
 					count: 0,

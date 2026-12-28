@@ -113,6 +113,7 @@
 			<button
 				onclick={() => memoryReadinessStore.dismiss()}
 				class="ml-1 px-1.5 py-0.5 text-xs rounded bg-white/10 hover:bg-white/20 transition-colors"
+				title="Dismiss"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3 h-3" />
@@ -127,6 +128,7 @@
 			<button
 				onclick={() => memoryReadinessStore.dismiss()}
 				class="ml-1 px-1.5 py-0.5 text-xs rounded bg-white/10 hover:bg-white/20 transition-colors"
+				title="Dismiss"
 				aria-label="Dismiss"
 			>
 				<Icon name="lucide:x" class="w-3 h-3" />

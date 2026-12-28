@@ -599,6 +599,7 @@
 									type="button"
 									class="absolute top-1.5 right-1.5 flex items-center p-1 rounded-md transition-colors {commandCopied ? 'bg-violet-600/80 text-white' : 'bg-slate-300/80 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-400/80 dark:hover:bg-slate-600'}"
 									onclick={() => copyToClipboard(instr.command)}
+									title="Copy command"
 									aria-label="Copy command"
 								>
 									<Icon name={commandCopied ? 'lucide:check' : 'lucide:copy'} class="w-3 h-3" />

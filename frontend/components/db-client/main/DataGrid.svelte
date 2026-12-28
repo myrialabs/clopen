@@ -1114,6 +1114,7 @@
 										type="button"
 										class="relative flex items-center justify-center w-5 h-5 pointer-coarse:w-7 pointer-coarse:h-7 rounded text-slate-400 hover:text-violet-600 hover:bg-violet-500/10"
 										onclick={(e) => openMenuAt(e, columnEntries(col.name), col.name)}
+										title="Options for column {col.name}"
 										aria-label="Options for column {col.name}"
 										aria-haspopup="menu"
 									>

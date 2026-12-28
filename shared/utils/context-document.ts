@@ -78,6 +78,8 @@ export interface ContextDocumentInput {
 	label: string;
 	detail?: string;
 	path?: string;
+	noteId?: string;
+	task?: boolean;
 	/** `- key: value` lines under the title. */
 	facts?: Array<[string, string | number | null | undefined]>;
 	sections?: ContextSection[];
@@ -120,6 +122,8 @@ export function buildContextDocument(input: ContextDocumentInput): ContextDocume
 		label: input.label.replace(/\s+/g, ' ').trim().slice(0, 200),
 		...(input.detail && { detail: input.detail.slice(0, 200) }),
 		...(input.path && { path: input.path }),
+		...(input.noteId && { noteId: input.noteId }),
+		...(input.task && { task: true }),
 		capturedAt: input.capturedAt ?? new Date().toISOString()
 	};
 
@@ -200,6 +204,8 @@ export function readContextHeader(text: string): ContextSource | null {
 			label: parsed.label,
 			...(typeof parsed.detail === 'string' && parsed.detail && { detail: parsed.detail }),
 			...(typeof parsed.path === 'string' && parsed.path && { path: parsed.path }),
+			...(typeof parsed.noteId === 'string' && parsed.noteId && { noteId: parsed.noteId }),
+			...(parsed.task === true && { task: true }),
 			capturedAt: typeof parsed.capturedAt === 'string' ? parsed.capturedAt : ''
 		};
 	} catch {
@@ -241,9 +247,14 @@ export function contextNoun(kind: ContextKind): string {
 	return capitalise(CONTEXT_NOUNS[kind]);
 }
 
+/** The same for one attachment, which may say more than its kind: a task is a note, but called a task. */
+export function sourceNoun(source: ContextSource): string {
+	return source.task ? 'Task' : contextNoun(source.kind);
+}
+
 /** How the picker and the viewer name a context attachment: "Terminal output · dev server". */
 export function describeContext(source: ContextSource): string {
-	return `${contextNoun(source.kind)} · ${source.label}`;
+	return `${sourceNoun(source)} · ${source.label}`;
 }
 
 /** A line count as people write it: "1,240 lines". */

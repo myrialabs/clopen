@@ -210,6 +210,25 @@ export async function captureToChat(kind: ContextKind, ref: MentionRef): Promise
 }
 
 /**
+ * Notes and tasks into the message box in one go, each its own `@N`. Returns
+ * whether they got there.
+ */
+export async function mentionNotesInChat(noteIds: string[]): Promise<boolean> {
+	try {
+		const captured = await Promise.all(noteIds.map((noteId) => captureMention('note', { noteId })));
+		return addContextToChat(captured.flat());
+	} catch (error) {
+		addNotification({
+			type: 'error',
+			title: 'Could not add to chat',
+			message: error instanceof Error ? error.message : String(error),
+			duration: 5000
+		});
+		return false;
+	}
+}
+
+/**
  * Files and folders from a tree or a list — all of them into the message box
  * in one go, each its own `@N`.
  */
@@ -268,11 +287,13 @@ export function mentionTerminalSelection(input: { name: string; directory?: stri
 }
 
 /** Text selected in a note, as markdown. */
-export function mentionNoteSelection(input: { title: string; markdown: string }): boolean {
+export function mentionNoteSelection(input: { title: string; markdown: string; noteId?: string; task?: boolean }): boolean {
 	return addContextToChat([
 		clientContext({
 			kind: 'note',
 			label: `${input.title} (selection)`,
+			noteId: input.noteId,
+			task: input.task,
 			detail: countLines(input.markdown),
 			facts: [['Note', input.title]],
 			sections: [{ title: 'Selected text', body: input.markdown }]

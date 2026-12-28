@@ -23,7 +23,6 @@ import { createExternalProxyServer, createProjectProxyServer } from '../external
 import { debug } from '$shared/utils/logger';
 import { authQueries } from '$backend/database/queries';
 import { hashToken } from '$backend/auth/tokens';
-import { getAuthMode } from '$backend/settings/system-settings';
 import { isMcpServiceToken } from './service-token';
 import type { EngineType } from '$shared/types/unified';
 
@@ -99,7 +98,6 @@ function validateAuthToken(request: Request): { userId: string } | null {
 
 	const tokenHash = hashToken(token);
 
-	// Try session token first
 	const session = authQueries.getSessionByTokenHash(tokenHash);
 	if (session) {
 		if (new Date(session.expires_at) < new Date()) {
@@ -112,20 +110,7 @@ function validateAuthToken(request: Request): { userId: string } | null {
 		return { userId: user.id };
 	}
 
-	// Try PAT (Personal Access Token)
-	const user = authQueries.getUserByPatHash(tokenHash);
-	if (user) {
-		return { userId: user.id };
-	}
-
 	return null;
-}
-
-/**
- * Check if authentication is required based on auth mode.
- */
-function isAuthRequired(): boolean {
-	return getAuthMode() !== 'none';
 }
 
 /** JSON-RPC error helper for the bridge endpoints. */
@@ -154,14 +139,12 @@ async function handleStreamable(
 	label: string,
 	makeServer: () => Promise<BuiltServer>
 ): Promise<Response> {
-	// Authentication check (skip if authMode is 'none')
-	if (isAuthRequired()) {
-		const auth = validateAuthToken(request);
-		if (!auth) {
-			return jsonRpcError(401, -32001, 'Unauthorized: Valid Bearer token required', {
-				'WWW-Authenticate': 'Bearer realm="MCP Server"',
-			});
-		}
+	// Always, also with sign-in off: No Login lets in this computer's browser,
+	// not whoever can reach the port. Every engine sends the service token.
+	if (!validateAuthToken(request)) {
+		return jsonRpcError(401, -32001, 'Unauthorized: Valid Bearer token required', {
+			'WWW-Authenticate': 'Bearer realm="MCP Server"',
+		});
 	}
 
 	const sessionId = request.headers.get('mcp-session-id');

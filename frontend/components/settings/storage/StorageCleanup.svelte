@@ -95,6 +95,7 @@
 				type="button"
 				role="switch"
 				aria-checked={policy.enabled}
+				title="Auto clean"
 				aria-label="Auto clean"
 				disabled={saving}
 				onclick={() => update({ ...policy, enabled: !policy.enabled })}

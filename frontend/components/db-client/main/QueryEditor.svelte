@@ -452,6 +452,7 @@
 					class="{plainTool} rounded-l-none px-1"
 					onclick={openSaveMenu}
 					disabled={!queryText.trim()}
+					title="More ways to save"
 					aria-label="More ways to save"
 					aria-haspopup="menu"
 				>

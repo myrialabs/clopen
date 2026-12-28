@@ -532,6 +532,7 @@
 						type="button"
 						class="flex items-center justify-center w-5 h-5 shrink-0 bg-slate-500/10 hover:bg-slate-500/20 border-none rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer transition-colors"
 						onclick={() => (searchQuery = '')}
+						title="Clear search"
 						aria-label="Clear search"
 					>
 						<Icon name="lucide:x" class="w-3 h-3" />

@@ -70,9 +70,21 @@
 	import { naturalCompare } from '$shared/utils/compare';
 	import { debug } from '$shared/utils/logger';
 	import { settings } from '$frontend/stores/features/settings.svelte';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, untrack } from 'svelte';
 	import ws from '$frontend/utils/ws';
 	import CompressDialog from '$frontend/components/files/CompressDialog.svelte';
+	import SaveFileDialog from '$frontend/components/files/SaveFileDialog.svelte';
+	import { setLanguageOverride } from '$frontend/components/common/editor/language-override.svelte';
+	import { editorView, setEditorView } from '$frontend/stores/ui/editor-view.svelte';
+	import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
+	import { rowContextMenu, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
+	import {
+		fromStoredTabPath,
+		isUntitledPath,
+		nextUntitledPath,
+		toStoredTabPath,
+		untitledName
+	} from '$frontend/utils/editor-tabs';
 	import FileShareModal from '$frontend/components/files/FileShareModal.svelte';
 	import { stripArchiveExtension, extensionFor, type ArchiveFormat, type ZipMethod } from '$frontend/utils/archive';
 	import { acquireFileWatch } from '$frontend/utils/file-watch';
@@ -107,8 +119,11 @@
 		isExplorerMod,
 		isLocalConnection,
 		isMac,
+		isReopenTabKeyCombo,
 		isWindows,
-		nativeFileManagerName
+		nativeFileManagerName,
+		newFileShortcutLabel,
+		reopenTabShortcutLabel
 	} from '$frontend/utils/platform';
 
 	// Props
@@ -166,7 +181,6 @@
 
 	let openTabs = $state<EditorTab[]>([]);
 	let activeTabPath = $state<string | null>(null);
-	let wordWrapEnabled = $state(false);
 	let tabsScrollContainer = $state<HTMLDivElement | null>(null);
 
 	const activeTab = $derived(openTabs.find(t => t.file.path === activeTabPath) || null);
@@ -344,16 +358,10 @@
 	}
 
 	function buildPersistedStateFor(basePath: string): PersistedPanelState {
-		const sep = basePath.includes('\\') ? '\\' : '/';
-		const toRel = (absolute: string): string => {
-			if (!basePath || !absolute) return absolute;
-			if (!absolute.startsWith(basePath)) return absolute;
-			return absolute.slice(basePath.length).replace(/^[/\\]/, '');
-		};
+		const toRel = (absolute: string): string => toStoredTabPath(absolute, basePath);
 		// Read current scroll positions live (tree from DOM, editor from Monaco)
 		const liveTreeScroll = treeScrollContainer ? treeScrollContainer.scrollTop : treeScrollTop;
 		const liveEditorScroll = activeTabPath ? readActiveEditorScrollTop() : 0;
-		void sep; // separator implicit in toRel
 		return {
 			v: PANEL_STATE_VERSION,
 			expandedFolders: Array.from(expandedFolders).map(toRel),
@@ -580,6 +588,14 @@
 	}
 
 	async function loadTabContent(filePath: string): Promise<boolean> {
+		if (isUntitledPath(filePath)) {
+			// Nothing on disk to read: what was typed is all there is.
+			const typed = getUnsavedBuffer(projectPath, filePath) ?? '';
+			openTabs = openTabs.map(t =>
+				t.file.path === filePath ? { ...t, currentContent: typed, savedContent: '', isLoading: false } : t
+			);
+			return true;
+		}
 		try {
 			const data = await ws.http('files:read-file', { file_path: filePath });
 			const content = data.content || '';
@@ -681,9 +697,58 @@
 		});
 	}
 
-	function closeTab(path: string) {
+	/** Tabs the user closed, latest last, for "Reopen closed tab". This project only. */
+	const CLOSED_TABS_LIMIT = 20;
+	let closedTabs = $state<string[]>([]);
+
+	function rememberClosed(paths: string[]) {
+		const kept = paths.filter((path) => !isUntitledPath(path));
+		closedTabs = [...closedTabs.filter((path) => !kept.includes(path)), ...kept].slice(-CLOSED_TABS_LIMIT);
+	}
+
+	function reopenClosedTab() {
+		const open = new Set(openTabs.map((t) => t.file.path));
+		const path = closedTabs.findLast((candidate) => !open.has(candidate));
+		if (!path) return;
+		closedTabs = closedTabs.filter((candidate) => candidate !== path);
+		snapshotActiveTabScroll();
+		void revealAndOpenFile(path).then(schedulePanelStateSave);
+	}
+
+	/** An empty tab with no file behind it, ready to type in. */
+	function openUntitledTab() {
+		fileViewerRef?.resetRevealFilter?.();
+		snapshotActiveTabScroll();
+		const path = nextUntitledPath(openTabs.map((t) => t.file.path));
+		clearUnsavedBuffer(projectPath, path);
+		setLanguageOverride(path, null);
+		openTabs = [...openTabs, {
+			file: { name: untitledName(path), path, type: 'file', size: 0, modified: new Date() },
+			currentContent: '',
+			savedContent: '',
+			isLoading: false,
+			scrollTop: 0
+		}];
+		activeTabPath = path;
+		displayTarget = undefined;
+		if (!isTwoColumnMode) viewMode = 'viewer';
+		fileViewerRef?.focusFile?.(path);
+		schedulePanelStateSave();
+	}
+
+	// Asked for from the palette, the shortcut or the tab bar. Restoring a
+	// project replaces every tab, so the new one waits for that to finish.
+	$effect(() => {
+		if (!fileState.untitledRequested || !panelStateLoaded || !projectPath) return;
+		fileState.untitledRequested = false;
+		untrack(openUntitledTab);
+	});
+
+	/** `remember` is off when the file itself is gone: there is nothing to reopen. */
+	function closeTab(path: string, remember = true) {
 		const idx = openTabs.findIndex(t => t.file.path === path);
 		if (idx === -1) return;
+		if (remember) rememberClosed([path]);
 
 		// Snapshot scroll of the tab being closed if it's active (in case the
 		// user reopens it later via reveal or recent files)
@@ -707,41 +772,59 @@
 		schedulePanelStateSave();
 	}
 
-	function closeAllTabs() {
-		const unsavedTabs = openTabs.filter(t => t.currentContent !== t.savedContent);
+	/** The tabs a bulk close is about, while it asks what to do with unsaved ones. */
+	let closingPaths: string[] = [];
+
+	function closeTabs(paths: string[]) {
+		const closing = new Set(paths);
+		closingPaths = paths;
+		const unsavedTabs = openTabs.filter(t => closing.has(t.file.path) && t.currentContent !== t.savedContent);
 		if (unsavedTabs.length > 0) {
 			const names = unsavedTabs.map(t => `"${t.file.name}"`).join(', ');
 			closeAllUnsavedMessage = `${unsavedTabs.length === 1 ? `${names} has` : `${names} have`} unsaved changes.`;
 			closeAllUnsavedDialogOpen = true;
 			return;
 		}
-		performCloseAllTabs();
+		performCloseTabs();
 	}
 
-	function performCloseAllTabs() {
+	function closeAllTabs() {
+		closeTabs(openTabs.map(t => t.file.path));
+	}
+
+	function performCloseTabs() {
+		const closing = new Set(closingPaths);
+		closingPaths = [];
 		if (activeTabPath) snapshotActiveTabScroll();
 		// Mirrors closeTab(): discard each tab's unsaved buffer so a later
 		// reopen doesn't resurrect content the user just discarded/saved.
-		for (const tab of openTabs) {
-			clearUnsavedBuffer(projectPath, tab.file.path);
+		for (const path of closing) clearUnsavedBuffer(projectPath, path);
+		rememberClosed(openTabs.filter(t => closing.has(t.file.path)).map(t => t.file.path));
+
+		const activeIndex = openTabs.findIndex(t => t.file.path === activeTabPath);
+		const before = openTabs.slice(0, Math.max(0, activeIndex)).filter(t => !closing.has(t.file.path)).length;
+		openTabs = openTabs.filter(t => !closing.has(t.file.path));
+		if (activeTabPath && closing.has(activeTabPath)) {
+			activeTabPath = openTabs[Math.min(before, openTabs.length - 1)]?.file.path ?? null;
 		}
-		openTabs = [];
-		activeTabPath = null;
-		if (!isTwoColumnMode) viewMode = 'tree';
+		if (openTabs.length === 0 && !isTwoColumnMode) viewMode = 'tree';
 		schedulePanelStateSave();
 	}
 
-	function discardAllAndCloseTabs() {
-		performCloseAllTabs();
-	}
-
 	async function saveAllAndCloseTabs() {
-		const unsavedTabs = openTabs.filter(t => t.currentContent !== t.savedContent);
+		const closing = new Set(closingPaths);
+		const unsavedTabs = openTabs.filter(t => closing.has(t.file.path) && t.currentContent !== t.savedContent);
 		try {
 			for (const tab of unsavedTabs) {
-				await saveFile(tab.file.path, tab.currentContent);
+				const savedAt = await saveFile(tab.file.path, tab.currentContent);
+				// Backing out of naming one keeps every tab open.
+				if (!savedAt) return;
+				// A tab that was untitled has moved to the path it was saved at.
+				closing.delete(tab.file.path);
+				closing.add(savedAt);
 			}
-			performCloseAllTabs();
+			closingPaths = [...closing];
+			performCloseTabs();
 		} catch (err) {
 			showErrorAlert(err instanceof Error ? err.message : 'Failed to save all files', 'Save Failed');
 		}
@@ -763,6 +846,70 @@
 		}
 
 		closeTab(path);
+	}
+
+	/** Show the tab's file in the explorer, its folders opened. */
+	async function revealTabInTree(path: string) {
+		const separator = projectPath.includes('\\') ? '\\' : '/';
+		const folders = toStoredTabPath(path, projectPath).split(/[\\/]/).slice(0, -1);
+		const next = new Set(expandedFolders);
+		let folder = projectPath;
+		for (const name of folders) {
+			folder += separator + name;
+			next.add(folder);
+		}
+		expandedFolders = next;
+		await loadProjectFiles(true);
+		selectedPaths = new Set([path]);
+		selectionAnchor = path;
+		cursorPath = path;
+		if (!isTwoColumnMode) viewMode = 'tree';
+		fileTreeRef?.showExplorer?.();
+		scrollToActiveFile(path);
+		schedulePanelStateSave();
+	}
+
+	async function copyTabPath(path: string) {
+		if (await copyText(path)) showSuccess('Copied', path);
+		else showError('Copy failed', 'The clipboard is not available here');
+	}
+
+	function tabMenu(tab: EditorTab, index: number): RowActionEntry[] {
+		const path = tab.file.path;
+		const paths = openTabs.map(t => t.file.path);
+		const saved = openTabs.filter(t => t.currentContent === t.savedContent && !isUntitledPath(t.file.path)).map(t => t.file.path);
+		const isFile = !isUntitledPath(path);
+		const inProject = isFile && toStoredTabPath(path, projectPath) !== path;
+		const entries: RowActionEntry[] = [
+			{ id: 'close', label: 'Close', icon: 'lucide:x', run: () => void handleCloseTab(path) },
+			{ id: 'close-others', label: 'Close Others', icon: 'lucide:copy-x', disabled: paths.length < 2, run: () => closeTabs(paths.filter(p => p !== path)) },
+			{ id: 'close-right', label: 'Close to the Right', icon: 'lucide:arrow-right-to-line', disabled: index >= paths.length - 1, run: () => closeTabs(paths.slice(index + 1)) },
+			{ id: 'close-saved', label: 'Close Saved', icon: 'lucide:check-check', disabled: saved.length === 0, run: () => closeTabs(saved) },
+			{ id: 'close-all', label: 'Close All', icon: 'lucide:circle-x', run: closeAllTabs },
+			{ separator: true },
+			{ id: 'reopen', label: 'Reopen Closed Tab', icon: 'lucide:undo-2', hint: reopenTabShortcutLabel(), disabled: closedTabs.length === 0, run: reopenClosedTab }
+		];
+		if (isFile) {
+			entries.push(
+				{ separator: true },
+				{ id: 'copy-path', label: 'Copy Path', icon: 'lucide:copy', run: () => void copyTabPath(path) }
+			);
+		}
+		if (inProject) {
+			entries.push(
+				{ id: 'copy-relative-path', label: 'Copy Relative Path', icon: 'lucide:copy', run: () => void copyTabPath(toRelative(path)) },
+				{ id: 'reveal', label: 'Reveal in Tree', icon: 'lucide:folder-tree', run: () => void revealTabInTree(path) }
+			);
+		}
+		return entries;
+	}
+
+	function handleReopenShortcut(event: KeyboardEvent) {
+		if (event.defaultPrevented || !isReopenTabKeyCombo(event)) return;
+		if (event.target instanceof Element && event.target.closest('.xterm')) return;
+		if (document.querySelector('[aria-modal="true"]')) return;
+		event.preventDefault();
+		reopenClosedTab();
 	}
 
 	// Drag-and-drop reorder state
@@ -812,6 +959,8 @@
 				? { ...t, currentContent: newContent }
 				: t
 		);
+		// What is typed outlives a refresh, not only what is scrolled past.
+		schedulePanelStateSave();
 	}
 
 	// ============================
@@ -985,7 +1134,7 @@
 	// Tabs are closed here (exact + descendants) so no stale tab survives.
 	function pruneAllPathStateForDelete(targetPath: string): void {
 		const pathsToClose = openTabs.filter((t) => isSameOrDescendant(t.file.path, targetPath)).map((t) => t.file.path);
-		for (const p of pathsToClose) closeTab(p);
+		for (const p of pathsToClose) closeTab(p, false);
 		if (expandedFolders.size > 0) {
 			expandedFolders = new Set(Array.from(expandedFolders).filter((p) => !isSameOrDescendant(p, targetPath)));
 		}
@@ -3799,7 +3948,9 @@
 	// clobber newer on-disk content. If the tab is already flagged as changed
 	// externally, the user has been warned — this save is an explicit overwrite,
 	// so we omit the base token to force it through.
-	async function saveFile(filePath: string, content: string) {
+	// Resolves to where the content was saved, or false when the user backed out.
+	async function saveFile(filePath: string, content: string): Promise<string | false> {
+		if (isUntitledPath(filePath)) return saveUntitled(filePath, content);
 		const tab = openTabs.find(t => t.file.path === filePath);
 		const forcing = tab?.externallyChanged === true;
 		const baseModified = forcing ? undefined : tab?.savedMtime;
@@ -3817,6 +3968,7 @@
 				displaySavedContent = content;
 				displayExternallyChanged = false;
 			}
+			return filePath;
 		} catch (err) {
 			if (isWriteConflict(err)) {
 				// Disk diverged — surface the "Changed externally" badge so the
@@ -3833,6 +3985,81 @@
 			}
 			throw err;
 		}
+	}
+
+	/** The open "Save File" dialog, and what its answer settles. */
+	let saveDialog = $state<{ name: string; folder: string } | null>(null);
+	let settleSaveDialog: ((path: string | null) => void) | null = null;
+
+	function askWhereToSave(name: string): Promise<string | null> {
+		settleSaveDialog?.(null);
+		const folder = selectedDirectoryPaths()[0] ?? getActiveFolderPath();
+		saveDialog = { name, folder };
+		return new Promise((resolve) => (settleSaveDialog = resolve));
+	}
+
+	function answerSaveDialog(path: string | null) {
+		const settle = settleSaveDialog;
+		settleSaveDialog = null;
+		saveDialog = null;
+		settle?.(path);
+	}
+
+	async function confirmSaveDialog(folder: string, name: string) {
+		const separator = folder.includes('\\') ? '\\' : '/';
+		const path = /[\\/]$/.test(folder) ? `${folder}${name}` : `${folder}${separator}${name}`;
+		try {
+			const [stat] = await ws.http('files:read-stats', { file_paths: [path] });
+			if (stat?.exists) {
+				const replace = await showConfirm({
+					title: 'Replace File',
+					message: `"${name}" already exists in this folder. Replace it?`,
+					type: 'warning',
+					confirmText: 'Replace',
+					cancelText: 'Cancel'
+				});
+				if (!replace) return;
+			}
+		} catch (err) {
+			// Without an answer, saving could overwrite a file unasked.
+			showErrorAlert(errorMessage(err, 'Could not check the folder.'), 'Save Failed');
+			return;
+		}
+		answerSaveDialog(path);
+	}
+
+	/** Give an untitled tab a place on disk; the tab carries on as that file. */
+	async function saveUntitled(untitledPath: string, content: string): Promise<string | false> {
+		const forProject = projectPath;
+		const target = await askWhereToSave(untitledName(untitledPath));
+		if (!target || projectPath !== forProject) return false;
+		const written = await ws.http('files:write-file', { filePath: target, content });
+		if (projectPath !== forProject) return target;
+
+		snapshotActiveTabScroll();
+		const file: FileNode = {
+			name: leafNameOf(target, untitledName(untitledPath)),
+			path: target,
+			type: 'file',
+			size: written.size,
+			modified: new Date(written.modified)
+		};
+		clearUnsavedBuffer(projectPath, untitledPath);
+		clearUnsavedBuffer(projectPath, target);
+		setLanguageOverride(untitledPath, null);
+		// A tab already open on the replaced file would show what is gone.
+		openTabs = openTabs
+			.filter((t) => t.file.path !== target)
+			.map((t) => t.file.path === untitledPath
+				? { ...t, file, savedContent: content, savedMtime: written.modified, externallyChanged: false }
+				: t);
+		if (activeTabPath === untitledPath) {
+			activeTabPath = target;
+			fileViewerRef?.focusFile?.(target);
+		}
+		schedulePanelStateSave();
+		syncTreeWithDisk();
+		return target;
 	}
 
 	function isWriteConflict(err: unknown): boolean {
@@ -3894,7 +4121,8 @@
 			const path = norm(tabPath);
 			return changedPaths.some((changed) => changed === path || path.startsWith(`${changed}/`));
 		};
-		let candidates = [...openTabs];
+		// An untitled tab has no file to compare with.
+		let candidates = openTabs.filter((tab) => !isUntitledPath(tab.file.path));
 		if (known) {
 			candidates = candidates.filter((tab) => touchedByChange(tab.file.path));
 		} else if (candidates.length > 0) {
@@ -3968,7 +4196,7 @@
 					// the file was truly deleted, so drop the tab. We don't close on
 					// the focus safety-net path, where a failed read could just be a
 					// transient reconnect rather than a real deletion.
-					closeTab(tab.file.path);
+					closeTab(tab.file.path, false);
 				}
 			}
 		}
@@ -4055,6 +4283,8 @@
 			// Reset transient state — restore() will repopulate
 			openTabs = [];
 			activeTabPath = null;
+			closedTabs = [];
+			answerSaveDialog(null);
 			expandedFolders = new Set();
 			viewMode = 'tree';
 			// Drop the outgoing project's tree. It used to survive here and stay on
@@ -4131,11 +4361,7 @@
 	}
 
 	function applyPersistedState(state: PersistedPanelState, basePath: string) {
-		const sep = basePath.includes('\\') ? '\\' : '/';
-		const toAbs = (rel: string) => {
-			const normalized = sep === '\\' ? rel.replace(/\//g, '\\') : rel.replace(/\\/g, '/');
-			return `${basePath}${sep}${normalized}`;
-		};
+		const toAbs = (rel: string) => fromStoredTabPath(rel, basePath);
 
 		expandedFolders = new Set((state.expandedFolders || []).map(toAbs));
 		viewMode = state.viewMode || 'tree';
@@ -4145,7 +4371,7 @@
 		// Rebuild tabs as placeholders; loadTabContent will populate content
 		const restoredTabs: EditorTab[] = (state.openTabs || []).map((t) => {
 			const absPath = toAbs(t.path);
-			const fileName = absPath.split(/[\\/]/).pop() || 'Untitled';
+			const fileName = isUntitledPath(absPath) ? untitledName(absPath) : absPath.split(/[\\/]/).pop() || 'Untitled';
 			// Re-seed the dirty buffer so loadTabContent below restores the unsaved
 			// edit as live content (and the tab shows as modified) instead of the
 			// pristine disk version.
@@ -4172,7 +4398,7 @@
 		// Trigger content fetch for each restored tab; closeTab() if it fails
 		for (const tab of restoredTabs) {
 			loadTabContent(tab.file.path).then((ok) => {
-				if (!ok) closeTab(tab.file.path);
+				if (!ok) closeTab(tab.file.path, false);
 			});
 		}
 	}
@@ -4440,6 +4666,7 @@
 			window.addEventListener('focus', handleWindowFocusRefresh);
 			document.addEventListener('visibilitychange', handleVisibilityChange);
 			window.addEventListener('keydown', handleExplorerKeydown);
+			window.addEventListener('keydown', handleReopenShortcut);
 			window.addEventListener('pointerdown', trackPointerSide, true);
 			window.addEventListener('paste', handlePasteDomEvent);
 		}
@@ -4459,6 +4686,7 @@
 				window.removeEventListener('focus', handleWindowFocusRefresh);
 				document.removeEventListener('visibilitychange', handleVisibilityChange);
 				window.removeEventListener('keydown', handleExplorerKeydown);
+				window.removeEventListener('keydown', handleReopenShortcut);
 				window.removeEventListener('pointerdown', trackPointerSide, true);
 				window.removeEventListener('paste', handlePasteDomEvent);
 			}
@@ -4508,7 +4736,13 @@
 {#snippet tabBar()}
 	{#if openTabs.length > 0}
 		<div class="flex items-stretch border-b border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 flex-shrink-0">
-			<div bind:this={tabsScrollContainer} class="flex items-center overflow-x-auto flex-1 min-w-0">
+			<!-- Double-clicking the empty stretch after the last tab starts a file. -->
+			<div
+				bind:this={tabsScrollContainer}
+				class="flex items-center overflow-x-auto flex-1 min-w-0"
+				role="presentation"
+				ondblclick={(e) => { if (e.target === e.currentTarget) newUntitledFile(); }}
+			>
 				{#each openTabs as tab, index (tab.file.path)}
 					{@const isActive = tab.file.path === activeTabPath}
 					{@const isModified = tab.currentContent !== tab.savedContent}
@@ -4516,6 +4750,7 @@
 					{@const isDragOver = dragOverIndex === index && dragSrcIndex !== null && dragSrcIndex !== index}
 					<div
 						data-tab-path={tab.file.path}
+						title={isUntitledPath(tab.file.path) ? `${tab.file.name} (not saved yet)` : tab.file.path}
 						class="flex items-center gap-1.5 px-3 py-2 text-xs border-r border-slate-200/50 dark:border-slate-700/50 whitespace-nowrap transition-colors flex-shrink-0 cursor-pointer {isActive
 							? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100'
 							: 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-300'} {isDragOver ? 'ring-2 ring-violet-500/40 ring-inset' : ''}"
@@ -4526,6 +4761,13 @@
 						ondrop={(e) => onTabDrop(e, index)}
 						ondragend={onTabDragEnd}
 						onclick={() => selectTab(tab.file.path)}
+						oncontextmenu={(e) => rowContextMenu(e, tabMenu(tab, index), tab.file.name)}
+						onmousedown={(e) => { if (e.button === 1) e.preventDefault(); }}
+						onauxclick={(e) => {
+							if (e.button !== 1) return;
+							e.preventDefault();
+							void handleCloseTab(tab.file.path);
+						}}
 					>
 						<Icon name={getFileIcon(tab.file.name) as IconName} class="w-3.5 h-3.5 flex-shrink-0" />
 						<span class="truncate max-w-28">{tab.file.name}</span>
@@ -4545,7 +4787,16 @@
 					</div>
 				{/each}
 			</div>
-			<div class="relative flex-shrink-0">
+			<div class="relative flex flex-shrink-0">
+				<button
+					type="button"
+					class="flex items-center justify-center px-2.5 border-l border-slate-200/50 dark:border-slate-700/50 text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors bg-transparent cursor-pointer h-full"
+					onclick={newUntitledFile}
+					title="New untitled file ({newFileShortcutLabel()})"
+					aria-label="New untitled file"
+				>
+					<Icon name="lucide:plus" class="w-3.5 h-3.5" />
+				</button>
 				<button
 					type="button"
 					class="flex items-center justify-center px-2.5 border-l border-slate-200/50 dark:border-slate-700/50 text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors bg-transparent cursor-pointer h-full"
@@ -4714,8 +4965,8 @@
 							onSave={saveFile}
 							target={displayTarget}
 							onContentChange={handleEditorContentChange}
-							wordWrap={wordWrapEnabled}
-							onToggleWordWrap={() => { wordWrapEnabled = !wordWrapEnabled; }}
+							wordWrap={editorView.wordWrap}
+							onToggleWordWrap={() => setEditorView({ wordWrap: !editorView.wordWrap })}
 							externallyChanged={displayExternallyChanged}
 							onForceReload={forceReloadTab}
 							isBinary={displayIsBinary}
@@ -4725,6 +4976,7 @@
 							editorScrollTop={activeTab?.scrollTop ?? 0}
 							onEditorScroll={handleEditorScroll}
 							onExtract={extractZip}
+							onNewFile={newUntitledFile}
 						/>
 					</div>
 				</div>
@@ -4743,6 +4995,15 @@
 		confirmText={dialogConfig.confirmText}
 		onConfirm={handleDialogConfirm}
 		onClose={closeDialog}
+	/>
+
+	<!-- Where an untitled file goes when it is first saved -->
+	<SaveFileDialog
+		isOpen={saveDialog !== null}
+		suggestedName={saveDialog?.name ?? ''}
+		initialFolder={saveDialog?.folder ?? projectPath}
+		onConfirm={confirmSaveDialog}
+		onClose={() => answerSaveDialog(null)}
 	/>
 
 	<!-- Compress dialog (format / method / level / password) -->
@@ -4786,7 +5047,7 @@
 		cancelText="Cancel"
 		extraText="Save All"
 		onExtra={saveAllAndCloseTabs}
-		onConfirm={discardAllAndCloseTabs}
+		onConfirm={performCloseTabs}
 		onClose={closeCloseAllUnsavedDialog}
 	/>
 

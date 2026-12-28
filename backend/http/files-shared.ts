@@ -71,6 +71,20 @@ function contentTypeFor(filePath: string, sniffed: string): string {
 	return EXTENSION_MIME[ext] ?? 'application/octet-stream';
 }
 
+/** Types a browser shows without running anything in them. */
+const PASSIVE_TYPE = /^(?:image\/(?!svg)|video\/|audio\/|font\/|application\/pdf\b|text\/plain\b)/i;
+
+/**
+ * A shared page or SVG opens on Clopen's own address, where the owner's
+ * session is kept — and the owner opens their own links too. Sandboxed, it
+ * still shows and its scripts still run, as a site of its own.
+ */
+export function sharedFilePolicy(contentType: string): Record<string, string> {
+	return PASSIVE_TYPE.test(contentType)
+		? {}
+		: { 'Content-Security-Policy': "sandbox allow-scripts allow-forms allow-modals allow-popups; frame-ancestors 'none'" };
+}
+
 interface ByteRange {
 	start: number;
 	end: number;
@@ -241,6 +255,7 @@ export const filesSharedRoute = new Elysia().get('/api/files/shared', async ({ r
 			// not survive the response anyway.
 			return new Response(null, {
 				headers: {
+					...sharedFilePolicy(contentType),
 					'Content-Type': contentType,
 					'Content-Disposition': disposition,
 					'Accept-Ranges': 'bytes',
@@ -303,6 +318,7 @@ export const filesSharedRoute = new Elysia().get('/api/files/shared', async ({ r
 			return new Response(file.slice(range.start, range.end + 1), {
 				status: 206,
 				headers: {
+					...sharedFilePolicy(contentType),
 					'Content-Type': contentType,
 					'Content-Range': `bytes ${range.start}-${range.end}/${stats.size}`,
 					'Content-Length': String(length),
@@ -335,6 +351,7 @@ export const filesSharedRoute = new Elysia().get('/api/files/shared', async ({ r
 		// could re-display the file from its own cache after the link died.
 		return new Response(file.stream(), {
 			headers: {
+				...sharedFilePolicy(contentType),
 				'Content-Type': contentType,
 				'Content-Length': String(stats.size),
 				'Content-Disposition': disposition,

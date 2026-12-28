@@ -479,17 +479,6 @@
 		}
 	}
 
-	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape') {
-			if (showCreateFolder) {
-				showCreateFolder = false;
-				newFolderName = '';
-			} else {
-				onClose();
-			}
-		}
-	}
-
 	async function createNewFolder() {
 		if (!newFolderName.trim()) return;
 
@@ -677,8 +666,6 @@
 	});
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 <Modal
 	bind:isOpen={isOpen}
 	onClose={onClose}
@@ -697,6 +684,7 @@
 					type="button"
 					class="p-2 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
 					onclick={onClose}
+					title="Close modal"
 					aria-label="Close modal"
 				>
 					<svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -712,6 +700,7 @@
 						onclick={navigateToParent}
 						disabled={currentPath === '/' || currentPath === 'drives' || loading || atRestrictionBoundary}
 						class="flex p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+						title="Go to parent directory"
 						aria-label="Go to parent directory"
 					>
 						<Icon name="lucide:arrow-up" class="text-slate-600 dark:text-slate-300" />
@@ -727,6 +716,7 @@
 						onclick={navigateToManualPath}
 						disabled={!manualPath.trim()}
 						class="flex p-3 rounded-lg bg-violet-500 dark:bg-violet-600 hover:bg-violet-600 dark:hover:bg-violet-700 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+						title="Navigate to path"
 						aria-label="Navigate to path"
 					>
 						<Icon name="lucide:arrow-right" class="text-slate-100" />

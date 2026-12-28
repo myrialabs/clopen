@@ -13,6 +13,8 @@
 	import { detectLanguageFromFilename as detectLang } from './monaco-languages';
 	import { EDITOR_CHROME, editorFontMetrics } from './editor-options';
 	import { addMentionAction } from './mention-selection';
+	import { setGutterWidth } from './gutter-width';
+	import { isUntitledPath } from '$frontend/utils/editor-tabs';
 	import MentionSelectionButton from './MentionSelectionButton.svelte';
 
 	interface Props {
@@ -206,7 +208,7 @@
 	const setupEditorEventHandlers = () => {
 		if (!monacoEditor) return;
 
-		addMentionAction(monacoEditor, () => ({ path, language }), (mention) => (mentionSelection = mention));
+		addMentionAction(monacoEditor, () => ({ path: isUntitledPath(path) ? undefined : path, language }), (mention) => (mentionSelection = mention));
 
 		monacoEditor.onDidChangeModelContent(() => {
 			const newValue = monacoEditor.getValue();
@@ -236,7 +238,7 @@
 		const narrow = container.clientWidth > 0 && container.clientWidth < NARROW_WIDTH;
 		if (narrow === gutterIsNarrow) return;
 		gutterIsNarrow = narrow;
-		monacoEditor.updateOptions({ lineNumbersMinChars: narrow ? 3 : 5 });
+		setGutterWidth(monacoEditor, { digits: narrow ? 3 : 5 });
 	}
 
 	$effect(() => {

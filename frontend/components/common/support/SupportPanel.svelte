@@ -95,6 +95,7 @@
 				type="button"
 				onclick={() => (qrOpen = !qrOpen)}
 				aria-expanded={qrOpen}
+				title={qrOpen ? 'Hide QR code' : 'Show QR code'}
 				aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
 				class="shrink-0 inline-flex items-center justify-center w-7 h-6 rounded-md transition-colors cursor-pointer
 				{qrOpen

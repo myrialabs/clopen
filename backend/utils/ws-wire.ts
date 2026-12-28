@@ -66,9 +66,11 @@ export const WS_PER_MESSAGE_DEFLATE: { compress: WebSocketCompressor; decompress
  * larger upload (1006), and a 120 s idle timeout.
  */
 export const WS_SERVER_OPTIONS = {
-	// Allow large binary frames (file uploads, zip extracts); the per-file
-	// limits are enforced by the handlers, not by the transport.
-	maxPayloadLength: 1024 * 1024 * 1024, // 1 GiB
+	// The limit applies before anyone has signed in, and to the size after
+	// decompression — a gigabyte here let a stranger's one small frame fill the
+	// server's memory. Larger requests from signed-in devices come in pieces
+	// (shared/utils/ws-chunk.ts), so nothing is limited by this.
+	maxPayloadLength: 16 * 1024 * 1024, // 16 MiB
 	// Don't drop a connection that is busy with one long binary transfer.
 	idleTimeout: 960, // seconds (max allowed by uWS)
 	perMessageDeflate: WS_PER_MESSAGE_DEFLATE

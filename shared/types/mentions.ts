@@ -63,6 +63,16 @@ export interface ContextSource {
 	 * the engine is pointed at the real file rather than at a copy of it.
 	 */
 	path?: string;
+	/** For a note or a task: which one, so sending it can be traced back to it. */
+	noteId?: string;
+	/** The note is a task. */
+	task?: boolean;
+	/**
+	 * The user mentions the task without asking to work on it, so sending the
+	 * message leaves it in its column. Chosen in the message box, per message —
+	 * never part of the snapshot itself.
+	 */
+	referenceOnly?: boolean;
 	/** ISO time the snapshot was taken. */
 	capturedAt: string;
 }

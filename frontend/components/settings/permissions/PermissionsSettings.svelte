@@ -223,7 +223,7 @@
 							? 'bg-red-500/10 text-red-600 dark:text-red-400'
 							: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}">
 						{pattern}
-						<button type="button" onclick={() => removePattern(list, pattern)} aria-label="Remove {pattern}" class="hover:opacity-70">
+						<button type="button" onclick={() => removePattern(list, pattern)} title="Remove {pattern}" aria-label="Remove {pattern}" class="hover:opacity-70">
 							<Icon name="lucide:x" class="w-3 h-3" />
 						</button>
 					</span>

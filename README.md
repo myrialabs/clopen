@@ -69,7 +69,7 @@ A complete development environment designed around AI-assisted workflows, built 
 - **Cloudflare Tunnel** — One-click public HTTPS URL for your local dev server. Built-in QR code for instant mobile access. Share your work without deploying
 - **Integrations** — Connect a third-party account once and every engine and project can use it. Credentials are sealed at rest with AES-256-GCM. Includes the full MCP surface: browse the official Model Context Protocol registry, connect with OAuth or custom env/headers, control tool exposure per engine, and sync every connector across all your AI engines
 - **Skills, Commands & Subagents** — Build reusable Skills, slash Commands, delegated Subagents, shared Instructions, and tool Permissions or Profiles once, synced automatically across every engine
-- **Flexible Sign-in** — Password or passkey, No Login for this computer only, one-time device pairing links, rate-limited sign-in, and one-time recovery links
+- **Flexible Sign-in** — Password or passkey, two-step sign-in with an authenticator app, allowed IP addresses, alerts on new sign-ins, No Login for this computer only, one-time device pairing links, rate-limited sign-in, and one-time recovery links
 - **Stack** — Install AI engines, Git, Chrome, and Cloudflared (for Public Tunnel) from a one-click panel. Engines install on demand into a clopen-managed directory (`~/.clopen/stack/engines`) — isolated from your global setup, no PATH pollution
 - **Background Processing** — Chat, terminal, and other processes continue running even when you close the browser — come back later and pick up where you left off
 - **Works on Any Device** — Fully responsive across desktop, laptop, tablet, and mobile. Open your workspace from any device and continue exactly where you left off
@@ -126,19 +126,19 @@ On first launch, a setup wizard guides you through:
 3. **AI Engines** — Check installation status for every engine and sign in to the ones you'll use. An engine that isn't installed yet links straight back to the Stack step
 4. **Preferences** — Set dark mode, font size, sound notifications, and message layout (Classic cards or Compact lines)
 
-You can turn sign-in on or off anytime in **Settings → Sign-in & Devices**, and add a passkey there to sign in with Face ID, Touch ID or Windows Hello.
+You can turn sign-in on or off anytime in **Settings → Sign-in & Devices**, and add a passkey there to sign in with Face ID, Touch ID or Windows Hello. **Two-step sign-in** there adds a code from an authenticator app (Google Authenticator, Authy, 1Password) after your password, and **Allowed addresses** limits Clopen to the IP addresses you list.
 
 To sign in another of your devices, open **Remote Access → Add a device** and scan the one-time link (valid for 5 minutes).
 
 Clopen opens over **https**, or on the computer it runs on at `http://localhost`. On a server without a domain yet, `clopen --tunnel` gives you a free https address right away.
 
-Forgot your password?
+Forgot your password while a device is still signed in? Choose **Forgot it?** when changing it in Settings, and confirm with a two-step sign-in code or a passkey. Otherwise:
 
 ```bash
 clopen recover
 ```
 
-This signs every device out and prints a one-time link that lets you choose a new password. Can't run commands on your server (Docker, a hosting panel)? Set `CLOPEN_RECOVERY=1` in its environment and restart — the link appears in the logs.
+This signs every device out and prints a one-time link that lets you choose a new password. It also turns off two-step sign-in and the allowed addresses, in case you lost your phone or your address changed. Can't run commands on your server (Docker, a hosting panel)? Set `CLOPEN_RECOVERY=1` in its environment and restart — the link appears in the logs.
 
 ### Run It Anywhere
 

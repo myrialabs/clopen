@@ -165,6 +165,7 @@
 				type="button"
 				class="md:hidden flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 hover:bg-violet-500/10"
 				onclick={() => (showDiffOnPhone = false)}
+				title="Back to the commit list"
 				aria-label="Back to the commit list"
 			>
 				<Icon name="lucide:chevron-left" class="w-4 h-4" />
@@ -178,6 +179,7 @@
 			type="button"
 			class="flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 			onclick={closeFileHistory}
+			title="Close"
 			aria-label="Close"
 		>
 			<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />

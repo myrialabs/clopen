@@ -555,6 +555,7 @@
 				type="button"
 				class="flex p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer bg-transparent border-none"
 				onclick={onClose}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />

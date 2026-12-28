@@ -19,6 +19,8 @@
  * action only writes top/bottom/left/max-height/transform-origin.
  */
 
+import { isBehindOverlay } from './overlay-layers';
+
 export interface AnchoredPopoverOptions {
 	/** The trigger the popover hangs off. */
 	anchor: HTMLElement | null | undefined;
@@ -28,6 +30,8 @@ export interface AnchoredPopoverOptions {
 	maxHeight?: number;
 	/** Gap between trigger and popover in px. */
 	gap?: number;
+	/** Which edge of the trigger the popover lines up with (default 'start', its left). */
+	align?: 'start' | 'end';
 }
 
 const VIEWPORT_MARGIN = 8;
@@ -65,13 +69,14 @@ export function anchoredPopover(node: HTMLElement, options: AnchoredPopoverOptio
 			node.style.top = `${rect.bottom + gap}px`;
 		}
 		node.style.maxHeight = `${Math.max(120, Math.min(cap, openAbove ? spaceAbove : spaceBelow))}px`;
-		node.style.transformOrigin = openAbove ? 'bottom left' : 'top left';
+		const alignEnd = opts.align === 'end';
+		node.style.transformOrigin = `${openAbove ? 'bottom' : 'top'} ${alignEnd ? 'right' : 'left'}`;
 
 		// offsetWidth ignores the open transition's scale transform.
 		const width = node.offsetWidth;
 		const minLeft = viewLeft + VIEWPORT_MARGIN;
 		const maxLeft = viewLeft + viewWidth - VIEWPORT_MARGIN - width;
-		node.style.left = `${Math.max(minLeft, Math.min(rect.left, maxLeft))}px`;
+		node.style.left = `${Math.max(minLeft, Math.min(alignEnd ? rect.right - width : rect.left, maxLeft))}px`;
 	}
 
 	function schedule() {
@@ -84,6 +89,8 @@ export function anchoredPopover(node: HTMLElement, options: AnchoredPopoverOptio
 	}
 
 	function onKeydown(event: KeyboardEvent) {
+		// A dialog opened over the picker has the keyboard now.
+		if (isBehindOverlay(node)) return;
 		if (event.key === 'Escape') {
 			// Capture phase + stop: Escape must close the picker, not reach the
 			// chat input (where it would cancel a turn) or an enclosing modal.

@@ -335,7 +335,7 @@
 				class="py-1.5 pointer-coarse:py-2 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
 			/>
 			{#if search}
-				<button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0" onclick={() => (search = '')} aria-label="Clear filter">
+				<button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0" onclick={() => (search = '')} title="Clear filter" aria-label="Clear filter">
 					<Icon name="lucide:x" class="w-3.5 h-3.5" />
 				</button>
 			{/if}

@@ -179,7 +179,7 @@
 	<div class="space-y-2">
 		<div class="flex items-center justify-between">
 			<h4 class="m-0 text-sm font-semibold text-slate-800 dark:text-slate-200">In ~/.ssh</h4>
-			<button type="button" class="text-xs text-slate-500 hover:text-violet-600" aria-label="Read ~/.ssh again" onclick={() => sshKeysStore.refreshMachine()}>
+			<button type="button" class="text-xs text-slate-500 hover:text-violet-600" title="Read ~/.ssh again" aria-label="Read ~/.ssh again" onclick={() => sshKeysStore.refreshMachine()}>
 				<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
 			</button>
 		</div>

@@ -431,6 +431,7 @@
 				type="button"
 				class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 				onclick={close}
+				title="Close"
 				aria-label="Close"
 			>
 				<Icon name="lucide:x" class="h-5 w-5" />
