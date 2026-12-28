@@ -25,6 +25,8 @@ export interface PushSubscriptionInput {
 	p256dh: string;
 	auth: string;
 	userAgent?: string;
+	/** The session of the device; the subscription ends with it (migration 103). */
+	sessionId: string;
 }
 
 export const pushSubscriptionQueries = {
@@ -33,13 +35,14 @@ export const pushSubscriptionQueries = {
 		const now = new Date().toISOString();
 		db.prepare(
 			`
-			INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, created_at)
-			VALUES (?, ?, ?, ?, ?, ?)
+			INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, session_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(endpoint) DO UPDATE SET
 				user_id = excluded.user_id,
 				p256dh = excluded.p256dh,
 				auth = excluded.auth,
-				user_agent = excluded.user_agent
+				user_agent = excluded.user_agent,
+				session_id = excluded.session_id
 		`
 		).run(
 			input.userId,
@@ -47,11 +50,21 @@ export const pushSubscriptionQueries = {
 			input.p256dh,
 			input.auth,
 			input.userAgent ?? null,
+			input.sessionId,
 			now
 		);
 		return db
 			.prepare('SELECT * FROM push_subscriptions WHERE endpoint = ?')
 			.get(input.endpoint) as PushSubscription;
+	},
+
+	/**
+	 * Drop subscriptions from before they carried a session. When a device is
+	 * signed out there is no telling which of these is its own; the others
+	 * come back the next time Clopen is opened on them.
+	 */
+	deleteWithoutSession(): void {
+		getDatabase().prepare('DELETE FROM push_subscriptions WHERE session_id IS NULL').run();
 	},
 
 	listByUser(userId: string): PushSubscription[] {

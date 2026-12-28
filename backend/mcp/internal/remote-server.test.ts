@@ -165,10 +165,10 @@ describe('MCP Remote Server Authentication', () => {
 		expect(sessionCount(testUserId)).toBe(before);
 	});
 
-	test('skips authentication in no-auth mode', async () => {
+	test('needs a token in no-auth mode too, and engines still get in', async () => {
 		setAuthMode('none');
-		const response = await handleMcpRequest(mcpRequest());
-		expect(response.status).not.toBe(401);
+		expect((await handleMcpRequest(mcpRequest())).status).toBe(401);
+		expect((await handleMcpRequest(mcpRequest(getMcpServiceToken()))).status).not.toBe(401);
 	});
 
 	test('validates via pure lookup without minting a session', async () => {

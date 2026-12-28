@@ -6,6 +6,7 @@
  */
 
 import { authQueries, authSecurityQueries, type DBAuthSession } from '$backend/database/queries';
+import { pushSubscriptionQueries } from '$backend/database/queries/push-subscription-queries';
 import { readSystemSettings, writeSystemSettings } from '$backend/settings/system-settings';
 import { generateSessionToken, generateDeviceCode, hashToken, getTokenType } from './tokens';
 import { generateColorFromString, getInitials } from '$backend/utils/user-helpers';
@@ -243,9 +244,9 @@ export function ownerHasPassword(): boolean {
 }
 
 /** Check the owner's password; resolves with who they are. Signing in may still need a code (two-factor.ts). */
-export async function checkOwnerPassword(password: string): Promise<string> {
+export async function checkOwnerPassword(password: string, fromKnown = false): Promise<string> {
 	const owner = authQueries.getOwner();
-	if (!owner || !(await verifyPassword(password, owner.password_hash))) {
+	if (!owner || !(await verifyPassword(password, owner.password_hash, fromKnown))) {
 		throw new Error('Wrong password');
 	}
 	return owner.id;
@@ -271,7 +272,7 @@ export async function setPassword(
 		const session = options.sessionTokenHash ? authQueries.getSessionByTokenHash(options.sessionTokenHash) : null;
 		const recovering = session?.source === 'recovery'
 			&& Date.now() - new Date(session.created_at).getTime() < RECOVERY_TTL_MINUTES * 60 * 1000;
-		if (!recovering && !(await verifyPassword(options.currentPassword ?? '', user.password_hash))) {
+		if (!recovering && !(await verifyPassword(options.currentPassword ?? '', user.password_hash, true))) {
 			throw new Error('Your current password is not right');
 		}
 	}
@@ -380,7 +381,7 @@ export type DeviceCodePurpose = 'pair' | 'recovery';
 export function createDeviceCode(
 	userId: string,
 	label?: string,
-	options: { purpose?: DeviceCodePurpose; ttlMinutes?: number } = {}
+	options: { purpose?: DeviceCodePurpose; ttlMinutes?: number; sessionTokenHash?: string | null } = {}
 ): { deviceCode: string; expiresAt: string } {
 	const user = authQueries.getUserById(userId);
 	if (!user) {
@@ -400,6 +401,7 @@ export function createDeviceCode(
 		purpose: options.purpose ?? 'pair',
 		expires_at: expiresAt,
 		claimed_at: null,
+		session_id: options.sessionTokenHash ? authQueries.getSessionByTokenHash(options.sessionTokenHash)?.id ?? null : null,
 		created_at: now
 	});
 
@@ -494,7 +496,15 @@ export function createRecoveryCode(): { deviceCode: string; expiresAt: string } 
  */
 export function logoutAllSessions(): number {
 	const count = authQueries.deleteAllSessions();
+	pushSubscriptionQueries.deleteWithoutSession();
 	debug.log('auth', `All sessions deleted: ${count}`);
+	return count;
+}
+
+/** Sign out every device but the one on `keepHash`. */
+export function logoutOtherSessions(keepHash: string | null): number {
+	const count = authQueries.deleteSessionsExcept(keepHash);
+	pushSubscriptionQueries.deleteWithoutSession();
 	return count;
 }
 
@@ -539,6 +549,7 @@ export function revokeSession(sessionId: string): { success: boolean; tokenHash?
 		return { success: false };
 	}
 	authQueries.deleteSession(sessionId);
+	pushSubscriptionQueries.deleteWithoutSession();
 	debug.log('auth', `Session revoked: ${sessionId}`);
 	return { success: true, tokenHash: session.token_hash };
 }

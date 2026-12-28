@@ -7,11 +7,13 @@
 
 import { describe, expect, test } from 'bun:test';
 import { Elysia } from 'elysia';
-import { SECURITY_HEADERS, securityMiddleware } from './security';
+import { createHash } from 'node:crypto';
+import { contentSecurityPolicy, SECURITY_HEADERS, securityMiddleware } from './security';
 
 const app = new Elysia()
 	.use(securityMiddleware)
 	.get('/json', () => ({ ok: true }))
+	.get('/own', () => new Response('x', { headers: { 'Content-Security-Policy': 'sandbox' } }))
 	// Mirrors the production SPA fallback: a raw Response with its own headers.
 	.get('/spa', () => new Response('<!doctype html>', {
 		headers: { 'Content-Type': 'text/html; charset=utf-8' }
@@ -43,11 +45,21 @@ describe('security headers reach the response', () => {
 });
 
 describe('CSP covers what the app loads', () => {
-	test('Monaco can load its scripts, styles and codicon font from the CDN', async () => {
+	test('nothing is loaded from another site, and no unknown inline script runs', async () => {
 		const policy = csp(await headersFor('/spa'));
-		for (const directive of ['script-src', 'style-src', 'font-src', 'connect-src']) {
-			expect(policy).toMatch(new RegExp(`${directive} [^;]*https://cdn\\.jsdelivr\\.net`));
-		}
+		expect(policy).not.toContain('jsdelivr');
+		expect(policy.match(/script-src ([^;]*)/)?.[1]).not.toContain("'unsafe-inline'");
+	});
+
+	test("a page's own inline script is allowed by its hash, others are not", () => {
+		const policy = contentSecurityPolicy('<script>go()</script><script type="module" src="/a.js"></script>');
+		const hash = createHash('sha256').update('go()').digest('base64');
+		expect(policy.match(/script-src ([^;]*)/)?.[1]).toContain(`'sha256-${hash}'`);
+		expect(policy.match(/sha256-/g)).toHaveLength(1);
+	});
+
+	test('a response that brings its own policy keeps it', async () => {
+		expect(csp(await headersFor('/own'))).toBe('sandbox');
 	});
 
 	test("Monaco's blob-bootstrapped language workers are allowed", async () => {

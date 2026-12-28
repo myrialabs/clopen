@@ -23,7 +23,8 @@ function subscribe(userId: string, suffix: string) {
 		endpoint: `https://push.example.com/${suffix}`,
 		p256dh: 'p256dh-'.padEnd(20, 'x'),
 		auth: 'auth-'.padEnd(16, 'x'),
-		userAgent: 'test-agent'
+		userAgent: 'test-agent',
+		sessionId: `session-${userId}`
 	});
 }
 
@@ -49,7 +50,8 @@ describe('pushSubscriptionQueries', () => {
 			userId: userA,
 			endpoint: 'https://push.example.com/device-1',
 			p256dh: 'rotated-p256dh'.padEnd(20, 'x'),
-			auth: 'rotated-auth'.padEnd(16, 'x')
+			auth: 'rotated-auth'.padEnd(16, 'x'),
+			sessionId: 'session-rotated'
 		});
 
 		expect(second.id).toBe(first.id);

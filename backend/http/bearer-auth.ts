@@ -27,6 +27,7 @@ export function noteDirectRequest(request: Request, direct: boolean): void {
 
 export interface AuthIdentity {
 	userId: string;
+	sessionId: string;
 }
 
 /**
@@ -59,5 +60,5 @@ export function authenticateRequest(request: Request): AuthIdentity {
 		throw Object.assign(new Error('User not found'), { status: 401 });
 	}
 	touchSession(session);
-	return { userId: user.id };
+	return { userId: user.id, sessionId: session.id };
 }

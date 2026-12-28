@@ -597,16 +597,48 @@ class WSServer {
 	}
 
 	/**
+	 * End what a connection was signed in for: its identity, every room it is
+	 * in, and whatever it had running. Dropping only the `authenticated` flag
+	 * refuses its requests but leaves it listening — terminal output, chats and
+	 * file changes kept reaching a device that was signed out.
+	 */
+	private signOut(id: string, state: ConnectionState): void {
+		state.authenticated = false;
+		state.sessionTokenHash = null;
+		const cleanups = [...state.cleanups];
+		state.cleanups.clear();
+		for (const cleanup of cleanups) {
+			try {
+				cleanup();
+			} catch (err) {
+				debug.warn('websocket', `Cleanup error for connection ${id}:`, err);
+			}
+		}
+		const leave = (rooms: Map<string, Map<string, WSConnection>>, key: string | null) => {
+			const room = key ? rooms.get(key) : undefined;
+			if (!key || !room) return;
+			room.delete(id);
+			if (room.size === 0) rooms.delete(key);
+		};
+		leave(this.projectRooms, state.projectId);
+		leave(this.userConnections, state.userId);
+		for (const chatSessionId of state.chatSessionIds) leave(this.chatSessionRooms, chatSessionId);
+		state.chatSessionIds.clear();
+		state.projectId = null;
+		state.worktreeId = null;
+		state.userId = null;
+		this.metrics.activeProjects = this.projectRooms.size;
+		this.metrics.activeUsers = this.userConnections.size;
+	}
+
+	/**
 	 * Clear authentication state for a connection (logout).
 	 */
 	clearAuth(conn: WSConnection): void {
 		const id = this.resolveId(conn);
 		if (!id) return;
 		const state = this.connectionState.get(id);
-		if (state) {
-			state.authenticated = false;
-			state.sessionTokenHash = null;
-		}
+		if (state) this.signOut(id, state);
 		debug.log('websocket', `Connection ${id} auth cleared`);
 	}
 
@@ -619,11 +651,9 @@ class WSServer {
 	clearAllAuth(): number {
 		let cleared = 0;
 		for (const [id, state] of this.connectionState) {
-			if (state.authenticated) {
-				state.authenticated = false;
-				state.sessionTokenHash = null;
-				cleared++;
-			}
+			if (this.virtualIds.has(id)) continue;
+			if (state.authenticated) cleared++;
+			this.signOut(id, state);
 		}
 		if (cleared > 0) {
 			debug.log('websocket', `Cleared auth on ${cleared} active connection(s)`);
@@ -707,10 +737,7 @@ class WSServer {
 		const id = this.resolveId(conn);
 		if (!id) return;
 		const state = this.connectionState.get(id);
-		if (state) {
-			state.authenticated = false;
-			state.sessionTokenHash = null;
-		}
+		if (state) this.signOut(id, state);
 		this.sendEventToConnection(conn, 'auth:force-logout-user', { reason });
 		// Give the event a moment to flush, then drop the socket entirely.
 		setTimeout(() => {
@@ -1079,7 +1106,9 @@ class WSServer {
 		},
 
 		/**
-		 * Emit event to all connections (broadcast)
+		 * Emit event to every signed-in connection (broadcast). A socket that
+		 * has not signed in gets nothing: anyone who can reach the server can
+		 * open one, and these events name projects, tunnels and accounts.
 		 */
 		global: <K extends keyof WSAPI['server']>(
 			event: K,
@@ -1096,7 +1125,8 @@ class WSServer {
 
 			let sentCount = 0;
 
-			for (const wsConn of this.connections.values()) {
+			for (const [id, wsConn] of this.connections) {
+				if (!this.connectionState.get(id)?.authenticated) continue;
 				if (this.sendToConnection(wsConn, message)) {
 					sentCount++;
 				}

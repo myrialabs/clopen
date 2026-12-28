@@ -28,7 +28,17 @@
  *   anyone walk around the sign-in limits and the address list.
  *   With another proxy in front that has a public address (Cloudflare before
  *   nginx), `CLOPEN_PROXY_HOPS` says how many there are.
+ *
+ *   A private peer is not always the proxy: someone on the same network, or a
+ *   visitor Docker shows as its own gateway, looks the same and could name any
+ *   address. `CLOPEN_TRUSTED_PROXIES` (addresses or ranges) names the proxies:
+ *   only they are believed, and only they are skipped in the list.
  */
+
+import { plainIp } from './ip-address';
+import { contains, parseRange, type Range } from './ip-range';
+
+export { plainIp };
 
 const FORWARDING_HEADERS = [
 	'forwarded',
@@ -45,12 +55,6 @@ export interface AccessContext {
 	local: boolean;
 	/** The client's address, through a trusted proxy if there is one. */
 	clientIp: string | undefined;
-}
-
-/** Strip an IPv4-mapped IPv6 prefix (`::ffff:127.0.0.1`). */
-export function plainIp(ip: string): string {
-	const lower = ip.trim().toLowerCase();
-	return lower.startsWith('::ffff:') && lower.includes('.') ? lower.slice(7) : lower;
 }
 
 export function isLoopbackIp(ip: string | undefined): boolean {
@@ -101,21 +105,37 @@ function configuredProxyHops(): number | undefined {
 	return Number.isInteger(hops) && hops > 0 ? hops : undefined;
 }
 
-/** The visitor in a proxy chain, nearest proxy last — see the module comment. */
-function visitorOf(chain: string[], hops: number | undefined): string | undefined {
+/** `CLOPEN_TRUSTED_PROXIES`: the proxies whose word is taken, or null when not said. */
+function namedProxies(): Range[] | null {
+	const setting = process.env.CLOPEN_TRUSTED_PROXIES?.trim();
+	return setting ? setting.split(',').map(parseRange).filter((range) => range !== null) : null;
+}
+
+/** Whether forwarding headers from this peer are believed: a named proxy, or any private address when none is named. */
+function isTrustedProxy(socketIp: string | undefined, named: Range[] | null): boolean {
+	return named ? !!socketIp && named.some((range) => contains(range, socketIp)) : isPrivateIp(socketIp);
+}
+
+/**
+ * The visitor in a proxy chain, nearest proxy last — see the module comment.
+ * With the proxies named, the first address that is none of them is the
+ * visitor, private or not: everything left of it is only what they claimed.
+ */
+function visitorOf(chain: string[], hops: number | undefined, named: Range[] | null): string | undefined {
 	if (hops) return chain[Math.max(0, chain.length - hops)];
+	if (named) return chain.findLast((ip) => !named.some((range) => contains(range, ip))) ?? chain[0];
 	return chain.findLast((ip) => !isPrivateIp(ip)) ?? chain.at(-1);
 }
 
 /** The address a trusted proxy reported, if any. */
-function forwardedClientIp(headers: Headers, hops: number | undefined): string | undefined {
+function forwardedClientIp(headers: Headers, hops: number | undefined, named: Range[] | null): string | undefined {
 	const list = (value: string | null | undefined) => (value ?? '').split(',').map(forwardedAddress).filter(Boolean);
 	const chain = list(headers.get('x-forwarded-for'));
-	if (chain.length > 0) return visitorOf(chain, hops);
+	if (chain.length > 0) return visitorOf(chain, hops, named);
 	const single = headers.get('cf-connecting-ip') ?? headers.get('x-real-ip') ?? headers.get('true-client-ip');
 	if (single?.trim()) return forwardedAddress(single);
 	const forwarded = [...(headers.get('forwarded') ?? '').matchAll(/for=("[^"]*"|[^;,\s]+)/gi)].map((match) => forwardedAddress(match[1]));
-	return visitorOf(forwarded, hops);
+	return visitorOf(forwarded, hops, named);
 }
 
 /**
@@ -140,7 +160,8 @@ export function resolveAccess(headers: Headers, socketIp: string | undefined, pr
 		&& !!host && isLocalHostname(hostnameOf(host))
 		&& originIsLocal;
 
-	const viaProxy = isPrivateIp(socketIp) ? forwardedClientIp(headers, proxyHops) : undefined;
+	const named = namedProxies();
+	const viaProxy = isTrustedProxy(socketIp, named) ? forwardedClientIp(headers, proxyHops, named) : undefined;
 	return { local, clientIp: viaProxy ?? (socketIp ? plainIp(socketIp) : undefined) };
 }
 

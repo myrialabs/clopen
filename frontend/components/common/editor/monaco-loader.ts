@@ -2,6 +2,7 @@ import loader from '@monaco-editor/loader';
 import type * as Monaco from 'monaco-editor';
 import type { editor as MonacoEditor, Uri } from 'monaco-editor';
 import { registerExtraLanguages } from './extra-languages';
+import { MONACO_PATH } from '$shared/constants/monaco';
 
 let monacoPromise: Promise<typeof Monaco> | null = null;
 let modelCounter = 0;
@@ -25,6 +26,9 @@ export function setSqlCompletionSource(source: (() => SqlCompletionSource) | nul
 
 export function initMonaco(): Promise<typeof Monaco> {
 	if (!monacoPromise) {
+		// From Clopen itself, never a CDN: a script on this page can do anything
+		// the signed-in owner can. Absolute, for the workers it starts from a blob.
+		loader.config({ paths: { vs: `${window.location.origin}${MONACO_PATH}` } });
 		monacoPromise = loader.init().then((monaco) => {
 			configureCompilerOptions(monaco);
 			configureDiagnostics(monaco);
@@ -164,7 +168,7 @@ export function getModelViewState(
 }
 
 function configureCompilerOptions(monaco: typeof Monaco) {
-	const ts = monaco.languages.typescript;
+	const ts = monaco.typescript;
 	const compilerOptions = {
 		target: ts.ScriptTarget.Latest,
 		module: ts.ModuleKind.ESNext,
@@ -186,13 +190,13 @@ function configureDiagnostics(monaco: typeof Monaco) {
 		noSyntaxValidation: false,
 		noSuggestionDiagnostics: true,
 	};
-	monaco.languages.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
-	monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.typescript.typescriptDefaults.setDiagnosticsOptions(tsDiagnostics);
+	monaco.typescript.javascriptDefaults.setDiagnosticsOptions(tsDiagnostics);
 
-	monaco.languages.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
-	monaco.languages.css.cssDefaults.setOptions({ validate: false });
-	monaco.languages.css.scssDefaults.setOptions({ validate: false });
-	monaco.languages.css.lessDefaults.setOptions({ validate: false });
+	monaco.json.jsonDefaults.setDiagnosticsOptions({ validate: false });
+	monaco.css.cssDefaults.setOptions({ validate: false });
+	monaco.css.scssDefaults.setOptions({ validate: false });
+	monaco.css.lessDefaults.setOptions({ validate: false });
 }
 
 let sqlProviderDisposable: Monaco.IDisposable | null = null;
