@@ -9,10 +9,15 @@
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { networkArpStore as store } from '$frontend/stores/features/network-arp.svelte';
+	import { DEVICE_META } from './device-meta';
 
 	const report = $derived(store.report);
 	const entries = $derived(report?.entries ?? []);
 	const localCount = $derived(entries.filter((entry) => entry.local).length);
+
+	/** One column template for the header and every row, so nothing drifts. */
+	const COLS =
+		'grid-cols-[7.5rem_3rem_7.5rem_5rem_minmax(0,1fr)_4.5rem]';
 
 	onMount(() => {
 		void store.ensureStarted();
@@ -68,7 +73,7 @@
 			<div class="flex flex-col items-center gap-2 py-14 text-center">
 				<Icon name="lucide:table-2" class="w-8 h-8 text-slate-300 dark:text-slate-700" />
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-					Read the ARP / neighbour table this machine has learned on its local network.
+					Neighbours this machine has resolved to a MAC.
 				</p>
 			</div>
 		{:else}
@@ -82,51 +87,78 @@
 					</span>
 				</div>
 				{#if entries.length}
+					<div
+						class="grid {COLS} items-center gap-x-2 px-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500"
+					>
+						<span>Address</span>
+						<span>Scope</span>
+						<span>MAC</span>
+						<span>Vendor</span>
+						<span>Host</span>
+						<span>Device</span>
+					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each entries as entry (entry.ip)}
-							<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
-								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
+							{@const meta = DEVICE_META[entry.deviceType]}
+							<li class="grid {COLS} items-center gap-x-2 py-1.5 min-w-0">
+								<span
+									class="font-mono text-xs text-slate-800 dark:text-slate-200 truncate"
+									title={entry.ip}
+								>
 									{entry.ip}
 								</span>
 								<span
-									class="px-1.5 py-0.5 rounded-md font-mono text-[10px] shrink-0
+									class="text-[10px]
 										{entry.local
-										? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-										: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}"
-									title={entry.local ? 'On a segment this machine is attached to' : 'Outside the attached segments'}
+										? 'text-emerald-600 dark:text-emerald-400'
+										: 'text-slate-400 dark:text-slate-500'}"
+									title={entry.local
+										? 'On a segment this machine is attached to'
+										: 'Outside the attached segments'}
 								>
 									{entry.local ? 'local' : 'routed'}
 								</span>
-								{#if entry.vendor}
+								<span
+									class="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate"
+									title={entry.mac}
+								>
+									{entry.mac}
+								</span>
+								<span
+									class="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+									title={entry.vendor ?? 'No vendor for this prefix'}
+								>
+									{entry.vendor ?? '—'}
+								</span>
+								<span
+									class="text-[11px] text-slate-700 dark:text-slate-300 truncate"
+									title={entry.hostname ?? 'No reverse name'}
+								>
+									{entry.hostname ?? '—'}
+								</span>
+								{#if entry.deviceType === 'unknown'}
+									<span class="text-[11px] text-slate-400 dark:text-slate-500">—</span>
+								{:else}
 									<span
-										class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[10px] text-violet-700 dark:text-violet-300 shrink-0 truncate max-w-[45%]"
-										title="Vendor from the MAC OUI prefix"
+										class="inline-flex items-center gap-1 justify-self-start px-1.5 py-0.5 rounded-md bg-sky-500/10 text-[10px] text-sky-700 dark:text-sky-300 max-w-full"
+										title="Likely {meta.label}: guessed from hostname and vendor prefix, not probed"
 									>
-										{entry.vendor}
+										<Icon name={meta.icon} class="w-3 h-3 shrink-0" />
+										<span class="truncate">{meta.label}</span>
 									</span>
 								{/if}
-								<span class="ml-auto flex flex-col items-end min-w-0 text-right">
-									{#if entry.hostname}
-										<span class="text-[11px] text-slate-700 dark:text-slate-300 truncate max-w-full">
-											{entry.hostname}
-										</span>
-									{/if}
-									<span class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
-										{entry.mac}
-									</span>
-								</span>
 							</li>
 						{/each}
 					</ul>
 				{:else}
 					<p class="text-[11px] text-slate-500 dark:text-slate-400">
-						No neighbours learned yet — ping an address on the LAN, then refresh.
+						No neighbours learned yet: ping an address on the LAN, then refresh.
 					</p>
 				{/if}
 			</section>
 			<p class="px-1 text-[11px] text-slate-400 dark:text-slate-500">
-				ARP answers only on this segment. A device behind a router will not appear here until
-				this machine talks through that router; its MAC belongs to the router hop.
+				ARP answers only on this segment; behind a router the MAC belongs to the router hop.
+				Device types are guessed from hostname and vendor prefix, so randomised MACs can be wrong.
 			</p>
 		{/if}
 	</div>

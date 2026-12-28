@@ -151,9 +151,11 @@
 					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each group.records as record, index (index)}
-							<li class="flex items-start gap-2 py-1.5 min-w-0">
+							<li
+								class="grid grid-cols-[3.5rem_minmax(0,1fr)] items-start gap-x-2 py-1.5 min-w-0"
+							>
 								<span
-									class="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
+									class="justify-self-start px-1.5 py-0.5 rounded-md bg-violet-500/10 font-mono text-[10px] text-violet-700 dark:text-violet-300"
 								>
 									{record.type}
 								</span>

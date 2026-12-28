@@ -16,16 +16,21 @@ import { ws } from '$backend/utils/ws';
 import { parseNetworkTarget } from '$shared/utils/network-target';
 import { parsePortSpec } from '$shared/utils/port-spec';
 import { parseIpSpec } from '$shared/utils/ip-spec';
-import type { AutoScheme, NetworkReport, SpeedProgress } from '$shared/types/network';
+import type { AutoScheme, LanDiscoveryProgress, NetworkReport, SpeedProgress } from '$shared/types/network';
+import { checkCertificates } from './certs';
 import { checkDns, checkReach, checkTls, detectWebPort } from './check';
+import { checkDhcpResolver } from './dhcp';
 import { lookupRecords, resolveAll } from './dns';
 import { checkHttp } from './http';
 import { checkInterfaces } from './interfaces';
 import { checkLanIps, detectLanSegments } from './ip';
+import { discoverLan } from './lan-discovery';
 import { checkNeighbours } from './neighbours';
 import { checkPing } from './ping';
 import { checkPorts } from './scan';
 import { measureDownload, measureLatency, measureUpload } from './speed';
+import { checkTraceroute } from './traceroute';
+import { checkWifi } from './wifi';
 import { checkWhois } from './whois';
 
 const DNS_TYPES = t.Union([
@@ -134,10 +139,13 @@ export const networkRouter = createRouter()
 	.http(
 		'network:check-ip',
 		{ data: t.Object({ spec: t.String({ minLength: 1, maxLength: 512 }) }), response: t.Any() },
-		async ({ data }) => {
+		async ({ data, conn }) => {
 			const parsed = parseIpSpec(data.spec);
 			if (!parsed.ok) return { report: null, error: parsed.error };
-			return { report: await checkLanIps(data.spec.trim(), parsed.ips), error: null };
+			return {
+				report: await checkLanIps(data.spec.trim(), parsed.ips, ipProgressListener(conn)),
+				error: null
+			};
 		}
 	)
 	.http(
@@ -181,6 +189,40 @@ export const networkRouter = createRouter()
 			error: null
 		})
 	)
+	.http(
+		'network:discover-lan',
+		{
+			data: t.Object({ cidr: t.Optional(t.String({ maxLength: 64 })) }),
+			response: t.Any()
+		},
+		async ({ data, conn }) => ({
+			report: await discoverLan(data.cidr, lanProgressListener(conn)),
+			error: null
+		})
+	)
+	.http(
+		'network:check-traceroute',
+		{ data: t.Object({ target: targetField }), response: t.Any() },
+		async ({ data }) => ({ report: await checkTraceroute(data.target), error: null })
+	)
+	.http(
+		'network:check-wifi',
+		{ response: t.Any() },
+		async () => ({ report: await checkWifi(), error: null })
+	)
+	.http(
+		'network:check-dhcp',
+		{ response: t.Any() },
+		async () => ({ report: await checkDhcpResolver(), error: null })
+	)
+	.http(
+		'network:check-certificates',
+		{
+			data: t.Object({ targets: t.String({ minLength: 1, maxLength: 4096 }) }),
+			response: t.Any()
+		},
+		async ({ data }) => ({ report: await checkCertificates(data.targets), error: null })
+	)
 	.emit(
 		'network:speed-progress',
 		t.Object({
@@ -188,6 +230,22 @@ export const networkRouter = createRouter()
 			mbps: t.Union([t.Number(), t.Null()]),
 			bytes: t.Number(),
 			ms: t.Number()
+		})
+	)
+	.emit(
+		'network:lan-progress',
+		t.Object({
+			done: t.Number(),
+			total: t.Number(),
+			found: t.Number()
+		})
+	)
+	.emit(
+		'network:ip-progress',
+		t.Object({
+			done: t.Number(),
+			total: t.Number(),
+			found: t.Number()
 		})
 	);
 
@@ -197,5 +255,21 @@ function progressListener(conn: WSConnection) {
 	if (!id) return undefined;
 	return (progress: SpeedProgress) => {
 		ws.emit.connection(id, 'network:speed-progress', progress);
+	};
+}
+
+function lanProgressListener(conn: WSConnection) {
+	const id = ws.getConnectionId(conn);
+	if (!id) return undefined;
+	return (progress: LanDiscoveryProgress) => {
+		ws.emit.connection(id, 'network:lan-progress', progress);
+	};
+}
+
+function ipProgressListener(conn: WSConnection) {
+	const id = ws.getConnectionId(conn);
+	if (!id) return undefined;
+	return (progress: LanDiscoveryProgress) => {
+		ws.emit.connection(id, 'network:ip-progress', progress);
 	};
 }

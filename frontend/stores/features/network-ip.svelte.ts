@@ -14,7 +14,7 @@
 
 import { debug } from '$shared/utils/logger';
 import ws from '$frontend/utils/ws';
-import type { LanIpScanReport, LanSegment } from '$shared/types/network';
+import type { LanDiscoveryProgress, LanIpScanReport, LanSegment } from '$shared/types/network';
 
 interface NetworkIpState {
 	/** As typed, or the detected CIDR being scanned. */
@@ -26,6 +26,7 @@ interface NetworkIpState {
 	/** True while asking the backend which networks exist. */
 	detecting: boolean;
 	isRunning: boolean;
+	progress: LanDiscoveryProgress | null;
 	report: LanIpScanReport | null;
 	error: string | null;
 }
@@ -36,12 +37,18 @@ const state = $state<NetworkIpState>({
 	started: false,
 	detecting: false,
 	isRunning: false,
+	progress: null,
 	report: null,
 	error: null
 });
 
 /** 256 addresses at 48 concurrent 1s probes is ~10s in the worst case. */
 const REQUEST_TIMEOUT_MS = 45000;
+
+ws.on('network:ip-progress', (progress) => {
+	if (!state.isRunning) return;
+	state.progress = progress;
+});
 
 export const networkIpStore = {
 	get spec(): string {
@@ -55,6 +62,9 @@ export const networkIpStore = {
 	},
 	get isBusy(): boolean {
 		return state.detecting || state.isRunning;
+	},
+	get progress(): LanDiscoveryProgress | null {
+		return state.progress;
 	},
 	get report(): LanIpScanReport | null {
 		return state.report;
@@ -92,7 +102,7 @@ export const networkIpStore = {
 		const first = state.segments[0];
 		if (!first) {
 			state.report = null;
-			state.error = 'No LAN interface found — enter an address, range or CIDR block';
+			state.error = 'No LAN interface found. Enter an address, range or CIDR block';
 			return;
 		}
 		const typed = state.spec.trim();
@@ -114,6 +124,7 @@ export const networkIpStore = {
 
 		state.isRunning = true;
 		state.error = null;
+		state.progress = null;
 		try {
 			const response = (await ws.http(
 				'network:check-ip',
@@ -127,6 +138,7 @@ export const networkIpStore = {
 			state.error = error instanceof Error ? error.message : String(error);
 		} finally {
 			state.isRunning = false;
+			state.progress = null;
 		}
 	}
 };

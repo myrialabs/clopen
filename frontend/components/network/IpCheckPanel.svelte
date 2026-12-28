@@ -20,7 +20,16 @@
 	const inUse = $derived(report?.entries.filter((entry) => entry.usage === 'in-use') ?? []);
 	const unknown = $derived(report?.entries.filter((entry) => entry.usage === 'unknown') ?? []);
 	const free = $derived(report?.entries.filter((entry) => entry.usage === 'free') ?? []);
+	const percent = $derived(
+		store.progress && store.progress.total > 0
+			? Math.round((store.progress.done / store.progress.total) * 100)
+			: 0
+	);
 	let remoteScanOpen = $state(false);
+
+	/** One column template for the header and every row, so nothing drifts. */
+	const COLS =
+		'grid-cols-[7.5rem_7.5rem_5rem_minmax(0,1fr)_6.5rem_2.75rem]';
 
 	onMount(() => {
 		void store.ensureStarted();
@@ -32,16 +41,37 @@
 	}
 </script>
 
-<div class="flex items-center justify-end px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+<div
+	class="flex items-center justify-between gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
+>
+	<div class="flex items-center gap-2 min-w-0 text-[11px] text-slate-500 dark:text-slate-400">
+		<Icon name="lucide:ethernet-port" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
+		<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">IP in use</span>
+		{#if store.isBusy}
+			<span class="truncate">
+				{#if store.progress}
+					{store.progress.done}/{store.progress.total} checked · {store.progress.found} in use
+				{:else}
+					Detecting local subnet…
+				{/if}
+			</span>
+		{:else if report}
+			<span class="truncate" title={report.spec}>
+				{report.inUse.length} in use · {report.free.length} free{#if report.unknown.length} · {report.unknown.length} unknown{/if} · {report.scanned} checked · {report.ms} ms
+			</span>
+		{:else}
+			<span class="truncate">Addresses taken and free on a LAN</span>
+		{/if}
+	</div>
 	<button
 		type="button"
-		class="flex items-center gap-1.5 h-7 px-2 rounded-md bg-transparent border-none text-xs font-medium text-violet-600 dark:text-violet-400 cursor-pointer transition-colors hover:bg-violet-500/10 disabled:opacity-50 disabled:cursor-default"
+		class="flex items-center gap-1.5 h-7 px-2 shrink-0 rounded-md bg-transparent border-none text-xs font-medium text-violet-600 dark:text-violet-400 cursor-pointer transition-colors hover:bg-violet-500/10 disabled:opacity-50 disabled:cursor-default"
 		onclick={toggleRemoteScan}
 		disabled={store.isBusy}
 		aria-expanded={remoteScanOpen}
 	>
 		<Icon name={remoteScanOpen ? 'lucide:x' : 'lucide:route'} class="w-3.5 h-3.5" />
-		{remoteScanOpen ? 'Close remote scan' : 'Scan another subnet'}
+		{remoteScanOpen ? 'Close remote scan' : 'Scan remote subnet'}
 	</button>
 </div>
 
@@ -54,7 +84,7 @@
 		onSubmit={() => void store.run()}
 	/>
 	<p class="px-3 py-2 text-[11px] text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-		Enter a CIDR or range, up to 256 addresses. If results stay unknown, verify the route and check the gateway or switch MAC table; firewalls may filter probes.
+		CIDR or range, up to 256 addresses. Unknown results usually mean a missing route or a firewall filtering probes.
 	</p>
 {/if}
 
@@ -112,50 +142,37 @@
 			</div>
 		{/if}
 
-		{#if !report && store.isBusy}
-			<div class="flex flex-col items-center gap-2 py-14 text-center">
-				<Icon name="lucide:loader-circle" class="w-7 h-7 animate-spin text-violet-500" />
-				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-					Detecting the LAN and sweeping
-					<span class="font-mono">{store.spec || 'its addresses'}</span>…
-				</p>
+		{#if store.isBusy}
+			<div
+				class="flex flex-col gap-2 p-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+			>
+				<div class="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+					<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin text-violet-500" />
+					{#if store.progress}
+						Checking {store.progress.done}/{store.progress.total} · {store.progress.found} in use
+					{:else}
+						Detecting and starting the check…
+					{/if}
+				</div>
+				<div class="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+					<div
+						class="h-full rounded-full bg-violet-500 transition-all duration-200"
+						style="width: {percent}%"
+					></div>
+				</div>
 			</div>
 		{:else if !report}
 			<div class="flex flex-col items-center gap-2 py-14 text-center">
 				<Icon name="lucide:ethernet-port" class="w-8 h-8 text-slate-300 dark:text-slate-700" />
 				<p class="text-xs text-slate-500 dark:text-slate-400 max-w-xs">
-					Find out which addresses on your LAN are already taken — across a switch in
-					another building too, as long as this machine can reach it.
+					Find which addresses on this LAN are already taken.
 				</p>
 				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
-					Same segment: the neighbour table answers, so a silent address is reported as free.
-					Behind a router: only a reply counts, and silence stays unknown.
-				</p>
-				<p class="text-[11px] text-slate-400 dark:text-slate-500 max-w-xs">
-					Choose <span class="font-medium text-slate-500 dark:text-slate-400">Scan another subnet</span>
-					to enter a remote CIDR or IP range, up to 256 addresses.
+					Same segment answers from the neighbour table, so silence means free. Behind a router
+					only a reply counts, and silence stays unknown.
 				</p>
 			</div>
 		{:else}
-			<div class="flex items-center gap-2 px-1 text-[11px] text-slate-500 dark:text-slate-400">
-				<span class="font-mono truncate">{report.spec}</span>
-				<span class="shrink-0">·</span>
-				<span class="shrink-0">{report.scanned} checked</span>
-				<span class="shrink-0">·</span>
-				<span class="shrink-0 text-emerald-600 dark:text-emerald-400">
-					{report.inUse.length} in use
-				</span>
-				<span class="shrink-0">·</span>
-				<span class="shrink-0">{report.free.length} free</span>
-				{#if report.unknown.length}
-					<span class="shrink-0">·</span>
-					<span class="shrink-0 text-amber-600 dark:text-amber-400">
-						{report.unknown.length} unknown
-					</span>
-				{/if}
-				<span class="shrink-0">·</span>
-				<span class="shrink-0">{report.ms} ms</span>
-			</div>
 			{#if unknown.length}
 				<div
 					role="status"
@@ -163,7 +180,7 @@
 				>
 					<Icon name="lucide:info" class="w-3.5 h-3.5 shrink-0 mt-0.5" />
 					<span class="min-w-0 break-words">
-						No probe confirmed {unknown.length} address{unknown.length === 1 ? '' : 'es'}. Check the CIDR and route, then verify with the gateway or switch MAC table. Firewalls may filter ICMP/TCP.
+						No probe confirmed {unknown.length} address{unknown.length === 1 ? '' : 'es'}. Check the CIDR and the route; a firewall may filter probes.
 					</span>
 				</div>
 			{/if}
@@ -178,41 +195,51 @@
 					</span>
 				</div>
 				{#if inUse.length}
+					<div
+						class="grid {COLS} items-center gap-x-2 px-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500"
+					>
+						<span>Address</span>
+						<span>MAC</span>
+						<span>Vendor</span>
+						<span>Host</span>
+						<span>Evidence</span>
+						<span class="text-right">ms</span>
+					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each inUse as entry (entry.ip)}
-							<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
-								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
+							<li class="grid {COLS} items-center gap-x-2 py-1.5 min-w-0">
+								<span
+									class="font-mono text-xs text-slate-800 dark:text-slate-200 truncate"
+									title={entry.ip}
+								>
 									{entry.ip}
 								</span>
-								{#if entry.hostname}
-									<span class="text-[11px] text-slate-700 dark:text-slate-300 truncate max-w-[60%]">
-										{entry.hostname}
-									</span>
-								{/if}
-								{#if entry.vendor}
-									<span
-										class="px-1.5 py-0.5 rounded-md bg-violet-500/10 text-[10px] text-violet-700 dark:text-violet-300 shrink-0"
-										title="Vendor from the MAC OUI prefix"
-									>
-										{entry.vendor}
-									</span>
-								{/if}
-								<span class="flex flex-wrap gap-1 min-w-0">
-									{#each entry.evidence as signal (signal)}
-										<span
-											class="px-1.5 py-0.5 rounded-md bg-emerald-500/10 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
-										>
-											{signal}
-										</span>
-									{/each}
+								<span
+									class="font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate"
+									title={entry.mac ? 'MAC from the neighbour table' : 'No MAC: nothing on this segment answered ARP'}
+								>
+									{entry.mac ?? '—'}
 								</span>
-								<span class="ml-auto flex items-center gap-2 shrink-0 text-[10px] text-slate-500 dark:text-slate-400 font-mono">
-									{#if entry.mac}
-										<span title="MAC from the neighbour table">{entry.mac}</span>
-									{/if}
-									{#if entry.ms !== null}
-										<span>{entry.ms} ms</span>
-									{/if}
+								<span
+									class="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+									title={entry.vendor ?? 'No vendor for this prefix'}
+								>
+									{entry.vendor ?? '—'}
+								</span>
+								<span
+									class="text-[11px] text-slate-700 dark:text-slate-300 truncate"
+									title={entry.hostname ?? 'No reverse name'}
+								>
+									{entry.hostname ?? '—'}
+								</span>
+								<span
+									class="font-mono text-[10px] text-emerald-600 dark:text-emerald-400 truncate"
+									title="What answered: {entry.evidence.join(', ')}"
+								>
+									{entry.evidence.join(' · ')}
+								</span>
+								<span class="font-mono text-[11px] text-slate-500 dark:text-slate-400 text-right">
+									{entry.ms ?? '—'}
 								</span>
 							</li>
 						{/each}
@@ -235,19 +262,15 @@
 						Unknown ({unknown.length})
 					</summary>
 					<p class="pt-2 text-[11px] text-slate-500 dark:text-slate-400">
-						No response means the address status is unknown: it may be unused, offline, or filtering probes.
-						Check the gateway or switch MAC table to confirm.
+						No reply can mean unused, offline or filtering probes. Confirm from the gateway or
+						switch MAC table.
 					</p>
-					<div class="flex flex-wrap gap-1 pt-1">
-						{#each unknown as entry (entry.ip)}
-							<span
-								class="px-1.5 py-0.5 rounded-md bg-amber-500/10 font-mono text-[11px] text-amber-700 dark:text-amber-300"
-								title="No reply to ICMP, ARP or TCP"
-							>
-								{entry.ip}
-							</span>
-						{/each}
-					</div>
+					<p
+						class="pt-1 font-mono text-[11px] leading-relaxed text-amber-700 dark:text-amber-300 break-words"
+						title="No reply to ICMP, ARP or TCP"
+					>
+						{unknown.map((entry) => entry.ip).join(', ')}
+					</p>
 				</details>
 			{/if}
 
@@ -261,15 +284,11 @@
 						<Icon name="lucide:circle-off" class="w-4 h-4 shrink-0 text-slate-500" />
 						Free ({free.length})
 					</summary>
-					<div class="flex flex-wrap gap-1 pt-2">
-						{#each free as entry (entry.ip)}
-							<span
-								class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[11px] text-slate-600 dark:text-slate-400"
-							>
-								{entry.ip}
-							</span>
-						{/each}
-					</div>
+					<p
+						class="pt-2 font-mono text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 break-words"
+					>
+						{free.map((entry) => entry.ip).join(', ')}
+					</p>
 				</details>
 			{/if}
 		{/if}

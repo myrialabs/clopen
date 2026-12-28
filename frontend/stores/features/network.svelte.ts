@@ -16,7 +16,12 @@ export type NetworkFeatureId =
 	| 'whois'
 	| 'ping'
 	| 'speed'
-	| 'interfaces';
+	| 'interfaces'
+	| 'lan-discovery'
+	| 'traceroute'
+	| 'wifi'
+	| 'dhcp'
+	| 'certificates';
 
 interface NetworkState {
 	activeFeature: NetworkFeatureId;

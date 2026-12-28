@@ -175,6 +175,24 @@ export interface LanSegment {
 	nextHop: string | null;
 }
 
+/** Rough device category inferred from a hostname and MAC vendor. */
+export type DeviceKind =
+	| 'phone'
+	| 'tablet'
+	| 'laptop'
+	| 'desktop'
+	| 'computer'
+	| 'tv'
+	| 'console'
+	| 'printer'
+	| 'router'
+	| 'camera'
+	| 'watch'
+	| 'speaker'
+	| 'server'
+	| 'iot'
+	| 'unknown';
+
 /** One address this machine has an ARP/neighbour entry for. */
 export interface NeighbourEntry {
 	ip: string;
@@ -183,6 +201,8 @@ export interface NeighbourEntry {
 	hostname: string | null;
 	/** Vendor from the MAC's OUI prefix, or null when unknown/random. */
 	vendor: string | null;
+	/** Best-effort category from hostname/vendor; `unknown` when it cannot tell. */
+	deviceType: DeviceKind;
 	/** True when the address sits on a segment this machine is attached to. */
 	local: boolean;
 }
@@ -300,5 +320,138 @@ export interface PingSample {
 	at: number;
 	alive: boolean;
 	rttMs: number | null;
+	error: string | null;
+}
+
+/** One host found while sweeping the local subnet. */
+export interface LanDiscoveryEntry {
+	ip: string;
+	mac: string | null;
+	hostname: string | null;
+	vendor: string | null;
+	deviceType: DeviceKind;
+	latencyMs: number | null;
+	/** `up` answered ICMP; `arp-only` only showed up in the neighbour table. */
+	status: 'up' | 'arp-only';
+}
+
+export interface LanDiscoveryProgress {
+	done: number;
+	total: number;
+	/** Addresses that answered so far, so a run reports progress and a count. */
+	found: number;
+}
+
+export interface LanDiscoveryReport {
+	/** The subnet that was swept, e.g. `192.168.0.0/24`. */
+	subnet: string | null;
+	scanned: number;
+	entries: LanDiscoveryEntry[];
+	ms: number;
+	error: string | null;
+}
+
+/** One router hop as traceroute reported it. */
+export interface TracerouteHop {
+	hop: number;
+	host: string | null;
+	ip: string | null;
+	/** One representative round trip for the hop, null on timeout. */
+	rttMs: number | null;
+	timedOut: boolean;
+}
+
+export interface TracerouteReport {
+	target: string;
+	host: string;
+	hops: TracerouteHop[];
+	ms: number;
+	error: string | null;
+}
+
+/** Current Wi-Fi link facts as the OS reports them. */
+export interface WifiReport {
+	iface: string | null;
+	connected: boolean;
+	ssid: string | null;
+	bssid: string | null;
+	band: string | null;
+	channel: number | null;
+	frequencyMhz: number | null;
+	rssiDbm: number | null;
+	noiseDbm: number | null;
+	phyRateMbps: number | null;
+	security: string | null;
+	ms: number;
+	error: string | null;
+}
+
+/** DHCP facts learned for one local interface. */
+export interface DhcpLease {
+	iface: string | null;
+	ipAddress: string | null;
+	subnetMask: string | null;
+	router: string | null;
+	dnsServers: string[];
+	domainSearch: string[];
+	leaseSeconds: number | null;
+	leaseType: string | null;
+	serverIdentifier: string | null;
+}
+
+export interface ResolverEntry {
+	order: number;
+	domain: string | null;
+	nameservers: string[];
+	searchDomains: string[];
+}
+
+export interface DhcpResolverReport {
+	leases: DhcpLease[];
+	resolvConfDns: string[];
+	resolvConfSearch: string[];
+	resolverOrder: ResolverEntry[];
+	apipa: boolean;
+	notes: string[];
+	ms: number;
+	error: string | null;
+}
+
+/** One certificate in the presented chain, leaf first. */
+export interface CertChainItem {
+	subject: string | null;
+	issuer: string | null;
+	validFrom: string | null;
+	validTo: string | null;
+	daysRemaining: number | null;
+	isCA: boolean;
+}
+
+export type CertCheckStatus = 'ok' | 'warn' | 'fail' | 'error';
+
+export interface CertCheckEntry {
+	target: string;
+	host: string;
+	port: number;
+	status: CertCheckStatus;
+	subject: string | null;
+	issuer: string | null;
+	validFrom: string | null;
+	validTo: string | null;
+	daysRemaining: number | null;
+	protocol: string | null;
+	san: string[];
+	trusted: boolean;
+	chain: CertChainItem[];
+	ms: number;
+	error: string | null;
+}
+
+export interface CertificatesReport {
+	entries: CertCheckEntry[];
+	ok: number;
+	warn: number;
+	fail: number;
+	ms: number;
 	error: string | null;
 }

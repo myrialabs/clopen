@@ -17,6 +17,9 @@
 	let copied = $state(false);
 	let copyTimer: ReturnType<typeof setTimeout> | null = null;
 
+	/** One column template for the header and every row, so nothing drifts. */
+	const COLS = 'grid-cols-[4.75rem_5.5rem_minmax(0,1fr)_7rem_8.5rem]';
+
 	onMount(() => {
 		void store.ensureStarted();
 	});
@@ -147,30 +150,51 @@
 					</span>
 				</div>
 				{#if interfaces.length}
+					<div
+						class="grid {COLS} items-center gap-x-2 px-0.5 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500"
+					>
+						<span>Interface</span>
+						<span>Family</span>
+						<span>Address</span>
+						<span>Netmask</span>
+						<span>MAC</span>
+					</div>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each interfaces as entry (entry.name + entry.address + entry.family)}
-							<li class="flex flex-wrap items-baseline gap-x-2 gap-y-1 py-1.5 min-w-0">
-								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
+							{@const cidr = entry.cidr ?? entry.address}
+							{@const netmask = entry.internal || entry.family !== 'IPv4' ? null : entry.netmask}
+							<li class="grid {COLS} items-center gap-x-2 py-1.5 min-w-0">
+								<span
+									class="font-mono text-xs text-slate-800 dark:text-slate-200 truncate"
+									title={entry.name}
+								>
 									{entry.name}
 								</span>
 								<span
-									class="px-1.5 py-0.5 rounded-md font-mono text-[10px] shrink-0
+									class="justify-self-start whitespace-nowrap px-1.5 py-0.5 rounded-md font-mono text-[10px]
 										{entry.internal
 										? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
 										: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'}"
 								>
 									{entry.internal ? 'internal' : entry.family}
 								</span>
-								<span class="text-[11px] text-slate-700 dark:text-slate-300 break-all min-w-0">
-									{entry.address}{entry.cidr ? ` · ${entry.cidr}` : ''}
+								<span
+									class="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate"
+									title={cidr}
+								>
+									{cidr}
 								</span>
-								<span class="ml-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 justify-end font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
-									{#if entry.mac}
-										<span>{entry.mac}</span>
-									{/if}
-									{#if !entry.internal && entry.netmask}
-										<span title="Netmask">{entry.netmask}</span>
-									{/if}
+								<span
+									class="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate"
+									title={netmask ?? 'No IPv4 netmask on this row'}
+								>
+									{netmask ?? '—'}
+								</span>
+								<span
+									class="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate"
+									title={entry.mac ?? 'No MAC on this interface'}
+								>
+									{entry.mac ?? '—'}
 								</span>
 							</li>
 						{/each}

@@ -19,6 +19,11 @@
 	import PingPanel from './PingPanel.svelte';
 	import SpeedtestPanel from './SpeedtestPanel.svelte';
 	import InterfacesPanel from './InterfacesPanel.svelte';
+	import LanDiscoveryPanel from './LanDiscoveryPanel.svelte';
+	import TraceroutePanel from './TraceroutePanel.svelte';
+	import WifiPanel from './WifiPanel.svelte';
+	import DhcpPanel from './DhcpPanel.svelte';
+	import CertificatesPanel from './CertificatesPanel.svelte';
 	import { NETWORK_GROUPS } from './features';
 	import { networkStore, type NetworkFeatureId } from '$frontend/stores/features/network.svelte';
 
@@ -78,7 +83,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="network-title"
-	className="flex flex-col w-full max-w-3xl h-[85dvh] max-h-[820px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	className="flex flex-col w-full max-w-4xl h-[85dvh] max-h-[820px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
 >
 	{#snippet children()}
 		<header
@@ -130,7 +135,7 @@
 				id="network-tool-navigation"
 				class="absolute inset-y-0 left-0 z-30 flex w-[min(20rem,88vw)] shrink-0 flex-col border-r border-slate-200 bg-white shadow-[4px_0_20px_rgba(0,0,0,0.15)] transition-transform duration-200 ease-out dark:border-slate-800 dark:bg-slate-900 dark:shadow-[4px_0_20px_rgba(0,0,0,0.3)]
 					{isMobile && !isMobileMenuOpen ? '-translate-x-full' : 'translate-x-0'}
-					md:static md:inset-auto md:z-auto md:w-44 md:translate-x-0 md:shadow-none md:transition-none"
+					md:static md:inset-auto md:z-auto md:w-56 md:translate-x-0 md:shadow-none md:transition-none"
 				aria-hidden={isMobile && !isMobileMenuOpen}
 				inert={isMobile && !isMobileMenuOpen}
 			>
@@ -238,6 +243,16 @@
 					<PingPanel />
 				{:else if networkStore.activeFeature === 'speed'}
 					<SpeedtestPanel />
+				{:else if networkStore.activeFeature === 'lan-discovery'}
+					<LanDiscoveryPanel />
+				{:else if networkStore.activeFeature === 'traceroute'}
+					<TraceroutePanel />
+				{:else if networkStore.activeFeature === 'wifi'}
+					<WifiPanel />
+				{:else if networkStore.activeFeature === 'dhcp'}
+					<DhcpPanel />
+				{:else if networkStore.activeFeature === 'certificates'}
+					<CertificatesPanel />
 				{:else}
 					<InterfacesPanel />
 				{/if}

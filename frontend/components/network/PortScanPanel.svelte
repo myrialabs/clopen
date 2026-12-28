@@ -132,17 +132,20 @@
 				{#if open.length}
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 						{#each open as entry (entry.port)}
-							<li class="flex items-center gap-2 py-1.5 min-w-0">
-								<span class="font-mono text-xs text-slate-800 dark:text-slate-200 shrink-0">
+							<li
+								class="grid grid-cols-[4.5rem_minmax(0,1fr)_4.5rem] items-center gap-x-2 py-1.5 min-w-0"
+							>
+								<span class="font-mono text-xs text-slate-800 dark:text-slate-200">
 									:{entry.port}
 								</span>
-								{#if entry.service}
-									<span class="font-mono text-[11px] text-violet-600 dark:text-violet-400 truncate">
-										{entry.service}
-									</span>
-								{/if}
-								<span class="ml-auto font-mono text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-									{entry.ms ?? '—'} ms
+								<span
+									class="font-mono text-[11px] text-violet-600 dark:text-violet-400 truncate"
+									title={entry.service ?? 'No service name for this port'}
+								>
+									{entry.service ?? '—'}
+								</span>
+								<span class="font-mono text-[11px] text-slate-500 dark:text-slate-400 text-right">
+									{entry.ms !== null ? `${entry.ms} ms` : '—'}
 								</span>
 							</li>
 						{/each}
@@ -166,14 +169,20 @@
 					</summary>
 					<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800 pt-2">
 						{#each closed as entry (entry.port)}
-							<li class="flex items-center gap-2 py-1.5 min-w-0 text-[11px]">
-								<span class="font-mono text-slate-700 dark:text-slate-300 shrink-0">:{entry.port}</span>
-								{#if entry.service}
-									<span class="font-mono text-[10px] text-slate-500 dark:text-slate-400 shrink-0">
-										{entry.service}
-									</span>
-								{/if}
-								<span class="ml-auto text-slate-500 dark:text-slate-400 truncate max-w-[60%]">
+							<li
+								class="grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-x-2 py-1.5 min-w-0 text-[11px]"
+							>
+								<span class="font-mono text-slate-700 dark:text-slate-300">:{entry.port}</span>
+								<span
+									class="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate"
+									title={entry.service ?? 'No service name for this port'}
+								>
+									{entry.service ?? '—'}
+								</span>
+								<span
+									class="text-slate-500 dark:text-slate-400 truncate"
+									title={entry.reason ?? 'closed'}
+								>
 									{entry.reason ?? 'closed'}
 								</span>
 							</li>

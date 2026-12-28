@@ -60,6 +60,20 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Download, upload, latency and jitter of this link',
 				icon: 'lucide:gauge',
 				keywords: ['bandwidth', 'mbps', 'throughput', 'jitter', 'cloudflare', 'ookla']
+			},
+			{
+				id: 'traceroute',
+				label: 'Traceroute',
+				description: 'Router hops between this machine and a host',
+				icon: 'lucide:route',
+				keywords: ['tracert', 'hops', 'path', 'ttl', 'router']
+			},
+			{
+				id: 'certificates',
+				label: 'Certificates',
+				description: 'Expiry, trust and chain for several TLS targets',
+				icon: 'lucide:shield-check',
+				keywords: ['tls', 'ssl', 'cert', 'expiry', 'chain', 'issuer']
 			}
 		]
 	},
@@ -86,9 +100,16 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 		name: 'LAN',
 		features: [
 			{
+				id: 'lan-discovery',
+				label: 'LAN discovery',
+				description: 'Hosts that answer on the attached subnet',
+				icon: 'lucide:radar',
+				keywords: ['scan', 'hosts', 'sweep', 'ping', 'devices', 'subnet']
+			},
+			{
 				id: 'ip',
 				label: 'IP in use',
-				description: 'Whether a LAN address is already taken',
+				description: 'Which LAN addresses are taken or free',
 				icon: 'lucide:ethernet-port',
 				keywords: ['lan', 'subnet', 'cidr', 'free', 'taken', 'range']
 			},
@@ -105,6 +126,20 @@ export const NETWORK_GROUPS: NetworkFeatureGroup[] = [
 				description: 'Local interfaces, gateway and public IP',
 				icon: 'lucide:router',
 				keywords: ['adapter', 'nic', 'gateway', 'public ip', 'mac', 'router']
+			},
+			{
+				id: 'wifi',
+				label: 'Wi-Fi info',
+				description: 'Current wireless link: SSID, band, signal and rate',
+				icon: 'lucide:wifi',
+				keywords: ['wireless', 'ssid', 'bssid', 'rssi', 'signal', 'channel']
+			},
+			{
+				id: 'dhcp',
+				label: 'DHCP & resolver',
+				description: 'Lease this machine holds and the resolvers it uses',
+				icon: 'lucide:server',
+				keywords: ['lease', 'dns', 'gateway', 'subnet', 'apipa', 'resolv']
 			}
 		]
 	}

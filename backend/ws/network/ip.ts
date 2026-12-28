@@ -19,7 +19,13 @@
 
 import { reverse } from 'node:dns/promises';
 import { networkInterfaces } from 'node:os';
-import type { IpUsage, LanIpEntry, LanIpScanReport, LanSegment } from '$shared/types/network';
+import type {
+	IpUsage,
+	LanDiscoveryProgress,
+	LanIpEntry,
+	LanIpScanReport,
+	LanSegment
+} from '$shared/types/network';
 import { intToIpv4, ipv4ToInt } from '$shared/utils/ip-spec';
 import { lookupVendor } from './oui';
 import { captureCommand, tcpConnectMs, withTimeout } from './probe';
@@ -64,11 +70,18 @@ interface AttachedSegment extends Segment {
 	prefix: number;
 }
 
-export async function checkLanIps(spec: string, ips: string[]): Promise<LanIpScanReport> {
+export async function checkLanIps(
+	spec: string,
+	ips: string[],
+	onProgress?: (progress: LanDiscoveryProgress) => void
+): Promise<LanIpScanReport> {
 	const started = performance.now();
 	const segments = attachedSegments();
 	const entries: LanIpEntry[] = new Array(ips.length);
+	const total = ips.length;
 	let cursor = 0;
+	let done = 0;
+	let found = 0;
 	let pingMissing = false;
 
 	async function worker(): Promise<void> {
@@ -105,6 +118,10 @@ export async function checkLanIps(spec: string, ips: string[]): Promise<LanIpSca
 				local,
 				ms: Math.round(performance.now() - entryStarted)
 			};
+
+			done += 1;
+			if (evidence.length) found += 1;
+			onProgress?.({ done, total, found });
 		}
 	}
 

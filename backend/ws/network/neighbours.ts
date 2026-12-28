@@ -6,6 +6,7 @@
 
 import type { NeighbourEntry, NeighbourReport } from '$shared/types/network';
 import { ipv4ToInt } from '$shared/utils/ip-spec';
+import { classifyDevice } from './device';
 import { isAttachedAddress, mapBounded, readNeighbours, reverseHostname } from './ip';
 import { lookupVendor } from './oui';
 
@@ -18,6 +19,7 @@ export async function checkNeighbours(): Promise<NeighbourReport> {
 			mac,
 			hostname: null as string | null,
 			vendor: lookupVendor(mac),
+			deviceType: 'unknown' as NeighbourEntry['deviceType'],
 			local: isAttachedAddress(ip)
 		}))
 		.sort((a, b) => {
@@ -28,6 +30,7 @@ export async function checkNeighbours(): Promise<NeighbourReport> {
 		});
 	await mapBounded(entries, 16, async (entry) => {
 		entry.hostname = await reverseHostname(entry.ip);
+		entry.deviceType = classifyDevice(entry.hostname, entry.vendor);
 	});
 	return {
 		entries,

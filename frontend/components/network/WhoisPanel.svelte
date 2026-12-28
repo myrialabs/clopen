@@ -127,9 +127,12 @@
 						</div>
 						<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 							{#each report.entities as entity (entity.role + entity.name)}
-								<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
+								<li
+									class="grid grid-cols-[6.5rem_minmax(0,1fr)] items-baseline gap-x-2 py-1.5 min-w-0"
+								>
 									<span
-										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400 shrink-0"
+										class="justify-self-start px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400 truncate max-w-full"
+										title={entity.role}
 									>
 										{entity.role}
 									</span>
@@ -154,15 +157,18 @@
 						</div>
 						<ul class="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
 							{#each report.emails as email (email.address)}
-								<li class="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 min-w-0">
+								<li
+									class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 py-1.5 min-w-0"
+								>
 									<a
-										class="font-mono text-[11px] text-violet-600 dark:text-violet-400 hover:underline break-all min-w-0"
+										class="font-mono text-[11px] text-violet-600 dark:text-violet-400 hover:underline truncate min-w-0"
 										href="mailto:{email.address}"
+										title={email.address}
 									>
 										{email.address}
 									</a>
 									<span
-										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400 shrink-0"
+										class="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 font-mono text-[10px] text-slate-600 dark:text-slate-400"
 									>
 										{email.role}
 									</span>
