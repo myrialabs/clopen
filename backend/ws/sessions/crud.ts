@@ -6,7 +6,7 @@
  * - Create new session
  * - Get session by ID
  * - Get or create shared session
- * - Update session (title, reactivate, end)
+ * - Update session (title, pin, reactivate, end)
  * - Delete session
  */
 
@@ -19,6 +19,7 @@ import { ws } from '$backend/utils/ws';
 import { purgeSessions } from '../../storage/purge';
 import { broadcastPresence } from '../projects/status';
 import { debug } from '$shared/utils/logger';
+import { normalizeSessionTitle } from '$shared/utils/session-title';
 import { requireCurrentProjectAccess, requireProjectAccess, requireSessionAccess } from '../access';
 
 /** Elysia schema for ChatSession responses — all optional fields use t.Optional */
@@ -30,6 +31,7 @@ const sessionSchema = t.Object({
 	ended_at: t.Optional(t.String()),
 	// Session preferences
 	title: t.Optional(t.String()),
+	pinned_at: t.Optional(t.Union([t.String(), t.Null()])),
 	engine: t.Optional(t.Union([t.Literal('claude-code'), t.Literal('opencode'), t.Literal('copilot'), t.Literal('codex'), t.Literal('qwen'), t.Literal('pi'), t.Literal('cline'), t.Literal('grok-build')])),
 	model_id: t.Optional(t.String()),
 	model_name: t.Optional(t.String()),
@@ -59,6 +61,7 @@ function serializeSession(session: ChatSession) {
 	return {
 		...session,
 		title: session.title ?? undefined,
+		pinned_at: session.pinned_at ?? null,
 		engine: session.engine ?? 'claude-code' as const,
 		model_id: session.model_id ?? undefined,
 		model_name: session.model_name ?? undefined,
@@ -205,6 +208,7 @@ export const crudHandler = createRouter()
 		data: t.Object({
 			id: t.String({ minLength: 1 }),
 			title: t.Optional(t.String()),
+			pinned: t.Optional(t.Boolean()),
 			reactivate: t.Optional(t.Boolean()),
 			end_session: t.Optional(t.Boolean())
 		}),
@@ -212,8 +216,15 @@ export const crudHandler = createRouter()
 	}, async ({ data }) => {
 		requireSessionAccess(data.id);
 
-		if (data.title) {
-			sessionQueries.updateTitle(data.id, data.title);
+		// Checked before anything is written, so a bad title changes nothing.
+		const title = data.title === undefined ? undefined : normalizeSessionTitle(data.title);
+
+		if (title !== undefined) {
+			sessionQueries.rename(data.id, title);
+		}
+
+		if (data.pinned !== undefined) {
+			sessionQueries.setPinned(data.id, data.pinned);
 		}
 
 		if (data.reactivate) {
@@ -225,6 +236,16 @@ export const crudHandler = createRouter()
 		}
 
 		const updatedSession = sessionQueries.getById(data.id)!;
+
+		// The other devices list this session too.
+		if (title !== undefined || data.pinned !== undefined) {
+			ws.emit.project(updatedSession.project_id, 'sessions:session-updated', {
+				sessionId: updatedSession.id,
+				title: updatedSession.title ?? undefined,
+				pinnedAt: updatedSession.pinned_at ?? null
+			});
+		}
+
 		return serializeSession(updatedSession);
 	})
 

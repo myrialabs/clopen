@@ -18,6 +18,12 @@ export const sessionsRouter = createRouter()
 	.emit('sessions:session-available', t.Object({
 		session: t.Any()
 	}))
+	// Notification: a session was renamed, pinned or unpinned
+	.emit('sessions:session-updated', t.Object({
+		sessionId: t.String(),
+		title: t.Optional(t.String()),
+		pinnedAt: t.Union([t.String(), t.Null()])
+	}))
 	// Notification: a session was deleted on another device
 	.emit('sessions:session-deleted', t.Object({
 		sessionId: t.String(),

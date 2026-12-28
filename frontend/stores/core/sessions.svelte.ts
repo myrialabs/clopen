@@ -48,7 +48,6 @@ export type FrontendMessage = UnifiedMessage | StreamingMessage | OptimisticUser
 
 interface SessionState {
 	sessions: ChatSession[];
-	pinnedSessionIds: string[];
 	currentSession: ChatSession | null;
 	messages: FrontendMessage[];
 	/**
@@ -97,7 +96,6 @@ export interface OlderPage {
 // Session state using Svelte 5 runes
 export const sessionState = $state<SessionState>({
 	sessions: [],
-	pinnedSessionIds: [],
 	currentSession: null,
 	messages: [],
 	messagesSessionId: null,
@@ -108,36 +106,6 @@ export const sessionState = $state<SessionState>({
 	promptIndex: [],
 	taskHistory: []
 });
-
-let pinnedSessionSaveQueued = false;
-
-function persistPinnedSessionIds(): void {
-	if (pinnedSessionSaveQueued) return;
-	pinnedSessionSaveQueued = true;
-	queueMicrotask(() => {
-		pinnedSessionSaveQueued = false;
-		ws.http('user:save-state', { key: 'pinnedSessionIds', value: [...sessionState.pinnedSessionIds] }).catch((error) => {
-			debug.error('session', 'Failed to save pinned sessions:', error);
-		});
-	});
-}
-
-export function restorePinnedSessionIds(ids: unknown): void {
-	const values = Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string' && Boolean(id)) : [];
-	sessionState.pinnedSessionIds = [...new Set(values)];
-}
-
-export function isSessionPinned(sessionId: string): boolean {
-	return sessionState.pinnedSessionIds.includes(sessionId);
-}
-
-export function toggleSessionPin(sessionId: string): void {
-	if (!sessionId) return;
-	sessionState.pinnedSessionIds = isSessionPinned(sessionId)
-		? sessionState.pinnedSessionIds.filter((id) => id !== sessionId)
-		: [...sessionState.pinnedSessionIds, sessionId];
-	persistPinnedSessionIds();
-}
 
 // ========================================
 // DERIVED VALUES
@@ -304,16 +272,27 @@ export function updateSession(updatedSession: ChatSession) {
 	}
 }
 
+/**
+ * Apply a rename or a pin. Only those fields change, in place: replacing the
+ * whole session would also hand the composer the server's model and account, and
+ * undo a choice made on this device that no message has saved yet.
+ */
+export function applySessionLabel(sessionId: string, label: { title?: string; pinnedAt: string | null }) {
+	const listed = sessionState.sessions.find((s) => s.id === sessionId);
+	const current = sessionState.currentSession?.id === sessionId ? sessionState.currentSession : null;
+	for (const session of [listed, current]) {
+		if (!session) continue;
+		if (label.title !== undefined) session.title = label.title;
+		session.pinned_at = label.pinnedAt;
+	}
+}
+
 export function removeSession(sessionId: string) {
 	// Use splice for granular Svelte 5 reactivity — only the removed element
 	// triggers DOM updates, preventing full-list re-render flicker.
 	const index = sessionState.sessions.findIndex((s) => s.id === sessionId);
 	if (index !== -1) {
 		sessionState.sessions.splice(index, 1);
-	}
-	if (isSessionPinned(sessionId)) {
-		sessionState.pinnedSessionIds = sessionState.pinnedSessionIds.filter((id) => id !== sessionId);
-		persistPinnedSessionIds();
 	}
 
 	// Clear all app-level state for this session (unread, process state)
@@ -657,7 +636,7 @@ export async function reloadSessionsForProject(): Promise<string | null> {
 
 /**
  * Setup WebSocket listeners that keep the session list in sync across devices:
- * sessions created or deleted elsewhere, and messages rewritten elsewhere.
+ * sessions created, changed or deleted elsewhere, and messages rewritten elsewhere.
  */
 function setupSyncListeners() {
 	// Re-join chat session room after WebSocket reconnection.
@@ -689,6 +668,11 @@ function setupSyncListeners() {
 		if (session.id !== sessionState.currentSession?.id) {
 			markSessionUnread(session.id, session.project_id);
 		}
+	});
+
+	// Listen for sessions renamed, pinned or unpinned on another device
+	ws.on('sessions:session-updated', (data: { sessionId: string; title?: string; pinnedAt: string | null }) => {
+		applySessionLabel(data.sessionId, data);
 	});
 
 	// Listen for session deletions made on another device

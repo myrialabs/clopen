@@ -60,13 +60,24 @@ export const sessionQueries = {
 		return newSession;
 	},
 
-	updateTitle(id: string, title: string): void {
+	/** Name a session by hand. From here on its messages leave the title alone. */
+	rename(id: string, title: string): void {
 		const db = getDatabase();
 		db.prepare(`
-			UPDATE chat_sessions 
-			SET title = ? 
+			UPDATE chat_sessions
+			SET title = ?, title_is_custom = 1
 			WHERE id = ?
 		`).run(title, id);
+	},
+
+	/** Pin or unpin a session. Pinning one that is already pinned keeps its date. */
+	setPinned(id: string, pinned: boolean): void {
+		const db = getDatabase();
+		db.prepare(`
+			UPDATE chat_sessions
+			SET pinned_at = CASE WHEN ? = 1 THEN COALESCE(pinned_at, ?) ELSE NULL END
+			WHERE id = ?
+		`).run(pinned ? 1 : 0, new Date().toISOString(), id);
 	},
 
 	updateSessionId(id: string, sessionId: string): void {
@@ -178,9 +189,10 @@ export const sessionQueries = {
 			params.push(opts.headSummary ?? null);
 		}
 
-		// Auto-set title from first user message
+		// Auto-set title from first user message. "First" also happens again
+		// after a restore to the start, where a name the user chose must stay.
 		if (opts.isFirstUserMessage && opts.title) {
-			sets.push('title = ?');
+			sets.push('title = CASE WHEN title_is_custom = 1 THEN title ELSE ? END');
 			params.push(opts.title);
 		}
 

@@ -159,7 +159,7 @@ export async function slimSession(sessionId: string): Promise<SlimResult> {
  * Chats a "delete/slim old chats" action may touch: no activity for
  * `olderThanDays`, not streaming, and none of the chats something else points
  * at — a project's open chat, a chat app's current conversation, a chat linked
- * to an issue or pull request.
+ * to an issue or pull request — nor one the user pinned.
  */
 export function selectOldChats(options: {
 	olderThanDays: number;
@@ -174,6 +174,7 @@ export function selectOldChats(options: {
 		FROM chat_sessions cs
 		LEFT JOIN storage_session_index i ON i.session_id = cs.id
 		WHERE COALESCE(cs.last_message_at, cs.started_at) < ?
+		  AND cs.pinned_at IS NULL
 		  AND (? IS NULL OR cs.project_id = ?)
 		  AND (? = 0 OR cs.slimmed_at IS NULL)
 		  AND cs.id NOT IN (SELECT current_session_id FROM workspace_projects WHERE current_session_id IS NOT NULL)
@@ -217,6 +218,7 @@ export function selectEmptyChats(options: {
 		FROM chat_sessions cs
 		WHERE COALESCE(cs.message_count, 0) = 0
 		  AND cs.last_message_at IS NULL
+		  AND cs.pinned_at IS NULL
 		  AND cs.started_at < ?
 		  AND (? IS NULL OR cs.project_id = ?)
 		  AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.session_id = cs.id)
