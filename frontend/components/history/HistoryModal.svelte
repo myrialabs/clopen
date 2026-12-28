@@ -1,6 +1,12 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { sessionState, setCurrentSession, removeSession, reloadSessionsForProject } from '$frontend/stores/core/sessions.svelte';
+	import {
+		sessionState,
+		setCurrentSession,
+		applySessionLabel,
+		removeSession,
+		reloadSessionsForProject
+	} from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import ws from '$frontend/utils/ws';
@@ -8,12 +14,15 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
+	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { presenceState, isSessionWaitingInput } from '$frontend/stores/core/presence.svelte';
 	import { isSessionUnread, markAllSessionsRead } from '$frontend/stores/core/app.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { worktreeById } from '$frontend/stores/features/worktrees.svelte';
 	import { parseSnippet } from '$frontend/utils/fts-snippet';
+	import { SESSION_TITLE_MAX, sessionTitleProblem } from '$shared/utils/session-title';
 
 	interface Props {
 		isOpen: boolean;
@@ -190,6 +199,8 @@
 				return localMatch || deepMatch;
 			})
 			.sort((a, b) => {
+				const pinOrder = Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at));
+				if (pinOrder !== 0) return pinOrder;
 				const aTime = a.last_message_at || a.started_at;
 				const bTime = b.last_message_at || b.started_at;
 				return new Date(bTime).getTime() - new Date(aTime).getTime();
@@ -207,6 +218,75 @@
 
 	function isActiveSession(session: ChatSession): boolean {
 		return sessionState.currentSession?.id === session.id;
+	}
+
+	function sessionActions(session: ChatSession): RowAction[] {
+		const pinned = Boolean(session.pinned_at);
+		return [
+			{ id: 'rename', label: 'Rename session', icon: 'lucide:pencil', run: () => openRenameDialog(session) },
+			{ id: 'delete', label: 'Delete session', icon: 'lucide:trash-2', tone: 'red', danger: true, run: () => openDeleteDialog(session) },
+			{
+				id: 'pin',
+				label: pinned ? 'Unpin session' : 'Pin session',
+				icon: pinned ? 'lucide:pin-off' : 'lucide:pin',
+				primary: true,
+				run: () => void togglePin(session)
+			}
+		];
+	}
+
+	async function togglePin(session: ChatSession): Promise<void> {
+		const pinned = !session.pinned_at;
+		try {
+			const updated = await ws.http('sessions:update', { id: session.id, pinned });
+			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
+		} catch (error) {
+			debug.error('session', 'Failed to pin session:', error);
+			addNotification({
+				type: 'error',
+				title: 'Error',
+				message: pinned ? 'Failed to pin session' : 'Failed to unpin session',
+				duration: 5000
+			});
+		}
+	}
+
+	let showRenameDialog = $state(false);
+	let sessionToRename = $state<ChatSession | null>(null);
+	let renameTitle = $state('');
+	let renaming = $state(false);
+	const renameProblem = $derived(sessionTitleProblem(renameTitle));
+
+	function openRenameDialog(session: ChatSession): void {
+		sessionToRename = session;
+		renameTitle = session.title || session.head_title || '';
+		showRenameDialog = true;
+	}
+
+	function closeRenameDialog(): void {
+		showRenameDialog = false;
+		sessionToRename = null;
+		renameTitle = '';
+	}
+
+	async function confirmRenameSession(): Promise<void> {
+		const target = sessionToRename;
+		if (!target || renameProblem || renaming) return;
+
+		renaming = true;
+		try {
+			const updated = await ws.http('sessions:update', { id: target.id, title: renameTitle });
+			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
+			addNotification({ type: 'success', title: 'Session renamed', message: updated.title ?? '', duration: 3000 });
+			// Closed and reopened for another session meanwhile: that one stays.
+			if (sessionToRename?.id === target.id) closeRenameDialog();
+		} catch (error) {
+			// The dialog stays open, so the typed name is not lost.
+			debug.error('session', 'Failed to rename session:', error);
+			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename session', duration: 5000 });
+		} finally {
+			renaming = false;
+		}
 	}
 
 	async function resumeSession(session: ChatSession | null) {
@@ -242,8 +322,7 @@
 	let showDeleteDialog = $state(false);
 	let sessionToDelete = $state<ChatSession | null>(null);
 
-	function handleDeleteClick(session: ChatSession, event: MouseEvent) {
-		event.stopPropagation();
+	function openDeleteDialog(session: ChatSession) {
 		sessionToDelete = session;
 		showDeleteDialog = true;
 	}
@@ -505,7 +584,8 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="space-y-2">
+			<!-- @container: the row buttons collapse behind ⋯ when the list is narrow. -->
+			<div class="@container space-y-2">
 				{#each visibleSessions as session (session.id)}
 					{@const isActive = isActiveSession(session)}
 					{@const streaming = isSessionStreaming(session.id)}
@@ -519,7 +599,10 @@
 					     leaves a dangling id, and the server resolves that to the main tree,
 					     so the lookup missing is the right answer rather than a gap. -->
 					{@const sessionWorktree = worktreeById(session.worktree_id)}
+					{@const actions = sessionActions(session)}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
+						oncontextmenu={(event) => rowContextMenu(event, actions, title)}
 						class="flex items-center gap-2 w-full p-3 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm text-left transition-all duration-150
 							{isActive
 							? 'border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-900/10'
@@ -555,6 +638,9 @@
 									<p class="font-semibold text-slate-900 dark:text-slate-100 truncate text-sm">
 										{title}
 									</p>
+									{#if session.pinned_at}
+										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500 shrink-0" />
+									{/if}
 									{#if isActive}
 										<span
 											class="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300 text-xs font-medium rounded-full shrink-0"
@@ -614,15 +700,7 @@
 							{/if}
 							</div>
 						</button>
-						<button
-							type="button"
-							class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg text-slate-400 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-red-500/15 hover:text-red-500 shrink-0"
-							onclick={(e) => handleDeleteClick(session, e)}
-							aria-label="Delete session"
-							title="Delete"
-						>
-							<Icon name="lucide:trash-2" class="w-4 h-4" />
-						</button>
+						<RowActions {actions} {title} />
 					</div>
 				{/each}
 				{#if hasMore}
@@ -632,6 +710,20 @@
 		{/if}
 	{/snippet}
 </Modal>
+
+<!-- Rename Session Dialog -->
+<Dialog
+	bind:isOpen={showRenameDialog}
+	onClose={closeRenameDialog}
+	title="Rename Session"
+	message={renameProblem === 'too-long' ? `Use at most ${SESSION_TITLE_MAX} characters.` : ''}
+	bind:inputValue={renameTitle}
+	inputPlaceholder="Enter new session name"
+	confirmText={renaming ? 'Renaming...' : 'Rename'}
+	confirmDisabled={renameProblem !== null || renaming}
+	closeOnConfirm={false}
+	onConfirm={() => void confirmRenameSession()}
+/>
 
 <!-- Delete Single Session Confirmation Dialog -->
 <Dialog
