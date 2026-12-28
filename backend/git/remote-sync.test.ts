@@ -223,6 +223,83 @@ describe('prune branches', () => {
 	});
 });
 
+describe('delete branch with upstream', () => {
+	test('deletes a local branch and its configured remote branch', async () => {
+		await git(local, 'checkout', '-b', 'feature');
+		await git(local, 'push', '-u', 'origin', 'feature');
+		await git(local, 'checkout', 'main');
+
+		const result = await gitService.deleteBranchWithUpstream(local, 'feature');
+
+		expect(result).toEqual({
+			localDeleted: true,
+			remoteDeleted: true,
+			upstream: { remote: 'origin', branch: 'feature' }
+		});
+		expect(await git(local, 'branch', '--list', 'feature')).toBe('');
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'feature')).toBe('');
+		expect((await gitService.getBranches(local)).remote.some(branch => branch.name === 'origin/feature')).toBe(false);
+	});
+
+	test('can delete a local branch while keeping its upstream', async () => {
+		await git(local, 'checkout', '-b', 'keep-upstream');
+		await git(local, 'push', '-u', 'origin', 'keep-upstream');
+		await git(local, 'checkout', 'main');
+
+		const result = await gitService.deleteBranchWithUpstream(local, 'keep-upstream', false, false);
+
+		expect(result).toEqual({ localDeleted: true, remoteDeleted: false, upstream: null });
+		expect(await git(local, 'branch', '--list', 'keep-upstream')).toBe('');
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'keep-upstream')).not.toBe('');
+	});
+
+	test('keeps upstream when local delete needs force and protects the checked-out branch', async () => {
+		await git(local, 'checkout', '-b', 'unmerged');
+		await git(local, 'push', '-u', 'origin', 'unmerged');
+		await commitFile(local, 'unmerged.txt', 'work\n', 'unmerged work');
+		await git(local, 'checkout', 'main');
+
+		const refused = await gitService.deleteBranchWithUpstream(local, 'unmerged');
+		expect(refused.localDeleted).toBe(false);
+		expect(refused.remoteDeleted).toBe(false);
+		expect(await git(local, 'branch', '--list', 'unmerged')).not.toBe('');
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'unmerged')).not.toBe('');
+
+		const forced = await gitService.deleteBranchWithUpstream(local, 'unmerged', true);
+		expect(forced.localDeleted).toBe(true);
+		expect(forced.remoteDeleted).toBe(true);
+		expect(await git(local, 'branch', '--list', 'unmerged')).toBe('');
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'unmerged')).toBe('');
+
+		const current = await gitService.deleteBranchWithUpstream(local, 'main', true);
+		expect(current.localDeleted).toBe(false);
+		expect(current.remoteDeleted).toBe(false);
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'main')).not.toBe('');
+	});
+
+	test('deletes selected remote branches without deleting their local branches', async () => {
+		for (const name of ['remote-one', 'remote-two']) {
+			await git(local, 'checkout', '-b', name);
+			await git(local, 'push', '-u', 'origin', name);
+			await git(local, 'checkout', 'main');
+		}
+
+		const results = await gitService.deleteRemoteBranches(local, [
+			{ remote: 'origin', branch: 'remote-one' },
+			{ remote: 'origin', branch: 'remote-two' }
+		]);
+
+		expect(results.map(result => [result.remote, result.branch, result.deleted])).toEqual([
+			['origin', 'remote-one', true],
+			['origin', 'remote-two', true]
+		]);
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'remote-one')).toBe('');
+		expect(await git(local, 'ls-remote', '--heads', 'origin', 'remote-two')).toBe('');
+		expect(await git(local, 'branch', '--list', 'remote-one')).not.toBe('');
+		expect(await git(local, 'branch', '--list', 'remote-two')).not.toBe('');
+	});
+});
+
 describe('clean preview', () => {
 	test('lists untracked files, and ignored ones only when asked', async () => {
 		await commitFile(local, '.gitignore', '.env\n', 'ignore env');

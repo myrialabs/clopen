@@ -687,6 +687,55 @@ export class GitService {
 		}
 	}
 
+	async deleteBranchWithUpstream(
+		cwd: string,
+		name: string,
+		force = false,
+		deleteUpstream = true,
+		identityEnvForRemote: (remote: string) => Promise<GitIdentityEnv> = async () => ({})
+	): Promise<{
+		localDeleted: boolean;
+		remoteDeleted: boolean;
+		upstream: { remote: string; branch: string } | null;
+		error?: string;
+	}> {
+		let tracking: { remote: string; remoteBranch: string } | null;
+		try {
+			tracking = await this.readBranchTracking(cwd, name);
+			await this.deleteBranch(cwd, name, force);
+		} catch (err) {
+			return {
+				localDeleted: false,
+				remoteDeleted: false,
+				upstream: null,
+				error: err instanceof Error ? err.message : String(err)
+			};
+		}
+
+		const upstream = tracking && tracking.remote !== '.'
+			? { remote: tracking.remote, branch: tracking.remoteBranch }
+			: null;
+		if (!upstream || !deleteUpstream) return { localDeleted: true, remoteDeleted: false, upstream: null };
+
+		try {
+			assertSafeGitRevish(upstream.remote, 'remote name');
+			await this.deleteRemoteBranch(
+				cwd,
+				upstream.remote,
+				upstream.branch,
+				await identityEnvForRemote(upstream.remote)
+			);
+			return { localDeleted: true, remoteDeleted: true, upstream };
+		} catch (err) {
+			return {
+				localDeleted: true,
+				remoteDeleted: false,
+				upstream,
+				error: err instanceof Error ? err.message : String(err)
+			};
+		}
+	}
+
 	async renameBranch(cwd: string, oldName: string, newName: string): Promise<void> {
 		assertSafeGitRevish(oldName, 'old branch name');
 		assertSafeGitRevish(newName, 'new branch name');
@@ -703,6 +752,36 @@ export class GitService {
 		if (result.exitCode !== 0) {
 			throw new Error(`git push --delete failed: ${result.stderr}`);
 		}
+	}
+
+	async deleteRemoteBranches(
+		cwd: string,
+		branches: { remote: string; branch: string }[],
+		identityEnvForRemote: (remote: string) => Promise<GitIdentityEnv> = async () => ({})
+	): Promise<{ remote: string; branch: string; deleted: boolean; error?: string }[]> {
+		const results: { remote: string; branch: string; deleted: boolean; error?: string }[] = [];
+		const seen = new Set<string>();
+		for (const target of branches) {
+			const key = JSON.stringify([target.remote, target.branch]);
+			if (seen.has(key)) continue;
+			seen.add(key);
+			try {
+				await this.deleteRemoteBranch(
+					cwd,
+					target.remote,
+					target.branch,
+					await identityEnvForRemote(target.remote)
+				);
+				results.push({ ...target, deleted: true });
+			} catch (err) {
+				results.push({
+					...target,
+					deleted: false,
+					error: err instanceof Error ? err.message : String(err)
+				});
+			}
+		}
+		return results;
 	}
 
 	/**
