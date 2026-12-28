@@ -13,7 +13,8 @@
 	} from '$frontend/stores/ui/command-palette.svelte';
 	import { projectState, setCurrentProject } from '$frontend/stores/core/projects.svelte';
 	import { getProjectGroup } from '$frontend/stores/ui/project-groups.svelte';
-	import { setCurrentSession } from '$frontend/stores/core/sessions.svelte';
+	import { openSessionAtMatch } from '$frontend/stores/ui/chat-search.svelte';
+	import { showPanel } from '$frontend/stores/ui/workspace.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
 	import { revealFile, revealFolder } from '$frontend/stores/ui/file-peek.svelte';
@@ -28,7 +29,7 @@
 	import type { IconName } from '$shared/types/ui/icons';
 
 	/** ChatSession plus a highlighted match snippet — set only for content matches. */
-	type SessionSearchResult = ChatSession & { matchSnippet?: string };
+	type SessionSearchResult = ChatSession & { matchSnippet?: string; matchMessageId?: string };
 
 	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'note' | 'session' | 'file';
 
@@ -71,7 +72,7 @@
 		run: () => void | Promise<void>;
 	}
 
-	/** Mirrors HistoryView.svelte's getRelativeTime — kept local since it's a small, one-off formatter. */
+	/** Mirrors HistoryModal.svelte's getRelativeTime — kept local since it's a small, one-off formatter. */
 	function getRelativeTime(dateString: string): string {
 		const diffMs = Date.now() - new Date(dateString).getTime();
 		const diffMins = Math.floor(diffMs / 1000 / 60);
@@ -295,12 +296,14 @@
 	}
 
 	async function selectSession(session: SessionSearchResult) {
+		const query = effectiveQuery;
 		closeCommandPalette();
 		const project = projectState.projects.find((p) => p.id === session.project_id);
 		if (project && project.id !== projectState.currentProject?.id) {
 			await setCurrentProject(project);
 		}
-		await setCurrentSession(session);
+		showPanel('chat');
+		await openSessionAtMatch(session, query, session.matchMessageId);
 	}
 
 	function selectFile(file: FileHit) {
@@ -386,6 +389,7 @@
 			const project = projectState.projects.find((p) => p.id === session.project_id);
 			const lastActive = session.last_message_at || session.ended_at || session.started_at;
 			const meta: PaletteItemMeta[] = [];
+			if (session.pinned_at) meta.push({ icon: 'lucide:pin', text: 'Pinned' });
 			if (project?.name) meta.push({ icon: 'lucide:folder', text: project.name });
 			if (lastActive) meta.push({ icon: 'lucide:clock', text: getRelativeTime(lastActive) });
 			if (session.message_count != null) {

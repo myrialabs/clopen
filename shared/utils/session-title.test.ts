@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { normalizeSessionTitle, SESSION_TITLE_MAX, sessionTitleProblem } from './session-title';
+import { automaticSessionTitle, normalizeSessionTitle, SESSION_TITLE_MAX, sessionTitleProblem } from './session-title';
 
 describe('session title', () => {
 	it('saves a name on one line without surrounding spaces', () => {
@@ -18,5 +18,10 @@ describe('session title', () => {
 		expect(normalizeSessionTitle(` ${longest} `)).toBe(longest);
 		expect(sessionTitleProblem(`${longest}a`)).toBe('too-long');
 		expect(() => normalizeSessionTitle(`${longest}a`)).toThrow('longer');
+	});
+
+	it('cuts a long first message for the automatic name', () => {
+		expect(automaticSessionTitle('short')).toBe('short');
+		expect(automaticSessionTitle('a'.repeat(81))).toBe(`${'a'.repeat(80)}...`);
 	});
 });

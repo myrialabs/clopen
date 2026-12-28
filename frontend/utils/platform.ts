@@ -109,6 +109,15 @@ export function newFileShortcutLabel(): string {
 	return detectPlatform() === 'mac' ? '⌥N' : 'Alt+N';
 }
 
+/** Search in the chat — ⌘F on macOS, Ctrl+F elsewhere. */
+export function isFindKeyCombo(event: KeyboardEvent): boolean {
+	return event.key.toLowerCase() === 'f' && isExplorerMod(event);
+}
+
+export function findShortcutLabel(): string {
+	return detectPlatform() === 'mac' ? '⌘F' : 'Ctrl+F';
+}
+
 /** Reopen the editor tab closed last — ⌥⇧T / Alt+Shift+T; browsers keep Ctrl+Shift+T. */
 export function isReopenTabKeyCombo(event: KeyboardEvent): boolean {
 	return event.code === 'KeyT' && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey;

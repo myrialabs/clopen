@@ -54,6 +54,18 @@ describe('session title', () => {
 	});
 });
 
+describe('automatic session title', () => {
+	it('comes back once the chosen name is dropped', () => {
+		const id = createSession();
+		sessionQueries.rename(id, 'My release plan');
+		sessionQueries.resetTitle(id, 'first prompt');
+		expect(sessionQueries.getById(id)?.title).toBe('first prompt');
+
+		firstMessage(id, 'second prompt');
+		expect(sessionQueries.getById(id)?.title).toBe('second prompt');
+	});
+});
+
 describe('session pin', () => {
 	it('is set, kept when pinned again, and cleared', () => {
 		const id = createSession();

@@ -183,7 +183,7 @@ function labelRows(groupBy: UsageGroupBy, rows: Array<UsageGroupRow & { accountN
 				const session = row.key
 					? db.prepare(`SELECT title, head_title FROM chat_sessions WHERE id = ?`).get(row.key) as { title: string | null; head_title: string | null } | null
 					: null;
-				return { ...row, label: session?.head_title || session?.title || (row.key ? (session ? 'Untitled chat' : 'Deleted chat') : 'No chat'), detail: projectName(anyProject) };
+				return { ...row, label: session?.title || session?.head_title || (row.key ? (session ? 'Untitled chat' : 'Deleted chat') : 'No chat'), detail: projectName(anyProject) };
 			}
 			case 'model':
 				return { ...row, label: row.key || 'Unknown model', detail: anyProvider ?? null };

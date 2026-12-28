@@ -4725,7 +4725,7 @@
 
 	/**
 	 * Format an ISO date string as a compact relative time (e.g. "2h ago",
-	 * "3d ago"). Mirrors the helper used in HistoryView / HistoryModal so
+	 * "3d ago"). Mirrors the helper used in HistoryModal so
 	 * the user sees the same wording in the source control and history
 	 * views. Used for both stash entries and branch last-commit dates.
 	 */

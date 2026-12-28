@@ -4,6 +4,7 @@
  * HTTP endpoints for message management:
  * - List messages (with optional include_all for history view)
  * - Page through the active branch, its prompt index and older task tools
+ * - Search the active branch
  * - Get message by ID
  * - Resolve which of a session's message ids are saved
  * - Delete message
@@ -14,6 +15,7 @@ import { createRouter } from '$shared/utils/ws-server';
 import { messageQueries } from '../../database/queries';
 import { loadMessage } from '$shared/utils/message-formatter';
 import { requireMessageAccess, requireSessionAccess } from '../access';
+import { searchChat } from '../../chat/message-search';
 import { getMessagePage, getPromptIndex, getTaskHistory } from '../../chat/message-pages';
 
 export const crudHandler = createRouter()
@@ -70,6 +72,23 @@ export const crudHandler = createRouter()
 	}, async ({ data }) => {
 		requireSessionAccess(data.session_id);
 		return getPromptIndex(data.session_id);
+	})
+
+	// Which messages the chat shows have the typed words in them, oldest first.
+	.http('messages:search', {
+		data: t.Object({
+			session_id: t.String({ minLength: 1 }),
+			query: t.String({ maxLength: 500 }),
+			/** Accept the words apart from each other when they are nowhere together. */
+			any_order: t.Optional(t.Boolean())
+		}),
+		response: t.Object({
+			messageIds: t.Array(t.String()),
+			mode: t.Union([t.Literal('literal'), t.Literal('phrase'), t.Literal('words')])
+		})
+	}, async ({ data }) => {
+		requireSessionAccess(data.session_id);
+		return searchChat(data.session_id, data.query, { anyOrder: data.any_order });
 	})
 
 	// Task-tool calls and results older than a message — the task widget replays

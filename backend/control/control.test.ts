@@ -55,7 +55,7 @@ describe('the catalog', () => {
 
 	it('offers nothing a person would not do in the web UI: no raw routes, no secrets typed into a chat', () => {
 		const names = CONTROL_ACTIONS.flatMap((action) => (action.command ? [action.command.name] : []));
-		for (const gone of ['api', 'routes', 'addaccount', 'models', 'deletesession', 'update', 'system', 'mcp', 'rename', 'profile', 'notify', 'whoami']) {
+		for (const gone of ['api', 'routes', 'addaccount', 'models', 'deletesession', 'update', 'system', 'mcp', 'profile', 'notify', 'whoami']) {
 			expect(names).not.toContain(gone);
 		}
 		expect(names).toContain('delete');

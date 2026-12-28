@@ -1,6 +1,11 @@
-/** Rules for a session name typed by the user, shared by the dialog and the server. */
+/** Session names: the automatic one, and the rules for one typed by the user. */
 
 export const SESSION_TITLE_MAX = 120;
+
+/** The name a session gets from its first message. */
+export function automaticSessionTitle(message: string): string {
+	return message.length > 80 ? `${message.slice(0, 80)}...` : message;
+}
 
 /** On one line, without the spaces around it. */
 function cleaned(title: string): string {

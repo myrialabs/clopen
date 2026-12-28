@@ -20,7 +20,7 @@ import type { AuthUser } from '$backend/auth/auth-service';
 import { callRouteAs } from './invoke';
 import { CONTROL_GROUP_LABELS, type ControlAction, type ControlContext, type ControlGroup, type ControlResult, type ControlTarget } from './types';
 import { browseFolders, createProject, deleteFolder, goHome, listProjects, makeFolder, openProject, renameFolder, renameProject } from './actions/projects';
-import { deleteSession, dropQueued, listSessions, newSession, openSession, runningSessions, searchSessions, sessionStatus, showQueue, stopSession } from './actions/sessions';
+import { deleteSession, dropQueued, listSessions, newSession, openSession, pinSession, renameSession, runningSessions, searchSessions, sessionStatus, showQueue, stopSession } from './actions/sessions';
 import { listSkills, runSkill } from './actions/skills';
 import { getFile, turnDiff } from './actions/files';
 import { listEngines, listModels, listReasoning, setModel, setReasoning } from './actions/models';
@@ -44,6 +44,8 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
 	stopSession,
 	showQueue,
 	dropQueued,
+	renameSession,
+	pinSession,
 	deleteSession,
 	turnDiff,
 	getFile,

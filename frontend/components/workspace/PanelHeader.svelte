@@ -18,6 +18,8 @@
 		setActiveMobilePanel,
 		PANEL_OPTIONS
 	} from '$frontend/stores/ui/workspace.svelte';
+	import { openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
+	import { findShortcutLabel } from '$frontend/utils/platform';
 	import type { DeviceSize } from '$frontend/utils/preview-constants';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -245,6 +247,16 @@
 				<QuotaIndicator {isMobile} />
 				{#if sessionState.messages.length > 0 || sessionState.hasMessageHistory}
 					<ContextIndicator {isMobile} />
+					<!-- A phone's header has no room left; there it is in Quick Search. -->
+					<button
+						type="button"
+						class="items-center justify-center {isMobile ? 'hidden @[30rem]:flex w-9 h-8' : 'flex w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+						onclick={openChatSearch}
+						title="Search in This Chat ({findShortcutLabel()})"
+						aria-label="Search in this chat"
+					>
+						<Icon name="lucide:search" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+					</button>
 				{/if}
 				<button
 					type="button"

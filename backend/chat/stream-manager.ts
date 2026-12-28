@@ -60,6 +60,7 @@ import { debug } from '$shared/utils/logger';
 import { moduleSkewMessage } from '$shared/utils/module-skew';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
 import { ENGINE_SILENCE_MS, readableProviderError } from '$shared/utils/engine-status';
+import { automaticSessionTitle } from '$shared/utils/session-title';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
 import { usageService } from '$backend/usage/service';
 
@@ -2474,7 +2475,7 @@ class StreamManager extends EventEmitter {
 				};
 
 				if (message.type === 'user' && text.trim()) {
-					updateOpts.headTitle = text.slice(0, 80) + (text.length > 80 ? '...' : '');
+					updateOpts.headTitle = automaticSessionTitle(text);
 					// Auto-set title if this is the first user message
 					if (!currentHead) {
 						updateOpts.isFirstUserMessage = true;

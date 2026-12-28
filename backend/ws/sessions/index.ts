@@ -21,7 +21,7 @@ export const sessionsRouter = createRouter()
 	// Notification: a session was renamed, pinned or unpinned
 	.emit('sessions:session-updated', t.Object({
 		sessionId: t.String(),
-		title: t.Optional(t.String()),
+		title: t.Union([t.String(), t.Null()]),
 		pinnedAt: t.Union([t.String(), t.Null()])
 	}))
 	// Notification: a session was deleted on another device
