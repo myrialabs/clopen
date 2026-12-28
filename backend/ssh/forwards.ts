@@ -16,6 +16,8 @@ import type { Client as SshClient } from 'ssh2';
 import { sshPortForwardQueries } from '../database/queries';
 import { sshClientPool, type SshLease } from './client-pool';
 import { readSocksRequest, socksReply, SOCKS_REPLY_HOST_UNREACHABLE, SOCKS_REPLY_SUCCESS } from './socks5';
+import { isLocalHostname } from '../auth/access';
+import { assertExposureAllowed, isClopenPort } from '../tunnel/guard';
 import type { SshForward, SshForwardStatus } from '$shared/types/ssh';
 import { debug } from '$shared/utils/logger';
 
@@ -128,6 +130,11 @@ class SshForwardManager {
 	async start(forward: SshForward): Promise<SshForwardStatus> {
 		if (this.running.has(forward.id)) {
 			return this.status(forward);
+		}
+
+		// Clopen's own port, opened on another machine: the same rule as a tunnel.
+		if (forward.type === 'remote' && isLocalHostname(forward.destHost ?? '127.0.0.1') && isClopenPort(forward.destPort ?? 0)) {
+			assertExposureAllowed();
 		}
 
 		const lease = await sshClientPool.acquire(forward.connectionId);

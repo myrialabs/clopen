@@ -441,6 +441,25 @@ const DRAWIO_PINCH_PATCHES: SourcePatch[] = [
 ];
 
 /**
+ * The diagram's frame runs scripts, which a `srcdoc` frame may only do when
+ * the page around it could — and Clopen's page runs none it does not know. It
+ * is written into Clopen's sandbox page instead (backend/http/sandbox-frame.ts),
+ * which stays just as cut off from Clopen.
+ */
+const DRAWIO_SANDBOX_PATCH: SourcePatch = {
+	file: DRAWIO_FILE,
+	find: `    frame.srcdoc = buildDrawioSandboxDocument(sanitizedText, resolvedScriptUrl, nonce, channel);`,
+	replace: `    const sandboxed = buildDrawioSandboxDocument(sanitizedText, resolvedScriptUrl, nonce, channel);
+    ownerWindow.addEventListener('message', function give(event) {
+        if (event.source !== frame.contentWindow || !event.data?.clopenFrameReady)
+            return;
+        ownerWindow.removeEventListener('message', give);
+        frame.contentWindow.postMessage({ clopenFrameDocument: sandboxed }, '*');
+    });
+    frame.src = '/api/sandbox-frame';`
+};
+
+/**
  * The diagram's frame was painted white whatever the theme; it now takes
  * the colour behind it (a frame is only see-through when its page declares
  * the same colour schemes as the app around it). The diagram's area fills
@@ -489,7 +508,8 @@ const SOURCE_PATCHES: SourcePatch[] = [
 	DRAWIO_TOOLBAR_PATCH,
 	...DRAWIO_BRIDGE_PATCHES,
 	...DRAWIO_PINCH_PATCHES,
-	DRAWIO_FRAME_BACKGROUND_PATCH
+	DRAWIO_FRAME_BACKGROUND_PATCH,
+	DRAWIO_SANDBOX_PATCH
 ];
 
 function patchFileViewerSources(): Plugin {

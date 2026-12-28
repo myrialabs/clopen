@@ -106,7 +106,8 @@ export const FILTERED_NAMES: ReadonlySet<string> = new Set([
 	'CLOPEN_LAUNCHER_GENERATION',
 	'CLOPEN_RECOVERY',
 	'CLOPEN_TUNNEL',
-	'CLOPEN_PROXY_HOPS'
+	'CLOPEN_PROXY_HOPS',
+	'CLOPEN_TRUSTED_PROXIES'
 ]);
 
 /** Remove node_modules/.bin entries from PATH. */

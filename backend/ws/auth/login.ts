@@ -7,6 +7,7 @@ import {
 	checkOwnerPassword,
 	logout,
 	logoutAllSessions,
+	logoutOtherSessions,
 	createOrGetNoAuthOwner,
 	needsSetup,
 	markOnboardingPending,
@@ -27,9 +28,9 @@ import {
 } from '$backend/auth/passkeys';
 import { isTwoFactorOn, issueTicket, redeemTicket, requireCode, TicketEndedError } from '$backend/auth/two-factor';
 import { passwordProblem } from '$backend/auth/password';
-import { alertPasswordChange, recordFailedCodes, recordSignIn } from '$backend/auth/sign-in-alerts';
+import { alertPasskeyAdded, alertPasswordChange, hasSignedInFrom, recordFailedCodes, recordSignIn } from '$backend/auth/sign-in-alerts';
 import { getAuthMode, writeSystemSettings } from '$backend/settings/system-settings';
-import { auditLogQueries, authQueries } from '$backend/database/queries';
+import { auditLogQueries } from '$backend/database/queries';
 import { getTokenType, hashToken } from '$backend/auth/tokens';
 import { authRateLimiter } from '$backend/auth/rate-limiter';
 import { clopenTunnelRunning } from '$backend/tunnel/guard';
@@ -82,19 +83,7 @@ function refuseRemoteWhenNoLogin(conn: WSConnection): void {
  * `alsoKey` counts failures under a second key, whatever address they come from.
  */
 async function limited<T>(conn: WSConnection, route: string, attempt: () => Promise<T> | T, alsoKey?: string): Promise<T> {
-	const keys = [ws.getRemoteAddress(conn), ...(alsoKey ? [alsoKey] : [])];
-	for (const key of keys) {
-		const lockout = authRateLimiter.check(key, route);
-		if (lockout) throw new Error(lockout);
-	}
-	try {
-		const result = await attempt();
-		for (const key of keys) authRateLimiter.recordSuccess(key, route);
-		return result;
-	} catch (err) {
-		for (const key of keys) authRateLimiter.recordFailure(key, route);
-		throw err;
-	}
+	return authRateLimiter.run([ws.getRemoteAddress(conn), ...(alsoKey ? [alsoKey] : [])], route, attempt);
 }
 
 function audit(conn: WSConnection, userId: string, eventType: string, eventDetails: string): void {
@@ -195,7 +184,8 @@ export const loginHandler = createRouter()
 		response: firstStepSchema
 	}, async ({ data, conn }) => {
 		refuseRemoteWhenNoLogin(conn);
-		const userId = await limited(conn, 'auth:login-password', () => checkOwnerPassword(data.password));
+		const known = ws.isLocal(conn) || hasSignedInFrom(clientIpFromConnection(conn));
+		const userId = await limited(conn, 'auth:login-password', () => checkOwnerPassword(data.password, known));
 		if (isTwoFactorOn(userId)) return { twoFactorTicket: issueTicket(userId, 'password') };
 		return completeSignIn(conn, userId, 'password', data.userAgent);
 	})
@@ -310,7 +300,13 @@ export const loginHandler = createRouter()
 			});
 		}, userId);
 		audit(conn, userId, 'auth:set-password', `Password changed${how}`);
+		// Told first, while the other devices can still be reached.
 		alertPasswordChange(userId, { ipAddress: clientIpFromConnection(conn), userAgent: data.userAgent });
+		// Whoever knew the old password may still be signed in somewhere: every
+		// other device signs in again with the new one.
+		const keep = ws.getSessionTokenHash(conn);
+		logoutOtherSessions(keep);
+		ws.invalidateAllExcept(keep, 'The password was changed');
 		return { success: true };
 	})
 
@@ -349,7 +345,7 @@ export const loginHandler = createRouter()
 		// This device stays signed in; every other one signs in again — any of
 		// them may have been let in by No Login without ever signing in.
 		const keep = ws.getSessionTokenHash(conn);
-		const signedOut = authQueries.deleteSessionsExcept(keep);
+		const signedOut = logoutOtherSessions(keep);
 		ws.invalidateAllExcept(keep, 'Sign-in was turned on');
 		audit(conn, userId, 'auth:set-mode', `Sign-in turned on (${signedOut} other sessions signed out)`);
 		return { mode: 'required' as const, signedOut };
@@ -378,6 +374,7 @@ export const loginHandler = createRouter()
 		const userId = ws.getUserId(conn);
 		const passkey = await registerPasskey(userId, data, data.name);
 		audit(conn, userId, 'auth:passkey-added', `Passkey added: ${passkey.name}`);
+		alertPasskeyAdded(userId, passkey.name);
 		return passkey;
 	})
 

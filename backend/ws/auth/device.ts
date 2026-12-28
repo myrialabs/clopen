@@ -50,7 +50,7 @@ export const deviceHandler = createRouter()
 		// Another device could not get past No Login (this computer only).
 		assertExposureAllowed();
 		const userId = ws.getUserId(conn);
-		const result = createDeviceCode(userId, data.label);
+		const result = createDeviceCode(userId, data.label, { sessionTokenHash: ws.getSessionTokenHash(conn) });
 
 		auditLogQueries.logEvent({
 			userId,
@@ -85,18 +85,11 @@ export const deviceHandler = createRouter()
 		}
 		const ip = ws.getRemoteAddress(conn);
 
-		const rateLimitError = authRateLimiter.check(ip, 'auth:claim-device-code');
-		if (rateLimitError) {
-			throw new Error(rateLimitError);
-		}
-
-		try {
+		return authRateLimiter.run([ip], 'auth:claim-device-code', () => {
 			const result = claimDeviceCode(data.deviceCode, {
 				userAgent: data.userAgent,
 				ipAddress: clientIpFromConnection(conn)
 			});
-
-			authRateLimiter.recordSuccess(ip, 'auth:claim-device-code');
 
 			recordSignIn({
 				userId: result.user.id,
@@ -117,10 +110,7 @@ export const deviceHandler = createRouter()
 				expiresAt: result.expiresAt,
 				purpose: result.purpose
 			};
-		} catch (err) {
-			authRateLimiter.recordFailure(ip, 'auth:claim-device-code');
-			throw err;
-		}
+		});
 	})
 
 	// Revoke an unclaimed device code (e.g. when regenerating a link)

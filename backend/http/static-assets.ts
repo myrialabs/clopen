@@ -17,6 +17,7 @@
  */
 
 import { statSync } from 'node:fs';
+import { contentSecurityPolicy } from '../middleware/security';
 
 /** Build output named by its content hash, e.g. `main-nBOb9YOA.js`. */
 const HASHED_ASSET = /^\/assets\/.+-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
@@ -96,7 +97,12 @@ export function serveStaticFile(request: Request, urlPath: string, filePath: str
 
 /** The SPA shell (`index.html`), always revalidated so a release is picked up at once. */
 export function serveIndexHtml(request: Request, html: string, etag: string): Response {
-	const headers = { 'Cache-Control': REVALIDATE, ETag: etag, 'Content-Type': 'text/html; charset=utf-8' };
+	const headers = {
+		'Cache-Control': REVALIDATE,
+		ETag: etag,
+		'Content-Type': 'text/html; charset=utf-8',
+		'Content-Security-Policy': contentSecurityPolicy(html)
+	};
 	if (request.headers.get('if-none-match') === etag) {
 		return new Response(null, { status: 304, headers });
 	}

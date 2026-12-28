@@ -65,6 +65,7 @@ let twoFactorTicket = $state<string | null>(null);
  * real settings. Never throws: a failed load simply leaves saving disabled.
  */
 async function hydrateSession(): Promise<void> {
+	await ws.restoreContext().catch((err) => debug.error('auth', 'Could not restore the open project:', err));
 	try {
 		if (!(await hydrateSettings())) {
 			debug.warn('auth', 'User settings could not be loaded — they will not be saved until a successful reload');
