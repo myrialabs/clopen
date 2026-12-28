@@ -26,6 +26,7 @@ import {
 import type {
 	GitStatus,
 	GitBranchInfo,
+	GitBranchConflictCheck,
 	GitNestedRepoInfo,
 	GitOperation,
 	GitFileDiff,
@@ -607,6 +608,59 @@ export class GitService {
 			}
 		}
 		for (const { branch, key } of keyed) Object.assign(branch, aheadBehindCache.get(key));
+	}
+
+	/** Check one local branch against the original repository's default tip. */
+	async checkBranchConflicts(
+		cwd: string,
+		branchName: string,
+		targetRemote: string,
+		sourceRemote?: string
+	): Promise<GitBranchConflictCheck> {
+		assertSafeGitRevish(branchName, 'branch name');
+		assertSafeGitRemoteName(targetRemote);
+		if (sourceRemote) assertSafeGitRemoteName(sourceRemote);
+		const sourceRef = sourceRemote
+			? `refs/remotes/${sourceRemote}/${branchName}`
+			: `refs/heads/${branchName}`;
+		const sourceLabel = sourceRemote ? `${sourceRemote}/${branchName}` : branchName;
+		const branch = await execGit(
+			['rev-parse', '--verify', '--quiet', `${sourceRef}^{commit}`],
+			cwd,
+			{ okExitCodes: [1] }
+		);
+		if (branch.exitCode !== 0) throw new Error(`Branch "${sourceLabel}" has no commit to check.`);
+
+		const refs = await execGit(
+			['for-each-ref', '--format=%(refname:short)%09%(objectname)', 'refs/remotes/'],
+			cwd
+		);
+		const remoteTips = new Map<string, string>();
+		for (const line of refs.stdout.split('\n')) {
+			const separator = line.indexOf('\t');
+			if (separator < 1) continue;
+			remoteTips.set(line.slice(0, separator), line.slice(separator + 1));
+		}
+
+		const defaultBranch = await this.getDefaultBranch(cwd, targetRemote);
+		const ref = defaultBranch ? `${targetRemote}/${defaultBranch}` : '';
+		const tip = remoteTips.get(ref);
+		if (!ref || !tip) return { checkedAgainst: [], conflictsWith: [] };
+
+		const result = await execGit(
+			['merge-tree', '--write-tree', '--name-only', '--no-messages', tip, branch.stdout.trim()],
+			cwd,
+			{ okExitCodes: [1, 129] }
+		);
+		if (/timed out after/.test(result.stderr)) throw new Error('Conflict check timed out. Try again.');
+		if (result.exitCode === 129) throw new Error('This Git version does not support conflict checks.');
+		if (result.exitCode !== 0 && result.exitCode !== 1) {
+			throw new Error(result.stderr.trim() || 'Could not check merge conflicts.');
+		}
+		return {
+			checkedAgainst: [ref],
+			conflictsWith: result.exitCode === 1 ? [ref] : []
+		};
 	}
 
 	/**
