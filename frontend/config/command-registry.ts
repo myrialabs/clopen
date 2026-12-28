@@ -40,6 +40,8 @@ import {
 	openNotesDialog,
 	openDeploymentsDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
+import { openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
+import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 import { authStore } from '$frontend/stores/features/auth.svelte';
@@ -212,6 +214,20 @@ export function getCommandActions(): CommandAction[] {
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: () => startNewChat(project.id)
 		});
+
+		if (sessionState.currentSession && (sessionState.messages.length > 0 || sessionState.hasMessageHistory)) {
+			actions.push({
+				id: 'search-chat',
+				label: 'Search in This Chat',
+				description: 'Find a message in the chat that is open',
+				icon: 'lucide:search',
+				keywords: ['find', 'search', 'message', 'chat', 'conversation', 'text', 'look up'],
+				run: () => {
+					showPanel('chat');
+					openChatSearch();
+				}
+			});
+		}
 
 		actions.push({
 			id: 'new-untitled-file',

@@ -277,12 +277,12 @@ export function updateSession(updatedSession: ChatSession) {
  * whole session would also hand the composer the server's model and account, and
  * undo a choice made on this device that no message has saved yet.
  */
-export function applySessionLabel(sessionId: string, label: { title?: string; pinnedAt: string | null }) {
+export function applySessionLabel(sessionId: string, label: { title?: string | null; pinnedAt: string | null }) {
 	const listed = sessionState.sessions.find((s) => s.id === sessionId);
 	const current = sessionState.currentSession?.id === sessionId ? sessionState.currentSession : null;
 	for (const session of [listed, current]) {
 		if (!session) continue;
-		if (label.title !== undefined) session.title = label.title;
+		session.title = label.title ?? undefined;
 		session.pinned_at = label.pinnedAt;
 	}
 }
@@ -671,7 +671,7 @@ function setupSyncListeners() {
 	});
 
 	// Listen for sessions renamed, pinned or unpinned on another device
-	ws.on('sessions:session-updated', (data: { sessionId: string; title?: string; pinnedAt: string | null }) => {
+	ws.on('sessions:session-updated', (data: { sessionId: string; title: string | null; pinnedAt: string | null }) => {
 		applySessionLabel(data.sessionId, data);
 	});
 

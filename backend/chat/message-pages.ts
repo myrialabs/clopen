@@ -159,6 +159,11 @@ function branchRows(
 	return branch;
 }
 
+/** The ids of the active branch, oldest first. */
+export function getBranchIds(sessionId: string): string[] {
+	return branchRows(sessionId, '0', headOf(sessionId)).map((row) => row.id).reverse();
+}
+
 /** Every user prompt on the active branch, oldest first — the navigation rail. */
 export function getPromptIndex(sessionId: string): PromptIndexEntry[] {
 	const rows = branchRows(sessionId, `json_extract(data, '$.type') = 'user'`, headOf(sessionId));

@@ -16,6 +16,7 @@
 	import Tools from '../../../formatters/Tools.svelte';
 	import TextMessage from '../../../formatters/TextMessage.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
+	import { currentChatMatch } from '$frontend/stores/ui/chat-search.svelte';
 	import { HIDDEN_TOOLS } from '../../../tools/registry';
 	import { getReasoningDuration } from '$frontend/utils/chat/message-grouper';
 	import { formatDuration } from '$frontend/utils/format';
@@ -105,6 +106,14 @@
 	);
 	let reasoningOpen = $state(false);
 	let reasoningScroll: HTMLDivElement | undefined = $state();
+
+	// A search match inside something collapsed has to be visible.
+	$effect(() => {
+		const id = 'messageId' in message ? message.messageId : null;
+		if (!id || currentChatMatch() !== id) return;
+		reasoningOpen = true;
+		isCollapsed = false;
+	});
 
 	// Follow the thought as it streams in, while the reader is at the bottom.
 	$effect(() => {

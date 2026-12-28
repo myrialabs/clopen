@@ -389,3 +389,12 @@
 .monaco-editor.vs-dark .secret-mask {
 	background-color: rgb(148 163 184 / 0.25);
 }
+
+/* Matches of the search in a chat (utils/chat/search-highlight.ts). */
+::highlight(chat-search) {
+	background-color: rgb(250 204 21 / 0.35);
+}
+
+::highlight(chat-search-current) {
+	background-color: rgb(249 115 22 / 0.55);
+}

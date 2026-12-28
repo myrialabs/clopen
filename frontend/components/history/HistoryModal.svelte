@@ -22,6 +22,8 @@
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { worktreeById } from '$frontend/stores/features/worktrees.svelte';
 	import { parseSnippet } from '$frontend/utils/fts-snippet';
+	import { openSessionAtMatch } from '$frontend/stores/ui/chat-search.svelte';
+	import Checkbox from '$frontend/components/common/form/Checkbox.svelte';
 	import { SESSION_TITLE_MAX, sessionTitleProblem } from '$shared/utils/session-title';
 
 	interface Props {
@@ -94,13 +96,15 @@
 	}
 
 	// Status filter state
-	type StatusFilter = 'all' | 'needs_input' | 'unread' | 'running';
+	type StatusFilter = 'all' | 'pinned' | 'needs_input' | 'unread' | 'running';
 	let statusFilter = $state<StatusFilter>('all');
 
 	// Search state
 	let searchQuery = $state('');
-	/** sessionId -> highlighted snippet, from the message-content (deep) search. */
-	let deepSearchResults = $state<Map<string, string> | null>(null);
+	/** sessionId -> best matching message, from the message-content (deep) search. */
+	let deepSearchResults = $state<Map<string, { messageId: string; snippet: string; exact: boolean }> | null>(null);
+	/** The words `deepSearchResults` answers. */
+	let deepSearchQuery = '';
 	let deepSearching = $state(false);
 	let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -116,7 +120,9 @@
 		searchDebounceTimer = setTimeout(async () => {
 			try {
 				const result = await ws.http('sessions:search', { query: query.trim() });
-				deepSearchResults = new Map(result.results.map(r => [r.sessionId, r.snippet]));
+				if (query !== searchQuery) return;
+				deepSearchQuery = query.trim();
+				deepSearchResults = new Map(result.results.map(r => [r.sessionId, r]));
 			} catch (err) {
 				debug.error('session', 'Deep search failed:', err);
 				deepSearchResults = null;
@@ -142,9 +148,10 @@
 
 	// Count of sessions per status (for the filter badges)
 	const statusCounts = $derived.by(() => {
-		const counts = { all: 0, needs_input: 0, unread: 0, running: 0 };
+		const counts = { all: 0, pinned: 0, needs_input: 0, unread: 0, running: 0 };
 		for (const session of statusEligibleSessions) {
 			counts.all++;
+			if (session.pinned_at) counts.pinned++;
 			const status = getSessionStatus(session);
 			if (status === 'needs_input') counts.needs_input++;
 			else if (status === 'unread') counts.unread++;
@@ -169,6 +176,24 @@
 		if (projectId) markAllSessionsRead(projectId);
 	}
 
+	/** What was typed is in the session's name or summary. */
+	function matchesByName(session: ChatSession, query: string): boolean {
+		const title = session.title || session.head_title || 'New Conversation';
+		return `${title}\n${session.head_summary || ''}`.toLowerCase().includes(query.toLowerCase());
+	}
+
+	/** Messages with only the words, apart from each other, count when nothing has them together. */
+	const allowScattered = $derived.by(() => {
+		const query = searchQuery.trim();
+		return query !== '' && !statusEligibleSessions.some((session) => matchesByName(session, query));
+	});
+
+	/** The message to show and open for a session, from the message-content search. */
+	function matchingMessage(sessionId: string) {
+		const match = deepSearchResults?.get(sessionId);
+		return match && (match.exact || allowScattered) ? match : undefined;
+	}
+
 	const filteredSessions = $derived(
 		sessions
 			.filter(session => {
@@ -180,23 +205,19 @@
 				}
 
 				// Status filter
-				if (statusFilter !== 'all' && getSessionStatus(session) !== statusFilter) {
+				if (statusFilter === 'pinned') {
+					if (!session.pinned_at) return false;
+				} else if (statusFilter !== 'all' && getSessionStatus(session) !== statusFilter) {
 					return false;
 				}
 
 				if (!searchQuery.trim()) return true;
 
 				// Local match on session-level fields
-				const title = session.title || session.head_title || 'New Conversation';
-				const summary = session.head_summary || '';
-				const localMatch =
-					title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-					summary.toLowerCase().includes(searchQuery.toLowerCase());
+				const localMatch = matchesByName(session, searchQuery.trim());
 
 				// Deep search match (message-level)
-				const deepMatch = deepSearchResults?.has(session.id) ?? false;
-
-				return localMatch || deepMatch;
+				return localMatch || matchingMessage(session.id) !== undefined;
 			})
 			.sort((a, b) => {
 				const pinOrder = Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at));
@@ -256,6 +277,8 @@
 	let renameTitle = $state('');
 	let renaming = $state(false);
 	const renameProblem = $derived(sessionTitleProblem(renameTitle));
+	/** Left empty, the session goes back to the name of its first message. */
+	const renameToAutomatic = $derived(renameProblem === 'empty');
 
 	function openRenameDialog(session: ChatSession): void {
 		sessionToRename = session;
@@ -271,11 +294,11 @@
 
 	async function confirmRenameSession(): Promise<void> {
 		const target = sessionToRename;
-		if (!target || renameProblem || renaming) return;
+		if (!target || renameProblem === 'too-long' || renaming) return;
 
 		renaming = true;
 		try {
-			const updated = await ws.http('sessions:update', { id: target.id, title: renameTitle });
+			const updated = await ws.http('sessions:update', { id: target.id, title: renameToAutomatic ? null : renameTitle });
 			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
 			addNotification({ type: 'success', title: 'Session renamed', message: updated.title ?? '', duration: 3000 });
 			// Closed and reopened for another session meanwhile: that one stays.
@@ -305,7 +328,11 @@
 				}
 			}
 
-			await setCurrentSession(targetSession);
+			// Found by what was said in it: open it there.
+			const query = searchQuery.trim();
+			const match = deepSearchQuery === query ? matchingMessage(session.id) : undefined;
+			if (query) await openSessionAtMatch(targetSession, query, match?.messageId);
+			else await setCurrentSession(targetSession);
 			onClose();
 		} catch (error) {
 			debug.error('session', 'Error resuming session:', error);
@@ -363,26 +390,25 @@
 	// Delete all sessions state
 	let showDeleteAllDialog = $state(false);
 	let deletingAll = $state(false);
+	let keepPinned = $state(true);
+	const pinnedCount = $derived(sessions.filter((session) => session.pinned_at).length);
+	const deleteAllCount = $derived(statusCounts.all - (keepPinned ? statusCounts.pinned : 0));
+
+	function openDeleteAllDialog() {
+		keepPinned = true;
+		showDeleteAllDialog = true;
+	}
 
 	async function confirmDeleteAllSessions() {
 		deletingAll = true;
 		try {
-			const result = await ws.http('sessions:delete-all', {});
+			const result = await ws.http('sessions:delete-all', { keepPinned });
 
-			// Remove all project sessions from local state
-			const projectId = projectState.currentProject?.id;
-			if (projectId) {
-				const toRemove = sessionState.sessions
-					.filter(s => s.project_id === projectId)
-					.map(s => s.id);
-				for (const id of toRemove) {
-					removeSession(id);
-				}
-			}
+			for (const id of result.deletedIds) removeSession(id);
 
 			addNotification({
 				type: 'success',
-				title: 'All Sessions Deleted',
+				title: 'Sessions Deleted',
 				message: `${result.deletedCount} sessions and related data have been deleted`,
 				duration: 3000
 			});
@@ -464,7 +490,7 @@
 					<button
 						type="button"
 						class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
-						onclick={() => (showDeleteAllDialog = true)}
+						onclick={openDeleteAllDialog}
 						aria-label="Delete all sessions"
 					>
 						<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
@@ -527,6 +553,7 @@
 		{#if statusEligibleSessions.length > 0}
 			{@const filters = [
 				{ value: 'all', label: 'All', count: statusCounts.all, dot: '' },
+				{ value: 'pinned', label: 'Pinned', count: statusCounts.pinned, dot: '' },
 				{ value: 'needs_input', label: 'Needs input', count: statusCounts.needs_input, dot: 'bg-amber-500' },
 				{ value: 'unread', label: 'Unread', count: statusCounts.unread, dot: 'bg-blue-500' },
 				{ value: 'running', label: 'Running', count: statusCounts.running, dot: 'bg-emerald-500' }
@@ -566,6 +593,8 @@
 				<p class="text-xs text-slate-500 dark:text-slate-500">
 					{searchQuery
 						? 'Try adjusting your search'
+						: statusFilter === 'pinned'
+							? 'Pin a session to find it here'
 						: statusFilter !== 'all'
 							? 'No sessions match this status'
 							: 'Start a new chat to see it here'}
@@ -592,7 +621,7 @@
 					{@const modelName = getSessionModel(session)}
 					{@const title = session.title || session.head_title || 'New Conversation'}
 					{@const summary = session.head_summary || 'No messages yet'}
-					{@const deepSnippet = deepSearchResults?.get(session.id)}
+					{@const deepSnippet = matchingMessage(session.id)?.snippet}
 					{@const userCount = session.user_count ?? 0}
 					<!-- Only a worktree is labelled — no label means the main tree, which is
 					     where most sessions live. A worktree deleted since the session ran
@@ -716,11 +745,11 @@
 	bind:isOpen={showRenameDialog}
 	onClose={closeRenameDialog}
 	title="Rename Session"
-	message={renameProblem === 'too-long' ? `Use at most ${SESSION_TITLE_MAX} characters.` : ''}
+	message={renameProblem === 'too-long' ? `Use at most ${SESSION_TITLE_MAX} characters.` : 'Leave it empty to use the first message as the name.'}
 	bind:inputValue={renameTitle}
 	inputPlaceholder="Enter new session name"
-	confirmText={renaming ? 'Renaming...' : 'Rename'}
-	confirmDisabled={renameProblem !== null || renaming}
+	confirmText={renaming ? 'Renaming...' : renameToAutomatic ? 'Use automatic name' : 'Rename'}
+	confirmDisabled={renameProblem === 'too-long' || renaming}
 	closeOnConfirm={false}
 	onConfirm={() => void confirmRenameSession()}
 />
@@ -744,9 +773,23 @@
 	bind:isOpen={showDeleteAllDialog}
 	onClose={closeDeleteAllDialog}
 	type="error"
-	title="Delete All Sessions"
-	message={`Are you sure you want to delete all ${filteredSessions.length} sessions in this project? All messages, snapshots, and related data will be permanently removed. This only affects the current project.`}
-	confirmText={deletingAll ? 'Deleting...' : 'Delete All'}
+	confirmText={deletingAll ? 'Deleting...' : keepPinned && pinnedCount > 0 ? 'Delete the rest' : 'Delete All'}
+	confirmDisabled={deletingAll || deleteAllCount === 0}
 	cancelText="Cancel"
 	onConfirm={confirmDeleteAllSessions}
-/>
+>
+	<div class="flex items-start gap-4">
+		<div class="shrink-0 rounded-xl p-3 border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-700/50">
+			<Icon name="lucide:circle-x" class="w-6 h-6 text-red-600 dark:text-red-400" />
+		</div>
+		<div class="flex-1 min-w-0 space-y-3">
+			<h3 id="dialog-title" class="text-lg font-semibold text-red-900 dark:text-red-100">Delete All Sessions</h3>
+			<p id="dialog-message" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+				{deleteAllCount} {deleteAllCount === 1 ? 'session' : 'sessions'} in this project will be permanently removed, with all messages, snapshots and related data. Other projects are not affected.
+			</p>
+			{#if pinnedCount > 0}
+				<Checkbox id="delete-all-keep-pinned" bind:checked={keepPinned} label="Keep pinned sessions ({pinnedCount})" />
+			{/if}
+		</div>
+	</div>
+</Dialog>
