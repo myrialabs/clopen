@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
-	import { portal } from '$frontend/utils/portal';
-	import { firstFocusable, openOverlayLayer } from '$frontend/utils/overlay-layers';
+	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { firstFocusable } from '$frontend/utils/overlay-layers';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface, { type OverlayMode } from './OverlaySurface.svelte';
 
 	interface Props {
 		isOpen: boolean;
@@ -24,6 +23,10 @@
 		closable?: boolean;
 		className?: string;
 		bare?: boolean;
+		/**
+		 * Cover the whole screen on a phone. Otherwise it is a sheet from the
+		 * bottom, except for the `xl` and `full` sizes, which always need the room.
+		 */
 		mobileFullscreen?: boolean;
 		ariaLabelledBy?: string;
 		children?: import('svelte').Snippet;
@@ -49,134 +52,97 @@
 		contentRef = $bindable()
 	}: Props = $props();
 
-	const mobileFullscreenClasses = 'max-md:rounded-none max-md:border-0 max-md:shadow-none max-md:h-dvh max-md:max-h-dvh max-md:w-full max-md:max-w-full';
+	const uid = $props.id();
+	const titleId = `modal-${uid}`;
 
-	let modalElement = $state<HTMLDivElement>();
+	const mode = $derived<OverlayMode>(
+		!viewport.isPhone ? 'dialog' : mobileFullscreen || size === 'xl' || size === 'full' ? 'fullscreen' : 'sheet'
+	);
+
+	let panel = $state<HTMLDivElement>();
+
+	/** Escape here cancels what is being typed, or belongs to the program in a terminal. */
+	const TYPING = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-escape-closes]), textarea, select, [contenteditable="true"]';
 
 	// Escape that nothing inside kept for itself, while this modal is on top
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && closable) {
-			onClose();
-		}
+		if (event.key !== 'Escape' || !closable || event.defaultPrevented || event.isComposing) return;
+		if (event.target instanceof Element && event.target.closest(TYPING)) return;
+		onClose();
 	}
 
-	// Handle backdrop click
-	function handleBackdropClick(event: MouseEvent) {
-		if (closable && event.target === modalElement) {
-			onClose();
-		}
+	// Kept from the window: the workspace behind has shortcuts of its own.
+	function handlePanelKeydown(event: KeyboardEvent) {
+		event.stopPropagation();
+		handleKeydown(event);
 	}
 
 	// Size classes mapping
 	const sizeClasses = {
-		sm: 'max-w-[95vw] md:max-w-md',
-		md: 'max-w-[95vw] md:max-w-lg',
-		lg: 'max-w-[95vw] md:max-w-2xl',
-		xl: 'max-w-[95vw] md:max-w-4xl',
-		full: 'max-w-[95vw] md:max-w-[90vw]'
+		sm: 'max-w-md',
+		md: 'max-w-lg',
+		lg: 'max-w-2xl',
+		xl: 'max-w-4xl',
+		full: 'max-w-[90vw]'
 	};
 
-	$effect(() => {
-		const element = modalElement;
-		if (!isOpen || !element) return;
-		return untrack(() =>
-			openOverlayLayer(element, { onKeydown: handleKeydown, initialFocus: () => firstFocusable(element) })
-		);
-	});
+	const surfaceClass = 'bg-white dark:bg-slate-900';
 </script>
 
 {#if isOpen}
-	<!-- Modal backdrop -->
-	<div
-		bind:this={modalElement}
-		use:portal
-		class="fixed inset-0 z-[150] bg-black/60 dark:bg-slate-900/70 backdrop-blur-sm flex items-center justify-center {mobileFullscreen ? 'p-0 md:p-4' : 'p-2 md:p-4'}"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby={ariaLabelledBy ?? (title ? 'modal-title' : undefined)}
-		tabindex="-1"
-		onclick={handleBackdropClick}
-		in:fade={{ duration: 200, easing: cubicOut }}
-		out:fade={{ duration: 150, easing: cubicOut }}
+	<OverlaySurface
+		{mode}
+		{onClose}
+		{closable}
+		{onOpened}
+		onKeydown={handleKeydown}
+		onPanelKeydown={handlePanelKeydown}
+		initialFocus={() => (viewport.isTouch ? panel : firstFocusable(panel))}
+		labelledby={ariaLabelledBy ?? (title ? titleId : undefined)}
+		dialogClass={bare
+			? className
+			: `${surfaceClass} rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full ${sizeClasses[size]} max-h-full overflow-hidden flex flex-col wrap-anywhere ${className}`}
+		fullscreenClass={bare ? className : `${surfaceClass} wrap-anywhere`}
+		bind:panel
 	>
-		<!-- Modal content -->
-		<div
-			class={bare
-				? `${className}${mobileFullscreen ? ` ${mobileFullscreenClasses}` : ''}`
-				: `bg-white dark:bg-slate-900 rounded-lg md:rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full ${sizeClasses[size]} max-h-[calc(100dvh-1rem)] md:max-h-[calc(100dvh-2rem)] overflow-hidden flex flex-col wrap-anywhere ${className}${mobileFullscreen ? ` ${mobileFullscreenClasses}` : ''}`}
-			role="document"
-			onclick={(e) => e.stopPropagation()}
-			onkeydown={(e) => e.stopPropagation()}
-			tabindex="-1"
-			in:scale={{ duration: 200, easing: cubicOut, start: 0.95 }}
-			out:scale={{ duration: 150, easing: cubicOut, start: 0.95 }}
-			onintroend={() => onOpened?.()}
-		>
-			{#if bare}
-				{#if children}
-					{@render children()}
-				{/if}
-			{:else}
-				{#if header || title || closable}
-					<!-- Modal header -->
-					<div class="border-b border-slate-200 dark:border-slate-800 flex-shrink-0">
-						{#if header}
-							{@render header()}
-						{:else}
-							<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
-								{#if title}
-									<h2
-										id="modal-title"
-										class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100"
-									>
-										{title}
-									</h2>
-								{/if}
-
-								{#if closable}
-									<button
-										type="button"
-										class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
-										onclick={onClose}
-										title="Close modal"
-										aria-label="Close modal"
-									>
-										<svg
-											class="w-4 h-4 md:w-5 md:h-5"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d="M6 18L18 6M6 6l12 12"
-											/>
-										</svg>
-									</button>
-								{/if}
-							</div>
-						{/if}
-					</div>
-				{/if}
-
-				<!-- Modal body -->
-				<div bind:this={contentRef} class="flex-1 overflow-y-auto p-4 md:p-6">
-					{#if children}
-						{@render children()}
+		{#if bare}
+			{@render children?.()}
+		{:else}
+			{#if header || title || closable}
+				<!-- Pulling a sheet by its header works like pulling its handle. -->
+				<div class="border-b border-slate-200 dark:border-slate-800 flex-shrink-0" data-sheet-handle>
+					{#if header}
+						{@render header()}
+					{:else}
+						<div class="flex items-center justify-between gap-2 {mode === 'dialog' ? 'px-6 py-4' : mode === 'sheet' ? 'pl-4 pr-2 pb-2' : 'pl-4 pr-2 py-2'}">
+							{#if title}
+								<h2 id={titleId} class="min-w-0 text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h2>
+							{/if}
+							{#if closable}
+								<button
+									type="button"
+									class="flex items-center justify-center w-9 h-9 shrink-0 ml-auto rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
+									onclick={onClose}
+									title="Close"
+									aria-label="Close"
+								>
+									<Icon name="lucide:x" class="w-5 h-5" />
+								</button>
+							{/if}
+						</div>
 					{/if}
 				</div>
-
-				<!-- Modal footer slot (optional) -->
-				{#if footer}
-					<div
-						class="flex items-center justify-end gap-2 md:gap-3 p-4 md:p-6 border-t border-slate-200 dark:border-slate-800 flex-shrink-0"
-					>
-						{@render footer()}
-					</div>
-				{/if}
 			{/if}
-		</div>
-	</div>
+
+			<div bind:this={contentRef} class="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6">
+				{@render children?.()}
+			</div>
+
+			{#if footer}
+				<div class="flex items-center justify-end gap-2 md:gap-3 px-4 py-3 md:p-6 border-t border-slate-200 dark:border-slate-800 flex-shrink-0">
+					{@render footer()}
+				</div>
+			{/if}
+		{/if}
+	</OverlaySurface>
 {/if}

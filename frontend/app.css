@@ -19,6 +19,26 @@
 	--text-2xs--line-height: 1rem;
 }
 
+/* Keep content out from under a notch, rounded corners and the home bar. Only
+   the outermost box of a screen needs it; overlays get it from OverlaySurface. */
+@utility p-safe {
+	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* A menu inside a bottom sheet: the same markup as beside a mouse, one text
+   size up and with rows a thumb can hit. 44px is the size of a finger, which
+   does not follow the Font Size setting; larger text still grows the row. */
+@utility sheet-menu {
+	--text-sm: 1rem;
+	--text-xs: 0.9375rem;
+	--text-2xs: 0.8125rem;
+	--text-3xs: 0.75rem;
+
+	& :is(button.w-full, [role='menuitem'], [role='option'], [data-popover-item]) {
+		min-height: max(2.75rem, 44px);
+	}
+}
+
 /* ========================================
    DESIGN SYSTEM - Using Tailwind Violet Palette
    ======================================== */
@@ -184,6 +204,35 @@
 
 	button:active {
 		transform: none;
+	}
+
+	/* On a touchscreen the app behaves like one, not like a page: no grey flash
+	   on tap, no pull to reload, no zoom on a double tap, and a control answers
+	   the finger at once instead of having its label selected. */
+	@media (pointer: coarse) {
+		html {
+			-webkit-tap-highlight-color: transparent;
+			overscroll-behavior-y: none;
+		}
+
+		button,
+		label,
+		summary,
+		[role='button'],
+		[role='tab'],
+		[role='option'],
+		[role^='menuitem'] {
+			touch-action: manipulation;
+			user-select: none;
+			-webkit-user-select: none;
+			-webkit-touch-callout: none;
+		}
+
+		/* Only the control under the finger, not the row around it. */
+		:is(button, [role='button'], [role='tab'], [role='option']):active:not(:disabled, [data-sheet-handle], :has(button:active, input:active)) {
+			opacity: 0.6;
+			transition-duration: 0s;
+		}
 	}
 }
 

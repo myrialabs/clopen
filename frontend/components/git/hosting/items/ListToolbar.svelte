@@ -106,7 +106,7 @@
 					to the left. MenuSurface still flips if a window proves that
 					wrong.
 				-->
-				<MenuSurface prefer="start" width="w-72" class="flex flex-col gap-3 p-3">
+				<MenuSurface prefer="start" width="w-72" class="flex flex-col gap-3 p-3" onClose={() => (panelOpen = false)} label="Filters">
 					<label class="flex items-center gap-2 cursor-pointer">
 						<input
 							type="checkbox"

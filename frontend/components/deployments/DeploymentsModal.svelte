@@ -150,7 +150,7 @@
 					</button>
 
 					{#if projectMenuOpen}
-						<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72">
+						<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (projectMenuOpen = false)} label="Project">
 							<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
 								<input
 									type="search"

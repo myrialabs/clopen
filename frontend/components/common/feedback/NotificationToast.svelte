@@ -23,6 +23,23 @@
 		}
 	});
 
+	// A sideways swipe throws it away, as a phone's own notifications do.
+	let swipeStart = $state<{ x: number; y: number } | null>(null);
+	let swipe = $state(0);
+
+	function handleTouchMove(event: TouchEvent) {
+		if (!swipeStart) return;
+		const dx = event.touches[0].clientX - swipeStart.x;
+		const dy = event.touches[0].clientY - swipeStart.y;
+		if (swipe !== 0 || Math.abs(dx) > Math.abs(dy) + 6) swipe = dx;
+	}
+
+	function handleTouchEnd() {
+		swipeStart = null;
+		if (Math.abs(swipe) > 80) handleDismiss();
+		else swipe = 0;
+	}
+
 	function handleDismiss() {
 		isVisible = false;
 		setTimeout(() => {
@@ -77,9 +94,17 @@
 </script>
 
 <div
-	class="transform transition-all duration-300 ease-out will-change-transform max-w-sm {isVisible
+	class="touch-pan-y will-change-transform md:max-w-sm {swipeStart ? '' : 'transition-all duration-300 ease-out'} {isVisible
 		? 'translate-x-0 opacity-100 scale-100'
 		: 'translate-x-full opacity-0 scale-95'}"
+	style:transform={swipe ? `translateX(${swipe}px)` : undefined}
+	ontouchstart={(event) => (swipeStart = { x: event.touches[0].clientX, y: event.touches[0].clientY })}
+	ontouchmove={handleTouchMove}
+	ontouchend={handleTouchEnd}
+	ontouchcancel={() => {
+		swipeStart = null;
+		swipe = 0;
+	}}
 	role="alert"
 	aria-live="polite"
 >

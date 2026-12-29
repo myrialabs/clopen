@@ -30,7 +30,7 @@
 	}
 </script>
 
-<div class="fixed inset-0 z-[9999] bg-white dark:bg-slate-950 flex items-center justify-center overflow-y-auto">
+<div class="fixed inset-0 z-[9999] p-safe bg-white dark:bg-slate-950 flex items-center justify-center overflow-y-auto">
 	<form class="flex flex-col items-center gap-6 text-center px-4 py-8 max-w-md w-full" onsubmit={(e) => { e.preventDefault(); save(); }}>
 		<img src="/favicon.svg" alt="Clopen" class="w-16 h-16 rounded-2xl shadow-xl" />
 

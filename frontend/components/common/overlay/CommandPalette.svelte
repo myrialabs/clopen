@@ -1,9 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
-	import { portal } from '$frontend/utils/portal';
-	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 	import { isMac } from '$frontend/utils/platform';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import {
@@ -91,7 +88,6 @@
 	let query = $state('');
 	let selectedIndex = $state(0);
 	let inputEl = $state<HTMLInputElement>();
-	let paletteEl = $state<HTMLDivElement>();
 	let resultsEl = $state<HTMLElement>();
 	let sessionResults = $state<SessionSearchResult[]>([]);
 	let sessionsLoading = $state(false);
@@ -118,13 +114,6 @@
 			noteResults = [];
 			listMovedUnderPointer = false;
 		}
-	});
-
-	// Its keys are taken on the capture phase below, so the layer needs no handler.
-	$effect(() => {
-		const element = paletteEl;
-		if (!commandPaletteState.isOpen || !element) return;
-		return untrack(() => openOverlayLayer(element, { initialFocus: () => inputEl }));
 	});
 
 	// `@` prefix scopes the palette to file results only; otherwise everything is
@@ -657,9 +646,6 @@
 		return ((control.value - control.min) / (control.max - control.min)) * 100;
 	}
 
-	function handleBackdropClick(event: MouseEvent) {
-		if (event.target === event.currentTarget) closeCommandPalette();
-	}
 </script>
 
 <svelte:window onkeydowncapture={handleGlobalKeydown} />
@@ -700,23 +686,15 @@
 {#if commandPaletteState.isOpen}
 	<!-- Above Dialog's z-10000: the palette is reachable from anywhere, including
 	     from behind an open dialog. -->
-	<div
-		bind:this={paletteEl}
-		tabindex="-1"
-		use:portal
-		class="fixed inset-0 z-[10100] bg-black/50 dark:bg-slate-950/70 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Command palette"
-		onclick={handleBackdropClick}
-		in:fade={{ duration: 150, easing: cubicOut }}
-		out:fade={{ duration: 100, easing: cubicOut }}
+	<OverlaySurface
+		mode={viewport.isPhone ? 'fullscreen' : 'dialog'}
+		level="palette"
+		onClose={closeCommandPalette}
+		initialFocus={() => inputEl}
+		label="Command palette"
+		dialogClass="self-start mt-[12vh] w-full max-w-xl max-h-[70vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+		fullscreenClass="bg-white dark:bg-slate-900"
 	>
-		<div
-			class="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[70vh]"
-			in:scale={{ duration: 150, easing: cubicOut, start: 0.97 }}
-			out:scale={{ duration: 100, easing: cubicOut, start: 0.97 }}
-		>
 			<!-- Search Input -->
 			<div class="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
 				<Icon name="lucide:search" class="w-4.5 h-4.5 text-slate-400 dark:text-slate-500 shrink-0" />
@@ -730,11 +708,17 @@
 				{#if sessionsLoading || filesLoading}
 					<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin shrink-0"></div>
 				{/if}
-				<kbd class="text-3xs font-mono text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
+				{#if viewport.isPhone}
+					<button type="button" class="flex items-center justify-center w-9 h-9 -my-2 -mr-2 shrink-0 rounded-lg text-slate-500" onclick={closeCommandPalette} aria-label="Close">
+						<Icon name="lucide:x" class="w-5 h-5" />
+					</button>
+				{:else}
+					<kbd class="text-3xs font-mono text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
+				{/if}
 			</div>
 
 			<!-- Results -->
-			<div bind:this={resultsEl} class="flex-1 overflow-y-auto py-2">
+			<div bind:this={resultsEl} class="flex-1 min-h-0 overflow-y-auto overscroll-contain py-2">
 				{#if items.length === 0}
 					<div class="flex flex-col items-center gap-2 py-10 text-slate-500 dark:text-slate-500 text-sm">
 						<Icon name="lucide:search-x" class="w-8 h-8 opacity-40" />
@@ -873,7 +857,7 @@
 			</div>
 
 			<!-- Footer Hints -->
-			<div class="flex items-center gap-3 px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-3xs text-slate-400 dark:text-slate-500 shrink-0">
+			<div class="pointer-coarse:hidden flex items-center gap-3 px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-3xs text-slate-400 dark:text-slate-500 shrink-0">
 				<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↑↓</kbd> Navigate</span>
 				{#if selectedControl}
 					{#if selectedControl.type !== 'range'}
@@ -885,6 +869,5 @@
 				{/if}
 				<span class="ml-auto flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">{modifierLabel}K</kbd> Toggle</span>
 			</div>
-		</div>
-	</div>
+	</OverlaySurface>
 {/if}

@@ -136,7 +136,7 @@
 			</button>
 
 			{#if menuOpen}
-				<MenuSurface width="w-48" class="py-1">
+				<MenuSurface width="w-48" class="py-1" onClose={() => (menuOpen = false)} label="Comment actions">
 					<!-- Outside the link check: copying the source needs no URL. -->
 					<button
 						type="button"

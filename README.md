@@ -26,7 +26,7 @@
   <img src="https://clopen.myrialabs.dev/images/workspace.webp" alt="Clopen workspace overview" />
 </p>
 
-All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, and Grok Build. Chat, terminal, git, browser preview, database client, and remote access from any device — plus Skills, Subagents, Commands, and MCP connectors to extend every engine.
+Clopen is a workspace for AI coding agents that runs on your own computer or server and opens in any browser. Chat with Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, or Grok Build, next to the files, terminal, git, live browser, databases, and servers your project needs. Start on your laptop, carry on from your phone.
 
 ---
 
@@ -54,25 +54,51 @@ All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copi
 
 ## Features
 
-A complete development environment designed around AI-assisted workflows, built to disappear into the background and just work.
+### Chat with any engine
 
-- **Multi-Engine Support** — Switch between Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Grok Build as your AI engine, per session
-- **Multi-Account Per Engine** — Manage multiple accounts per engine (personal, work, or team) and switch between them instantly per chat session
-- **Reasoning Effort Control** — Dial a model's thinking level right from the chat input, using that engine's own levels. Set a default per model in Settings, and the choice is remembered and synced across your devices
-- **Integrated Terminal** — Multi-tab xterm.js terminal with full keyboard control and complete ANSI/VT support, right inside your workspace
-- **Full Git Management** — Stage, commit, branch, push, pull, stash, log, and resolve conflicts, all from a clean UI
-- **Real Browser Preview** — A live browser preview streams directly into your workspace. Interact with your app manually, or let the AI drive: clicking, typing, and scrolling for autonomous visual testing
-- **Database Client** — Connect to PostgreSQL, MySQL, SQLite, MongoDB, and Redis. Browse schemas, run queries, and inspect data, with optional SSH tunneling for databases behind a bastion
-- **Git-Like Checkpoints** — Multi-branch undo/redo with full file snapshots. Roll back to any point in your AI conversation without touching your actual git history
-- **Remote Access** — Add your phone, tablet, or another computer with a one-time link or QR code. Every device stays in sync live: chats, terminals, and the browser preview
-- **Monaco File Editor** — VS Code's editor right in the browser. Full syntax highlighting, autocomplete, and live file watching, beside your AI chat
-- **Cloudflare Tunnel** — One-click public HTTPS URL for your local dev server. Built-in QR code for instant mobile access. Share your work without deploying
-- **Integrations** — Connect a third-party account once and every engine and project can use it. Credentials are sealed at rest with AES-256-GCM. Includes the full MCP surface: browse the official Model Context Protocol registry, connect with OAuth or custom env/headers, control tool exposure per engine, and sync every connector across all your AI engines
-- **Skills, Commands & Subagents** — Build reusable Skills, slash Commands, delegated Subagents, shared Instructions, and tool Permissions or Profiles once, synced automatically across every engine
-- **Flexible Sign-in** — Password or passkey, two-step sign-in with an authenticator app, allowed IP addresses, alerts on new sign-ins, No Login for this computer only, one-time device pairing links, rate-limited sign-in, and one-time recovery links
-- **Stack** — Install AI engines, Git, Chrome, and Cloudflared (for Public Tunnel) from a one-click panel. Engines install on demand into a clopen-managed directory (`~/.clopen/stack/engines`) — isolated from your global setup, no PATH pollution
-- **Background Processing** — Chat, terminal, and other processes continue running even when you close the browser — come back later and pick up where you left off
-- **Works on Any Device** — Fully responsive across desktop, laptop, tablet, and mobile. Open your workspace from any device and continue exactly where you left off
+- **Eight AI engines** — Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Grok Build. OpenCode's free models work without an account, and you can switch engines in the middle of a chat
+- **Many accounts per engine** — Keep personal and work accounts side by side and pick one per chat
+- **Reasoning effort** — Choose how hard a model thinks from the chat input, remembered per model
+- **Keep typing while it works** — Add to a running task or line up the next message, and see or stop what was left running in the background
+- **Attach and mention anything** — Files of any size, whole folders, and `@` mentions for files, terminals, git, the preview, notes, and other chats
+- **Checkpoints** — Go back to any point of a chat with its files restored, without touching your git history
+- **Review AI changes** — See every file a chat changed, line by line
+- **Find it again** — Search inside a chat, pin and rename chats, or press Quick Search to jump to any project, file, chat, setting, or action
+- **Home** — Chat without picking a project
+
+### Build
+
+- **File editor** — VS Code's Monaco editor with tabs, live file watching, git blame, and previews for documents, spreadsheets, slides, notebooks, media, and archives
+- **Git** — Stage, commit, branch, stash, sync, and resolve conflicts, with commit messages written for you
+- **Issues and pull requests** — GitHub, GitLab, Gitea, and Bitbucket inside the Git panel: review, comment, follow checks, and merge
+- **Worktrees** — Run chats on separate copies of a project, then bring the work back
+- **Terminal** — Multiple tabs with full ANSI/VT support. Sessions keep running when you close the browser
+- **Live browser preview** — A real browser streamed into your workspace, with device models, a console, and screenshots. Use it yourself or let the AI click, type, and test
+- **Project groups** — Sort projects by client or workplace, and pin or archive them
+
+### Tools
+
+- **Database client** — PostgreSQL, MySQL, SQLite, MongoDB, and Redis: browse, edit, query, import, and export, with SSH tunneling
+- **SSH client and keys** — Shell, file transfer, and port forwarding on your servers, and keys created and added to GitHub in one click
+- **Containers and ports** — See what Docker or Podman runs and what is listening on this machine, and stop it
+- **Deployments** — Vercel builds, logs, and what is live
+- **Notes and tasks** — Notes with images and a task board, both of which you can mention in a chat
+- **Usage** — Token spend and provider limits for every engine, with budgets
+- **Memory** — Remembers decisions and preferences across chats, projects, and engines. Recall runs on your machine
+
+### Extend every engine at once
+
+- **Skills, subagents, and instructions** — Write them once and every engine can use them, for all projects or just one
+- **Integrations** — Connect a service once, browse the MCP registry, sign in with OAuth, and choose which tools each engine sees. Credentials are encrypted at rest
+- **Permissions and profiles** — Allow or block tools per engine, and bundle them into sets you pick per chat
+
+### Anywhere, and yours
+
+- **Every device in sync** — Works on desktop, tablet, and phone. Add a device with a one-time link or QR code
+- **Telegram** — Follow and steer your chats from a Telegram bot
+- **Public links** — Put a local port online with one click through Cloudflare, or share a single file
+- **Secure sign-in** — Password or passkey, two-step codes, allowed IP addresses, and alerts on new sign-ins
+- **One-click installs** — Engines, Git, Chrome, and Cloudflared install from **Settings → Stack**. Engines live in `~/.clopen/stack/engines`, apart from your own setup
 
 ---
 
@@ -81,7 +107,7 @@ A complete development environment designed around AI-assisted workflows, built 
 ### Prerequisites
 
 - [Bun.js](https://bun.sh/) v1.2.12+
-- At least one supported AI engine — [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), or [Grok Build](https://docs.grok.com/build). All install on demand from **Settings → Stack** after first launch (nothing is bundled into the clopen install), then sign in from **Settings → Engines**
+- At least one supported AI engine — [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), or [Grok Build](https://docs.grok.com/build). All install on demand from **Settings → Stack** after first launch (nothing is bundled into the clopen install), then sign in from **Settings → Engines**. OpenCode's free models need no account
 
 ### Installation
 
@@ -168,6 +194,8 @@ cd clopen
 bun install
 bun run dev     # Start development server
 bun run check   # Type checking
+bun run lint    # Linting
+bun run test    # Tests
 ```
 
 When running in development mode, Clopen uses `~/.clopen-dev` instead of `~/.clopen`, keeping dev data separate from any production instance.

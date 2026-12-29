@@ -17,7 +17,7 @@
 	interface Props {
 		entry: PortEntry;
 		onClose: () => void;
-		/** Rendered as a bottom sheet on small screens rather than a side panel. */
+		/** Shown inside a bottom sheet (which draws its own frame) rather than as a side panel. */
 		sheet?: boolean;
 	}
 
@@ -57,17 +57,12 @@
 <aside
 	class="flex flex-col w-full min-h-0 bg-white dark:bg-slate-900
 		{sheet
-		? 'rounded-t-2xl border-t border-slate-200 dark:border-slate-800'
+		? ''
 		: 'border-l border-slate-200 dark:border-slate-800'}"
 >
-	{#if sheet}
-		<div class="flex justify-center pt-2 pb-1 shrink-0">
-			<span class="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700"></span>
-		</div>
-	{/if}
-
 	<header
 		class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0"
+		data-sheet-handle
 	>
 		<div class="min-w-0">
 			<p class="m-0 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">

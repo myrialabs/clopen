@@ -54,7 +54,7 @@
 				<Icon name="lucide:ellipsis" class={HEADER_ICON} />
 			</button>
 			{#if open}
-				<MenuSurface width="w-64" class="py-0.5">
+				<MenuSurface width="w-64" class="py-0.5" onClose={() => (open = false)} label="More">
 					{#each split.overflow as action (action.id)}
 						{#if action.choices}
 							<ChoiceRows choices={action.choices} heading={action.label} card onPick={() => (open = false)} />

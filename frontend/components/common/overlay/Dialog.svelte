@@ -1,10 +1,7 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import Icon from '../display/Icon.svelte';
-	import { portal } from '$frontend/utils/portal';
-	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -59,7 +56,12 @@
 	}: Props = $props();
 
 	let inputElement = $state<HTMLInputElement>();
-	let dialogElement = $state<HTMLDivElement>();
+	const uid = $props.id();
+
+	/** Buttons share the width of a phone, one thumb-sized row. */
+	const isSheet = $derived(viewport.isPhone);
+	const buttonClass = $derived(isSheet ? 'flex-1 min-h-11 px-3 py-2.5' : 'px-6 py-2.5');
+
 	let panelElement = $state<HTMLDivElement>();
 	let cancelButton = $state<HTMLButtonElement>();
 	let confirmButton = $state<HTMLButtonElement>();
@@ -154,12 +156,6 @@
 		handleConfirm();
 	}
 
-	function handleBackdropClick(event: MouseEvent) {
-		if (event.target === event.currentTarget && closable) {
-			handleCancel();
-		}
-	}
-
 	function handleConfirm() {
 		if (onConfirm) {
 			onConfirm(inputValue !== undefined ? inputValue : undefined);
@@ -187,37 +183,23 @@
 		return confirmButton ?? panelElement;
 	}
 
-	$effect(() => {
-		const element = dialogElement;
-		if (!isOpen || !element) return;
-		return untrack(() => openOverlayLayer(element, { onKeydown: handleKeydown, initialFocus }));
-	});
 </script>
 
 {#if isOpen}
-	<div
-		bind:this={dialogElement}
-		use:portal
-		class="fixed inset-0 z-[10000] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="dialog-title"
-		aria-describedby="dialog-message"
-		tabindex="-1"
-		onclick={handleBackdropClick}
-		in:fade={{ duration: 200, easing: cubicOut }}
-		out:fade={{ duration: 150, easing: cubicOut }}
+	<OverlaySurface
+		mode={isSheet ? 'sheet' : 'dialog'}
+		level="dialog"
+		onClose={handleCancel}
+		{closable}
+		onKeydown={handleKeydown}
+		onPanelKeydown={handlePanelKeydown}
+		{initialFocus}
+		labelledby="dialog-title-{uid}"
+		describedby="dialog-message-{uid}"
+		dialogClass="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl {maxWidth} w-full shadow-xl max-h-full overflow-y-auto wrap-anywhere"
+		bind:panel={panelElement}
 	>
-		<div
-			bind:this={panelElement}
-			tabindex="-1"
-			class="outline-none bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl {maxWidth} w-full p-6 space-y-4 shadow-xl max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
-			role="document"
-			onclick={(e) => e.stopPropagation()}
-			onkeydown={handlePanelKeydown}
-			in:scale={{ duration: 200, easing: cubicOut, start: 0.95 }}
-			out:scale={{ duration: 150, easing: cubicOut, start: 0.95 }}
-		>
+		<div class="space-y-4 {isSheet ? 'px-4 pt-1 pb-4 overflow-y-auto overscroll-contain' : 'p-6'}">
 			{#if children}
 				{@render children()}
 			{:else}
@@ -229,11 +211,11 @@
 					{/if}
 					
 					<div class="flex-1 space-y-1">
-						<h3 id="dialog-title" class="text-lg font-semibold {colors.text}">
+						<h3 id="dialog-title-{uid}" class="text-lg font-semibold {colors.text}">
 							{title}
 						</h3>
 						{#if message}
-							<div id="dialog-message" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed space-y-2">
+							<div id="dialog-message-{uid}" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed space-y-2">
 								<!-- Each line is a paragraph and space-y-2 already separates them, so
 								     a blank line (a "\n\n" in the message) would add a second, empty
 								     paragraph of gap. Blank lines are dropped instead. -->
@@ -275,7 +257,7 @@
 						<button
 							bind:this={cancelButton}
 							onclick={handleCancel}
-							class="focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 px-6 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-200 font-semibold"
+							class="focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 {buttonClass} bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-200 font-semibold"
 						>
 							{cancelText}
 						</button>
@@ -283,7 +265,7 @@
 					{#if extraText && onExtra}
 						<button
 							onclick={handleExtra}
-							class="px-6 py-2.5 bg-violet-600 dark:bg-violet-600 hover:bg-violet-700 dark:hover:bg-violet-700 text-white rounded-lg transition-all duration-200 font-semibold"
+							class="{buttonClass} bg-violet-600 dark:bg-violet-600 hover:bg-violet-700 dark:hover:bg-violet-700 text-white rounded-lg transition-all duration-200 font-semibold"
 						>
 							{extraText}
 						</button>
@@ -292,12 +274,12 @@
 						bind:this={confirmButton}
 						onclick={handleConfirm}
 						disabled={confirmDisabled}
-						class="focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-400 dark:focus-visible:ring-offset-slate-900 px-6 py-2.5 {colors.button} rounded-lg transition-all duration-200 font-semibold focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-current"
+						class="focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-400 dark:focus-visible:ring-offset-slate-900 {buttonClass} {colors.button} rounded-lg transition-all duration-200 font-semibold focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-current"
 					>
 						{confirmText}
 					</button>
 				</div>
 			{/if}
 		</div>
-	</div>
+	</OverlaySurface>
 {/if}

@@ -43,7 +43,7 @@
 			<Icon name="lucide:chevron-down" class="w-2.5 h-2.5 self-center opacity-70" />
 		</button>
 		{#if open}
-			<MenuSurface width="w-64" class="py-1">
+			<MenuSurface width="w-64" class="py-1" onClose={() => (open = false)} label={action.label}>
 				<ChoiceRows choices={action.choices} heading={action.label} onPick={() => (open = false)} />
 			</MenuSurface>
 		{/if}

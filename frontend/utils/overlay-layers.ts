@@ -12,17 +12,21 @@
  * - receives the keys nothing inside it handled;
  * - holds the focus: it takes it on opening, gets it back when something behind
  *   it grabs it, and returns it to where it came from on closing;
+ * - is what the browser's back button closes (see `overlay-history`);
  * - keeps the page from scrolling until the last layer is gone.
  *
  * A layer is released when it starts closing, not when its closing transition
  * ends, so register from an `$effect` on `isOpen`, never from an action.
  */
 
+import { createOverlayHistory } from './overlay-history';
 import { logicallyContains } from './portal';
 
 export interface OverlayLayerOptions {
 	/** Keys that reached the window while this layer is on top. */
 	onKeydown?: (event: KeyboardEvent) => void;
+	/** Close this layer: the back button was pressed. Leave out for one that must be answered. */
+	onBack?: () => void;
 	/** What to focus on opening; defaults to the layer itself. Skipped when its content already took focus. */
 	initialFocus?: () => HTMLElement | null | undefined;
 }
@@ -42,6 +46,11 @@ const layers: OverlayLayer[] = [];
 let pageOverflow = '';
 /** Direction of a Tab press whose focus move has not been settled yet. */
 let tabDirection: 'forward' | 'backward' | null = null;
+
+const overlayHistory = createOverlayHistory({
+	depth: () => layers.length,
+	dismissTop: () => topLayer()?.onBack?.()
+});
 
 const topLayer = (): OverlayLayer | null => layers[layers.length - 1] ?? null;
 
@@ -139,6 +148,7 @@ export function openOverlayLayer(element: HTMLElement, options: OverlayLayerOpti
 	};
 	if (layers.length === 0) attach();
 	layers.push(layer);
+	overlayHistory.changed();
 
 	if (!alreadyInside) {
 		focusOn(options.initialFocus?.() ?? element);
@@ -151,6 +161,7 @@ export function openOverlayLayer(element: HTMLElement, options: OverlayLayerOpti
 		if (index === -1) return;
 		const wasTop = index === layers.length - 1;
 		layers.splice(index, 1);
+		overlayHistory.changed();
 
 		// A layer opened from this one would return focus into what just closed.
 		for (const above of layers.slice(index)) {

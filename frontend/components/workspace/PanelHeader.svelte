@@ -390,7 +390,7 @@
 
 					<!-- Dropdown menu -->
 					{#if showDeviceDropdown}
-						<MenuSurface width="w-max {isMobile ? 'min-w-60' : 'min-w-56'}" label="Device size" sheetOnTouch onClose={closeDeviceDropdown}>
+						<MenuSurface width="w-max {isMobile ? 'min-w-60' : 'min-w-56'}" label="Device size" onClose={closeDeviceDropdown}>
 							{#if mcpLocked}
 								<div class="px-3 py-2 text-xs text-amber-600 dark:text-amber-400 border-b border-slate-200 dark:border-slate-700">
 									Size is controlled by the agent right now.

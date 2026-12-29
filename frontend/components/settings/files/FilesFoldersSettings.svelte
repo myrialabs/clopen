@@ -142,7 +142,7 @@
 							<button
 								type="button"
 								onclick={() => startEdit(index)}
-								class="flex items-center justify-center w-6 h-6 rounded-md opacity-0 group-hover:opacity-100 hover:bg-violet-100 dark:hover:bg-violet-900/30 text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-all"
+								class="flex items-center justify-center w-6 h-6 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:bg-violet-100 dark:hover:bg-violet-900/30 text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-all"
 								title="Edit path"
 							>
 								<Icon name="lucide:pencil" class="w-3.5 h-3.5" />
@@ -150,7 +150,7 @@
 							<button
 								type="button"
 								onclick={() => removePath(index)}
-								class="flex items-center justify-center w-6 h-6 rounded-md opacity-0 group-hover:opacity-100 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition-all"
+								class="flex items-center justify-center w-6 h-6 rounded-md opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition-all"
 								title="Remove path"
 							>
 								<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />

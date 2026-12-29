@@ -63,7 +63,7 @@
 	</button>
 
 	{#if open}
-		<MenuSurface prefer="start" width="w-56" class="py-1">
+		<MenuSurface prefer="start" width="w-56" class="py-1" onClose={() => (open = false)} label="Change state">
 			{#each options as option (option.value)}
 				{@const look = glyph(option.category)}
 				{@const isCurrent = option.label.toLowerCase() === current.toLowerCase()}

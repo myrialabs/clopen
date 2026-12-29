@@ -130,7 +130,7 @@
 		</button>
 
 		{#if showPopover}
-			<MenuSurface width="w-76" class="divide-y divide-slate-200 dark:divide-slate-700" label="Usage limits" sheetOnTouch onClose={() => (showPopover = false)}>
+			<MenuSurface width="w-76" class="divide-y divide-slate-200 dark:divide-slate-700" label="Usage limits" onClose={() => (showPopover = false)}>
 				<section class="p-3.5 space-y-3">
 					<div class="flex items-center gap-2">
 						<Icon name="lucide:battery-medium" class="w-4 h-4 text-violet-500" />

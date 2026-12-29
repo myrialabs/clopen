@@ -6774,10 +6774,7 @@
 				{/if}
 			</button>
 			{#if showMoreViewMenu}
-				<div
-					class="absolute right-1.5 top-full mt-1 w-44 py-1 z-30 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg"
-					transition:scale={{ duration: 120, easing: cubicOut, start: 0.95, opacity: 0 }}
-				>
+				<MenuSurface width="w-44" class="py-1" label="More views" onClose={() => (showMoreViewMenu = false)}>
 					{#each MORE_VIEWS as entry (entry.id)}
 						{@const current = activeView === 'more' && moreSubTab === entry.id}
 						<button
@@ -6791,7 +6788,7 @@
 							{#if entry.id === 'stash' && stashEntries.length > 0}<span class="text-3xs text-slate-400">{stashEntries.length}</span>{/if}
 						</button>
 					{/each}
-				</div>
+				</MenuSurface>
 			{/if}
 		</div>
 	</div>
@@ -7062,7 +7059,7 @@
 							{#if showHistoryFilterMenu}
 								<!-- Floating (fixed, measured), like the host view's filters:
 								     an absolute panel was clipped by the list it sits over. -->
-								<MenuSurface width="w-64" class="p-3 space-y-3">
+								<MenuSurface width="w-64" class="p-3 space-y-3" onClose={() => (showHistoryFilterMenu = false)} label="Filter history">
 									<div class="space-y-1">
 										<label class="flex text-3xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">Author</label>
 										<select

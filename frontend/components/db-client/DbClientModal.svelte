@@ -952,7 +952,7 @@
 			>
 				{#if !isMobile}
 					<header class="flex items-center justify-between py-1.5 px-4 pl-5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-						<h2 id="db-client-title" class="text-md font-bold text-slate-900 dark:text-slate-100 m-0">DB Client</h2>
+						<h2 id="db-client-title" class="text-base font-bold text-slate-900 dark:text-slate-100 m-0">DB Client</h2>
 						<button
 							type="button"
 							class="flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"

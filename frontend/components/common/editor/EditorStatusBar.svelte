@@ -150,7 +150,7 @@
 			{label}
 		</button>
 		{#if openMenu === id}
-			<MenuSurface width="w-56" class="py-1" sheetOnTouch onClose={() => (openMenu = null)} label={title}>
+			<MenuSurface width="w-56" class="py-1" onClose={() => (openMenu = null)} label={title}>
 				<ChoiceRows {choices} onPick={() => (openMenu = null)} />
 			</MenuSurface>
 		{/if}
