@@ -1,8 +1,9 @@
 <!--
-  The two overlays behind project groups, mounted once (ModalProvider) so the
+  The overlays behind project groups, mounted once (ModalProvider) so the
   desktop sidebar and the mobile project sheet open the same ones:
 
   - the name dialog, for a new group or a rename;
+  - the confirmation before deleting a group that has projects in it;
   - the "Move to group" picker, a menu at the point the user clicked, listing
     every section in sidebar order — user groups and the built-ins "No group"
     and "Archived" alike — plus "New group…".
@@ -15,6 +16,8 @@
 		closeProjectGroupDialog,
 		submitProjectGroupDialog,
 		closeProjectGroupPicker,
+		closeDeleteProjectGroup,
+		deleteProjectGroup,
 		openCreateProjectGroup
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -41,6 +44,9 @@
 
 	const dialogOpen = $derived(projectGroupsState.dialog.mode !== null);
 	const isRename = $derived(projectGroupsState.dialog.mode === 'rename');
+
+	const deleting = $derived(projectGroupsState.groups.find((g) => g.id === projectGroupsState.deletingId));
+	const deletingCount = $derived(deleting?.projectIds.length ?? 0);
 
 	const picker = $derived(projectGroupsState.picker);
 
@@ -90,6 +96,18 @@
 	confirmText={isRename ? 'Rename' : 'Create'}
 	confirmDisabled={!nameValue.trim()}
 	onConfirm={(value) => submitProjectGroupDialog(value ?? '')}
+/>
+
+<Dialog
+	isOpen={Boolean(deleting)}
+	onClose={closeDeleteProjectGroup}
+	type="warning"
+	title="Delete Group"
+	message={`Delete "${deleting?.name ?? ''}"? Only the group is removed: its ${deletingCount === 1 ? 'project stays' : `${deletingCount} projects stay`} in Clopen, outside any group.`}
+	confirmText="Delete group"
+	onConfirm={() => {
+		if (deleting) deleteProjectGroup(deleting.id);
+	}}
 />
 
 {#if picker}

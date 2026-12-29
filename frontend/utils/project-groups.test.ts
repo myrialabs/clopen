@@ -10,7 +10,9 @@ import {
 	isBuiltinGroup,
 	moveGroup,
 	normalizeGroups,
+	placeGroup,
 	sectionIdOf,
+	setCollapsed,
 	type ProjectGroup
 } from './project-groups';
 
@@ -94,12 +96,63 @@ describe('insertGroup', () => {
 	});
 });
 
+const ids = (groups: ProjectGroup[]) => groups.map((g) => g.id);
+
 describe('moveGroup', () => {
 	test('swaps with the neighbour and ignores moves past the ends', () => {
 		const groups = [group('a'), group('b'), group('c')];
-		expect(moveGroup(groups, 'b', -1).map((g) => g.id)).toEqual(['b', 'a', 'c']);
-		expect(moveGroup(groups, 'c', 1)).toBe(groups);
-		expect(moveGroup(groups, 'a', -1)).toBe(groups);
+		expect(ids(moveGroup(groups, 'b', 'up'))).toEqual(['b', 'a', 'c']);
+		expect(ids(moveGroup(groups, 'b', 'down'))).toEqual(['a', 'c', 'b']);
+		expect(moveGroup(groups, 'c', 'down')).toBe(groups);
+		expect(moveGroup(groups, 'a', 'up')).toBe(groups);
+	});
+
+	test('goes straight to either end while preserving the others', () => {
+		const groups = [group('a'), group('b'), group('c')];
+		expect(ids(moveGroup(groups, 'c', 'top'))).toEqual(['c', 'a', 'b']);
+		expect(ids(moveGroup(groups, 'a', 'bottom'))).toEqual(['b', 'c', 'a']);
+	});
+
+	test('keeps the same array when the group is missing or already at that end', () => {
+		const groups = [group('a'), group('b')];
+		expect(moveGroup(groups, 'a', 'top')).toBe(groups);
+		expect(moveGroup(groups, 'b', 'bottom')).toBe(groups);
+		expect(moveGroup(groups, 'missing', 'top')).toBe(groups);
+	});
+
+	test('steps over hidden groups instead of trading places with them', () => {
+		const groups = normalizeGroups([{ id: 'a', name: 'A' }, { id: UNGROUPED_ID }, { id: 'b', name: 'B' }]);
+		const visible = ['a', 'b'];
+		expect(ids(moveGroup(groups, 'b', 'up', visible))).toEqual(['b', 'a', UNGROUPED_ID, ARCHIVED_ID]);
+		expect(ids(moveGroup(groups, 'a', 'down', visible))).toEqual([UNGROUPED_ID, 'b', 'a', ARCHIVED_ID]);
+		expect(moveGroup(groups, 'b', 'down', visible)).toBe(groups);
+		expect(moveGroup(groups, 'b', 'bottom', visible)).toBe(groups);
+	});
+});
+
+describe('placeGroup', () => {
+	test('takes the place of the target in both directions', () => {
+		const groups = [group('a'), group('b'), group('c'), group('d')];
+		expect(ids(placeGroup(groups, 'a', 'c'))).toEqual(['b', 'c', 'a', 'd']);
+		expect(ids(placeGroup(groups, 'd', 'b'))).toEqual(['a', 'd', 'b', 'c']);
+	});
+
+	test('keeps the same array for itself or an unknown group', () => {
+		const groups = [group('a'), group('b')];
+		expect(placeGroup(groups, 'a', 'a')).toBe(groups);
+		expect(placeGroup(groups, 'a', 'missing')).toBe(groups);
+		expect(placeGroup(groups, 'missing', 'a')).toBe(groups);
+	});
+});
+
+describe('setCollapsed', () => {
+	test('folds only the given groups and keeps the array when nothing changes', () => {
+		const groups = [group('a'), group('b'), group('c')];
+		const folded = setCollapsed(groups, ['a', 'c'], true);
+		expect(folded.map((g) => g.collapsed)).toEqual([true, false, true]);
+		expect(groups[0].collapsed).toBe(false);
+		expect(setCollapsed(folded, ['a'], true)).toBe(folded);
+		expect(setCollapsed(groups, [], true)).toBe(groups);
 	});
 });
 

@@ -8,6 +8,8 @@
 
 interface QuickPanelsState {
 	newProjectOpen: boolean;
+	/** The sidebar group the new project goes into; null leaves it ungrouped. */
+	newProjectGroupId: string | null;
 	remoteAccessOpen: boolean;
 	tunnelOpen: boolean;
 	dbClientOpen: boolean;
@@ -21,6 +23,7 @@ interface QuickPanelsState {
 
 export const quickPanelsState = $state<QuickPanelsState>({
 	newProjectOpen: false,
+	newProjectGroupId: null,
 	remoteAccessOpen: false,
 	tunnelOpen: false,
 	dbClientOpen: false,
@@ -33,11 +36,19 @@ export const quickPanelsState = $state<QuickPanelsState>({
 });
 
 export function openNewProjectDialog() {
+	quickPanelsState.newProjectGroupId = null;
+	quickPanelsState.newProjectOpen = true;
+}
+
+/** Same dialog, with the picked folder going into a group. */
+export function openNewProjectDialogForGroup(groupId: string) {
+	quickPanelsState.newProjectGroupId = groupId;
 	quickPanelsState.newProjectOpen = true;
 }
 
 export function closeNewProjectDialog() {
 	quickPanelsState.newProjectOpen = false;
+	quickPanelsState.newProjectGroupId = null;
 }
 
 export function openRemoteAccessDialog() {

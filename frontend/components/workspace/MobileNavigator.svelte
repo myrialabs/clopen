@@ -28,11 +28,13 @@
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
+	import { addProjectFromFolder } from '$frontend/services/project/add-project';
 	import {
 		projectGroupsState,
 		getProjectGroup,
 		openCreateProjectGroup,
 		openProjectGroupPicker,
+		setProjectGroupsCollapsed,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -80,7 +82,8 @@
 		archiveProjects,
 		pruneProject,
 		listedProjects,
-		isProjectArchived
+		isProjectArchived,
+		visibleGroupIds
 	} from '$frontend/stores/ui/project-selection.svelte';
 
 	// Project dropdown state
@@ -121,6 +124,12 @@
 	const searching = $derived(Boolean(searchQuery.trim()));
 	const hasUserGroups = $derived(projectGroupsState.groups.some((g) => !isBuiltinGroup(g.id)));
 
+	// Groups with a header, whatever the search shows: what "Collapse all" acts on.
+	const headerGroupIds = $derived(visibleGroupIds(projectState.projects));
+	const anyGroupOpen = $derived(
+		projectGroupsState.groups.some((g) => !g.collapsed && headerGroupIds.includes(g.id))
+	);
+
 	// Same match as Desktop: name, path, or the name of the project's group.
 	function matchesSearch(p: Project): boolean {
 		if (!searchQuery.trim()) return true;
@@ -156,6 +165,12 @@
 	function sectionRows(section: ProjectSection<Project>): Project[] {
 		if (!section.group.collapsed || searching || !sectionHasHeader(section)) return section.projects;
 		return section.projects.filter((p) => p.id === projectState.currentProject?.id);
+	}
+
+	/** Projects of a section that are folded away, so its header can show their activity. */
+	function hiddenRowIds(section: ProjectSection<Project>): string[] {
+		const shown = sectionRows(section);
+		return section.projects.filter((p) => !shown.includes(p)).map((p) => p.id);
 	}
 
 	// What the selection toolbar counts and acts on: only the rows on screen.
@@ -318,33 +333,6 @@
 		showDeleteDialog = false;
 		projectToDelete = null;
 	}
-
-	async function createProjectFromFolder(folderPath: string, folderName: string) {
-		try {
-			closeNewProjectDialog();
-
-			const projects = await ws.http('projects:list', {});
-
-			const existingProject = projects
-				? projects.find((p: any) => p.path === folderPath)
-				: null;
-
-			if (existingProject) {
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(existingProject);
-				return;
-			}
-
-			const newProject = await ws.http('projects:create', { path: folderPath });
-
-			if (newProject) {
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(newProject);
-			}
-		} catch (error) {
-			console.error('Failed to create project:', error);
-		}
-	}
 </script>
 
 <header
@@ -410,6 +398,18 @@
 			<h2 class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Projects</h2>
 			<div class="flex items-center gap-2">
 				{#if !selectionActive}
+					{#if headerGroupIds.length > 1}
+						<button
+							type="button"
+							class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 disabled:opacity-40 disabled:pointer-events-none"
+							onclick={() => setProjectGroupsCollapsed(headerGroupIds, anyGroupOpen)}
+							disabled={searching}
+							aria-label={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+							title={anyGroupOpen ? 'Collapse all groups' : 'Expand all groups'}
+						>
+							<Icon name={anyGroupOpen ? 'lucide:chevrons-down-up' : 'lucide:chevrons-up-down'} class="w-4 h-4" />
+						</button>
+					{/if}
 					<button
 						type="button"
 						class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600"
@@ -699,7 +699,13 @@
 				{:else}
 					{#each sections as section (section.group.id)}
 						{#if sectionHasHeader(section)}
-							<ProjectGroupHeader group={section.group} count={section.projects.length} forceOpen={searching} />
+							<ProjectGroupHeader
+								group={section.group}
+								projectIds={section.projects.map((p) => p.id)}
+								hiddenIds={hiddenRowIds(section)}
+								forceOpen={searching}
+								onAddProject={closeProjectMenu}
+							/>
 						{/if}
 						{#each sectionRows(section) as project (project.id)}
 							<div transition:slide={{ duration: groupRowDuration() }}>
@@ -711,7 +717,7 @@
 								class="py-1 pl-6 pr-2 text-xs text-slate-400 dark:text-slate-500"
 								transition:slide={{ duration: groupRowDuration() }}
 							>
-								Use “Move to group…” from a project’s menu to add it here.
+								Choose “Add project” from this group’s menu.
 							</p>
 						{/if}
 					{/each}
@@ -725,7 +731,7 @@
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
 	onClose={closeNewProjectDialog}
-	onSelect={createProjectFromFolder}
+	onSelect={addProjectFromFolder}
 />
 
 <!-- Delete Confirmation Dialog -->
