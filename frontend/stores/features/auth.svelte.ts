@@ -22,6 +22,7 @@ import { currentRpId, usePasskey } from '$frontend/utils/passkeys';
 import { debug } from '$shared/utils/logger';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import type { AuthMode } from '$shared/types/stores/settings';
+import { resetFlutterRun } from './flutter-run.svelte';
 
 const SESSION_TOKEN_KEY = 'clopen-session-token';
 
@@ -76,6 +77,7 @@ async function hydrateSession(): Promise<void> {
 
 /** Clear session-scoped client state shared by every sign-out path. */
 function clearSessionState(): void {
+	resetFlutterRun();
 	currentUser = null;
 	sessionToken = null;
 	localStorage.removeItem(SESSION_TOKEN_KEY);

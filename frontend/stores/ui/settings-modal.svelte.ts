@@ -72,7 +72,7 @@ interface SettingsModalState {
 	/** Tab Git Accounts should open on, for a deep link. Consumed and cleared there. */
 	gitAccountsTab: 'services' | 'identities' | null;
 	/** Stack entry to open and scroll to, for a deep link. Consumed and cleared there. */
-	stackFocus: 'preview-pack' | null;
+	stackFocus: 'preview-pack' | 'mobile-dev' | null;
 	/**
 	 * Engine account to open for fixing (sign in again, replace a key), set by
 	 * "Sign in again" on a usage card. The engine's panel starts the fix and
@@ -163,7 +163,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 		icon: 'lucide:hammer',
 		description: 'Engines, runtimes & tools',
 		group: 'infrastructure',
-		keywords: ['runtime', 'install', 'tools', 'node', 'python', 'bun', 'cli', 'dependencies', 'packages', 'preview pack', 'chromium', 'browser']
+		keywords: ['runtime', 'install', 'tools', 'node', 'python', 'bun', 'cli', 'dependencies', 'packages', 'preview pack', 'chromium', 'browser', 'mobile', 'flutter', 'fvm', 'android', 'sdk', 'java', 'jdk', 'path', 'licenses']
 	},
 	{
 		id: 'memory-graph',

@@ -32,6 +32,8 @@ export interface AnchoredPopoverOptions {
 	gap?: number;
 	/** Which edge of the trigger the popover lines up with (default 'start', its left). */
 	align?: 'start' | 'end';
+	/** Preferred side of the trigger. Defaults to automatic viewport-aware placement. */
+	side?: 'auto' | 'above' | 'below';
 }
 
 const VIEWPORT_MARGIN = 8;
@@ -59,7 +61,8 @@ export function anchoredPopover(node: HTMLElement, options: AnchoredPopoverOptio
 
 		const spaceAbove = rect.top - viewTop - gap - VIEWPORT_MARGIN;
 		const spaceBelow = viewTop + viewHeight - rect.bottom - gap - VIEWPORT_MARGIN;
-		const openAbove = spaceAbove >= MIN_COMFORTABLE_HEIGHT || spaceAbove >= spaceBelow;
+		const side = opts.side ?? 'auto';
+		const openAbove = side === 'above' || (side === 'auto' && (spaceAbove >= MIN_COMFORTABLE_HEIGHT || spaceAbove >= spaceBelow));
 
 		if (openAbove) {
 			node.style.top = 'auto';

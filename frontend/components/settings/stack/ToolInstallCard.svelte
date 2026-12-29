@@ -5,9 +5,10 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { getToolIcon } from '$shared/constants/tool-icons';
+	import type { AndroidAvdSelection } from '$shared/types/mobile-dev';
 	import type { TerminalViewerHandle } from '@myrialabs/ptykit/client';
 
-	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome';
+	type ToolId = 'git' | 'claude' | 'opencode' | 'copilot' | 'codex' | 'qwen' | 'pi' | 'cline' | 'grok-build' | 'chrome' | 'mobile-java' | 'mobile-android-cli' | 'mobile-android-sdk' | 'mobile-android-avd' | 'mobile-fvm' | 'mobile-flutter-version';
 	type SessionStatus = 'running' | 'success' | 'failed' | 'cancelled';
 
 	interface ManualInstruction {
@@ -56,9 +57,12 @@
 		tool: ToolId;
 		title: string;
 		description: string;
+		installAllowed?: boolean;
+		acceptLicenses?: boolean;
+		androidAvd?: AndroidAvdSelection;
 	}
 
-	const { tool, title, description }: Props = $props();
+	const { tool, title, description, installAllowed = true, acceptLicenses = false, androidAvd }: Props = $props();
 
 	// Brand icon for this tool, resolved from the shared SSOT (engine icons reuse
 	// the ENGINES registry; Git/Chrome come from tool-icons.ts).
@@ -69,7 +73,7 @@
 	// updatable — hide the update-check affordance for them. Only host tools
 	// (git, chrome) self-update.
 	const PINNED_ENGINE_TOOLS = new Set<ToolId>(['claude', 'opencode', 'copilot', 'codex', 'qwen', 'pi', 'cline', 'grok-build']);
-	const isPinnedEngine = $derived(PINNED_ENGINE_TOOLS.has(tool));
+	const skipUpdateCheck = $derived(PINNED_ENGINE_TOOLS.has(tool) || tool.startsWith('mobile-'));
 
 	let status = $state<ToolStatusDTO | null>(null);
 	let recipe = $state<RecipeDTO | null>(null);
@@ -100,6 +104,7 @@
 	let viewer: TerminalViewerHandle | null = null;
 	let terminalReady = $state(false);
 	let pendingBuffer = '';
+	let terminalInitToken = 0;
 	const cleanups: Array<() => void> = [];
 
 	const isRunning = $derived(sessionStatus === 'running');
@@ -130,7 +135,7 @@
 		updateCheckState = 'idle';
 		latestVersion = null;
 		try {
-			const res = await ws.http('stack:status', { tool });
+			const res = await ws.http('stack:status', { tool, androidAvd });
 			status = res.status;
 			recipe = res.recipe;
 			if (res.activeSession && res.activeSession.status === 'running' && !sessionId) {
@@ -160,11 +165,12 @@
 		}
 	}
 
-	async function initTerminal() {
-		if (!browser || !termContainer || viewer) return;
+	async function initTerminal(container: HTMLDivElement) {
+		if (!browser || viewer) return;
+		const token = ++terminalInitToken;
 
 		const { mountViewer } = await import('@myrialabs/ptykit/client');
-		viewer = await mountViewer(termContainer, {
+		const mounted = await mountViewer(container, {
 			// theme, font family, scrollback, convertEol, cursor all default in PtyKit;
 			// only the compact log-panel font size + grid are app-specific.
 			theme: 'dark',
@@ -172,6 +178,13 @@
 			cols: 120,
 			rows: 18
 		});
+		// The panel may have unmounted (session dismissed) or a newer mount may
+		// have started while the viewer module was loading.
+		if (token !== terminalInitToken || termContainer !== container) {
+			mounted.dispose();
+			return;
+		}
+		viewer = mounted;
 		terminalReady = true;
 
 		if (pendingBuffer) {
@@ -181,6 +194,7 @@
 	}
 
 	function disposeTerminal() {
+		terminalInitToken += 1;
 		if (viewer) {
 			viewer.dispose();
 			viewer = null;
@@ -189,9 +203,15 @@
 	}
 
 	$effect(() => {
-		if (termContainer && !viewer) {
-			initTerminal();
+		const container = termContainer;
+		if (!container) {
+			// Output panel unmounted (Dismiss / success): drop the old viewer so a
+			// later install mounts a fresh one into the new container.
+			disposeTerminal();
+			return;
 		}
+		if (!viewer) void initTerminal(container);
+		return () => disposeTerminal();
 	});
 
 	onMount(() => {
@@ -231,6 +251,7 @@
 	});
 
 	function requestInstall() {
+		if (!installAllowed) return;
 		errorMessage = null;
 		confirmInstallOpen = true;
 	}
@@ -262,16 +283,17 @@
 	}
 
 	async function doInstall() {
-		if (!recipe?.autoInstallable) return;
+		if (!recipe?.autoInstallable || !installAllowed) return;
 		expanded = true;
 		errorMessage = null;
 		exitCode = null;
+		sessionId = null;
 		sessionStatus = 'running';
 		pendingBuffer = '';
 		viewer?.clear();
 		await tick();
 		try {
-			const res = await ws.http('stack:install-start', { tool });
+			const res = await ws.http('stack:install-start', { tool, acceptLicenses, androidAvd });
 			sessionId = res.sessionId;
 		} catch (err: unknown) {
 			errorMessage = err instanceof Error ? err.message : 'Failed to start install';
@@ -462,7 +484,7 @@
 							Update{status.requiredVersion ? ` → ${status.requiredVersion}` : ''}
 						</button>
 					{/if}
-					{#if recipe?.autoInstallable && !isPinnedEngine}
+				{#if recipe?.autoInstallable && !skipUpdateCheck}
 						{#if updateCheckState === 'idle'}
 							<button
 								type="button"
@@ -525,8 +547,9 @@
 				{:else if recipe?.autoInstallable}
 					<button
 						type="button"
-						class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-transparent bg-violet-600 text-white hover:bg-violet-700 transition-colors"
+						class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg border border-transparent bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
 						onclick={requestInstall}
+						disabled={!installAllowed}
 					>
 						<Icon name="lucide:download" class="w-4 h-4" />
 						Install

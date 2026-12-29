@@ -1,6 +1,7 @@
 <script lang="ts">
 	import ToolInstallCard from './ToolInstallCard.svelte';
 	import PreviewPackCard from './PreviewPackCard.svelte';
+	import MobileDevSettings from './mobile-dev/MobileDevSettings.svelte';
 	import { ENGINES, type EngineType } from '$shared/constants/engines';
 
 	interface Props {
@@ -60,4 +61,6 @@
 			<PreviewPackCard />
 		</div>
 	</section>
+
+	<MobileDevSettings />
 </div>

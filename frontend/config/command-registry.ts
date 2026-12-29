@@ -26,7 +26,7 @@ import {
 } from '$frontend/stores/ui/workspace.svelte';
 import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
-import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+import { openSettingsModal, openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
 import {
 	openNewProjectDialog,
@@ -38,7 +38,8 @@ import {
 	openContainersDialog,
 	openMemoryDialog,
 	openNotesDialog,
-	openDeploymentsDialog
+	openDeploymentsDialog,
+	openMobileDevDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
@@ -473,6 +474,23 @@ export function getCommandActions(): CommandAction[] {
 		icon: 'lucide:rocket',
 		keywords: ['deploy', 'deployment', 'build', 'release', 'ship', 'hosting', 'production', 'live', 'logs', 'vercel', 'netlify', 'railway', 'render', 'coolify'],
 		run: () => openDeploymentsDialog()
+	});
+
+	actions.push({
+		id: 'mobile-dev',
+		label: 'Mobile Dev',
+		description: 'Run Flutter projects on Android emulators',
+		icon: 'lucide:smartphone',
+		keywords: ['mobile', 'android', 'flutter', 'emulator', 'avd', 'sdk', 'device'],
+		run: openMobileDevDialog
+	});
+	actions.push({
+		id: 'mobile-dev-setup',
+		label: 'Mobile development setup',
+		description: 'Manage Flutter SDKs, Android tools, Java, and PATH',
+		icon: 'lucide:hammer',
+		keywords: ['settings', 'stack', 'flutter', 'fvm', 'android', 'sdk', 'java', 'jdk', 'path', 'licenses'],
+		run: () => openStackEntry('mobile-dev')
 	});
 
 	// ── Git hosting ─────────────────────────────────────────────────────────

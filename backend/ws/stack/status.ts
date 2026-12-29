@@ -25,7 +25,18 @@ const TOOL_UNION = t.Union([
 	t.Literal('cline'),
 	t.Literal('grok-build'),
 	t.Literal('chrome'),
+	t.Literal('mobile-java'),
+	t.Literal('mobile-android-cli'),
+	t.Literal('mobile-android-sdk'),
+	t.Literal('mobile-android-avd'),
+	t.Literal('mobile-fvm'),
+	t.Literal('mobile-flutter-version'),
 ]);
+
+const ANDROID_AVD_SCHEMA = t.Object({
+	apiLevel: t.Union([t.Literal(35), t.Literal(36), t.Literal(37)]),
+	deviceId: t.Union([t.Literal('pixel_8'), t.Literal('pixel_8_pro'), t.Literal('pixel_10'), t.Literal('pixel_10_pro_xl'), t.Literal('pixel_tablet')])
+});
 
 const RECIPE_SCHEMA = t.Object({
 	tool: TOOL_UNION,
@@ -102,7 +113,7 @@ export const stackStatusHandler = createRouter()
 		return checkToolUpdate(data.tool, data.installedVersion);
 	})
 	.http('stack:status', {
-		data: t.Object({ tool: TOOL_UNION }),
+		data: t.Object({ tool: TOOL_UNION, androidAvd: t.Optional(ANDROID_AVD_SCHEMA) }),
 		response: t.Object({
 			status: STATUS_SCHEMA,
 			recipe: RECIPE_SCHEMA,
@@ -111,8 +122,8 @@ export const stackStatusHandler = createRouter()
 	}, async ({ data }) => {
 		debug.log('path', `stack:status for ${data.tool}`);
 		const [status, recipe] = await Promise.all([
-			getToolStatus(data.tool),
-			resolveRecipe(data.tool)
+			getToolStatus(data.tool, { androidAvd: data.androidAvd }),
+			resolveRecipe(data.tool, { androidAvd: data.androidAvd })
 		]);
 		return {
 			status,

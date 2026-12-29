@@ -40,6 +40,8 @@ const HARVEST_TIMEOUT_MS = 2000;
 // Cached once per process — see file header for rationale.
 let harvestAttempted = false;
 let harvestedPath: string | null = null;
+let windowsPathAttempted = false;
+let windowsRegistryPath: string[] = [];
 
 let inFlight: Promise<void> | null = null;
 
@@ -192,6 +194,49 @@ async function harvestShellPath(): Promise<string | null> {
 	}
 }
 
+async function harvestWindowsPath(): Promise<string[]> {
+	if (process.platform !== 'win32' || windowsPathAttempted) return windowsRegistryPath;
+	windowsPathAttempted = true;
+	const controller = new AbortController();
+	const timer = setTimeout(() => controller.abort(), HARVEST_TIMEOUT_MS);
+	const script = `
+$javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'User')
+if (-not $javaHome) { $javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Machine') }
+if (-not $javaHome) { $javaHome = [Environment]::GetEnvironmentVariable('JAVA_HOME', 'Process') }
+if ($javaHome) { $env:JAVA_HOME = $javaHome }
+$path = @(
+  [Environment]::GetEnvironmentVariable('Path', 'User')
+  [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  [Environment]::GetEnvironmentVariable('Path', 'Process')
+) -join ';'
+$entries = @($path -split ';' | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')) } | Where-Object { $_ } | Select-Object -Unique)
+[PSCustomObject]@{ entries = @($entries) } | ConvertTo-Json -Compress -Depth 2
+`;
+	try {
+		const encoded = Buffer.from(script, 'utf16le').toString('base64');
+		const proc = Bun.spawn(['powershell.exe', '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+			stdout: 'pipe',
+			stderr: 'ignore',
+			signal: controller.signal
+		});
+		const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+		if (exitCode !== 0) return windowsRegistryPath;
+		const output = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).at(-1);
+		if (!output) return windowsRegistryPath;
+		const result = JSON.parse(output) as { entries?: unknown };
+		windowsRegistryPath = typeof result.entries === 'string'
+			? [result.entries]
+			: Array.isArray(result.entries)
+				? result.entries.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+				: [];
+	} catch {
+		return windowsRegistryPath;
+	} finally {
+		clearTimeout(timer);
+	}
+	return windowsRegistryPath;
+}
+
 function splitPath(path: string | undefined | null): string[] {
 	if (!path) return [];
 	return path.split(SEP).map(s => s.trim()).filter(Boolean);
@@ -207,13 +252,14 @@ function filterExisting(dirs: string[]): string[] {
 	return out;
 }
 
-function applyToProcess(prepend: string[]): void {
+function applyToProcess(prepend: string[], append: string[] = []): void {
 	const existing = splitPath(process.env.PATH);
 	const seen = new Set<string>();
 	const merged: string[] = [];
-	for (const entry of [...prepend, ...existing]) {
-		if (seen.has(entry)) continue;
-		seen.add(entry);
+	for (const entry of [...prepend, ...existing, ...append]) {
+		const key = process.platform === 'win32' ? entry.toLowerCase() : entry;
+		if (seen.has(key)) continue;
+		seen.add(key);
 		merged.push(entry);
 	}
 	const next = merged.join(SEP);
@@ -227,6 +273,7 @@ async function doEnrich(): Promise<void> {
 	const known = process.platform === 'win32' ? windowsKnownDirs() : posixKnownDirs();
 	const vmDirs = await versionManagerDirs();
 	const existingKnown = filterExisting([...known, ...vmDirs]);
+	const windowsRegistryDirs = await harvestWindowsPath();
 
 	if (!harvestAttempted) {
 		harvestAttempted = true;
@@ -234,7 +281,7 @@ async function doEnrich(): Promise<void> {
 	}
 	const harvested = splitPath(harvestedPath);
 
-	applyToProcess([...existingKnown, ...harvested]);
+	applyToProcess([...existingKnown, ...harvested], windowsRegistryDirs);
 }
 
 /**

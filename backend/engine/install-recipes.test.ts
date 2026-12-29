@@ -24,12 +24,42 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineType } from '$shared/types/unified';
-import { ENGINE_PACKAGES, engineInstallArgs, installedLegacyEngineSdk, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
+import { ENGINE_PACKAGES, engineInstallArgs, hasSdkPlatformName, installedLegacyEngineSdk, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
 import { getClopenDir } from '$backend/utils/paths';
+import { setMobileInstallRoot } from '$backend/mobile-dev/config';
+
+describe('mobile install recipes', () => {
+	test('matches Android platform revision suffixes without matching another API level', () => {
+		expect(hasSdkPlatformName(['android-36', 'android-37.0'], 37)).toBe(true);
+		expect(hasSdkPlatformName(['android-370'], 37)).toBe(false);
+	});
+
+	test('Android SDK install recipe requires explicit license acceptance', async () => {
+		const config = join(getClopenDir(), 'mobile-dev', 'config.json');
+		const previous = existsSync(config) ? readFileSync(config, 'utf8') : null;
+		const target = mkdtempSync(join(tmpdir(), 'clopen-mobile-recipe-'));
+		try {
+			setMobileInstallRoot(target);
+			const blocked = await resolveRecipe('mobile-android-sdk');
+			const accepted = await resolveRecipe('mobile-android-sdk', { acceptLicenses: true });
+			expect(blocked.autoInstallable).toBe(true);
+			expect(blocked.command).not.toContain('--accept-licenses');
+			expect(accepted.command).toContain('--accept-licenses');
+			expect(accepted.command).toContain(target);
+		} finally {
+			if (previous === null) {
+				if (existsSync(config)) unlinkSync(config);
+			} else {
+				writeFileSync(config, previous, 'utf8');
+			}
+			rmSync(target, { recursive: true, force: true });
+		}
+	});
+});
 import { ENGINE_SDK, TOOL_FOR_ENGINE } from './engine-setup';
 import { getRequiredSdkVersion, getStackEnginesDir } from './sdk-loader';
 import { ENGINE_CLI, engineCliTrustedPackages, getRequiredCliVersion } from './engine-cli';

@@ -23,6 +23,7 @@ import { ws } from '$backend/utils/ws';
 import { getCleanSpawnEnv } from '$backend/utils/env';
 import { refreshProcessPath } from '$backend/utils/path-enrich';
 import { ensureCurlAvailable } from '$backend/utils/static-curl';
+import type { AndroidAvdSelection } from '$shared/types/mobile-dev';
 import type { Recipe, ToolId } from './install-recipes';
 import { chromeLinuxLibrariesCommand, getChromeExecutablePath, knownStackEnginePackages, missingChromeLibraries, removeIncompleteChromeBuilds, resolveRecipe } from './install-recipes';
 import { ensureStackProject, staleStackDependencies, sweepOrphanedModules } from './stack-project';
@@ -294,6 +295,10 @@ async function runInstall(session: Session, env: Record<string, string>): Promis
 			stderr: 'pipe',
 			stdin: 'ignore',
 			env,
+			// Own process group so cancel reaches installer children too
+			// (sdkmanager, avdmanager, Java, FVM) — killing just the wrapper
+			// leaves them holding the output pipes until they finish.
+			detached: true,
 			...(recipe.cwd ? { cwd: recipe.cwd } : {})
 		});
 	} catch (err) {
@@ -392,7 +397,7 @@ async function removeStackDependencies(session: Session, cwd: string, env: Recor
  * install clopen starts itself (startup repair) is as visible and cancellable
  * as one started from Settings → Stack.
  */
-export async function startInstall(tool: ToolId): Promise<Session> {
+export async function startInstall(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string; androidAvd?: AndroidAvdSelection } = {}): Promise<Session> {
 	await refreshProcessPath();
 
 	const existing = activeByTool.get(tool);
@@ -403,7 +408,7 @@ export async function startInstall(tool: ToolId): Promise<Session> {
 		}
 	}
 
-	const recipe = await resolveRecipe(tool);
+	const recipe = await resolveRecipe(tool, options);
 	if (!recipe.autoInstallable || !recipe.command) {
 		throw new InstallNotAutoInstallableError(tool, recipe.unavailableReason ?? 'Not auto-installable on this platform');
 	}
@@ -428,17 +433,20 @@ export async function startInstall(tool: ToolId): Promise<Session> {
 	sessions.set(id, session);
 	activeByTool.set(tool, id);
 
-	// Initial marker line so clients see something immediately.
-	const banner = `$ ${recipe.displayCommand ?? ''}`;
-	emitStream(session, 'stdout', banner + '\n');
-
 	// Broadcast the session-started event so clients that subscribe mid-run can attach.
+	// Emit it before the first stream line: clients ignore stream lines whose
+	// sessionId isn't the one they currently track, so a banner sent first is
+	// dropped (and would be wiped by the started handler on re-installs).
 	ws.emit.signedIn('stack:install-started', {
 		sessionId: id,
 		tool,
 		displayCommand: recipe.displayCommand ?? '',
 		startedAt: session.startedAt
 	});
+
+	// Initial marker line so clients see something immediately.
+	const banner = `$ ${recipe.displayCommand ?? ''}`;
+	emitStream(session, 'stdout', banner + '\n');
 
 	runs.set(id, runInstall(session, env).catch((err) => {
 		debug.error('path', `[install:${id}] runner crash:`, err);
@@ -458,19 +466,40 @@ export function awaitInstall(sessionId: string): Promise<void> {
 	return runs.get(sessionId) ?? Promise.resolve();
 }
 
+/** Stop the installer and everything it spawned, not just the top process. */
+function terminateProcessTree(proc: ReturnType<typeof Bun.spawn>): void {
+	if (process.platform === 'win32' && proc.pid) {
+		try {
+			Bun.spawn(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
+				stdin: 'ignore',
+				stdout: 'ignore',
+				stderr: 'ignore'
+			});
+			return;
+		} catch {
+			// Fall through to the direct kill.
+		}
+	}
+	try {
+		// Negative pid signals the whole process group (see detached spawn).
+		if (proc.pid) process.kill(-proc.pid, 'SIGTERM');
+		else proc.kill();
+	} catch {
+		try {
+			proc.kill();
+		} catch {
+			// Already dead — the exited promise will resolve regardless.
+		}
+	}
+}
+
 export function cancelInstall(sessionId: string): boolean {
 	const session = sessions.get(sessionId);
 	if (!session || session.status !== 'running') return false;
 	session.status = 'cancelled';
 	// `proc` may be null during the static-curl download phase; runInstall
 	// re-checks status after each await and finalizes accordingly.
-	if (session.proc) {
-		try {
-			session.proc.kill();
-		} catch {
-			// Already dead — the exited promise will resolve regardless.
-		}
-	}
+	if (session.proc) terminateProcessTree(session.proc);
 	return true;
 }
 
