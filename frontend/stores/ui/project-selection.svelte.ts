@@ -32,7 +32,7 @@ import {
 	projectGroupsState,
 	pruneProjectFromGroups
 } from '$frontend/stores/ui/project-groups.svelte';
-import { ARCHIVED_ID, UNGROUPED_ID, sectionIdOf } from '$frontend/utils/project-groups';
+import { ARCHIVED_ID, UNGROUPED_ID, groupSections, isBuiltinGroup, sectionIdOf } from '$frontend/utils/project-groups';
 
 interface ProjectSelectionState {
 	active: boolean;
@@ -69,6 +69,12 @@ export function toggleProjectSelection(projectId: string | undefined): void {
 	// (which also clears all picks) is exclusively via exitSelectionMode(),
 	// wired to the ✕ button.
 	projectSelectionState.selectedIds = toggleId(projectSelectionState.selectedIds, projectId);
+}
+
+/** Add projects to the selection, entering Selection Mode if needed. */
+export function selectProjects(ids: (string | undefined)[]): void {
+	projectSelectionState.active = true;
+	projectSelectionState.selectedIds = cleanIds([...projectSelectionState.selectedIds, ...ids]);
 }
 
 /**
@@ -216,4 +222,21 @@ export function listedProjects(projects: Project[]): Project[] {
 		projects.filter((p) => !isHomeProject(p)),
 		projectSelectionState.pinnedIds
 	);
+}
+
+/**
+ * Groups with a header in the sidebar, in order: every user group, and each
+ * built-in while it holds something. "No group" has no header until there is
+ * a user group to tell it apart from. Searching and dragging do not count, so
+ * the group actions mean the same thing whatever the list is filtered to.
+ */
+export function visibleGroupIds(projects: Project[]): string[] {
+	const groups = projectGroupsState.groups;
+	const hasUserGroups = groups.some((group) => !isBuiltinGroup(group.id));
+	return groupSections(listedProjects(projects), groups, isProjectArchived)
+		.filter(({ group, projects: members }) => {
+			if (!isBuiltinGroup(group.id)) return true;
+			return members.length > 0 && (group.id !== UNGROUPED_ID || hasUserGroups);
+		})
+		.map(({ group }) => group.id);
 }

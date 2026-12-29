@@ -123,14 +123,44 @@ export function insertGroup(groups: ProjectGroup[], group: ProjectGroup): Projec
 	return [...groups.slice(0, at), group, ...groups.slice(at)];
 }
 
-/** Swap a group with its neighbour; a move past either end is a no-op. */
-export function moveGroup(groups: ProjectGroup[], groupId: string, delta: -1 | 1): ProjectGroup[] {
+/** Where a group can be sent: past its neighbour, or straight to either end. */
+export type GroupMove = 'up' | 'down' | 'top' | 'bottom';
+
+/** Put a group in the place another one holds; the ones in between shift over. */
+export function placeGroup(groups: ProjectGroup[], groupId: string, targetId: string): ProjectGroup[] {
 	const from = groups.findIndex((group) => group.id === groupId);
-	const to = from + delta;
-	if (from === -1 || to < 0 || to >= groups.length) return groups;
+	const to = groups.findIndex((group) => group.id === targetId);
+	if (from === -1 || to === -1 || from === to) return groups;
 	const next = [...groups];
-	[next[from], next[to]] = [next[to], next[from]];
+	const [group] = next.splice(from, 1);
+	next.splice(to, 0, group);
 	return next;
+}
+
+/**
+ * Move a group relative to the ones on screen. An empty built-in is hidden but
+ * keeps its place in the list, so stepping by stored position would trade
+ * places with something the user cannot see and look like nothing happened.
+ * A move past either end is a no-op.
+ */
+export function moveGroup(
+	groups: ProjectGroup[],
+	groupId: string,
+	move: GroupMove,
+	visibleIds: string[] = groups.map((group) => group.id)
+): ProjectGroup[] {
+	const shown = groups.map((group) => group.id).filter((id) => visibleIds.includes(id));
+	const at = shown.indexOf(groupId);
+	if (at === -1) return groups;
+	const to = { up: at - 1, down: at + 1, top: 0, bottom: shown.length - 1 }[move];
+	const target = shown[to];
+	return target ? placeGroup(groups, groupId, target) : groups;
+}
+
+/** Fold or unfold the given groups; the rest keep their state. */
+export function setCollapsed(groups: ProjectGroup[], groupIds: string[], collapsed: boolean): ProjectGroup[] {
+	if (!groups.some((group) => groupIds.includes(group.id) && group.collapsed !== collapsed)) return groups;
+	return groups.map((group) => (groupIds.includes(group.id) ? { ...group, collapsed } : group));
 }
 
 /**

@@ -181,6 +181,19 @@ export function getProjectStatusColor(projectId: string): string {
 	return 'bg-slate-500/30';
 }
 
+/** What each colour of {@link getProjectStatusColor} means, most telling first. */
+const PROJECT_STATUSES = [
+	{ color: 'bg-emerald-500', label: 'A chat is running' },
+	{ color: 'bg-amber-500', label: 'A chat is waiting for you' },
+	{ color: 'bg-blue-500', label: 'Unread messages' }
+];
+
+/** One indicator for several projects, e.g. those inside a folded group; null when all are idle. */
+export function getProjectsStatus(projectIds: string[]): { color: string; label: string } | null {
+	const colors = new Set(projectIds.map(getProjectStatusColor));
+	return PROJECT_STATUSES.find((status) => colors.has(status.color)) ?? null;
+}
+
 /**
  * Which tree a chat session belongs to (null = the main project tree).
  * Presence wins over the local session list: a session started in another tab

@@ -1,63 +1,58 @@
 <!--
   Header of one section in the PROJECTS list — a user group or one of the
   built-ins ("No group", "Archived"). They all look and act the same: clicking
-  folds the section, the ⋯ menu reorders it, and the header takes a dragged
-  project when the navigator passes `onDrop`. Only user groups can also be
-  renamed or deleted (deleting just ungroups their projects).
+  folds the section, ⋯ or a right-click opens its menu, and where the navigator
+  passes the drag handlers the header can be dragged to reorder the groups and
+  takes a dropped project or group.
 -->
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import ContextMenu, { type ContextMenuEntry } from '$frontend/components/common/overlay/ContextMenu.svelte';
-	import { isBuiltinGroup, type ProjectGroup } from '$frontend/utils/project-groups';
-	import {
-		projectGroupsState,
-		toggleProjectGroupCollapsed,
-		openRenameProjectGroup,
-		moveProjectGroup,
-		deleteProjectGroup
-	} from '$frontend/stores/ui/project-groups.svelte';
+	import type { ProjectGroup } from '$frontend/utils/project-groups';
+	import { toggleProjectGroupCollapsed } from '$frontend/stores/ui/project-groups.svelte';
+	import { getProjectsStatus } from '$frontend/stores/core/presence.svelte';
+	import { openGroupMenu } from '$frontend/services/project/group-menu';
 
 	interface Props {
 		group: ProjectGroup;
-		count: number;
+		/** Every project in the section, shown or folded away. */
+		projectIds: string[];
+		/** The ones folded away; their activity shows on the header instead. */
+		hiddenIds?: string[];
 		/** Shown open regardless of the stored state, e.g. while searching. */
 		forceOpen?: boolean;
 		/** Drag-and-drop target; omitted when the list cannot take drops. */
 		onDrop?: (sectionId: string) => void;
 		dropEnabled?: boolean;
+		/** Makes the header itself draggable, to reorder the groups. */
+		onDragStart?: (event: DragEvent, sectionId: string) => void;
+		onDragEnd?: () => void;
+		dragEnabled?: boolean;
+		dragged?: boolean;
+		/** The folder dialog is about to open from this group's menu. */
+		onAddProject?: () => void;
 	}
 
-	const { group, count, forceOpen = false, onDrop, dropEnabled = false }: Props = $props();
+	const {
+		group,
+		projectIds,
+		hiddenIds = [],
+		forceOpen = false,
+		onDrop,
+		dropEnabled = false,
+		onDragStart,
+		onDragEnd,
+		dragEnabled = false,
+		dragged = false,
+		onAddProject
+	}: Props = $props();
 
-	let menu = $state<{ x: number; y: number } | null>(null);
 	let dragOver = $state(false);
 
-	const builtin = $derived(isBuiltinGroup(group.id));
 	const open = $derived(forceOpen || !group.collapsed);
-	const index = $derived(projectGroupsState.groups.findIndex((g) => g.id === group.id));
-	const menuItems = $derived<ContextMenuEntry[]>([
-		...(builtin ? [] : [{ id: 'rename', label: 'Rename group', icon: 'lucide:pencil' } as ContextMenuEntry]),
-		{ id: 'up', label: 'Move up', icon: 'lucide:arrow-up', disabled: index <= 0 },
-		{ id: 'down', label: 'Move down', icon: 'lucide:arrow-down', disabled: index >= projectGroupsState.groups.length - 1 },
-		...(builtin
-			? []
-			: [
-					{ type: 'separator' } as ContextMenuEntry,
-					{ id: 'delete', label: 'Delete group', icon: 'lucide:trash-2', danger: true } as ContextMenuEntry
-				])
-	]);
+	const hiddenStatus = $derived(getProjectsStatus(hiddenIds));
 
 	function openMenu(event: MouseEvent) {
-		event.preventDefault();
-		event.stopPropagation();
-		menu = { x: event.clientX, y: event.clientY };
-	}
-
-	function handleMenu(action: string) {
-		if (action === 'rename') openRenameProjectGroup(group.id);
-		else if (action === 'up') moveProjectGroup(group.id, -1);
-		else if (action === 'down') moveProjectGroup(group.id, 1);
-		else if (action === 'delete') deleteProjectGroup(group.id);
+		openGroupMenu(group, event, { projectIds, onAddProject });
 	}
 
 	function handleDragOver(event: DragEvent) {
@@ -78,8 +73,11 @@
 <div
 	class="flex items-center gap-1 mt-1 rounded-md transition-colors {dragOver
 		? 'bg-violet-500/10 ring-1 ring-inset ring-violet-400/60'
-		: ''}"
+		: ''} {dragged ? 'opacity-50' : ''}"
 	role="group"
+	draggable={dragEnabled}
+	ondragstart={(event) => onDragStart?.(event, group.id)}
+	ondragend={() => onDragEnd?.()}
 	ondragover={handleDragOver}
 	ondragleave={() => (dragOver = false)}
 	ondrop={handleDrop}
@@ -97,7 +95,15 @@
 			class="w-3.5 h-3.5 shrink-0 transition-transform duration-200 {open ? 'rotate-90' : ''}"
 		/>
 		<span class="truncate">{group.name}</span>
-		<span class="shrink-0 text-3xs font-medium text-slate-400 dark:text-slate-500 tabular-nums">{count}</span>
+		<span class="shrink-0 text-3xs font-medium text-slate-400 dark:text-slate-500 tabular-nums">{projectIds.length}</span>
+		{#if hiddenStatus}
+			<span
+				class="w-2 h-2 shrink-0 rounded-full {hiddenStatus.color}"
+				role="img"
+				aria-label={hiddenStatus.label}
+				title={hiddenStatus.label}
+			></span>
+		{/if}
 	</button>
 	<button
 		type="button"
@@ -109,15 +115,3 @@
 		<Icon name="lucide:ellipsis" class="w-3.5 h-3.5" />
 	</button>
 </div>
-
-{#if menu}
-	<ContextMenu
-		items={menuItems}
-		x={menu.x}
-		y={menu.y}
-		presentation="auto"
-		title={group.name}
-		onSelect={handleMenu}
-		onClose={() => (menu = null)}
-	/>
-{/if}
