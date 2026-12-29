@@ -141,7 +141,7 @@
 	const blockedPlaceholder = $derived.by(() => {
 		switch (chatBlockedReason) {
 			case 'no-claude-account':
-				return 'No Claude Code account connected. Configure it in Settings → Engines → Claude Code → Accounts.';
+				return 'No Claude Code account connected. Configure it in Settings → Agents → Claude Code → Accounts.';
 			case 'no-model':
 				return 'No model selected. Please select a model to start chatting.';
 			case 'model-missing':

@@ -261,7 +261,7 @@ export async function createPairingLink(userId: string, accountId: string): Prom
 	const row = integrationAccountQueries.getById(accountId);
 	const platform = row ? getChannelPlatform(row.provider) : null;
 	const adapter = channelRuntime.adapterFor(accountId);
-	if (!row || !platform || !adapter) throw new Error('That bot is not running. Check it in Settings → Integrations.');
+	if (!row || !platform || !adapter) throw new Error('That bot is not running. Check it in Library → Integrations.');
 	const { code, expiresAt } = issuePairingCode(userId, accountId);
 	return { url: await platform.pairingLink(adapter, code), expiresAt, ttlSeconds: Math.round(PAIRING_TTL_MS / 1000) };
 }

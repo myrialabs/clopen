@@ -291,7 +291,7 @@
 
 							{#if !bot.control}
 								<p class="text-xs text-amber-700 dark:text-amber-400">
-									Turn on "Control Clopen" for this bot in Settings → Integrations to use it.
+									Turn on "Control Clopen" for this bot in Library → Integrations to use it.
 								</p>
 							{/if}
 
@@ -403,7 +403,7 @@
 	</div>
 </div>
 
-<!-- The hub's own connect dialog, embedded, so connecting never detours through Settings → Integrations. -->
+<!-- The hub's own connect dialog, embedded, so connecting never detours through Library → Integrations. -->
 <ConnectAccountModal
 	provider={connectProvider}
 	onClose={() => (connectProvider = null)}

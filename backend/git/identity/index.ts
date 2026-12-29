@@ -53,7 +53,7 @@ export function resolveGitEnv(projectId: string, remoteUrl?: string | null): Rec
  * Hosts a connected hosting account answers for, in this project.
  *
  * A host an identity's own credential claims is left out: a token chosen in
- * Settings → Git Accounts is an explicit override, and it keeps winning over
+ * Settings → Git is an explicit override, and it keeps winning over
  * the account connected for the Git panel.
  */
 export function hostedHosts(projectId: string, row: GitIdentityRow | null): string[] {

@@ -184,15 +184,8 @@ export function freeModelRank(model: EngineModel): number {
 	return FREE_MODEL_FAMILIES.findIndex(family => id === family || (id.startsWith(family) && !/[a-z0-9]/.test(id[family.length])));
 }
 
-/**
- * Pick the default model from a list. OpenCode's own free models come first,
- * in {@link FREE_MODEL_FAMILIES} order — whichever family is on offer right
- * now — so a first run works without an account and never lands on a paid
- * provider the user added. Otherwise the most capable model, counting reasoning
- * and every input modality; ties keep the earlier model, preserving the
- * provider's original ordering. Returns undefined for an empty list.
- */
-export function pickDefaultModel(models: EngineModel[]): EngineModel | undefined {
+/** The free model to use from a list: the first family of {@link FREE_MODEL_FAMILIES} on offer, if any is. */
+export function pickFreeModel(models: EngineModel[]): EngineModel | undefined {
 	let free: EngineModel | undefined;
 	let freeRank = Infinity;
 	for (const model of models) {
@@ -202,6 +195,19 @@ export function pickDefaultModel(models: EngineModel[]): EngineModel | undefined
 			freeRank = rank;
 		}
 	}
+	return free;
+}
+
+/**
+ * Pick the default model from a list. OpenCode's own free models come first,
+ * in {@link FREE_MODEL_FAMILIES} order — whichever family is on offer right
+ * now — so a first run works without an account and never lands on a paid
+ * provider the user added. Otherwise the most capable model, counting reasoning
+ * and every input modality; ties keep the earlier model, preserving the
+ * provider's original ordering. Returns undefined for an empty list.
+ */
+export function pickDefaultModel(models: EngineModel[]): EngineModel | undefined {
+	const free = pickFreeModel(models);
 	if (free) return free;
 
 	let best: EngineModel | undefined;

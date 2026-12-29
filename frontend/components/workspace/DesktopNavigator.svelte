@@ -15,6 +15,7 @@
 	import { workspaceState, toggleNavigator } from '$frontend/stores/ui/workspace.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { projectStatusService } from '$frontend/services/project';
 	import { getProjectStatusColor, getProjectsStatus } from '$frontend/stores/core/presence.svelte';
@@ -36,7 +37,7 @@
 	import MemoryModal from '$frontend/components/memory/MemoryModal.svelte';
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
-	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
+	import NavigatorButton from './NavigatorButton.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
 	import { openGroupMenu } from '$frontend/services/project/group-menu';
@@ -802,7 +803,8 @@
 				<WorktreeSwitcher />
 				<ToolsMenu />
 				<QuickSearchButton />
-				<SettingButton onClick={() => openSettingsModal()} />
+				<NavigatorButton label="Library" icon="lucide:library" onClick={() => openLibrary()} />
+				<NavigatorButton label="Settings" icon="lucide:settings" onClick={() => openSettingsModal()} />
 				<ViewMenu />
 			</footer>
 		{:else}
@@ -894,7 +896,8 @@
 				<WorktreeSwitcher collapsed={true} />
 				<ToolsMenu collapsed />
 				<QuickSearchButton collapsed={true} />
-				<SettingButton collapsed={true} onClick={() => openSettingsModal()} />
+				<NavigatorButton collapsed label="Library" icon="lucide:library" onClick={() => openLibrary()} />
+				<NavigatorButton collapsed label="Settings" icon="lucide:settings" onClick={() => openSettingsModal()} />
 				<ViewMenu collapsed={true} />
 			</footer>
 		{/if}

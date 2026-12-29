@@ -15,7 +15,6 @@
 	import { projectArtifactsStore, splitFrontmatter, type ProjectItem } from '$frontend/stores/features/project-artifacts.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import type { EngineValueMap } from '$frontend/stores/features/artifacts';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { debug } from '$shared/utils/logger';
 
 	interface Props {
@@ -109,7 +108,7 @@
 	const scopeNote = $derived(
 		edTarget === 'project'
 			? `Works only in ${project?.name ?? 'this project'}.`
-			: 'Works in every project, on every engine that can delegate.'
+			: 'Works in every project, on every agent that can delegate.'
 	);
 
 	function resetEditor() {
@@ -362,7 +361,6 @@
 				<ArtifactGenerateBar
 					artifactType="subagent"
 					placeholder={'Describe the subagent, e.g. "reviews diffs for correctness bugs"'}
-					onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
 					onGenerated={(f) => {
 						if (typeof f.name === 'string') edName = f.name;
 						if (typeof f.description === 'string') edDescription = f.description;
@@ -433,7 +431,7 @@
 	{#snippet children()}
 		<p class="text-sm text-slate-600 dark:text-slate-300">
 			Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{edName}</span>?
-			{edTarget === 'project' ? 'Its file is removed from the repository.' : 'It is removed from every engine.'} This can't be undone.
+			{edTarget === 'project' ? 'Its file is removed from the repository.' : 'It is removed from every agent.'} This can't be undone.
 		</p>
 	{/snippet}
 	{#snippet footer()}

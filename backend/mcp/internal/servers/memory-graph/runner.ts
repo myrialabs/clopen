@@ -303,7 +303,7 @@ export async function runMemoryOperations(args: { operations: Operation[] }): Pr
 	const config = getMemoryConfig();
 	if (!config.enabled) {
 		return {
-			operations: [{ action: 'disabled', ok: false, text: 'The Memory Graph is turned off in Settings → Infrastructure → Memory.' }],
+			operations: [{ action: 'disabled', ok: false, text: 'The Memory Graph is turned off in Settings → Memory.' }],
 			projectScoped: false,
 			vectorSearchAvailable: false
 		};

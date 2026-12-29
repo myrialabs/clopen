@@ -81,7 +81,7 @@ const CHAT_TITLES: Record<ChatNotificationEvent, string> = {
 const CHAT_FALLBACK_BODIES: Record<ChatNotificationEvent, string> = {
 	completed: 'Your chat response is ready.',
 	cancelled: 'The response stopped before it finished.',
-	error: 'The engine reported an error.',
+	error: 'The agent reported an error.',
 	'waiting-input': 'A question is waiting for your answer.'
 };
 

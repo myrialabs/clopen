@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Infrastructure → Memory — what memory does, not which model writes it.
+	 * Settings → Memory — what memory does, not which model writes it.
 	 *
 	 * Three switches under one master, a recall budget, and what is actually
 	 * stored. Grouped rather than listed: the earlier flat wall of toggles and
@@ -13,6 +13,7 @@
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
 	import { memoryReadinessStore } from '$frontend/stores/features/memory-readiness.svelte';
 	import { openMemoryDialog } from '$frontend/stores/ui/quick-panels.svelte';
+	import ModelJobLink from '../model/ModelJobLink.svelte';
 	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { showAlert } from '$frontend/stores/ui/dialog.svelte';
@@ -121,22 +122,14 @@
 <div class="py-1">
 	<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Memory</h3>
 	<p class="text-sm text-slate-600 dark:text-slate-500 mb-5">
-		What this workspace remembers, shared by every engine.
+		What this workspace remembers, shared by every agent.
 	</p>
 
-	<!--
-		Mirrors the card on Settings → Model → Memory. This page and that one answer
-		different questions — what memory does, versus which model writes it — and
-		splitting them was right, but a split with no link between the halves just
-		makes each one harder to find from the other.
-	-->
-	<div class="flex items-start gap-2.5 p-3 mb-4 rounded-xl bg-slate-500/5 dark:bg-slate-400/5 border border-slate-200 dark:border-slate-700/60">
-		<Icon name="lucide:info" class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+	<div class="mb-4 p-3 rounded-xl bg-slate-500/5 dark:bg-slate-400/5 border border-slate-200 dark:border-slate-700/60 space-y-1.5">
 		<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-			Recording happens on its own after every turn, using a model you pick once under
-			<button type="button" class="text-violet-600 dark:text-violet-400 hover:underline cursor-pointer font-medium" onclick={() => (settingsModalState.activeSection = 'memory')}>Settings → Model → Memory</button>.
-			Recalling costs no model call at all, so it runs on every turn for free.
+			Recording happens on its own after every chat, with the model below. Recalling uses no model, so it is free on every turn.
 		</p>
+		<ModelJobLink job="memory" />
 	</div>
 
 	{#if error}

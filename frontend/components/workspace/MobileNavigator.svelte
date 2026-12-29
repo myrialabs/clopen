@@ -12,6 +12,7 @@
 	import { projectState, removeProject } from '$frontend/stores/core/projects.svelte';
 	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import ToolsGrid from '$frontend/components/workspace/ToolsGrid.svelte';
@@ -442,6 +443,10 @@
 						<span class="max-w-40 truncate text-xs text-slate-500 dark:text-slate-400">{activeContextName()}</span>
 					</button>
 				{/if}
+				<button type="button" class={moreRow} onclick={() => pickMore(() => openLibrary())}>
+					<Icon name="lucide:library" class="w-5 h-5 shrink-0 text-slate-500" />
+					<span class="flex-1 font-medium">Library</span>
+				</button>
 				<button type="button" class={moreRow} onclick={() => pickMore(() => openSettingsModal())}>
 					<Icon name="lucide:settings" class="w-5 h-5 shrink-0 text-slate-500" />
 					<span class="flex-1 font-medium">Settings</span>

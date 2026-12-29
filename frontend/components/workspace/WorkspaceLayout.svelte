@@ -19,6 +19,7 @@
 	import LoadingScreen from '$frontend/components/common/feedback/LoadingScreen.svelte';
 	import ModalProvider from '$frontend/components/workspace/ModalProvider.svelte';
 	import SettingsModal from '$frontend/components/settings/SettingsModal.svelte';
+	import LibraryModal from '$frontend/components/library/LibraryModal.svelte';
 	import HostConnectModal from '$frontend/components/settings/integrations/hosting/HostConnectModal.svelte';
 	import FilePeekModal from '$frontend/components/files/FilePeekModal.svelte';
 	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
@@ -200,8 +201,9 @@
 <!-- Modal Provider -->
 <ModalProvider />
 
-<!-- Settings Modal -->
+<!-- Settings and Library -->
 <SettingsModal />
+<LibraryModal />
 
 <!-- Git hosting sign-in, openable from the Git panel as well as Settings -->
 <HostConnectModal />

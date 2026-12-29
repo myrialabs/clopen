@@ -84,7 +84,7 @@ export const CONTROL_GROUP_LABELS: Record<ControlGroup, string> = {
 	skills: 'Skills',
 	projects: 'Projects',
 	models: 'Models',
-	accounts: 'Engine accounts'
+	accounts: 'Agent accounts'
 };
 
 export interface ControlCommand {

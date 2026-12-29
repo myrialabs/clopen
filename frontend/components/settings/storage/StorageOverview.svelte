@@ -5,7 +5,7 @@
 	 * things worth a decision. Everything else is on Clean up.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import type { CleanupActionId, CleanupEstimate } from '$shared/types/storage';
 	import { diskStore, estimateCleanup, formatBytes, storageStore } from '$frontend/stores/features/storage.svelte';
 	import ChatCleanupDialog from './ChatCleanupDialog.svelte';
@@ -149,7 +149,7 @@
 						<span class="text-xs text-slate-700 dark:text-slate-300 truncate">{CATEGORY_COPY[category.id].label}</span>
 						<span class="ml-auto shrink-0 text-xs font-mono font-semibold text-slate-900 dark:text-slate-100">{formatBytes(category.bytes)}</span>
 						{#if category.id === 'stack'}
-							<button type="button" class="shrink-0 text-3xs text-violet-600 dark:text-violet-400 hover:underline cursor-pointer" onclick={() => setActiveSection('stack')}>Manage</button>
+							<button type="button" class="shrink-0 text-3xs text-violet-600 dark:text-violet-400 hover:underline cursor-pointer" onclick={() => openInstallSettings()}>Manage</button>
 						{/if}
 					</div>
 				{/each}
@@ -164,7 +164,7 @@
 						onclick={() => (showEngines = !showEngines)}
 					>
 						<Icon name="lucide:chevron-right" class="w-3.5 h-3.5 transition-transform {showEngines ? 'rotate-90' : ''}" />
-						By engine
+						By agent
 					</button>
 					{#if showEngines}
 						<!-- Sessions and tool downloads apart: "134 sessions · 9.5 GB" read as

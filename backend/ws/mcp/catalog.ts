@@ -2,7 +2,7 @@
  * MCP Catalog Handler
  *
  * Proxies the official MCP registry (registry.modelcontextprotocol.io) so the
- * Settings → MCP "Browse" tab can search and paginate installable servers
+ * Library → Integrations "Browse" tab can search and paginate installable servers
  * without the frontend talking to the registry directly.
  */
 

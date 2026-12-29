@@ -1,5 +1,5 @@
 /**
- * Settings → SSH Keys. Every response is a DTO from `backend/ssh-keys`, so no
+ * Settings → Git → SSH Keys. Every response is a DTO from `backend/ssh-keys`, so no
  * private key or passphrase reaches a client from here.
  */
 

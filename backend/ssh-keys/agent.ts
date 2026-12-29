@@ -2,7 +2,7 @@
  * The Clopen SSH agent.
  *
  * Terminals, engines and git commands Clopen starts get `SSH_AUTH_SOCK`
- * pointed here, so `ssh` and `git` can use keys from Settings → SSH Keys
+ * pointed here, so `ssh` and `git` can use keys from Settings → Git → SSH Keys
  * without any key being copied into `~/.ssh`.
  *
  * It also FORWARDS to the agent Clopen itself was started with (the user's

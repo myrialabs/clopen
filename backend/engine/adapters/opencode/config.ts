@@ -317,7 +317,7 @@ export const WITHHELD_TOOLS = [
  * under `~/.agents`, `~/.claude` and the repository's `.agents`, `.claude` and
  * `.opencode` — and lists them in the system prompt. None of that may reach a
  * session: Clopen gives OpenCode its skills in the prompt, per Profile and as
- * switched on in Settings → Skills (repository skills through the project
+ * switched on in Library → Skills (repository skills through the project
  * bridge), so a natively found skill was offered even after the user switched
  * it off. The skills from `~/.agents`/`~/.claude` are added by an OpenCode
  * plugin that runs after Clopen's, so a plugin `skill.transform` cannot remove

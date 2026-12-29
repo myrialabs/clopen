@@ -332,9 +332,9 @@ export function buildMemoryContext(input: MemoryContextInput): MemoryContextResu
 	const block: string[] = ['<clopen-memory>'];
 	if (firstTurn) {
 		block.push(
-			'One memory, shared by every engine and every project. Recording is automatic:',
+			'One memory, shared by every agent and every project. Recording is automatic:',
 			'you never write to it, including when the user says "remember this". Do not use',
-			'engine-specific memory files or native memory tools — nothing else can read them.',
+			'agent-specific memory files or native memory tools — nothing else can read them.',
 			'Use the memory-graph `memory` tool only to look something up mid-task, to ask',
 			'about another project, or to correct what is stored.'
 		);

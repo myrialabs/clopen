@@ -1,5 +1,5 @@
 /**
- * Artifact AI-generation handler (Settings → Skills/Commands/Subagents/Instructions).
+ * Artifact AI-generation handler (Library → Skills/Commands/Subagents/Instructions).
  *
  *   - artifacts:generate — draft an artifact of a given type from a purpose
  *     sentence, using the caller-selected engine/model (the "Artifacts" model in

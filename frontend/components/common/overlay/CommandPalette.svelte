@@ -15,6 +15,8 @@
 	import { getProjectGroup } from '$frontend/stores/ui/project-groups.svelte';
 	import { openSessionAtMatch } from '$frontend/stores/ui/chat-search.svelte';
 	import { showPanel } from '$frontend/stores/ui/workspace.svelte';
+	import type { ModalSection } from './SectionModal.svelte';
+	import { librarySections, openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
 	import { revealFile, revealFolder } from '$frontend/stores/ui/file-peek.svelte';
@@ -31,7 +33,7 @@
 	/** ChatSession plus a highlighted match snippet — set only for content matches. */
 	type SessionSearchResult = ChatSession & { matchSnippet?: string; matchMessageId?: string };
 
-	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'note' | 'session' | 'file';
+	type ResultKind = 'project' | 'action' | 'control' | 'library' | 'setting' | 'note' | 'session' | 'file';
 
 	/** A note or a task found by its title (from `notes:search`). */
 	interface NoteHit {
@@ -265,22 +267,25 @@
 			.map((x) => x.a);
 	});
 
-	const matchedSettings = $derived.by(() => {
-		if (fileOnly) return [];
+	/** Sections of Settings or the Library that match, best first. */
+	function matchSections<T extends ModalSection>(sections: T[], view: string): T[] {
 		const q = effectiveQuery;
-		if (!q) return [];
-		// "settings" is a candidate on every section so "notification settings"
+		if (fileOnly || !q) return [];
+		// The view's name is a candidate on every section so "notification settings"
 		// lands on Notifications rather than failing on the second word.
-		return settingsSections
+		return sections
 			.map((s) => ({
 				s,
-				match: searchScore(q, [s.label, s.description, 'settings', ...(s.keywords ?? [])], OPTIONAL_WORDS)
+				match: searchScore(q, [s.label, s.description, view, ...(s.keywords ?? [])], OPTIONAL_WORDS)
 			}))
 			.filter((x) => x.match > 0)
 			.map((x) => ({ s: x.s, score: x.match + usageBoost(`setting-${x.s.id}`) }))
 			.sort((x, y) => y.score - x.score)
 			.map((x) => x.s);
-	});
+	}
+
+	const matchedLibrary = $derived(matchSections(librarySections, 'library'));
+	const matchedSettings = $derived(matchSections(settingsSections, 'settings'));
 
 	async function selectProject(project: Project) {
 		closeCommandPalette();
@@ -340,6 +345,17 @@
 					run: a.run ?? (() => {})
 				});
 			}
+		}
+
+		for (const s of matchedLibrary) {
+			list.push({
+				kind: 'library',
+				id: `setting-${s.id}`,
+				label: s.label,
+				description: s.description,
+				icon: s.icon,
+				run: () => openLibrary(s.id)
+			});
 		}
 
 		for (const s of matchedSettings) {
@@ -409,6 +425,7 @@
 			{ label: 'Projects', items: indexedItems.filter((i) => i.kind === 'project') },
 			{ label: 'Actions', items: indexedItems.filter((i) => i.kind === 'action') },
 			{ label: 'Quick Settings', items: indexedItems.filter((i) => i.kind === 'control') },
+			{ label: 'Library', items: indexedItems.filter((i) => i.kind === 'library') },
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
 			{ label: 'Notes & tasks', items: indexedItems.filter((i) => i.kind === 'note') },
 			{ label: 'Files & folders', items: indexedItems.filter((i) => i.kind === 'file') },
@@ -506,7 +523,7 @@
 		// Track usage so frequent/recent entries rank higher next time.
 		recordCommandUsage(item.id);
 		await item.run();
-		if (item.kind === 'action' || item.kind === 'setting') {
+		if (item.kind === 'action' || item.kind === 'library' || item.kind === 'setting') {
 			closeCommandPalette();
 		}
 	}

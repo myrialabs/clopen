@@ -1,5 +1,5 @@
 <!--
-  The preview pack in Settings → Stack: File Viewer's less common renderers
+  The preview pack in Settings → Agents → Install: File Viewer's less common renderers
   (CAD, 3D, draw.io, BPMN, e-books, e-mail, maps, signatures…), installed on
   the server on demand. A preview that needs it links here.
 -->
@@ -33,8 +33,8 @@
 
 	// Opened from a preview that needs the pack: show this entry.
 	$effect(() => {
-		if (settingsModalState.stackFocus !== 'preview-pack' || !card) return;
-		settingsModalState.stackFocus = null;
+		if (settingsModalState.installFocus !== 'preview-pack' || !card) return;
+		settingsModalState.installFocus = null;
 		expanded = true;
 		void tick().then(() => card?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
 	});

@@ -21,7 +21,6 @@
 	} from '$frontend/stores/features/skills.svelte';
 	import { projectArtifactsStore, splitFrontmatter, type ProjectItem } from '$frontend/stores/features/project-artifacts.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { debug } from '$shared/utils/logger';
 
@@ -160,8 +159,8 @@
 
 	/** Where the skill works, in one plain sentence — the answer to "can every project use it?". */
 	const scopeNote = $derived.by(() => {
-		if (edTarget === 'project') return `Works only in ${project?.name ?? 'this project'}, on every engine.`;
-		if (edEngines.length === 0) return 'Works in every project, on every engine.';
+		if (edTarget === 'project') return `Works only in ${project?.name ?? 'this project'}, on every agent.`;
+		if (edEngines.length === 0) return 'Works in every project, on every agent.';
 		return `Works in every project; picked up on its own only by ${edEngines.map(id => SKILL_ENGINES.find(e => e.id === id)?.name ?? id).join(', ')}.`;
 	});
 
@@ -659,7 +658,6 @@
 				<ArtifactGenerateBar
 					artifactType={edIsSlash && !edIsAuto ? 'command' : 'skill'}
 					placeholder={'Describe the skill, e.g. "extract tables from PDF files"'}
-					onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
 					onGenerated={(f) => {
 						if (typeof f.name === 'string') edName = f.name;
 						if (typeof f.description === 'string') edDescription = f.description;
@@ -725,8 +723,8 @@
 
 						{#if edIsAuto}
 							<PillPicker
-								label="Engines"
-								hint="Which engines may use it on their own. Commands and @ work everywhere."
+								label="Agents"
+								hint="Which agents may use it on their own. Commands and @ work everywhere."
 								options={engineOptions}
 								selected={edEngines}
 								allWhenEmpty

@@ -355,7 +355,7 @@ export function getMcpStats() {
 
 /**
  * Mirror the code-defined internal servers into the `mcp_servers` table so
- * Settings → MCP can list them alongside external servers and the user can
+ * Library → Integrations can list them alongside external servers and the user can
  * toggle them on/off. Definitions stay the source of truth in code; the DB row
  * only carries display metadata + the enabled flag.
  *

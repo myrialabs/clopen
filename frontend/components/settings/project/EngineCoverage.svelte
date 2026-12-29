@@ -18,7 +18,7 @@
 		})
 	);
 	const label = $derived(
-		reached.length === 0 ? 'Not used' : reached.length === 1 ? reached[0].name : `${reached.length} of ${ENGINES.length} engines`
+		reached.length === 0 ? 'Not used' : reached.length === 1 ? reached[0].name : `${reached.length} of ${ENGINES.length} agents`
 	);
 	const title = $derived(reached.length > 1 ? reached.map(e => e.name).join(', ') : undefined);
 </script>

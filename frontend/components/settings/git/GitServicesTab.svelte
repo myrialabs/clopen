@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Git Accounts → Services.
+	 * Settings → Git → Services.
 	 *
 	 * Every GitHub, GitLab, Gitea and Bitbucket sign-in, how it signs in, and a
 	 * way to sign in again. Global only: what belongs to one repository opens

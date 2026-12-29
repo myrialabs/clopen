@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Integrations.
+	 * Library → Integrations.
 	 *
 	 * ONE list of everything Clopen can use, whatever it came from: built-in
 	 * tools, connected accounts, and hand-installed MCP servers. This section
@@ -28,15 +28,9 @@
 	import { getProviderIcon } from '$shared/constants/tool-icons';
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/stores/ui/theme.svelte';
-	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { libraryModalState } from '$frontend/stores/ui/library-modal.svelte';
 	import type { IntegrationAccountInfo, IntegrationProviderInfo } from '$shared/types/integrations';
 	import type { IconName } from '$shared/types/ui/icons';
-
-	interface Props {
-		showHeader?: boolean;
-	}
-
-	const { showHeader = true }: Props = $props();
 
 	type RowKind = 'builtin' | 'apps' | 'custom';
 
@@ -227,13 +221,13 @@
 	 * so it cannot fire again the next time Integrations is opened.
 	 */
 	$effect(() => {
-		const wanted = settingsModalState.integrationFocusProvider;
+		const wanted = libraryModalState.integrationFocusProvider;
 		if (!wanted) return;
 
 		const providers = integrationsStore.providers;
 		if (providers.length === 0) return;
 
-		settingsModalState.integrationFocusProvider = null;
+		libraryModalState.integrationFocusProvider = null;
 
 		const provider = providers.find((candidate) => candidate.id === wanted);
 		if (!provider) return;
@@ -251,15 +245,6 @@
 </script>
 
 <div class="space-y-5">
-	{#if showHeader}
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Integrations</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">
-				Connect a service here; use it in the panel that owns that work.
-			</p>
-		</div>
-	{/if}
-
 	<!-- Secrets banner. Only shows when something is actually wrong: a key that
 	     cannot open stored values, or a column still holding plaintext. -->
 	{#if secretsHealth && (secretsHealth.failureCount > 0 || secretsHealth.unsealedColumns.length > 0)}

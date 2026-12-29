@@ -47,7 +47,7 @@
 		<div class="flex-1 min-w-0">
 			<span class="text-base font-semibold text-slate-900 dark:text-slate-100">Clear all data</span>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-				Permanently deletes every project, conversation, memory and setting. Engines must be signed in again. This cannot be undone.
+				Permanently deletes every project, conversation, memory and setting. Agents must be signed in again. This cannot be undone.
 			</p>
 		</div>
 		<button
@@ -82,7 +82,7 @@
 	onClose={() => (clearDialogOpen = false)}
 	title="Clear all data"
 	type="error"
-	message={'Every project, conversation, memory and setting will be permanently deleted, and connected engines will need to be signed in again. There is no undo and no backup.\nType DELETE to confirm.'}
+	message={'Every project, conversation, memory and setting will be permanently deleted, and connected agents will need to be signed in again. There is no undo and no backup.\nType DELETE to confirm.'}
 	inputPlaceholder="DELETE"
 	confirmText="Delete everything"
 	cancelText="Cancel"

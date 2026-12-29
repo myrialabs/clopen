@@ -249,7 +249,7 @@ async function buildProxyServer(
 		// refuse the call outright in case the engine cached an older tool list.
 		if (!isToolExposed(overrides, req.params.name, engine)) {
 			return {
-				content: [{ type: 'text' as const, text: `Tool ${req.params.name} is disabled for this engine.` }],
+				content: [{ type: 'text' as const, text: `Tool ${req.params.name} is disabled for this agent.` }],
 				isError: true
 			};
 		}

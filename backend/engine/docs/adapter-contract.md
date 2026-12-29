@@ -99,7 +99,7 @@ running, and a fresh instance would have nothing to cancel and no pending
 question. Reach for it whenever "not there" is a real answer.
 
 A load failure is **not** caught here. It reaches the user through the single
-readiness surface (`checkEngineSetup` → chat error carrying an **Open Stack**
+readiness surface (`checkEngineSetup` → chat error carrying an **Open Install**
 button); a second handler would let a broken engine look like a working one.
 
 Cleanup:

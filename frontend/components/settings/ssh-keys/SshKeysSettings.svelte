@@ -1,10 +1,10 @@
 <script lang="ts">
 	/**
-	 * Settings → SSH Keys.
+	 * Settings → Git → SSH Keys.
 	 *
 	 * Keys Clopen keeps (generated or imported) and, read-only, the keys already in
 	 * this machine's ~/.ssh — so nobody needs `ssh-keygen` or `cat ~/.ssh/*.pub`
-	 * to find or make one. A key is used by Git Accounts, SSH Client hosts and
+	 * to find or make one. A key is used by Git identities, SSH Client hosts and
 	 * the Clopen agent.
 	 */
 	import { onMount } from 'svelte';
@@ -114,16 +114,13 @@
 
 <div class="space-y-5">
 	<div class="flex items-start justify-between gap-3">
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100">SSH Keys</h3>
-			<p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Keys for GitHub, GitLab and servers.</p>
-		</div>
+		<p class="text-sm text-slate-500 dark:text-slate-400">Keys for GitHub, GitLab and servers.</p>
 		{#if agent}
 			<span
 				class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
 			>
 				<span class="w-2 h-2 rounded-full {agent.running ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-				{agent.running ? 'Agent running' : 'Agent off'}
+				{agent.running ? 'SSH agent running' : 'SSH agent off'}
 			</span>
 		{/if}
 	</div>

@@ -124,7 +124,7 @@
 
 			{#if !draft}
 				<p class="text-xs text-slate-500 dark:text-slate-400 mb-2.5 leading-relaxed">
-					Write it however you would say it. Every agent, on every engine, gets this from now on —
+					Write it however you would say it. Every agent gets this from now on —
 					so a rule, a constraint or a preference is worth more here than a note about today.
 				</p>
 				<textarea

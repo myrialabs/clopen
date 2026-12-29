@@ -178,7 +178,7 @@ export class GrokBuildEngine implements AIEngine {
 		// ── Resolve account + API key ──
 		const account = (accountId != null ? engineQueries.getAccount(accountId) : null) ?? getActiveGrokBuildAccount();
 		if (!account) {
-			throw new Error('Grok Build is not configured. Add an API key in Settings → Engines → Grok Build.');
+			throw new Error('Grok Build is not configured. Add an API key in Settings → Agents → Grok Build.');
 		}
 		const apiKey = resolveGrokBuildApiKey(account);
 

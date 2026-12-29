@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Per-engine model picker for artifacts (Commands / Subagents). Mirrors the
-	 * "Permission overlay" in Settings → Profiles: engine tabs, each engine either
+	 * "Permission overlay" in Library → Profiles: engine tabs, each engine either
 	 * Inherits the session model or pins a specific model from that engine's catalog.
 	 *
 	 * An artifact is materialized into every engine, so model is stored per engine
@@ -120,7 +120,7 @@
 	{#snippet children()}
 		<div class="space-y-4">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Pick a model per engine, or leave it on Inherit. A model only applies while the session runs on that engine.
+				Pick a model per agent, or leave it on Inherit. A model only applies while the session runs on that agent.
 			</p>
 
 			<!-- Engine tabs -->
@@ -166,7 +166,7 @@
 					{/each}
 				{:else if activeModels.length === 0}
 					<div class="py-4 text-sm text-slate-500 text-center">
-						{modelStore.getError(activeEngine) ?? 'No models available for this engine.'}
+						{modelStore.getError(activeEngine) ?? 'No models available for this agent.'}
 					</div>
 				{:else}
 					{#each activeModels as mdl (`${mdl.engine.provider}/${mdl.engine.model.id}`)}
