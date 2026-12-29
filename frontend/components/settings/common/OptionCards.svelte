@@ -48,7 +48,7 @@
 					<Icon name="lucide:circle-check" class="w-3.5 h-3.5 shrink-0 ml-auto text-violet-600 dark:text-violet-400" />
 				{/if}
 			</span>
-			<span class="text-[11px] leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">{option.detail}</span>
+			<span class="text-sm leading-snug text-slate-500 dark:text-slate-400 line-clamp-2">{option.detail}</span>
 		</button>
 	{/each}
 </div>

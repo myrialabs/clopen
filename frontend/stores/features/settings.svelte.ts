@@ -9,6 +9,7 @@
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME, DEFAULT_ENGINE } from '$shared/constants/engines';
 import { DEFAULT_BRANCH_SEPARATOR } from '$shared/constants/git';
 import type { AppSettings, SystemSettings } from '$shared/types/stores/settings';
+import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 import { builtInPresets } from '$frontend/stores/ui/workspace.svelte';
 import { loadUserState, resetUserState } from '$frontend/stores/core/user-state.svelte';
 import ws from '$frontend/utils/ws';
@@ -38,7 +39,7 @@ const defaultSettings: AppSettings = {
 	notificationVolume: 1,
 	pushNotifications: false,
 	layoutPresetVisibility: createDefaultPresetVisibility(),
-	fontSize: 13,
+	fontSize: DEFAULT_FONT_SIZE,
 	chatAppearance: 'classic',
 	gitDiffSideBySide: true,
 	workDiffSideBySide: false,
@@ -85,6 +86,13 @@ export const systemSettings = $state<SystemSettings>({ ...defaultSystemSettings 
 export function applyFontSize(size: number): void {
 	if (typeof window !== 'undefined') {
 		document.documentElement.style.fontSize = `${size}px`;
+		try {
+			// Read by index.html, so the next visit starts at this size instead of
+			// jumping to it once the settings arrive.
+			localStorage.setItem('clopen-font-size', String(size));
+		} catch {
+			// Storage can be blocked; the size still applies.
+		}
 	}
 }
 

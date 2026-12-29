@@ -70,7 +70,7 @@
 			<p class="text-xs text-red-500">{error}</p>
 		{/if}
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-[11px] text-slate-400">
+			<p class="text-sm text-slate-400">
 				Model:
 				{#if onNavigateArtifacts}
 					<button type="button" class="text-violet-600 dark:text-violet-400 hover:underline font-medium" onclick={onNavigateArtifacts}>Models &rarr; Artifacts</button>

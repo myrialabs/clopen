@@ -776,7 +776,7 @@
 									<span class="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
 										{turnLabel(entry.turn)}
 									</span>
-									<span class="text-[11px] text-slate-400 dark:text-slate-500">
+									<span class="text-sm text-slate-400 dark:text-slate-500">
 										{entry.files.length}
 										{entry.files.length === 1 ? 'file' : 'files'}
 									</span>
@@ -811,15 +811,15 @@
 											{fileNameOf(file.path)}
 										</span>
 										{#if rowHint(file)}
-											<span class="min-w-0 truncate text-[11px] text-slate-400 dark:text-slate-500" dir="rtl">
+											<span class="min-w-0 truncate text-sm text-slate-400 dark:text-slate-500" dir="rtl">
 												<!-- LTR isolate: a bare RTL run turns `.github/x` into `github/x.` -->
 												<bdi dir="ltr">{rowHint(file)}</bdi>
 											</span>
 										{/if}
 									</span>
-									<span class="shrink-0 text-[11px] text-emerald-600 dark:text-emerald-400">+{file.insertions}</span>
-									<span class="shrink-0 text-[11px] text-red-500">-{file.deletions}</span>
-									<span class="shrink-0 w-3 text-center text-[11px] font-bold {statusColor(file.status)}">
+									<span class="shrink-0 text-sm text-emerald-600 dark:text-emerald-400">+{file.insertions}</span>
+									<span class="shrink-0 text-sm text-red-500">-{file.deletions}</span>
+									<span class="shrink-0 w-3 text-center text-sm font-bold {statusColor(file.status)}">
 										{statusLabel(file.status)}
 									</span>
 								</button>
@@ -846,11 +846,11 @@
 								<span class="block text-sm font-medium text-slate-800 dark:text-slate-100 truncate">
 									{fileNameOf(group.path)}
 								</span>
-								<span class="block text-[11px] text-slate-400 dark:text-slate-500 truncate" dir="rtl">
+								<span class="block text-sm text-slate-400 dark:text-slate-500 truncate" dir="rtl">
 									<bdi dir="ltr">{dirOf(group.path)}</bdi>
 								</span>
 							</span>
-							<span class="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">{group.entries.length}×</span>
+							<span class="shrink-0 text-sm text-slate-400 dark:text-slate-500">{group.entries.length}×</span>
 						</button>
 						{#if expandedFiles.has(group.path)}
 							{#each group.entries as entry (turnId(entry.turn))}
@@ -869,8 +869,8 @@
 									<span class="min-w-0 flex-1 text-xs text-slate-500 dark:text-slate-400 truncate">
 										{entry.turn.promptText}
 									</span>
-									<span class="shrink-0 text-[11px] text-emerald-600 dark:text-emerald-400">+{entry.file.insertions}</span>
-									<span class="shrink-0 text-[11px] text-red-500">-{entry.file.deletions}</span>
+									<span class="shrink-0 text-sm text-emerald-600 dark:text-emerald-400">+{entry.file.insertions}</span>
+									<span class="shrink-0 text-sm text-red-500">-{entry.file.deletions}</span>
 								</button>
 							{/each}
 						{/if}

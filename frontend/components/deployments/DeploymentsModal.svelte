@@ -447,7 +447,7 @@
 				</div>
 			{/if}
 
-			<footer class="flex items-center gap-2 px-3 py-1.5 shrink-0 bg-white dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-800 text-[0.7rem] text-slate-500 dark:text-slate-500">
+			<footer class="flex items-center gap-2 px-3 py-1.5 shrink-0 bg-white dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-800 text-2xs text-slate-500 dark:text-slate-500">
 				<!--
 					Whose account this is acting on, mirroring the Git panel's host view.
 					The left side used to be empty unless something had gone wrong,

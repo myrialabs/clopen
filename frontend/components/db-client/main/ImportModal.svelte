@@ -129,7 +129,7 @@
 					onchange={onFile}
 				/>
 				{#if fileName}
-					<div class="text-[11px] text-slate-500 mt-1 truncate">Selected: {fileName}</div>
+					<div class="text-sm text-slate-500 mt-1 truncate">Selected: {fileName}</div>
 				{/if}
 			</div>
 
@@ -162,7 +162,7 @@
 			{#if content}
 				<div>
 					<div class="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Preview</div>
-					<pre class="max-h-32 overflow-auto text-[11px] p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded whitespace-pre-wrap break-all">{content.slice(0, 800)}{content.length > 800 ? '\n…' : ''}</pre>
+					<pre class="max-h-32 overflow-auto text-sm p-2 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded whitespace-pre-wrap break-all">{content.slice(0, 800)}{content.length > 800 ? '\n…' : ''}</pre>
 				</div>
 			{/if}
 

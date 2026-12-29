@@ -225,7 +225,7 @@
 					{/if}
 					{#each filteredGroups as group (group.id)}
 						<div class="mb-2">
-							<h3 class="px-3.5 pt-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+							<h3 class="px-3.5 pt-3 pb-1.5 text-sm font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
 								{group.label}
 							</h3>
 							{#each group.sections as section (section.id)}

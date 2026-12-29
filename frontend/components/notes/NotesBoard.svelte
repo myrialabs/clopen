@@ -144,7 +144,7 @@
 						{noteDrag.kind === 'column' && noteDrag.ids.includes(column.id) ? 'opacity-40' : ''}"
 				>
 					{#if isOver && noteDrag.kind === 'column' && !noteDrag.ids.includes(column.id)}
-						<span class="absolute inset-y-0 z-10 w-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-right-[7px]' : '-left-[7px]'}"></span>
+						<span class="absolute inset-y-0 z-10 w-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-right-2.25' : '-left-2.25'}"></span>
 					{/if}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<header
@@ -156,12 +156,12 @@
 					>
 						<Icon name={STATUS_ICONS[column.kind]} class="w-4 h-4 shrink-0 {COLUMN_TONES[column.color]}" />
 						<h3 class="min-w-0 truncate text-xs font-semibold text-slate-700 dark:text-slate-200" title={column.name}>{column.name}</h3>
-						<span class="flex-1 text-[11px] text-slate-400 dark:text-slate-500">{all.length}</span>
+						<span class="flex-1 text-sm text-slate-400 dark:text-slate-500">{all.length}</span>
 						<RowActions actions={menuOf(column)} title={column.name} />
 					</header>
 					<!-- What happens by itself is said where it happens. The row is kept when
 					     there is nothing to say, so the columns line up. -->
-					<p class="h-4 px-3 -mt-1.5 mb-1.5 shrink-0 truncate text-[11px] leading-4 text-slate-400 dark:text-slate-500" title={rules}>{rules}</p>
+					<p class="h-4 px-3 -mt-1.5 mb-1.5 shrink-0 truncate text-sm leading-4 text-slate-400 dark:text-slate-500" title={rules}>{rules}</p>
 
 					<form class="px-2 pb-2 shrink-0" onsubmit={(event) => { event.preventDefault(); add(column.id); }}>
 						<label class="flex items-center gap-1.5 h-8 px-2 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200 focus-within:border-violet-500">

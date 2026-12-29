@@ -1128,8 +1128,8 @@
 			type="button"
 			class="flex items-center gap-1 text-xs px-1.5 py-1 rounded shrink-0 truncate transition-colors {index ===
 			crumbs.length - 1
-				? 'max-w-[240px] text-slate-900 dark:text-slate-100 font-semibold'
-				: 'max-w-[140px] text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400'}"
+				? 'max-w-74 text-slate-900 dark:text-slate-100 font-semibold'
+				: 'max-w-43 text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400'}"
 			onclick={() => navigate(crumb.path)}
 			title={crumb.isRoot ? 'Root directory' : crumb.path}
 		>
@@ -1443,7 +1443,7 @@
 							</span>
 							<!-- The columns that dropped out at this width, folded under the
 							     name so the information is still there. -->
-							<span class="@md:hidden pl-6 truncate text-[11px] text-slate-500 dark:text-slate-400">
+							<span class="@md:hidden pl-6 truncate text-sm text-slate-500 dark:text-slate-400">
 								{isDirectory(entry) ? 'Folder' : formatBytes(entry.size)} · {entry.permissions} ·
 								{formatTime(entry.modifiedAt)}
 							</span>

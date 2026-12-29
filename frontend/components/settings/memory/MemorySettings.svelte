@@ -177,12 +177,12 @@
 					{#each behaviours as behaviour (behaviour.key)}
 						<button
 							type="button"
-							class="flex items-center justify-between gap-3 w-full text-left py-3.5 pl-[68px] pr-5"
+							class="flex items-center justify-between gap-3 w-full text-left py-3.5 pl-21 pr-5"
 							disabled={saving}
 							onclick={() => save({ [behaviour.key]: !behaviour.value })}
 						>
 							<div class="min-w-0">
-								<span class="text-[13px] font-medium text-slate-800 dark:text-slate-200">{behaviour.title}</span>
+								<span class="text-base font-medium text-slate-800 dark:text-slate-200">{behaviour.title}</span>
 								<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{behaviour.description}</p>
 							</div>
 							<Switch checked={behaviour.value} />
@@ -250,13 +250,13 @@
 									<div class="text-lg font-semibold text-slate-900 dark:text-slate-100 leading-none">
 										{metric.value}
 									</div>
-									<div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{metric.label}</div>
+									<div class="text-xs text-slate-500 dark:text-slate-400 mt-1">{metric.label}</div>
 								</div>
 							{/each}
 						</div>
 
 						{#if stats.stale > 0}
-							<p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
+							<p class="text-sm text-slate-500 dark:text-slate-400 mb-2.5">
 								{stats.stale} describe code that has changed since — still recalled, but ranked below what
 								has not.
 							</p>
@@ -299,12 +299,12 @@
 										nothing said in the meantime is lost.
 									</p>
 									{#if embedding?.error}
-										<p class="mt-1 font-mono text-[10px] break-all opacity-70">{embedding.error}</p>
+										<p class="mt-1 font-mono text-xs break-all opacity-70">{embedding.error}</p>
 									{/if}
 									<button
 										onclick={() => memoryReadinessStore.install()}
 										disabled={memoryReadinessStore.installing}
-										class="mt-2 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors"
+										class="mt-2 px-2.5 py-1 text-sm font-semibold rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors"
 									>
 										{memoryReadinessStore.installing
 											? 'Installing…'

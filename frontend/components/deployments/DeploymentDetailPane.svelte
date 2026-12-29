@@ -132,12 +132,12 @@
 				<StateBadge state={detail.state} detail={detail.stateDetail} />
 				<span class="text-xs text-slate-500 dark:text-slate-500 capitalize">{detail.environment}</span>
 				{#if detail.isCurrent}
-					<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
+					<span class="px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">
 						Live
 					</span>
 				{/if}
 				{#if detail.source}
-					<span class="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+					<span class="px-1.5 py-0.5 rounded text-xs font-medium bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
 						{detail.source}
 					</span>
 				{/if}
@@ -226,7 +226,7 @@
 
 				{#if detail.aliases.length > 0}
 					<div class="flex flex-col gap-1 min-w-0">
-						<span class="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-600">
+						<span class="text-sm uppercase tracking-wide text-slate-400 dark:text-slate-600">
 							Domains
 						</span>
 						<DomainList domains={detail.aliases} branch={detail.branch} />

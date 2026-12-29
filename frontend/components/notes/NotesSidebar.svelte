@@ -142,7 +142,7 @@
 					}}
 				>
 					{#if isOver && noteDrag.kind === 'collection' && !noteDrag.ids.includes(collection.id)}
-						<span class="absolute inset-x-0 z-10 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-[3px]' : '-top-[3px]'}"></span>
+						<span class="absolute inset-x-0 z-10 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-1' : '-top-1'}"></span>
 					{/if}
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
@@ -165,7 +165,7 @@
 							<span class="flex-1 min-w-0 truncate text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
 								{collection.name}
 							</span>
-							<span class="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">{notes.length}</span>
+							<span class="shrink-0 text-sm text-slate-400 dark:text-slate-500">{notes.length}</span>
 						</button>
 						<RowActions actions={menuOf(collection)} title={collection.name} />
 					</div>

@@ -6,6 +6,7 @@
 -->
 
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { formatTokens } from '$frontend/utils/format';
 	import { formatUsd } from '$frontend/stores/features/usage.svelte';
 	import type { UsageSummary } from '$shared/types/usage';
@@ -18,9 +19,9 @@
 
 	const { daily, days }: Props = $props();
 
-	const HEIGHT = 160;
-	const AXIS_WIDTH = 44;
-	const BOTTOM = 18;
+	const HEIGHT = $derived(rem(12.5));
+	const AXIS_WIDTH = $derived(rem(3.5));
+	const BOTTOM = $derived(rem(1.5));
 	const TOP = 8;
 	const MAX_BAR = 24;
 	const GAP = 2;
@@ -46,7 +47,7 @@
 	const top = $derived(ticks[ticks.length - 1] || 1);
 
 	const plotWidth = $derived(Math.max(0, width - AXIS_WIDTH));
-	const plotHeight = HEIGHT - TOP - BOTTOM;
+	const plotHeight = $derived(HEIGHT - TOP - BOTTOM);
 	const slot = $derived(points.length ? plotWidth / points.length : 0);
 	const barWidth = $derived(Math.max(1, Math.min(MAX_BAR, slot - GAP)));
 
@@ -87,7 +88,7 @@
 			<!-- Gridlines + y ticks -->
 			{#each ticks as tick (tick)}
 				<line x1={AXIS_WIDTH} x2={width} y1={y(tick)} y2={y(tick)} class="stroke-slate-200 dark:stroke-slate-700/70" stroke-width="1" />
-				<text x={AXIS_WIDTH - 6} y={y(tick)} dy="0.32em" text-anchor="end" class="fill-slate-400 dark:fill-slate-500 text-[11px] tabular-nums">{tickLabel(tick)}</text>
+				<text x={AXIS_WIDTH - 6} y={y(tick)} dy="0.32em" text-anchor="end" class="fill-slate-400 dark:fill-slate-500 text-sm tabular-nums">{tickLabel(tick)}</text>
 			{/each}
 
 			<!-- Columns -->
@@ -106,7 +107,7 @@
 					onmouseleave={() => (hovered = null)}
 				/>
 				{#if i % labelEvery === 0}
-					<text x={AXIS_WIDTH + slot * i + slot / 2} y={HEIGHT - 4} text-anchor="middle" class="fill-slate-400 dark:fill-slate-500 text-[11px]">{dayLabel(point.day)}</text>
+					<text x={AXIS_WIDTH + slot * i + slot / 2} y={HEIGHT - 4} text-anchor="middle" class="fill-slate-400 dark:fill-slate-500 text-sm">{dayLabel(point.day)}</text>
 				{/if}
 			{/each}
 		</svg>
@@ -114,7 +115,7 @@
 		{#if hoveredPoint}
 			<div
 				class="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg px-3 py-2 text-xs whitespace-nowrap"
-				style="left: {Math.min(Math.max(tooltipLeft, 80), width - 80)}px; top: {Math.max(TOP, y(hoveredPoint.costUsd)) - 6}px"
+				style="left: {Math.min(Math.max(tooltipLeft, rem(6)), width - rem(6))}px; top: {Math.max(TOP, y(hoveredPoint.costUsd)) - 6}px"
 			>
 				<div class="font-semibold text-slate-900 dark:text-slate-100">{dayLabel(hoveredPoint.day, { weekday: 'short', month: 'short', day: 'numeric' })}</div>
 				<div class="text-slate-700 dark:text-slate-300 tabular-nums">{formatUsd(hoveredPoint.costUsd, { precise: true })}</div>

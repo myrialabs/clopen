@@ -94,7 +94,7 @@
 							<Icon name={tab.icon} class="w-4 h-4" />
 							{tab.label}
 							{#if tab.id === 'tasks' && openTasks > 0}
-								<span class="text-[11px] font-medium opacity-70" title="{openTasks} not done yet">{openTasks}</span>
+								<span class="text-sm font-medium opacity-70" title="{openTasks} not done yet">{openTasks}</span>
 							{/if}
 						</button>
 					{/each}

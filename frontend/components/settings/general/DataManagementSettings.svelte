@@ -45,7 +45,7 @@
 			<Icon name="lucide:triangle-alert" class="w-4 h-4" />
 		</div>
 		<div class="flex-1 min-w-0">
-			<span class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Clear all data</span>
+			<span class="text-base font-semibold text-slate-900 dark:text-slate-100">Clear all data</span>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
 				Permanently deletes every project, conversation, memory and setting. Engines must be signed in again. This cannot be undone.
 			</p>

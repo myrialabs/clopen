@@ -10,6 +10,7 @@
 	block an ancestor creates.
 -->
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import OverlaySurface from '$frontend/components/common/overlay/OverlaySurface.svelte';
@@ -26,7 +27,7 @@
 	const { entry, onClose, onAction }: Props = $props();
 
 	/** The side panel's own width, so it slides exactly its own length. */
-	const PANEL_WIDTH = 320;
+	const PANEL_WIDTH = $derived(rem(24.5));
 
 	/**
 	 * The panel claims its width over the same time it slides in, so the list

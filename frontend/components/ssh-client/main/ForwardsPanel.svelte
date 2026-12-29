@@ -241,15 +241,15 @@
 									</span>
 								{/if}
 							</div>
-							<div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+							<div class="text-sm text-slate-500 dark:text-slate-400 font-mono truncate">
 								{describe(forward)}
 							</div>
 							{#if status?.error}
-								<div class="text-[11px] text-red-600 dark:text-red-400 wrap-anywhere">
+								<div class="text-sm text-red-600 dark:text-red-400 wrap-anywhere">
 									{status.error}
 								</div>
 							{:else if status?.running && status.connectionCount > 0}
-								<div class="text-[11px] text-slate-400">
+								<div class="text-sm text-slate-400">
 									{status.connectionCount} connection{status.connectionCount === 1 ? '' : 's'}
 								</div>
 							{/if}

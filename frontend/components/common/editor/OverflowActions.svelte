@@ -14,7 +14,7 @@
 
 	interface Props {
 		actions: HeaderAction[];
-		/** Pixels the header leaves for the bar; 0 until it has measured. */
+		/** Room the header leaves for the bar, in pixels at the default Font Size; 0 until it has measured. */
 		room: number;
 		class?: string;
 	}

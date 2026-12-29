@@ -36,7 +36,7 @@
 		{#each data.columns as col (col.name)}
 			<div
 				class="relative flex items-center justify-between gap-3 px-3 font-mono text-slate-600 dark:text-slate-400"
-				style="height: 22px;"
+				style="height: 1.75rem;"
 			>
 				<!-- Column-level connection anchors (invisible; edges attach to these). -->
 				<Handle
@@ -76,11 +76,11 @@
 					{:else}
 						<div class="w-3 h-3 shrink-0"></div>
 					{/if}
-					<span class="truncate text-[10px] font-semibold text-slate-700 dark:text-slate-300">
+					<span class="truncate text-xs font-semibold text-slate-700 dark:text-slate-300">
 						{col.name}
 					</span>
 				</div>
-				<span class="shrink-0 text-[9px] text-slate-400">{col.type}</span>
+				<span class="shrink-0 text-2xs text-slate-400">{col.type}</span>
 			</div>
 		{/each}
 	</div>
@@ -88,7 +88,7 @@
 
 <style>
 	.er-table {
-		width: 240px;
+		width: 18.5rem;
 		overflow: hidden;
 	}
 

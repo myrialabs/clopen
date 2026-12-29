@@ -39,7 +39,7 @@
 							<span class="px-1.5 py-px rounded text-3xs font-medium uppercase tracking-wide bg-slate-100 dark:bg-slate-800 text-slate-500" title="Carried by this repository">Repo</span>
 						{/if}
 						{#if command.argumentHint}
-							<span class="text-[11px] font-mono text-slate-400">{command.argumentHint}</span>
+							<span class="text-sm font-mono text-slate-400">{command.argumentHint}</span>
 						{/if}
 					</div>
 					{#if command.description}

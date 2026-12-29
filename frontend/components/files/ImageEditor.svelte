@@ -1178,7 +1178,7 @@
 									{#each CROP_HANDLES as hd (hd.mode)}
 										<!-- svelte-ignore a11y_no_static_element_interactions -->
 										<div
-											class="absolute {hd.pos} {hd.size} bg-violet-500 border border-white rounded-[2px] shadow"
+											class="absolute {hd.pos} {hd.size} bg-violet-500 border border-white rounded-xs shadow"
 											style="cursor: {hd.cursor};"
 											onpointerdown={(e) => startCrop(e, hd.mode)}
 										></div>
@@ -1197,7 +1197,7 @@
 				<div class="flex-shrink-0 flex overflow-x-auto border-b border-slate-200 dark:border-slate-700">
 					{#each PANELS as p (p.id)}
 						<button
-							class="flex-1 min-w-[58px] flex flex-col items-center gap-0.5 px-2 py-2 text-xs transition-colors {activePanel === p.id ? 'text-violet-600 dark:text-violet-300 border-b-2 border-violet-500 bg-violet-50 dark:bg-slate-700/40' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-b-2 border-transparent'}"
+							class="flex-1 min-w-17.75 flex flex-col items-center gap-0.5 px-2 py-2 text-xs transition-colors {activePanel === p.id ? 'text-violet-600 dark:text-violet-300 border-b-2 border-violet-500 bg-violet-50 dark:bg-slate-700/40' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 border-b-2 border-transparent'}"
 							onclick={() => (activePanel = p.id)}
 						>
 							<Icon name={p.icon} class="w-4 h-4" />

@@ -112,7 +112,7 @@
 						</span>
 						{#if item.isCurrent}
 							<span
-								class="shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
+								class="shrink-0 px-1.5 py-0.5 rounded text-xs font-semibold uppercase tracking-wide bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
 								title="Serving production traffic right now"
 							>
 								Live
@@ -120,7 +120,7 @@
 						{/if}
 					</div>
 
-					<div class="flex items-center gap-2 w-full min-w-0 text-[11px] text-slate-500 dark:text-slate-500">
+					<div class="flex items-center gap-2 w-full min-w-0 text-sm text-slate-500 dark:text-slate-500">
 						<span class="shrink-0 capitalize">{item.environment}</span>
 						{#if item.branch}
 							<span class="shrink-0">·</span>
@@ -145,7 +145,7 @@
 			<Icon name="lucide:loader-circle" class="w-4 h-4 text-slate-400 animate-spin" />
 		</div>
 	{:else if !hasMore && items.length > 0}
-		<p class="px-3 py-3 m-0 text-[11px] text-slate-400 dark:text-slate-600 text-center">
+		<p class="px-3 py-3 m-0 text-sm text-slate-400 dark:text-slate-600 text-center">
 			That is every deployment matching this filter.
 		</p>
 	{/if}

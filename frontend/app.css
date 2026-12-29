@@ -8,14 +8,11 @@
 	--font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
 	--font-mono: Consolas, ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, 'Liberation Mono', 'Courier New', monospace;
 
-	/* Custom text sizes for very small text */
-	--text-5xs: 0.5rem; /* 8px */
-	--text-5xs--line-height: 0.875rem;
-	--text-4xs: 0.5625rem; /* 9px */
-	--text-4xs--line-height: 0.875rem;
-	--text-3xs: 0.625rem; /* 10px */
+	/* Text below `xs`. In pixels at the default Font Size, where 1rem is 15px:
+	   base 15, sm 13.1, xs 11.3, 2xs 10.3, 3xs 9.4. */
+	--text-3xs: 0.625rem;
 	--text-3xs--line-height: 1rem;
-	--text-2xs: 0.6875rem; /* 11px */
+	--text-2xs: 0.6875rem;
 	--text-2xs--line-height: 1rem;
 }
 
@@ -88,7 +85,7 @@
 	}
 
 	html {
-		font-size: 13px;
+		font-size: 15px;
 		line-height: 1.5;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;

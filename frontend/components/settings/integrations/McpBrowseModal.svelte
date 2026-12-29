@@ -176,16 +176,16 @@
 							<div class="flex-1 min-w-0">
 								<span class="font-semibold text-slate-900 dark:text-slate-100">{server.title}</span>
 								<div class="flex items-center gap-1.5 flex-wrap mt-1">
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{server.slug}</span>
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{server.slug}</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
 									{#if server.version}
-										<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">v{server.version}</span>
+										<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">v{server.version}</span>
 									{/if}
 								</div>
 								{#if server.description}
 									<p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 line-clamp-2">{server.description}</p>
 								{/if}
-								<p class="text-[11px] text-slate-400 mt-1 truncate">{server.packageHint ?? commandLine(server)}</p>
+								<p class="text-sm text-slate-400 mt-1 truncate">{server.packageHint ?? commandLine(server)}</p>
 							</div>
 							<div class="shrink-0">
 								{#if alreadyInstalled}

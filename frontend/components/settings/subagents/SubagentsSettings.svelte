@@ -348,7 +348,7 @@
 		<div class="space-y-4 text-sm">
 			{#if edReadOnly && editorItem}
 				<p class="text-xs text-slate-500 dark:text-slate-400">
-					From <code class="text-[11px]">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-[11px]">.agents/agents</code> to edit it here.
+					From <code class="text-sm">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-sm">.agents/agents</code> to edit it here.
 				</p>
 				<pre class="max-h-[60vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{edBody}</pre>
 			{:else}
@@ -378,7 +378,7 @@
 
 				<div class="space-y-1">
 					<Input label="When to hand it a task" required type="text" placeholder="e.g. Reviews a diff for bugs after a change" bind:value={edDescription} />
-					<p class="text-[11px] text-slate-400">The main agent reads this to decide when to delegate.</p>
+					<p class="text-sm text-slate-400">The main agent reads this to decide when to delegate.</p>
 				</div>
 
 				<div class="space-y-1">
@@ -392,7 +392,7 @@
 					></textarea>
 				</div>
 
-				<p class="flex items-center gap-1.5 text-[11px] text-slate-400" title={editorItem?.path ?? ''}>
+				<p class="flex items-center gap-1.5 text-sm text-slate-400" title={editorItem?.path ?? ''}>
 					<Icon name="lucide:globe" class="w-3.5 h-3.5 shrink-0" />
 					{scopeNote}
 				</p>

@@ -32,7 +32,7 @@
 			onchange={(next) => draft.setValue(field.name, next)}
 		/>
 		{#if field.description}
-			<p class="text-[11px] text-slate-400">{field.description}</p>
+			<p class="text-sm text-slate-400">{field.description}</p>
 		{/if}
 	</div>
 {/snippet}
@@ -80,7 +80,7 @@
 					placeholder={'-y\nxcodebuildmcp\nmcp'}
 					class="field font-mono resize-y"
 				></textarea>
-				<p class="text-[11px] text-slate-400">One argument per line, in order.</p>
+				<p class="text-sm text-slate-400">One argument per line, in order.</p>
 			</div>
 			<div class="border-t border-slate-300 dark:border-slate-600"></div>
 		</div>

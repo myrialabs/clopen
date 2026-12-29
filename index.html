@@ -29,9 +29,19 @@
 		<!-- DM Sans - Local self-hosted font -->
 		<link rel="stylesheet" href="/fonts/dm-sans.css">
 
-		<!-- Prevent FOUC (Flash of Unstyled Content) for theme -->
+		<!-- Prevent FOUC (Flash of Unstyled Content) for font size and theme -->
 		<script>
 			(function() {
+				// The size this browser last showed; the saved setting follows once loaded
+				try {
+					const fontSize = Number(localStorage.getItem('clopen-font-size'));
+					if (fontSize >= 8 && fontSize <= 24) {
+						document.documentElement.style.fontSize = fontSize + 'px';
+					}
+				} catch (e) {
+					// Storage blocked: start at the default size
+				}
+
 				// Check for saved theme preference
 				try {
 					const savedTheme = localStorage.getItem('clopen-theme');

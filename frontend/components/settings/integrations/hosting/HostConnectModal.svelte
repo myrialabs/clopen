@@ -396,7 +396,7 @@
 		<div class="flex items-center gap-2 p-3 rounded-xl border border-violet-500/30 bg-violet-500/5 text-xs text-slate-600 dark:text-slate-300">
 			<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin shrink-0" />
 			<span class="flex-1">Finish signing in on the page that opened. <a href={browserFlow.authorizeUrl} target="_blank" rel="noopener noreferrer" class="text-violet-600 dark:text-violet-400">Open it again</a></span>
-			<button type="button" class="bg-transparent border-none p-0 text-[11px] underline underline-offset-2 text-slate-500 cursor-pointer" onclick={resetFlow}>Cancel</button>
+			<button type="button" class="bg-transparent border-none p-0 text-sm underline underline-offset-2 text-slate-500 cursor-pointer" onclick={resetFlow}>Cancel</button>
 		</div>
 	{:else}
 		<div class="space-y-2">
@@ -404,10 +404,10 @@
 				<!-- Only asked when there is no app to use: a self-hosted server,
 				     or a build without one. -->
 				<Input label="OAuth app client ID" placeholder="Client ID of your own OAuth app" bind:value={ownClientId} />
-				<p class="m-0 text-[11px] text-slate-500">
+				<p class="m-0 text-sm text-slate-500">
 					{offersDevice ? 'Enable the device flow on the app.' : 'Make it a public client with this redirect URI:'}
 					{#if !offersDevice && callbackUri}
-						<button type="button" class="font-mono bg-transparent border-none p-0 text-[11px] text-violet-600 dark:text-violet-400 cursor-pointer break-all" onclick={() => void copyText(callbackUri)} title="Copy">{callbackUri}</button>
+						<button type="button" class="font-mono bg-transparent border-none p-0 text-sm text-violet-600 dark:text-violet-400 cursor-pointer break-all" onclick={() => void copyText(callbackUri)} title="Copy">{callbackUri}</button>
 					{/if}
 					{#if appUrl}<a href={appUrl} target="_blank" rel="noopener noreferrer" class="text-violet-600 dark:text-violet-400">Register an app</a>{/if}
 				</p>
@@ -467,7 +467,7 @@
 								<ProviderMark provider={kind} size="w-6 h-6" />
 								<span class="flex flex-col min-w-0">
 									<span class="font-semibold text-slate-900 dark:text-slate-100">{entry.name}</span>
-									<span class="text-[11px] text-slate-500 truncate">
+									<span class="text-sm text-slate-500 truncate">
 										{entry.hosting?.requiresServerUrl ? 'Your own server' : entry.hosting?.selfHosted ? 'Cloud or self-hosted' : entry.hosting?.defaultHost}
 									</span>
 								</span>
@@ -523,11 +523,11 @@
 								<Button variant="outline" size="sm" loading={probing} disabled={!baseUrl.trim()} onclick={checkServer}>Check</Button>
 							</div>
 							{#if probeMessage}
-								<p class="flex items-center gap-1.5 m-0 text-[11px] {probeMessage.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}">
+								<p class="flex items-center gap-1.5 m-0 text-sm {probeMessage.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}">
 									<Icon name={probeMessage.tone === 'ok' ? 'lucide:circle-check' : 'lucide:info'} class="w-3.5 h-3.5" />
 									{probeMessage.text}
 									{#if probeMessage.switchTo}
-										<button type="button" class="bg-transparent border-none p-0 underline underline-offset-2 text-[11px] cursor-pointer text-inherit" onclick={() => pickService(probeMessage.switchTo!)}>Connect it as that instead</button>
+										<button type="button" class="bg-transparent border-none p-0 underline underline-offset-2 text-sm cursor-pointer text-inherit" onclick={() => pickService(probeMessage.switchTo!)}>Connect it as that instead</button>
 									{/if}
 								</p>
 							{/if}
@@ -551,7 +551,7 @@
 										<span class="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
 											Continue as {entry.login ? `@${entry.login}` : entry.host}
 										</span>
-										<span class="block text-[11px] text-slate-500">Uses your {entry.source} login · stays in sync with it</span>
+										<span class="block text-sm text-slate-500">Uses your {entry.source} login · stays in sync with it</span>
 									</span>
 									{#if busy === `cli:${entry.host}`}
 										<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin text-violet-500" />
@@ -572,7 +572,7 @@
 					<!-- Every other way in, one line each, opened one at a time. -->
 					{#if others.length > 0}
 						<div class="pt-1">
-							<p class="m-0 mb-1 text-[11px] font-semibold text-slate-400">Other ways to sign in</p>
+							<p class="m-0 mb-1 text-sm font-semibold text-slate-400">Other ways to sign in</p>
 							<div class="rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
 								{#each others as other (other)}
 									<div>
@@ -606,7 +606,7 @@
 					<p class="m-0 text-xs text-red-500 break-words">{error}</p>
 				{/if}
 
-				<p class="flex items-center gap-1.5 m-0 text-[11px] text-slate-400">
+				<p class="flex items-center gap-1.5 m-0 text-sm text-slate-400">
 					<Icon name="lucide:lock" class="w-3 h-3" />
 					Verified before saving, stored encrypted.
 				</p>

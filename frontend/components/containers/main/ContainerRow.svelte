@@ -61,7 +61,7 @@
 				</span>
 				{#if entry.health === 'unhealthy'}
 					<span
-						class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-red-500/15 text-red-700 dark:text-red-400"
+						class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-red-500/15 text-red-700 dark:text-red-400"
 						title="This container's own healthcheck is failing"
 					>
 						unhealthy
@@ -73,7 +73,7 @@
 					></span>
 				{:else if entry.health === 'starting'}
 					<span
-						class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
+						class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
 						title="The healthcheck has not passed yet"
 					>
 						starting
@@ -81,7 +81,7 @@
 				{/if}
 				{#if entry.composeProject}
 					<span
-						class="hidden sm:inline shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+						class="hidden sm:inline shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 						title="Part of the {entry.composeProject} compose project"
 					>
 						{entry.composeProject}
@@ -94,10 +94,10 @@
 		</span>
 
 		<span class="hidden md:flex flex-col items-end shrink-0 w-40 lg:w-52">
-			<span class="text-[11px] text-slate-500 dark:text-slate-500 truncate max-w-full">
+			<span class="text-sm text-slate-500 dark:text-slate-500 truncate max-w-full">
 				{entry.statusText}
 			</span>
-			<span class="font-mono text-[11px] text-slate-400 dark:text-slate-600 truncate max-w-full">
+			<span class="font-mono text-sm text-slate-400 dark:text-slate-600 truncate max-w-full">
 				{#if published.length > 0}
 					{published
 						.slice(0, 2)
@@ -113,7 +113,7 @@
 
 	<!-- On a phone the status has nowhere to live in the row, so it rides here
 	     instead of vanishing: it is the one fact the list exists to show. -->
-	<span class="md:hidden shrink-0 text-[11px] text-slate-400 dark:text-slate-600 max-w-24 truncate">
+	<span class="md:hidden shrink-0 text-sm text-slate-400 dark:text-slate-600 max-w-24 truncate">
 		{entry.statusText}
 	</span>
 

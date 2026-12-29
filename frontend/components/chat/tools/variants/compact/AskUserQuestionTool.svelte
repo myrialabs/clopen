@@ -172,7 +172,7 @@
 								{isSelected(idx, option.label) ? 'border-slate-500 bg-slate-500' : 'border-slate-400'}">
 								{#if isSelected(idx, option.label)}
 									{#if question.multiSelect}
-										<span class="text-white text-[8px] leading-none">✓</span>
+										<span class="text-white text-3xs leading-none">✓</span>
 									{:else}
 										<div class="w-1.5 h-1.5 rounded-full bg-white"></div>
 									{/if}
@@ -197,7 +197,7 @@
 							{otherActive[idx] ? 'border-slate-500 bg-slate-500' : 'border-slate-400'}">
 							{#if otherActive[idx]}
 								{#if question.multiSelect}
-									<span class="text-white text-[8px] leading-none">✓</span>
+									<span class="text-white text-3xs leading-none">✓</span>
 								{:else}
 									<div class="w-1.5 h-1.5 rounded-full bg-white"></div>
 								{/if}

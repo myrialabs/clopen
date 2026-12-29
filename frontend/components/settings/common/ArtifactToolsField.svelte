@@ -105,7 +105,7 @@
 				{#each ENGINES as engine (engine.type)}
 					{@const n = toolsFor(engine.type).length}
 					{#if n > 0}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-medium bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{engine.name}: {n} tool{n === 1 ? '' : 's'}
 						</span>
 					{/if}
@@ -141,7 +141,7 @@
 			{#if activeTools.length > 0}
 				<div class="flex flex-wrap gap-1.5">
 					{#each activeTools as tool (tool)}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-mono font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{tool}
 							<button type="button" onclick={() => removeTool(tool)} title="Remove {tool}" aria-label="Remove {tool}" class="hover:opacity-70">
 								<Icon name="lucide:x" class="w-3 h-3" />
@@ -175,7 +175,7 @@
 									class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-violet-500/10 transition-colors group"
 								>
 									<span class="text-xs font-mono text-slate-700 dark:text-slate-200 truncate">{s.value}</span>
-									<span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
+									<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
 								</button>
 							</li>
 						{/each}

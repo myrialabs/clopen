@@ -520,7 +520,7 @@
 						onclick={() => (showMoreMenu = false)}
 					></button>
 					<div
-						class="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl min-w-[220px] py-1"
+						class="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl min-w-68 py-1"
 						role="menu"
 					>
 						{#if conflictFiles.length > 0}
@@ -614,9 +614,9 @@
 						name={getFileIcon(fileBaseName(file.path)) as IconName}
 						class="w-3.5 h-3.5 shrink-0"
 					/>
-					<span class="truncate max-w-[120px]">{fileBaseName(file.path)}</span>
+					<span class="truncate max-w-37">{fileBaseName(file.path)}</span>
 					<span
-						class="flex items-center justify-center min-w-[24px] h-4 px-1 rounded text-3xs font-mono
+						class="flex items-center justify-center min-w-7.5 h-4 px-1 rounded text-3xs font-mono
 							{isComplete
 							? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
 							: 'bg-orange-500/15 text-orange-600 dark:text-orange-400'}"
@@ -662,7 +662,7 @@
 							{/if}
 						</div>
 						<span
-							class="shrink-0 flex items-center justify-center min-w-[32px] h-5 px-1.5 rounded-md text-xs font-medium
+							class="shrink-0 flex items-center justify-center min-w-9.75 h-5 px-1.5 rounded-md text-xs font-medium
 								{isComplete
 								? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
 								: 'bg-orange-500/15 text-orange-600 dark:text-orange-400'}"
@@ -735,7 +735,7 @@
 								</button>
 								{#if showFileMenu}
 									<div
-										class="absolute right-0 top-full mt-1 z-30 min-w-[240px] rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800"
+										class="absolute right-0 top-full mt-1 z-30 min-w-74 rounded-lg border border-slate-200 bg-white py-1 shadow-xl dark:border-slate-700 dark:bg-slate-800"
 										role="menu"
 									>
 										{#each structuralActions(selectedFile) as action (action.id)}
@@ -926,7 +926,7 @@
 										{@const isCurrent = idx === currentMarkerIndex}
 										<button
 											type="button"
-											class="shrink-0 min-w-[24px] h-6 px-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border-2 flex items-center justify-center
+											class="shrink-0 min-w-7.5 h-6 px-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer border-2 flex items-center justify-center
 												{isCurrent
 												? 'border-violet-500'
 												: st === 'ours'

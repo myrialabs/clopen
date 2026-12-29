@@ -91,11 +91,11 @@
 							<div class="flex-1 min-w-0">
 								<div class="flex items-center gap-2">
 									<span class="font-semibold text-slate-900 dark:text-slate-100">{provider.name}</span>
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
 										{CATEGORY_LABELS[provider.category]}
 									</span>
 									{#if existing > 0}
-										<span class="text-[10px] px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 shrink-0">
+										<span class="text-xs px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 shrink-0">
 											{existing} connected
 										</span>
 									{/if}

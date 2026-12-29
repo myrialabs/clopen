@@ -128,7 +128,7 @@
 							<Icon name={repo.isPrivate ? 'lucide:lock' : repo.isFork ? 'lucide:git-fork' : 'lucide:book-marked'} class="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-400" />
 							<span class="flex flex-col min-w-0 flex-1">
 								<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{repo.fullName}</span>
-								{#if repo.description}<span class="text-[11px] text-slate-500 truncate">{repo.description}</span>{/if}
+								{#if repo.description}<span class="text-sm text-slate-500 truncate">{repo.description}</span>{/if}
 							</span>
 							{#if repo.updatedAt}<span class="text-3xs text-slate-400 shrink-0">{relativeTime(repo.updatedAt)}</span>{/if}
 						</button>
@@ -151,7 +151,7 @@
 							<option value="ssh" disabled={!chosen.cloneUrlSsh}>SSH</option>
 						</select>
 					</div>
-					{#if remoteTaken}<p class="m-0 text-[11px] text-red-500">A remote with this name already exists.</p>{/if}
+					{#if remoteTaken}<p class="m-0 text-sm text-red-500">A remote with this name already exists.</p>{/if}
 				{/if}
 
 				{#if error}<p class="m-0 text-xs text-red-500 break-words">{error}</p>{/if}

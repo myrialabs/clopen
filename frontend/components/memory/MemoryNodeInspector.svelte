@@ -103,14 +103,14 @@
 		<div class="px-4 pt-3 pb-3">
 			<div class="flex items-center gap-2 mb-2">
 				<Icon name="lucide:lightbulb" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
-				<span class="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+				<span class="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
 					{node.subkind}
 				</span>
 				{#if node.projectId === null}
-					<span class="text-[10px] text-slate-400 dark:text-slate-500">· all projects</span>
+					<span class="text-xs text-slate-400 dark:text-slate-500">· all projects</span>
 				{/if}
 				{#if node.archivedAt}
-					<span class="text-[10px] text-amber-600 dark:text-amber-400">· forgotten</span>
+					<span class="text-xs text-amber-600 dark:text-amber-400">· forgotten</span>
 				{/if}
 				<!--
 					Superseded and stale are different claims and the wording keeps them
@@ -118,12 +118,12 @@
 					code it describes has moved on. Neither means the memory is wrong.
 				-->
 				{#if node.supersededBy}
-					<span class="text-[10px] text-slate-400 dark:text-slate-500">· replaced</span>
+					<span class="text-xs text-slate-400 dark:text-slate-500">· replaced</span>
 				{:else if node.staleAt}
-					<span class="text-[10px] text-amber-600 dark:text-amber-400">· code changed since</span>
+					<span class="text-xs text-amber-600 dark:text-amber-400">· code changed since</span>
 				{/if}
 				{#if node.usefulCount > 0}
-					<span class="text-[10px] text-emerald-600 dark:text-emerald-400">
+					<span class="text-xs text-emerald-600 dark:text-emerald-400">
 						· used {node.usefulCount}×
 					</span>
 				{/if}
@@ -176,7 +176,7 @@
 		</div>
 
 		{#if error}
-			<div class="mx-4 mb-3 px-2.5 py-1.5 rounded-md bg-red-50 dark:bg-red-900/20 text-[11px] text-red-600 dark:text-red-400">
+			<div class="mx-4 mb-3 px-2.5 py-1.5 rounded-md bg-red-50 dark:bg-red-900/20 text-sm text-red-600 dark:text-red-400">
 				{error}
 			</div>
 		{/if}
@@ -231,7 +231,7 @@
 				{#if paths.length > 0}
 					<ul class="space-y-1">
 						{#each paths as path (path)}
-							<li class="flex items-start gap-1.5 text-[11px] font-mono text-slate-500 dark:text-slate-400
+							<li class="flex items-start gap-1.5 text-sm font-mono text-slate-500 dark:text-slate-400
 							           break-all bg-slate-50 dark:bg-slate-800/60 rounded-md px-2 py-1.5">
 								<Icon name="lucide:file-code" class="w-3 h-3 mt-0.5 shrink-0 text-slate-400" />
 								{path}
@@ -240,7 +240,7 @@
 					</ul>
 				{/if}
 
-				<p class="text-[10px] text-slate-400 dark:text-slate-500">
+				<p class="text-xs text-slate-400 dark:text-slate-500">
 					{new Date(node.createdAt).toLocaleDateString(undefined, {
 						day: 'numeric',
 						month: 'short',
@@ -254,7 +254,7 @@
 		{#if detail.neighbours.length > 0}
 			<div class="border-t border-slate-200 dark:border-slate-800">
 				<div class="px-4 py-3">
-					<p class="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5">
+					<p class="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1.5">
 						Connected · {detail.neighbours.length}
 					</p>
 					<ul class="space-y-0.5">
@@ -262,7 +262,7 @@
 							<li>
 								<button
 									onclick={() => onSelect(neighbour.node.id)}
-									class="w-full text-left px-2 py-1.5 -mx-2 rounded-md text-[11px] leading-snug
+									class="w-full text-left px-2 py-1.5 -mx-2 rounded-md text-sm leading-snug
 									       text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800
 									       transition-colors break-words"
 								>
@@ -282,7 +282,7 @@
 			<button
 				onclick={beginEdit}
 				disabled={busy}
-				class="px-3 py-1.5 text-[11px] font-medium rounded-md border
+				class="px-3 py-1.5 text-sm font-medium rounded-md border
 				       border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800
 				       text-slate-700 dark:text-slate-200
 				       hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors disabled:opacity-50"
@@ -293,7 +293,7 @@
 				<button
 					onclick={() => run(async () => void (await memoryGraphStore.restoreNodes([node.id])))}
 					disabled={busy}
-					class="px-3 py-1.5 text-[11px] font-medium rounded-md border
+					class="px-3 py-1.5 text-sm font-medium rounded-md border
 					       border-violet-200 dark:border-violet-500/30 bg-violet-50 dark:bg-violet-500/10
 					       text-violet-700 dark:text-violet-300
 					       hover:bg-violet-100 dark:hover:bg-violet-500/20 transition-colors disabled:opacity-50"
@@ -304,7 +304,7 @@
 				<button
 					onclick={() => run(() => memoryGraphStore.archiveNode(node.id))}
 					disabled={busy}
-					class="ml-auto px-3 py-1.5 text-[11px] font-medium rounded-md border
+					class="ml-auto px-3 py-1.5 text-sm font-medium rounded-md border
 					       border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800
 					       text-slate-600 dark:text-slate-300
 					       hover:border-red-200 dark:hover:border-red-500/30

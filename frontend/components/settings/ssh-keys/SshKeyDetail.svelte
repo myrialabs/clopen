@@ -186,8 +186,8 @@
 			<Button size="sm" onclick={saveLabel}>Save</Button>
 			<Button size="sm" variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
 		{:else}
-			<span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
-			<span class="text-[11px] text-slate-500 dark:text-slate-400">
+			<span class="text-sm font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
+			<span class="text-sm text-slate-500 dark:text-slate-400">
 				{key.source === 'generated' ? 'Created in Clopen' : 'Imported'}{key.hasPassphrase ? ' · passphrase stored' : ''}
 			</span>
 			<div class="ml-auto flex items-center gap-1">
@@ -216,7 +216,7 @@
 		<div class="flex flex-wrap items-center gap-1.5 -mt-1">
 			<span class="text-xs text-slate-500 dark:text-slate-400">Used by</span>
 			{#each key.usedBy as usage (`${usage.kind}:${usage.id}`)}
-				<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+				<span class="text-sm px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
 					{usage.label} · {USAGE_LABEL[usage.kind]}
 				</span>
 			{/each}
@@ -292,7 +292,7 @@
 						<ProviderMark provider={account.provider} />
 						<div class="flex-1 min-w-0">
 							<p class="m-0 text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">{account.label}</p>
-							<p class="m-0 text-[11px] text-slate-500">{account.host}</p>
+							<p class="m-0 text-sm text-slate-500">{account.host}</p>
 						</div>
 						{#each [{ usage: 'auth', label: 'Login' }, { usage: 'signing', label: 'Signing' }] as option (option.usage)}
 							{@const done = account.registeredAs?.[option.usage as SshKeyHostUsage] ?? false}
@@ -313,7 +313,7 @@
 							{/if}
 						{/each}
 						{#if account.statusError}
-							<p class="basis-full m-0 text-[11px] text-amber-600 dark:text-amber-400">{account.statusError}</p>
+							<p class="basis-full m-0 text-sm text-amber-600 dark:text-amber-400">{account.statusError}</p>
 						{/if}
 					</div>
 				{/each}

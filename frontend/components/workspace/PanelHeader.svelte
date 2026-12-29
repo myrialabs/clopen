@@ -155,7 +155,7 @@
 		? 'h-11 gap-2 pb-2 pl-4 pr-3 bg-white/90 dark:bg-slate-900/98 border-b border-slate-200 dark:border-slate-800'
 		: 'py-1 px-3.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800'}"
 >
-	<div class="flex items-center text-sm font-medium text-slate-900 dark:text-slate-100 {isMobile ? 'flex-1 min-w-0' : ''}">
+	<div class="flex items-center text-sm font-medium text-slate-900 dark:text-slate-100 {isMobile ? 'flex-1 min-w-0' : 'min-w-0 overflow-x-auto [scrollbar-width:none]'}">
 		{#if isMobile}
 			{#if panelId === 'chat'}
 				<button
@@ -173,7 +173,7 @@
 			{/if}
 		{:else}
 		<div
-			class="flex gap-1"
+			class="flex shrink-0 gap-1"
 			role="tablist"
 			aria-label="Switch panel"
 		>
@@ -410,7 +410,7 @@
 							{/if}
 
 							{#each DEVICE_GROUPS as group (group.size)}
-								<div class="px-3 pt-2 pb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+								<div class="px-3 pt-2 pb-1 flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-slate-400">
 									<Icon name={group.icon} class="w-3.5 h-3.5" />
 									{group.label}
 								</div>

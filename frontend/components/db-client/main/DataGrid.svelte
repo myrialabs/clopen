@@ -1009,7 +1009,7 @@
 			<div class="space-y-1.5">
 				{#each conditions as cond, i (i)}
 					<div class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
-						<select class="{fieldClass} w-[38%] sm:w-auto sm:min-w-[120px] sm:max-w-[180px]" bind:value={cond.column} aria-label="Column">
+						<select class="{fieldClass} w-[38%] sm:w-auto sm:min-w-37 sm:max-w-55" bind:value={cond.column} aria-label="Column">
 							{#each details?.columns ?? [] as col (col.name)}
 								<option value={col.name}>{col.name}</option>
 							{/each}
@@ -1053,7 +1053,7 @@
 	</form>
 
 	{#if result && !hasPk && canWrite && isTabular}
-		<div class="px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-400 bg-amber-500/10 border-b border-amber-500/20">
+		<div class="px-3 py-1.5 text-sm text-amber-700 dark:text-amber-400 bg-amber-500/10 border-b border-amber-500/20">
 			Read-only: this table has no primary key, so a single row cannot be picked out to change or delete.
 		</div>
 	{/if}
@@ -1139,7 +1139,7 @@
 								{@const pendingVal = pendingChanges.get(pkKey(i))?.[col.name]}
 								{@const display = pendingVal !== undefined ? pendingVal : row[col.name]}
 								<td
-									class="relative group px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 max-w-[400px] {pendingVal !== undefined ? 'bg-amber-50 dark:bg-amber-900/20' : ''}"
+									class="relative group px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 max-w-123 {pendingVal !== undefined ? 'bg-amber-50 dark:bg-amber-900/20' : ''}"
 									onclick={() => onCellClick(i, col.name, display)}
 									ondblclick={() => startEdit(i, col.name, display)}
 									oncontextmenu={(e) => rowContextMenu(e, cellEntries(i, col.name, display), col.name)}
@@ -1189,7 +1189,7 @@
 											{#if !colMeta || colMeta.nullable}
 												<button
 													type="button"
-													class="shrink-0 px-2 py-0.5 text-[10px] font-medium rounded border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400 hover:text-violet-600"
+													class="shrink-0 px-2 py-0.5 text-xs font-medium rounded border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-700 text-slate-600 dark:text-slate-300 hover:border-violet-400 hover:text-violet-600"
 													title="Set NULL"
 													onclick={(e) => { e.stopPropagation(); commitEditNull(); }}
 													onmousedown={(e) => e.stopPropagation()}

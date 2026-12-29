@@ -1,11 +1,12 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { runDiff, isDiffAbort } from '$frontend/services/diff/diff-pool';
 	import type { DiffBlockRow } from '$frontend/utils/diff-block';
 	import { debug } from '$shared/utils/logger';
 
 	const MAX_LINES = 40;
 	/** Every row is one `leading-4` line: whitespace-pre never wraps. */
-	const ROW_HEIGHT = 16;
+	const ROW_HEIGHT = $derived(rem(1));
 	/** Rows rendered beyond each edge of the viewport while scrolling. */
 	const OVERSCAN = 30;
 

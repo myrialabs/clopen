@@ -246,19 +246,19 @@
 		<!-- ── Summary / header row (first text block or fallback) ──────────── -->
 		<button
 			type="button"
-			class="w-full flex items-start gap-1.5 min-w-0 pl-[22px] text-left bg-transparent border-none cursor-pointer py-0.5 group/header {summaryFirstWord ? '' : 'hidden'}"
+			class="w-full flex items-start gap-1.5 min-w-0 pl-6.75 text-left bg-transparent border-none cursor-pointer py-0.5 group/header {summaryFirstWord ? '' : 'hidden'}"
 			onclick={() => isCollapsed = !isCollapsed}
 		>
-			<span class="flex-1 min-w-0 text-[13px] text-slate-800 dark:text-slate-200 font-normal leading-snug">
+			<span class="flex-1 min-w-0 text-base text-slate-800 dark:text-slate-200 font-normal leading-snug">
 				<strong class="font-semibold">{summaryFirstWord}</strong>{summaryRest}
 			</span>
 			{#if hasDiff}
 				<span class="flex items-center gap-1 shrink-0 mt-0.5">
 					{#if agentDiff.additions > 0}
-						<span class="text-[11px] font-semibold text-emerald-500 dark:text-emerald-400">+{agentDiff.additions}</span>
+						<span class="text-sm font-semibold text-emerald-500 dark:text-emerald-400">+{agentDiff.additions}</span>
 					{/if}
 					{#if agentDiff.deletions > 0}
-						<span class="text-[11px] font-semibold text-red-500 dark:text-red-400">-{agentDiff.deletions}</span>
+						<span class="text-sm font-semibold text-red-500 dark:text-red-400">-{agentDiff.deletions}</span>
 					{/if}
 				</span>
 			{/if}
@@ -277,8 +277,8 @@
 							<Tools toolInput={item as any} />
 						{:else if item.type === 'text'}
 							<!-- Text / bullet block inline in timeline — aligned with tool content -->
-							<div class="py-[3px] pl-[22px]">
-								<div class="text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed prose-compact">
+							<div class="py-1 pl-6.75">
+								<div class="text-sm text-slate-600 dark:text-slate-300 leading-relaxed prose-compact">
 									<TextMessage content={item.text as string} />
 								</div>
 							</div>
@@ -301,28 +301,28 @@
 		{#if roleCategory === 'reasoning'}
 			<!-- Reasoning row — same icon, indent, color and font as the tool rows; opens to the thought -->
 			<div
-				class="flex items-start gap-2 py-[2px] min-w-0 {reasoningText ? 'cursor-pointer' : ''}"
+				class="flex items-start gap-2 py-0.5 min-w-0 {reasoningText ? 'cursor-pointer' : ''}"
 				role={reasoningText ? 'button' : undefined}
 				tabindex={reasoningText ? 0 : undefined}
 				aria-expanded={reasoningText ? reasoningOpen : undefined}
 				onclick={() => { if (reasoningText) reasoningOpen = !reasoningOpen; }}
 				onkeydown={(e) => { if (e.key === 'Enter' && reasoningText) reasoningOpen = !reasoningOpen; }}
 			>
-				<span class="relative shrink-0 w-[14px] mt-[1px] flex items-center justify-center z-10 {isThinkingInProgress ? 'text-violet-500 dark:text-violet-400' : 'text-slate-500 dark:text-slate-400'}">
-					<span class="absolute inset-0 -m-[3px] rounded bg-slate-50 dark:bg-slate-900"></span>
-					<Icon name="lucide:sparkles" class="relative w-[13px] h-[13px]" />
+				<span class="relative shrink-0 w-4.25 mt-px flex items-center justify-center z-10 {isThinkingInProgress ? 'text-violet-500 dark:text-violet-400' : 'text-slate-500 dark:text-slate-400'}">
+					<span class="absolute inset-0 -m-1 rounded bg-slate-50 dark:bg-slate-900"></span>
+					<Icon name="lucide:sparkles" class="relative w-4 h-4" />
 				</span>
-				<span class="text-[12px] text-slate-500 dark:text-slate-400">
+				<span class="text-sm text-slate-500 dark:text-slate-400">
 					{#if isThinkingInProgress}Thinking...{:else if reasoningDuration}Thought for {reasoningDuration}{:else}Thought for a moment{/if}
 				</span>
 				{#if isThinkingInProgress && reasoningDuration}
-					<span class="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0 mt-[2px]">{reasoningDuration}</span>
+					<span class="text-xs text-slate-400 dark:text-slate-500 tabular-nums shrink-0 mt-0.5">{reasoningDuration}</span>
 				{/if}
 			</div>
 			{#if reasoningOpen && reasoningText}
 				<div
 					bind:this={reasoningScroll}
-					class="ml-[22px] mt-0.5 mb-1 max-h-60 overflow-y-auto text-[12px] italic text-slate-500 dark:text-slate-400 leading-relaxed prose-compact"
+					class="ml-6.75 mt-0.5 mb-1 max-h-60 overflow-y-auto text-sm italic text-slate-500 dark:text-slate-400 leading-relaxed prose-compact"
 				>
 					<TextMessage content={reasoningText} />
 				</div>

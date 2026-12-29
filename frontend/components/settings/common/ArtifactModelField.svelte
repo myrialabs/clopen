@@ -106,7 +106,7 @@
 		<div class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
 			{#each ENGINES as engine (engine.type)}
 				{@const custom = value[engine.type]}
-				<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium {custom
+				<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-medium {custom
 					? 'bg-violet-500/10 text-violet-600 dark:text-violet-400'
 					: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">
 					{engine.name}: {custom ? modelName(custom) : 'Inherit'}

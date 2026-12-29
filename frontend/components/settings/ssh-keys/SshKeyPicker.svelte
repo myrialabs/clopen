@@ -97,7 +97,7 @@
 
 	{#if showPublicKey && selected?.publicKey}
 		<div class="flex items-start gap-2">
-			<code class="flex-1 min-w-0 text-[11px] break-all bg-slate-100 dark:bg-slate-800 rounded p-2 text-slate-700 dark:text-slate-300">
+			<code class="flex-1 min-w-0 text-sm break-all bg-slate-100 dark:bg-slate-800 rounded p-2 text-slate-700 dark:text-slate-300">
 				{selected.publicKey}
 			</code>
 			<button

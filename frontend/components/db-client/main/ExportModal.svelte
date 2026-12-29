@@ -178,7 +178,7 @@
 					{/each}
 				</select>
 				{#if singleOnly}
-					<div class="text-[11px] text-slate-500 mt-1">{format.toUpperCase()} format requires exactly one {itemLabel}.</div>
+					<div class="text-sm text-slate-500 mt-1">{format.toUpperCase()} format requires exactly one {itemLabel}.</div>
 				{/if}
 			</div>
 
