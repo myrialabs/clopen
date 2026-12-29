@@ -89,8 +89,8 @@
 	// ─── Step Labels ───
 	const stepLabels: Record<WizardStep, { label: string; icon: IconName }> = {
 		'auth-mode': { label: 'Sign-in', icon: 'lucide:shield' },
-		'stack': { label: 'Stack', icon: 'lucide:hammer' },
-		'engines': { label: 'Engines', icon: 'lucide:plug' },
+		'stack': { label: 'Install', icon: 'lucide:hammer' },
+		'engines': { label: 'Agents', icon: 'lucide:plug' },
 		'preferences': { label: 'Preferences', icon: 'lucide:palette' }
 	};
 
@@ -346,14 +346,14 @@
 			{:else if currentStep === 'stack'}
 				<div class="space-y-4">
 					<div class="text-center">
-						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Stack</h2>
+						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Install</h2>
 						<p class="text-sm text-slate-500 dark:text-slate-400">
-							Install binaries clopen depends on, directly on the server.
+							Agents and tools Clopen runs, installed on this server.
 						</p>
 					</div>
 
 					<div class="text-left">
-						<StackSettings showHeader={false} />
+						<StackSettings />
 					</div>
 
 					<div class="flex gap-2 sticky bottom-0 z-10 pt-3 pb-3 bg-white dark:bg-slate-950 border-t border-slate-200/70 dark:border-slate-800/70">
@@ -376,13 +376,13 @@
 			{:else if currentStep === 'engines'}
 				<div class="space-y-4 text-left">
 					<div class="text-center">
-						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Engines</h2>
+						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Agents</h2>
 						<p class="text-sm text-slate-500 dark:text-slate-400">
-							Connect accounts and configure providers for your AI engines.
+							Connect accounts and configure providers for your AI agents.
 						</p>
 					</div>
 
-					<AIEnginesSettings showHeader={false} compact onOpenStack={goToPrevStep} />
+					<AIEnginesSettings compact />
 
 					<div class="flex gap-2 sticky bottom-0 z-10 pt-3 pb-3 bg-white dark:bg-slate-950 border-t border-slate-200/70 dark:border-slate-800/70">
 						<button

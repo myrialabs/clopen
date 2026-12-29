@@ -50,7 +50,7 @@
 		{ id: '90d', label: 'Last 90 days' },
 	];
 	const GROUPS: Array<{ id: UsageGroupBy; label: string }> = [
-		{ id: 'engine', label: 'Engine' },
+		{ id: 'engine', label: 'Agent' },
 		{ id: 'provider', label: 'Provider' },
 		{ id: 'model', label: 'Model' },
 		{ id: 'account', label: 'Account' },
@@ -401,8 +401,8 @@
 					{#each RANGES as r (r.id)}<option value={r.id}>{r.label}</option>{/each}
 				</select>
 			{/if}
-			<select class={selectClass} bind:value={engineFilter} aria-label="Engine">
-				<option value="">All engines</option>
+			<select class={selectClass} bind:value={engineFilter} aria-label="Agent">
+				<option value="">All agents</option>
 				{#each ENGINES as e (e.type)}<option value={e.type}>{e.name}</option>{/each}
 			</select>
 			{#if usageUi.tab === 'activity'}
@@ -517,14 +517,14 @@
 		</div>
 
 		<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-			Costs the engine reports are used as is (Claude Code, OpenCode, Pi, Cline); the rest are estimated from models.dev list prices.
+			Costs the agent reports are used as is (Claude Code, OpenCode, Pi, Cline); the rest are estimated from models.dev list prices.
 			Subscription accounts are priced as if billed by the API to show what the usage is worth. They are not charged per token.
 		</p>
 	{:else if usageUi.tab === 'limits'}
 		{#if !usageState.loaded}
 			<div class="flex items-center justify-center py-10"><Icon name="lucide:loader" class="w-5 h-5 animate-spin text-slate-400" /></div>
 		{:else if identityGroups.length === 0}
-			<p class="py-8 text-center text-sm text-slate-500">No engine accounts yet.</p>
+			<p class="py-8 text-center text-sm text-slate-500">No agent accounts yet.</p>
 		{:else}
 			<!-- Find an account and narrow by how it stands -->
 			<div class="flex flex-wrap items-center gap-2">
@@ -607,14 +607,14 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<select class={selectClass} bind:value={budgetScope} onchange={() => (budgetValue = '')} aria-label="Applies to">
-					<option value="global">All engines</option>
-					<option value="engine">One engine</option>
+					<option value="global">All agents</option>
+					<option value="engine">One agent</option>
 					<option value="provider">One provider</option>
 					<option value="account">One account</option>
 				</select>
 				{#if budgetScope === 'engine'}
-					<select class={selectClass} bind:value={budgetValue} aria-label="Engine">
-						<option value="">Choose engine...</option>
+					<select class={selectClass} bind:value={budgetValue} aria-label="Agent">
+						<option value="">Choose an agent...</option>
 						{#each ENGINES as e (e.type)}<option value={e.type}>{e.name}</option>{/each}
 					</select>
 				{:else if budgetScope === 'provider'}
@@ -696,7 +696,7 @@
 					<thead class="bg-slate-50 dark:bg-slate-800/80 text-xs text-slate-500 dark:text-slate-400">
 						<tr>
 							<th class="text-left font-medium px-4 py-2.5">Time</th>
-							<th class="text-left font-medium px-4 py-2.5">Engine and model</th>
+							<th class="text-left font-medium px-4 py-2.5">Agent and model</th>
 							<th class="text-left font-medium px-4 py-2.5">Account</th>
 							<th class="text-right font-medium px-4 py-2.5">In</th>
 							<th class="text-right font-medium px-4 py-2.5">Out</th>

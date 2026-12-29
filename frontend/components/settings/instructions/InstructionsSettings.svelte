@@ -4,13 +4,6 @@
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import ArtifactGenerateBar from '$frontend/components/settings/common/ArtifactGenerateBar.svelte';
 	import { instructionsStore } from '$frontend/stores/features/instructions.svelte';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
-
-	interface Props {
-		showHeader?: boolean;
-	}
-
-	const { showHeader = true }: Props = $props();
 
 	let content = $state('');
 	let enabled = $state(true);
@@ -44,19 +37,9 @@
 </script>
 
 <div class="space-y-6">
-	{#if showHeader}
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Instructions</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">
-				A shared instruction block injected into every engine's memory file.
-			</p>
-		</div>
-	{/if}
-
 	<ArtifactGenerateBar
 		artifactType="instruction"
 		placeholder={'Describe the instructions, e.g. "always answer concisely and prefer TypeScript"'}
-		onNavigateArtifacts={() => setActiveSection('artifacts')}
 		onGenerated={(f) => { if (typeof f.content === 'string') content = f.content; }}
 	/>
 

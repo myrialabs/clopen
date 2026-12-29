@@ -9,6 +9,7 @@
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME, DEFAULT_ENGINE } from '$shared/constants/engines';
 import { DEFAULT_BRANCH_SEPARATOR } from '$shared/constants/git';
 import type { AppSettings, SystemSettings } from '$shared/types/stores/settings';
+import { restoreJobModels } from '$frontend/utils/job-model-settings';
 import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 import { builtInPresets } from '$frontend/stores/ui/workspace.svelte';
 import { loadUserState, resetUserState } from '$frontend/stores/core/user-state.svelte';
@@ -46,6 +47,7 @@ const defaultSettings: AppSettings = {
 	diffChangesOnly: true,
 	commitGenerator: {
 		useCustomModel: false,
+		fallback: 'free',
 		engine: DEFAULT_ENGINE,
 		provider: '',
 		modelId: DEFAULT_MODEL_ID,
@@ -54,6 +56,14 @@ const defaultSettings: AppSettings = {
 		branchSeparator: DEFAULT_BRANCH_SEPARATOR,
 		commitConfig: { style: 'technical', subjectLength: 72, allowedTypes: '', context: '' },
 		branchConfig: { maxWords: 3, allowedPrefixes: '', context: '' }
+	},
+	artifactGenerator: {
+		useCustomModel: false,
+		fallback: 'free',
+		engine: DEFAULT_ENGINE,
+		provider: '',
+		modelId: DEFAULT_MODEL_ID,
+		modelName: DEFAULT_MODEL_NAME
 	},
 	pinnedModels: [],
 	reasoningDefaults: {},
@@ -119,18 +129,17 @@ let hydrated = false;
 export function applyServerSettings(serverSettings: Partial<AppSettings> | null): void {
 	if (serverSettings && typeof serverSettings === 'object') {
 		// Merge with defaults to ensure all properties exist
-		const merged = { ...defaultSettings, ...serverSettings };
+		const merged = { ...defaultSettings, ...serverSettings, ...restoreJobModels(defaultSettings, serverSettings) };
 		// Deep merge nested objects so new default fields are preserved
-		if (serverSettings.commitGenerator) {
-			merged.commitGenerator = { ...defaultSettings.commitGenerator, ...serverSettings.commitGenerator };
-		}
 		if (serverSettings.previewScreenshot) {
 			merged.previewScreenshot = { ...defaultSettings.previewScreenshot, ...serverSettings.previewScreenshot };
 		}
 		Object.assign(settings, merged);
-		applyFontSize(settings.fontSize);
 		debug.log('settings', 'Applied server settings');
 	}
+	// Also without saved settings: the browser may remember a size from before
+	// this server's data was cleared.
+	applyFontSize(settings.fontSize);
 	hydrated = true;
 }
 

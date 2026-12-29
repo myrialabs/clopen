@@ -59,7 +59,7 @@ interface ServerWithMeta<
 > {
 	meta: {
 		readonly name: TName;
-		/** Human-facing title shown in Settings → MCP and the Chat tool header. */
+		/** Human-facing title shown in Library → Integrations and the Chat tool header. */
 		readonly title: string;
 		/** Short description of what this server provides. */
 		readonly description: string;

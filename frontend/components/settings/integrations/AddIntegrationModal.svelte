@@ -66,7 +66,7 @@
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Connect once; every engine and project can use it.
+				Connect once; every agent and project can use it.
 			</p>
 
 			{#if integrationsStore.providers.length > 4}

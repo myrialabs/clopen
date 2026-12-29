@@ -1,6 +1,6 @@
 /**
- * SSH Keys store — the shared key store (Settings → SSH Keys), also read by
- * Git Accounts and the SSH Client host form to offer a key.
+ * SSH Keys store — the shared key store (Settings → Git → SSH Keys), also read by
+ * Git identities and the SSH Client host form to offer a key.
  *
  * Holds public halves only: the server never sends a private key.
  */

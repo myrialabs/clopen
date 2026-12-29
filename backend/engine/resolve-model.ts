@@ -49,8 +49,8 @@ export interface GenerationTarget {
  * the fix is one click away instead of a guess.
  */
 export const GENERATION_SETTINGS = {
-	artifact: 'Settings → Models → Artifacts',
-	commit: 'Settings → Models → Commit message',
+	artifact: 'Settings → Models → Library',
+	commit: 'Settings → Models → Commit messages',
 	memory: 'Settings → Models → Memory',
 	assistant: 'Settings → Models'
 } as const;
@@ -116,7 +116,7 @@ export async function resolveGenerationTarget(
 	if (catalog.length === 0) {
 		throw new Error(
 			`${label} has no models available — it may not be signed in or configured. ` +
-			`Set it up in Settings → Engines → ${label}, then choose a model in ${settingsPath}.`
+			`Set it up in Settings → Agents → ${label}, then choose a model in ${settingsPath}.`
 		);
 	}
 

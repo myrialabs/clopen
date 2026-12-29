@@ -675,7 +675,7 @@ function clampConfidence(value: unknown): number {
 async function requestExtraction(model: MemoryModelConfig, prompt: string): Promise<ExtractionResponse> {
 	const engine = await initializeEngine(model.engine);
 	if (!engine.generateStructured) {
-		throw new Error(`Engine "${model.engine}" does not support structured generation`);
+		throw new Error(`Agent "${model.engine}" does not support structured generation`);
 	}
 
 	// The stored providerSlug/accountId can be stale — a model may have moved

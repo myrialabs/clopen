@@ -109,7 +109,7 @@
 	<div class="border-l-2 border-red-300 dark:border-red-800 pl-2 space-y-0.5">
 		<div class="text-sm font-medium text-slate-600 dark:text-slate-400">Question could not be displayed</div>
 		<p class="text-sm text-red-500 dark:text-red-400 whitespace-pre-wrap break-words">
-			{result?.content || 'The engine sent this question without any content.'}
+			{result?.content || 'The agent sent this question without any content.'}
 		</p>
 	</div>
 

@@ -13,7 +13,7 @@
  *                 connect time, so the key material never enters the database.
  * - `agent`     — delegate to a running ssh-agent (`SSH_AUTH_SOCK`, or the
  *                 explicit socket path on the connection).
- * - `clopen-key` — a key from Settings → SSH Keys (`sshKeyId`). Stored as
+ * - `clopen-key` — a key from Settings → Git → SSH Keys (`sshKeyId`). Stored as
  *                 `key` plus the key id, see migration 100.
  */
 export type SshAuthMethod = 'password' | 'key' | 'key-file' | 'agent' | 'clopen-key';

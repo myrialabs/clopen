@@ -41,7 +41,7 @@ Thanks for considering a contribution. This guide covers the development environ
 
 - [Git](https://git-scm.com/)
 - [Bun](https://bun.sh/) v1.2.12+
-- At least one supported AI engine:
+- At least one supported AI agent:
   - [Claude Code](https://github.com/anthropics/claude-code) by Anthropic
   - [OpenCode](https://opencode.ai) by Anomaly
   - [Codex](https://github.com/openai/codex) by OpenAI
@@ -51,7 +51,7 @@ Thanks for considering a contribution. This guide covers the development environ
   - [Cline](https://github.com/cline/cline) by Cline Bot Inc.
   - [Grok Build](https://docs.grok.com/build) (formerly Cursor)
 
-Engines install on demand via **Settings → Stack** after first launch (into a clopen-managed directory, not your global setup).
+Agents install on demand via **Settings → Agents → Install** after first launch (into a clopen-managed directory, not your global setup).
 
 Clopen is a Bun-only project — Node.js and Deno are not supported. Use `bun` for all package management and scripts.
 

@@ -36,7 +36,7 @@ import { debug } from '$shared/utils/logger';
 export function bootstrapAfterDbInit(): void {
 	// Mirror code-defined internal MCP servers into the mcp_servers table and
 	// refresh the enabled cache. Without this, a post-startup DB wipe leaves
-	// Settings → MCP empty until the next restart.
+	// Library → Integrations empty until the next restart.
 	syncInternalServers();
 
 	// Fresh/emptied install: (re)install a usable engine in the background.

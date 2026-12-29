@@ -13,7 +13,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { sshKeysStore } from '$frontend/stores/features/ssh-keys.svelte';
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
-	import { closeSettingsModal, openSettingsModal, settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { closeSettingsModal, openGitSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { openSshClientDialog } from '$frontend/stores/ui/quick-panels.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { SshKeyDTO, SshKeyHostAccount, SshKeyHostUsage } from '$shared/types/ssh-keys';
@@ -153,8 +153,7 @@
 	}
 
 	function openGitAccounts(tab: 'services' | 'identities' = 'services') {
-		settingsModalState.gitAccountsTab = tab;
-		openSettingsModal('git-identities');
+		openGitSettings(tab);
 	}
 
 	function openSshClient() {

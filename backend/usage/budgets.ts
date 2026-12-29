@@ -84,7 +84,7 @@ export function budgetLabel(budget: UsageBudget): string {
 			return `${period} · ${account?.name ?? 'Deleted account'}`;
 		}
 		default:
-			return `${period} · All engines`;
+			return `${period} · All agents`;
 	}
 }
 

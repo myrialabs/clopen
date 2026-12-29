@@ -42,7 +42,7 @@ export function handleStreamError(error: unknown): void {
 	// valid but its agent quota is limited — surface a clear, actionable message
 	// instead of the raw SDK error.
 	if (lower.includes('plan_required') || lower.includes('upgrade to pro') || lower.includes('not available for free users')) {
-		throw new Error('Grok Build agent runs require a paid plan. This API key is valid but its account is on the free tier — upgrade to a paid plan to use this engine.');
+		throw new Error('Grok Build agent runs require a paid plan. This API key is valid but its account is on the free tier — upgrade to a paid plan to use this agent.');
 	}
 
 	// Transient connectivity to Grok Build's backend (the SDK's connect-rpc key
@@ -59,7 +59,7 @@ export function handleStreamError(error: unknown): void {
 		|| lower.includes('expired')
 		|| lower.includes('401')
 	) {
-		throw new Error('Grok Build is not authenticated. Add or re-enter a valid API key in Settings → Engines → Grok Build.');
+		throw new Error('Grok Build is not authenticated. Add or re-enter a valid API key in Settings → Agents → Grok Build.');
 	}
 
 	if (error.name === 'RateLimitError' || lower.includes('rate limit') || lower.includes('quota') || lower.includes('429')) {

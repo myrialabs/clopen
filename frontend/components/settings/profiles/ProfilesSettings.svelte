@@ -353,7 +353,7 @@
 				</button>
 				{#if showPerms}
 					<p class="text-xs text-slate-500 dark:text-slate-400 mt-2">
-						Extra per-engine allow/deny applied while this profile is active. Deny always adds a
+						Extra per-agent allow/deny applied while this profile is active. Deny always adds a
 						restriction (unioned with global/project rules).
 					</p>
 					<!-- Engine tabs -->

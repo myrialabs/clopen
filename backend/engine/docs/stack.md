@@ -127,7 +127,7 @@ or SIGTERM with actual total/free memory readings.
 4. Add the literal to `TOOL_UNION` (`status.ts`, `install.ts`).
 5. Add `<ToolInstallCard tool="goose" ... />` in
    `StackSettings.svelte`.
-6. (Optional) detect in `engine:<engine>-status` so Settings → Engines
+6. (Optional) detect in `engine:<engine>-status` so Settings → Agents
    knows the binary is installed.
 
 ### 7.7 Adding a new engine SDK
@@ -177,7 +177,7 @@ the background (OpenCode is the one free, no-account engine — note that its
 in-process SDK brings the whole host, about 360 MB of packages) and no-ops the
 moment **any** engine SDK is present, so it never fights a user who
 deliberately removed it. Failures are non-fatal — everything stays installable
-from Settings → Stack.
+from Settings → Agents → Install.
 
 Two details that were bugs before they were rules:
 

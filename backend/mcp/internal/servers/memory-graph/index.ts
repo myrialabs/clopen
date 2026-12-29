@@ -21,7 +21,7 @@ export default defineServer({
 	name: 'memory-graph',
 	title: 'Memory Graph',
 	description:
-		'Persistent memory shared by every engine — past decisions, patterns and failures, plus the code they attach to, searchable across every project.',
+		'Persistent memory shared by every agent — past decisions, patterns and failures, plus the code they attach to, searchable across every project.',
 	version: '1.0.0',
 	tools: {
 		memory: {

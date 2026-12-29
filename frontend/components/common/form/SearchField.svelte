@@ -7,9 +7,17 @@
 		placeholder: string;
 		/** Results are still coming in. */
 		busy?: boolean;
+		input?: HTMLInputElement;
 	}
 
-	let { value = $bindable(), placeholder, busy = false }: Props = $props();
+	let { value = $bindable(), placeholder, busy = false, input = $bindable() }: Props = $props();
+
+	// Escape empties the search first; on an empty one it closes the view it is in.
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !value || event.isComposing) return;
+		event.preventDefault();
+		value = '';
+	}
 </script>
 
 <label class="flex items-center gap-2 h-9 pointer-coarse:h-10 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 focus-within:border-violet-500 transition-colors cursor-text">
@@ -17,6 +25,9 @@
 	<input
 		type="text"
 		bind:value
+		bind:this={input}
+		onkeydown={handleKeydown}
+		data-escape-closes={value ? undefined : true}
 		{placeholder}
 		aria-label={placeholder}
 		autocomplete="off"

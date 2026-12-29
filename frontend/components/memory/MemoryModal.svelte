@@ -25,7 +25,7 @@
 	import MemoryPopover from './MemoryPopover.svelte';
 	import MemoryComposer from './MemoryComposer.svelte';
 	import SearchableMultiSelect from '$frontend/components/common/form/SearchableMultiSelect.svelte';
-	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
@@ -410,8 +410,7 @@
 	/** Leave Memory and land on its settings, rather than stacking two modals. */
 	function openMemorySettings(): void {
 		onClose();
-		settingsModalState.activeSection = 'memory-graph';
-		settingsModalState.isOpen = true;
+		openSettingsModal('memory');
 	}
 
 	// ── Divider drag ────────────────────────────────────────────────────────
@@ -627,7 +626,7 @@
 					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
 					       hover:bg-slate-100 dark:hover:bg-slate-800"
 					aria-label="Memory settings"
-					title="Settings → Infrastructure → Memory"
+					title="Settings → Memory"
 				>
 					<Icon name="lucide:settings" class="w-4 h-4" />
 				</button>

@@ -6,7 +6,7 @@ disk and in their namespace keys:
 | | **Internal** (`internal/`) | **External** (`external/`) |
 |---|---|---|
 | What | Custom tools defined in code via `defineServer()` | Servers the user installs from the official MCP registry |
-| Managed | By developers (this README) | By users in **Settings → Integrations** |
+| Managed | By developers (this README) | By users in **Library → Integrations** |
 | Stored | In code (`internal/servers/`) | In the DB (`mcp_servers` table) |
 | Namespace | `clopen-mcp` bridge (non-Claude) / server name (Claude) | one bare `<slug>` per server (no prefix) |
 | Execution | In-process (no subprocess) | Engine connects to Clopen's `/mcp/ext/<slug>` proxy; Clopen connects to the real upstream (stdio subprocess or remote HTTP) |
@@ -37,7 +37,7 @@ in this subsystem has to know accounts exist. And most integrations project no
 MCP server at all — a database provider projects a `db_client_connections` row,
 a chat provider registers a notification channel.
 
-Both appear under one UI, **Settings → Integrations**, which absorbed the old
+Both appear under one UI, **Library → Integrations**, which absorbed the old
 Connectors section.
 
 > **External servers are proxied, not direct.** Engines never connect straight
@@ -220,7 +220,7 @@ backend/mcp/
 │   ├── types.ts        # CatalogServer / ResolvedExternalServer
 │   ├── registry-client.ts  # Fetch + normalise registry.modelcontextprotocol.io
 │   ├── proxy.ts        # `/mcp/ext/<slug>` proxy: Clopen ↔ upstream, schema sanitiser
-│   ├── probe.ts        # Connection health probe (Settings → Integrations status)
+│   ├── probe.ts        # Connection health probe (Library → Integrations status)
 │   ├── oauth.ts        # Centralized OAuth (discovery + dynamic reg + PKCE)
 │   └── config.ts       # Per-engine builders (bridge URL, bare <slug>) + resolveExternalToolName
 └── README.md           # This file
@@ -1328,7 +1328,7 @@ checklist in `backend/engine/README.md` §10.12. The summary:
 
 Everything above describes **internal** custom tools (the `clopen-mcp`
 bridge). **External** servers are the ones a user installs from the official
-registry (Settings → Integrations → Add → Browse the MCP registry), stored in
+registry (Library → Integrations → Add → Browse the MCP registry), stored in
 the `mcp_servers` table.
 
 ### Proxied through the bridge (not direct)

@@ -3,7 +3,7 @@
  *
  * This used to live in `MemoryModelSettings.svelte`, which defaulted to the
  * assistant model on mount. That works only for a user who OPENS
- * Settings → Model → Memory — and nothing prompts them to. Everyone else ran
+ * Settings → Models → Memory — and nothing prompts them to. Everyone else ran
  * with `model: null`, so every finished turn was queued, refused for want of a
  * model, and banked forever: memory looked switched on and recorded nothing.
  * A default that depends on a settings page being visited is not a default.

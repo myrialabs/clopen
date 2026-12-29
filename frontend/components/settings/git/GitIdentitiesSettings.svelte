@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Git Accounts.
+	 * Settings → Git.
 	 *
 	 * One list of reusable identities, and an editor. The editor is deliberately
 	 * shaped around what a user is trying to do — "commit as me, push to this
@@ -10,7 +10,7 @@
 	 * Secrets are write-only. A stored token comes back from the server as a
 	 * boolean, so the form leaves the field empty; submitting an empty field
 	 * keeps what is stored rather than clearing it. SSH keys are picked from
-	 * Settings → SSH Keys rather than pasted here.
+	 * Settings → Git → SSH Keys rather than pasted here.
 	 */
 	import { onMount } from 'svelte';
 	import SshKeyPicker from '$frontend/components/settings/ssh-keys/SshKeyPicker.svelte';
@@ -24,11 +24,6 @@
 	import { debug } from '$shared/utils/logger';
 	import { GIT_HOST_KINDS } from '$shared/types/git-hosting';
 	import type { GitIdentityAuthMethod, GitIdentityDTO } from '$shared/types/git-identity';
-
-	interface Props {
-		showHeader?: boolean;
-	}
-	const { showHeader = true }: Props = $props();
 
 	const identities = $derived(gitIdentityStore.identities);
 	const currentProjectId = $derived(projectState.currentProject?.id ?? null);
@@ -194,15 +189,6 @@
 </script>
 
 <div class="space-y-4">
-	{#if showHeader}
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100">Git Accounts</h3>
-			<p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-				Commit identity and push credentials.
-			</p>
-		</div>
-	{/if}
-
 	<!-- Same shape as the Services tab: one line of purpose, the action beside it. -->
 	<div class="flex items-center justify-between gap-3">
 		<p class="m-0 text-xs text-slate-500 dark:text-slate-400">Who your commits are authored as. Starred is the global default.</p>

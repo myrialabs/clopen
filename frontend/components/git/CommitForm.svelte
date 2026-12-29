@@ -20,7 +20,7 @@
 		type GitOpFlags
 	} from '$frontend/stores/features/git-workspace.svelte';
 	import ws from '$frontend/utils/ws';
-	import { resolveGenerationModel, GENERATION_TIMEOUT_MS } from '$frontend/utils/model-override';
+	import { resolveJobModel, GENERATION_TIMEOUT_MS } from '$frontend/stores/features/model-jobs.svelte';
 	import GitMoreMenu, { type GitMoreAction } from '$frontend/components/git/GitMoreMenu.svelte';
 
 	interface Props {
@@ -279,7 +279,7 @@
 		try {
 			const { format } = settings.commitGenerator;
 			const { engine: resolvedEngine, providerSlug: resolvedProvider, modelId: resolvedModel } =
-				resolveGenerationModel(settings.commitGenerator);
+				await resolveJobModel('commits');
 			const extra = buildCommitExtra();
 			const result = await ws.http('git:generate-commit-message', {
 				projectId,
@@ -316,7 +316,7 @@
 		try {
 			const { branchSeparator, branchConfig } = settings.commitGenerator;
 			const { engine: resolvedEngine, providerSlug: resolvedProvider, modelId: resolvedModel } =
-				resolveGenerationModel(settings.commitGenerator);
+				await resolveJobModel('commits');
 			const extra = buildBranchExtra();
 			const result = await ws.http('git:generate-branch-name', {
 				projectId,

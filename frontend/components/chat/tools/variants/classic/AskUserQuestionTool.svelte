@@ -123,7 +123,7 @@
 			<span class="text-sm font-medium text-slate-700 dark:text-slate-200">Question could not be displayed</span>
 		</div>
 		<p class="text-xs text-red-500 dark:text-red-400 whitespace-pre-wrap break-words">
-			{result?.content || 'The engine sent this question without any content.'}
+			{result?.content || 'The agent sent this question without any content.'}
 		</p>
 	</div>
 

@@ -3,7 +3,7 @@
  *
  * The pack (shared/constants/preview-pack.ts) is File Viewer's less common
  * renderers, split out of `dist/` at build time and published as its own npm
- * package at Clopen's version. It is installed from Settings → Stack —
+ * package at Clopen's version. It is installed from Settings → Agents → Install —
  * where a preview that needs it sends you — into
  * `<data dir>/stack/preview-pack/<version>/`, and its files are served at
  * the URLs the bundle gave them, so the bundle loads them like its own.

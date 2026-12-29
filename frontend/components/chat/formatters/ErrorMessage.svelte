@@ -1,17 +1,17 @@
 <script lang="ts">
+	import { isEngineSetupError, isInstallError } from '$frontend/utils/engine-setup-errors';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings, openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 
 	const { errorText }: { errorText: string } = $props();
 
-	// Engine-setup errors embed a "Settings → Stack" / "Settings → Engines"
-	// phrase; surface a one-click button that opens the matching settings section.
+	// Engine-setup errors name the page that fixes them; one click opens it.
 	const setupAction = $derived.by(() => {
-		if (errorText.includes('Settings → Stack')) return { label: 'Open Stack', section: 'stack' as const };
-		if (errorText.includes('Settings → Engines')) return { label: 'Open Engines', section: 'engines' as const };
+		if (isInstallError(errorText)) return { label: 'Open Install', run: () => openInstallSettings() };
+		if (isEngineSetupError(errorText)) return { label: 'Open Agents', run: () => openSettingsModal('engines') };
 		return null;
 	});
-	
+
 	// Categorize error types and provide suggestions
 	function getErrorInfo(text: string): { type: string; suggestion: string } {
 		if (text.includes('max_turns') || text.includes('maximum number of conversation turns')) {
@@ -65,7 +65,7 @@
 				<button
 					type="button"
 					class="mt-3 inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
-					onclick={() => openSettingsModal(setupAction.section)}
+					onclick={setupAction.run}
 				>
 					<Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
 					{setupAction.label}

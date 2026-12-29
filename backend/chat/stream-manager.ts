@@ -984,7 +984,7 @@ class StreamManager extends EventEmitter {
 					};
 					debug.log(
 						'chat',
-						`Expanded /${expanded.slug} into the engine prompt` +
+						`Expanded /${expanded.slug} into the agent prompt` +
 						(expanded.used.length ? ` (requires: ${expanded.used.join(', ')})` : '')
 					);
 				}
@@ -1281,7 +1281,7 @@ class StreamManager extends EventEmitter {
 					const { turns, clearedToolResults, savedAttachments, droppedAttachments, estimatedTokens } = handoff.stats;
 					debug.log(
 						'chat',
-						`Engine handoff ${previousEngine ?? requestEngine.type} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
+						`Agent handoff ${previousEngine ?? requestEngine.type} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
 						(clearedToolResults ? `, ${clearedToolResults} tool result(s) cleared` : '') +
 						(savedAttachments ? `, ${savedAttachments} attachment(s) handed over as files` : '') +
 						(droppedAttachments ? `, ${droppedAttachments} attachment(s) omitted (could not be saved)` : '')
@@ -1488,7 +1488,7 @@ class StreamManager extends EventEmitter {
 						const initEvent = output as SystemInitEvent;
 						// Suppress the toast for "soft" statuses: `pending` (still
 						// connecting) and `needs-auth` (server expects OAuth/credentials
-						// configured in Settings → MCP). These are not errors — a scary
+						// configured in Library → Integrations). These are not errors — a scary
 						// toast for them is confusing. `pending` is the common case since
 						// claude-agent-sdk 0.3.282 connects MCP servers in the background.
 						const SOFT_STATUSES = new Set<McpServerStatus['status']>(['pending', 'needs-auth']);

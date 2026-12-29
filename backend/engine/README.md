@@ -11,6 +11,9 @@ adapter follows the same shape so that the rest of the system outside this
 folder — `stream-manager`, MCP, DB, WebSocket, frontend chat, settings UI —
 stays **agnostic** to the underlying SDK.
 
+The interface calls an engine an **agent**. The code, the database and the folders
+keep `engine`; anything a user reads, error messages included, says agent.
+
 > **Engine SDKs are NOT bundled — they install on demand.** None of the SDK
 > packages above ship in the clopen global install (they moved to
 > `devDependencies` in `package.json`, which is the single source of truth for
@@ -21,7 +24,7 @@ stays **agnostic** to the underlying SDK.
 > all type references on `import type` so they erase at runtime). The loader
 > refuses to load an SDK whose installed version ≠ the pinned version, throwing
 > `EngineNotReadyError` (`reason: 'not-installed' | 'needs-update'`) — the
-> engine must first be installed/updated in **Settings → Stack**. This is
+> engine must first be installed/updated in **Settings → Agents → Install**. This is
 > what fixed `bun add -g @myrialabs/clopen` aborting mid-install (it used to
 > drag 200–300 MB of native CLI binaries). The pin covers an SDK's unbundled
 > **peer** dependencies too (`ENGINE_PACKAGES` in
@@ -124,7 +127,7 @@ map, then jump to the area you need.
 2. [Adapter contract](./docs/adapter-contract.md) — the `AIEngine` interface, `EngineOutput`, `EngineQueryOptions`, the standard adapter file taxonomy, and what an adapter must NOT do.
 3. [Database](./docs/database.md) — `engine_providers` + `engine_accounts`, `engineQueries`, and how each adapter reads credentials.
 4. [WebSocket routes](./docs/websocket-routes.md) — `engine:*`, `stack:*`, `models:list`, `chat:stream`, and the Restart-Server pattern.
-5. [Frontend & chat integration](./docs/frontend-and-chat.md) — Settings → Engines / Stack, the model picker, the send path, reasoning effort/attachments/AskUserQuestion.
+5. [Frontend & chat integration](./docs/frontend-and-chat.md) — Settings → Agents / Stack, the model picker, the send path, reasoning effort/attachments/AskUserQuestion.
 6. [Stack](./docs/stack.md) — registering a host tool or on-demand engine SDK in `install-recipes.ts` + the install runner.
 7. [Artifacts & Access](./docs/artifacts.md) — the extension layer (Skills, Commands, Subagents, Instructions, Permissions, Profiles, MCP), the capability matrix, and the `artifact-sync.ts` seam adapters call at stream start.
 8. [Adding a new engine](./docs/adding-an-engine.md) — the end-to-end, stage-by-stage checklist.
@@ -138,7 +141,7 @@ map, then jump to the area you need.
 ```
 ┌──────────────────── FRONTEND (Svelte 5 + runes) ─────────────────────┐
 │                                                                       │
-│  Settings → Engines           Settings → Stack         Chat Input     │
+│  Settings → Agents           Settings → Agents → Install         Chat Input     │
 │  ─────────────────────        ──────────────────────  ──────────────  │
 │  AIEnginesSettings+panels/    StackSettings…    EngineModel…    │
 │       │                            │                       │          │
@@ -168,7 +171,7 @@ map, then jump to the area you need.
 │  │  index.ts                  registry: ENGINE_LOADERS (lazy) +    │ │
 │  │                            getEngine / getProjectEngine (async) │ │
 │  │                            findProjectEngine (sync, no create)  │ │
-│  │  engine-setup.ts           pre-stream readiness → Open Stack    │ │
+│  │  engine-setup.ts           pre-stream readiness → Open Install    │ │
 │  │  types.ts                  contract: AIEngine                    │ │
 │  │  sdk-loader.ts             on-demand loader (~/.clopen/stack/…)   │ │
 │  │  install-recipes.ts        host-tool + engine-SDK install recipes│ │

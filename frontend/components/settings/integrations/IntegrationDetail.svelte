@@ -219,7 +219,7 @@
 			const { configs } = await ws.http('mcp:engine-config', { id: server.id });
 			engineConfigs = configs;
 		} catch (error) {
-			engineConfigError = error instanceof Error ? error.message : 'Could not read the engine config';
+			engineConfigError = error instanceof Error ? error.message : 'Could not read the agent config';
 		}
 	}
 
@@ -492,7 +492,7 @@
 					{#if server?.transport !== 'stdio'}
 						<p class="text-sm text-slate-400">
 							For OAuth servers, leave these blank and use Authenticate instead — sign-in is
-							managed for you and applied to every engine.
+							managed for you and applied to every agent.
 						</p>
 					{/if}
 					<div class="flex items-center gap-3">
@@ -539,9 +539,9 @@
 
 						{#if !isBuiltIn}
 							<div>
-								{@render sectionHeading('Config each engine receives')}
+								{@render sectionHeading('Config each agent receives')}
 								<p class="text-sm text-slate-400 -mt-1 mb-2">
-									Not the stored row: every connector reaches an engine as a remote
+									Not the stored row: every connector reaches an agent as a remote
 									pointing at Clopen's own proxy.
 								</p>
 								{#if engineConfigError}
@@ -549,7 +549,7 @@
 								{:else if !engineConfigs}
 									<p class="text-xs text-slate-400">Loading…</p>
 								{:else if Object.keys(engineConfigs).length === 0}
-									<p class="text-xs text-slate-400">Nothing — a disabled connector is handed to no engine.</p>
+									<p class="text-xs text-slate-400">Nothing — a disabled connector is handed to no agent.</p>
 								{:else}
 									<div class="space-y-2">
 										{#each Object.entries(engineConfigs) as [engine, config] (engine)}
@@ -594,7 +594,7 @@
 											{/if}
 										{:else}
 											Remove <span class="font-semibold">{server?.name}</span>? It will be removed from
-											every engine. This can't be undone.
+											every agent. This can't be undone.
 										{/if}
 									</p>
 									<div class="flex gap-2">

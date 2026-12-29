@@ -15,7 +15,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
-	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openModelsFor } from '$frontend/stores/ui/settings-modal.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -105,8 +105,7 @@
 	}
 
 	function openModelSettings(): void {
-		settingsModalState.isOpen = true;
-		settingsModalState.activeSection = 'memory';
+		openModelsFor('memory');
 	}
 </script>
 

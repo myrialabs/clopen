@@ -99,7 +99,7 @@ The log shows a **setup code**. On the same computer, open `http://localhost:914
 
 Or with Compose — save [docker-compose.yml](../docker-compose.yml) and run `docker compose up -d`.
 
-Everything lives in the `/data` volume: data, engine sign-ins, projects, and Clopen's own updates (an update from **Settings → Updates** survives a restart; a newer image moves the volume to its version). Back up that volume and you have backed up Clopen.
+Everything lives in the `/data` volume: data, agent sign-ins, projects, and Clopen's own updates (an update from **Settings → Updates** survives a restart; a newer image moves the volume to its version). Back up that volume and you have backed up Clopen.
 
 **https:**
 
@@ -129,7 +129,7 @@ Everything lives in the `/data` volume: data, engine sign-ins, projects, and Clo
 | `CLOPEN_TRUSTED_PROXIES=172.18.0.3` | Which proxies may say who a visitor is: addresses or ranges, separated by commas (see [Your own proxy](#your-own-proxy)) |
 | `CLOPEN_DEBUG=true` | More detail in the log |
 
-**More tools:** the image has git, ssh and what the browser preview needs. Engines and Chrome install from **Settings → Stack**. For system packages of your own, build on it:
+**More tools:** the image has git, ssh and what the browser preview needs. Agents and Chrome install from **Settings → Agents → Install**. For system packages of your own, build on it:
 
 ```dockerfile
 FROM ghcr.io/myrialabs/clopen

@@ -14,7 +14,7 @@
  * whatever its triggers — several at once, anywhere in the message.
  *
  *   - CATALOG (`./catalog`)     — every skill on disk + its settings.
- *   - SERVICE (`./service`)     — what Settings → Skills does to them.
+ *   - SERVICE (`./service`)     — what Library → Skills does to them.
  *   - INVOKE (`./invoke`)       — expand `/<slug> args` into the engine prompt.
  *   - MARKETPLACE (`./marketplace`) — browse + install from the registry.
  *   - SYNC (`./sync`)           — hand each engine its skills at stream start.

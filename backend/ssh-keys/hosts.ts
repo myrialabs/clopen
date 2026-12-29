@@ -1,6 +1,6 @@
 /**
  * Adding a key to a GitHub or GitLab account in one click, with the account
- * already connected under Settings → Git Accounts.
+ * already connected under Settings → Git.
  *
  * GitHub keeps login keys and signing keys in two lists (`/user/keys`,
  * `/user/ssh_signing_keys`) behind two scopes. GitLab keeps one list where
@@ -43,7 +43,7 @@ function permissionHint(ref: HostAccountRef, error: unknown, usage: SshKeyHostUs
 	return new Error(
 		viaCli
 			? `Your gh login does not allow managing SSH keys yet. Run "gh auth refresh -s ${scope}" in a terminal, then try again.`
-			: `This GitHub sign-in does not allow managing SSH keys yet. Sign in again under Settings → Git Accounts (the new sign-in asks for "${scope}"), then try again.`
+			: `This GitHub sign-in does not allow managing SSH keys yet. Sign in again under Settings → Git (the new sign-in asks for "${scope}"), then try again.`
 	);
 }
 

@@ -167,7 +167,7 @@ export const artifactsSource: MentionSource = {
 	async categories(ctx) {
 		const [skillList, subagentList] = await Promise.all([skills(ctx), subagents(ctx)]);
 		const serverList = servers(ctx);
-		const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'} — tell the engine to use them`;
+		const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'} — tell the agent to use them`;
 		return [
 			...(skillList.length ? [{ id: SKILLS, label: 'Skills', detail: count(skillList.length, 'skill'), icon: 'lucide:wand-sparkles' as const, group: 'Agent' }] : []),
 			...(subagentList.length ? [{ id: SUBAGENTS, label: 'Subagents', detail: count(subagentList.length, 'subagent'), icon: 'lucide:bot' as const, group: 'Agent' }] : []),

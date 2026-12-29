@@ -113,7 +113,7 @@ export async function draftMemory(input: DraftInput): Promise<MemoryDraft | null
 		draft = splitAsWritten(
 			text,
 			input.projectId,
-			'No memory model is configured, so this was saved as written. Choose one under Settings → Model → Memory.'
+			'No memory model is configured, so this was saved as written. Choose one under Settings → Models → Memory.'
 		);
 	} else {
 		draft = (await structure(config.model, text, input.projectId)) ?? splitAsWritten(

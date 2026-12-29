@@ -407,7 +407,7 @@ class ChatService {
 
       addNotification({
         type: 'error',
-        title: 'AI Engine Error',
+        title: 'AI Agent Error',
         message: data.error,
         duration: 5000
       });
@@ -1145,7 +1145,7 @@ class ChatService {
     error: Error,
     options: ChatServiceOptions
   ): void {
-    let errorMessage = 'Failed to connect to AI engine';
+    let errorMessage = 'Failed to connect to AI agent';
     if (error.message.includes('Project path')) {
       errorMessage = error.message;
     } else {

@@ -1,18 +1,16 @@
 <script lang="ts">
-	import Switch from '$frontend/components/common/form/Switch.svelte';
+	/**
+	 * Settings → Git → Messages: how generated commit messages and branch names
+	 * read. The model that writes them is picked in Settings → Models.
+	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
-	import { modelStore } from '$frontend/stores/features/models.svelte';
-	import { ENGINES } from '$shared/constants/engines';
-	import type { EngineType } from '$shared/types/unified';
 	import type { CommitMessageFormat } from '$shared/types/git';
 	import type { CommitMessageConfig, BranchNameConfig } from '$shared/types/stores/settings';
 	import type { IconName } from '$shared/types/ui/icons';
-	import { modelFieldsOf } from '$frontend/utils/model-override';
-	import EngineModelPicker from './EngineModelPicker.svelte';
+	import ModelJobLink from '../model/ModelJobLink.svelte';
 
-	let showModelConfig = $state(false);
 	let showCommitConfig = $state(false);
 	let showBranchConfig = $state(false);
 
@@ -51,55 +49,11 @@
 	];
 
 	const commitGen = $derived(settings.commitGenerator);
-	const useCustomModel = $derived(commitGen.useCustomModel);
-
-	// Resolve which model is being used for display
-	const activeEngine = $derived(useCustomModel ? commitGen.engine : settings.selectedEngine);
-	const activeModelId = $derived(useCustomModel ? commitGen.modelId : settings.selectedModelId);
-	const activeEngineMeta = $derived(ENGINES.find(e => e.type === activeEngine));
-	const activeModelMeta = $derived(modelStore.getById(activeModelId));
 	const separatorOptions: { value: string; label: string }[] = [
 		{ value: '/', label: 'Slash' },
 		{ value: '-', label: 'Dash' },
 		{ value: '#', label: 'Hash' },
 	];
-
-	function toggleCustomModel() {
-		// No custom model picked yet: start from the assistant model, as Artifacts does,
-		// rather than an engine with no model selected.
-		const seed = !useCustomModel && !commitGen.modelId
-			? {
-				engine: settings.selectedEngine,
-				provider: settings.selectedProvider,
-				modelId: settings.selectedModelId,
-				modelName: settings.selectedModelName
-			}
-			: {};
-		updateSettings({
-			commitGenerator: { ...commitGen, ...seed, useCustomModel: !useCustomModel }
-		});
-	}
-
-	function handleCommitEngineChange(engineType: EngineType) {
-		const models = modelStore.getByEngine(engineType);
-		updateSettings({
-			commitGenerator: { ...commitGen, engine: engineType, ...modelFieldsOf(models[0]) }
-		});
-
-		modelStore.fetchModels(engineType).then(fetched => {
-			if (fetched.length > 0) {
-				updateSettings({
-					commitGenerator: { ...settings.commitGenerator, ...modelFieldsOf(fetched[0]) }
-				});
-			}
-		});
-	}
-
-	function handleCommitModelChange(modelId: string) {
-		updateSettings({
-			commitGenerator: { ...commitGen, ...modelFieldsOf(modelStore.getById(modelId), modelId) }
-		});
-	}
 
 	function selectFormat(format: CommitMessageFormat) {
 		updateSettings({
@@ -112,12 +66,7 @@
 	}
 </script>
 
-<div class="py-1">
-	<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Git</h3>
-	<p class="text-sm text-slate-600 dark:text-slate-500 mb-4">
-		Configure AI models and settings for git operations
-	</p>
-
+<div>
 	<!-- Format Selection -->
 	<div class="mb-5">
 		<div class="flex items-center justify-between mb-2">
@@ -178,38 +127,7 @@
 		</div>
 	</div>
 
-	<!-- Model (compact row) -->
-	<div>
-		<div class="flex items-center justify-between mb-2">
-			<label class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Model</label>
-			<button
-				type="button"
-				onclick={() => showModelConfig = true}
-				class="flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400 hover:text-violet-700 dark:hover:text-violet-300 transition-colors cursor-pointer"
-			>
-				<Icon name="lucide:settings-2" class="w-3 h-3" />
-				Configure
-			</button>
-		</div>
-		<div class="flex items-center gap-3 px-3.5 py-2.5 border border-slate-200 dark:border-slate-700 rounded-lg bg-slate-50 dark:bg-slate-800/50">
-			{#if activeEngineMeta}
-				<div class="flex-shrink-0">
-					<div class="flex dark:hidden items-center justify-center w-4 h-4">{@html activeEngineMeta.icon.light}</div>
-					<div class="hidden dark:flex items-center justify-center w-4 h-4">{@html activeEngineMeta.icon.dark}</div>
-				</div>
-			{/if}
-			<div class="flex-1 min-w-0">
-				<span class="text-sm font-medium text-slate-900 dark:text-slate-100">
-					{activeModelMeta?.engine.model.name || activeModelId}
-				</span>
-				{#if useCustomModel}
-					<span class="text-xs text-violet-500 dark:text-violet-400 ml-1.5">Custom</span>
-				{:else}
-					<span class="text-xs text-slate-500 dark:text-slate-400 ml-1.5">(same as assistant)</span>
-				{/if}
-			</div>
-		</div>
-	</div>
+	<ModelJobLink job="commits" />
 </div>
 
 <Modal isOpen={showCommitConfig} onClose={() => showCommitConfig = false} size="md" title="Configure Commit Message">
@@ -309,31 +227,5 @@
 		<button type="button" onclick={saveBranchConfig} class="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors cursor-pointer">
 			Save
 		</button>
-	{/snippet}
-</Modal>
-
-<Modal isOpen={showModelConfig} onClose={() => showModelConfig = false} size="lg" title="Configure Model">
-	{#snippet children()}
-		<div class="space-y-4">
-			<button
-				type="button"
-				class="flex items-center gap-3 w-full text-left"
-				onclick={toggleCustomModel}
-			>
-				<Switch checked={useCustomModel} />
-				<div>
-					<span class="text-sm font-medium text-slate-900 dark:text-slate-100">Use custom model</span>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Use a different engine and model instead of the assistant model</p>
-				</div>
-			</button>
-			{#if useCustomModel}
-				<EngineModelPicker
-					engine={commitGen.engine}
-					model={commitGen.modelId}
-					onEngineChange={handleCommitEngineChange}
-					onModelChange={handleCommitModelChange}
-				/>
-			{/if}
-		</div>
 	{/snippet}
 </Modal>

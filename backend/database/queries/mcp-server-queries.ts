@@ -2,7 +2,7 @@
  * External MCP Server Queries
  *
  * CRUD for user-installed (external) MCP servers — the servers managed from
- * Settings → MCP, sourced from the official MCP registry. This is distinct
+ * Library → Integrations, sourced from the official MCP registry. This is distinct
  * from the INTERNAL custom-tool servers in `backend/mcp/internal/servers/`,
  * which are defined in code and not stored in the DB.
  *

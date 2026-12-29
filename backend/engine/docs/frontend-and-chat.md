@@ -2,7 +2,7 @@
 
 ## 5. Frontend — Settings UI
 
-### 5.1 Settings → Engines
+### 5.1 Settings → Agents
 
 Files:
 - `frontend/components/settings/engines/AIEnginesSettings.svelte` — the shell:
@@ -63,7 +63,7 @@ modelStore                 // models[], fetchModels(engine), refreshModels(engin
                            // getByEngine(engine), getById(modelId)
 ```
 
-### 5.2 Settings → Stack
+### 5.2 Settings → Agents → Install
 
 Files:
 - `frontend/components/settings/stack/StackSettings.svelte`
@@ -105,7 +105,7 @@ To add a new **host** tool (e.g. `goose`):
 4. Add `<ToolInstallCard tool="goose" title="Goose" description="…" />`
    in `StackSettings.svelte`.
 5. (Optional) expose detection in the `engine:<name>-status` handler so
-   Settings → Engines can show an "Installed" badge.
+   Settings → Agents can show an "Installed" badge.
 
 For a new **engine SDK**, you declare the pinned package instead of a resolver —
 see [stack](./stack.md) §7.7.
@@ -159,9 +159,9 @@ onto the message for the Raw view — always matches what actually ran, and a
 level left over from a different model can never leak into the next request.
 
 > **Engine/provider/model move together.** They are three fields describing one
-> choice; anything that writes one must write all three. Use `modelFieldsOf(...)`
-> from `frontend/utils/model-override.ts` for the Settings-persisted
-> generator configs (Git, Artifacts) instead of assigning them individually —
+> choice; anything that writes one must write all three. Which model a job uses
+> (commit messages, the Library, memory) is saved and resolved only through
+> `frontend/stores/features/model-jobs.svelte.ts` —
 > a stale `provider` is invisible on five engines and fatal on three (see
 > §10.16 point 3).
 
@@ -196,7 +196,7 @@ level left over from a different model can never leak into the next request.
 - **Not-installed notice** — when `models:list` reports a readiness error for
   the active engine (`modelStore.getError(engine)`, typically
   `EngineNotReadyError`), the picker renders the same actionable notice as
-  Settings, with an **Open Stack** button and a Configure-engine fallback.
+  Settings, with an **Open Install** button and a Configure-engine fallback.
   Both are admin-gated.
 - **No engine lock.** The engine is switchable at any point in a session; only
   an in-flight stream disables the trigger. Mid-session switches are handled by

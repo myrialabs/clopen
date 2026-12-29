@@ -343,14 +343,14 @@
 								{/each}
 								<BulkButton
 									label={bulkLabel(allEnginesOn, null)}
-									of="engines for {tool.name}"
+									of="agents for {tool.name}"
 									onclick={() => setAllEngines(tool.name, !allEnginesOn)}
 								/>
 							</div>
 						{:else}
 							<p class="inline-flex items-center gap-1 text-sm font-semibold text-slate-400">
 								<Icon name="lucide:ban" class="w-3 h-3" />
-								Hidden from every engine
+								Hidden from every agent
 							</p>
 						{/if}
 					</div>

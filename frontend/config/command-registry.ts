@@ -27,7 +27,8 @@ import {
 } from '$frontend/stores/ui/workspace.svelte';
 import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
-import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
+import { openGitSettings, openInstallSettings, openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
 import {
 	openNewProjectDialog,
@@ -537,12 +538,39 @@ export function getCommandActions(): CommandAction[] {
 
 	// ── App ─────────────────────────────────────────────────────────────────
 	actions.push({
+		id: 'open-library',
+		label: 'Open Library',
+		description: 'Skills, subagents, instructions, integrations, and profiles',
+		icon: 'lucide:library',
+		keywords: ['library', 'artifacts', 'skills', 'mcp', 'integrations', 'extensions'],
+		run: () => openLibrary()
+	});
+
+	actions.push({
 		id: 'open-settings',
 		label: 'Open Settings',
-		description: 'Assistant, engines, appearance, and more',
+		description: 'Models, agents, appearance, and more',
 		icon: 'lucide:settings',
 		keywords: ['settings', 'preferences', 'config', 'configuration', 'options'],
 		run: () => openSettingsModal()
+	});
+
+	actions.push({
+		id: 'ssh-keys',
+		label: 'SSH Keys',
+		description: 'Create or import keys for GitHub and servers',
+		icon: 'lucide:key-round',
+		keywords: ['ssh', 'ssh key', 'ssh-keygen', 'public key', 'id_ed25519', 'id_rsa', 'deploy key'],
+		run: () => openGitSettings('ssh-keys')
+	});
+
+	actions.push({
+		id: 'install-tools',
+		label: 'Install Agents and Tools',
+		description: 'Agents, Git, Chrome and the preview pack',
+		icon: 'lucide:download',
+		keywords: ['install', 'stack', 'agent', 'engine', 'runtime', 'chrome', 'chromium', 'git', 'preview pack'],
+		run: () => openInstallSettings()
 	});
 
 	actions.push({
