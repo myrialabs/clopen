@@ -154,7 +154,7 @@
 						<div class="w-full h-3 rounded bg-slate-200 dark:bg-slate-800 animate-pulse"></div>
 					</div>
 				</div>
-				<p class="flex items-center gap-2 m-0 text-[11px] text-slate-500 dark:text-slate-500">
+				<p class="flex items-center gap-2 m-0 text-sm text-slate-500 dark:text-slate-500">
 					<Icon name="lucide:loader-circle" class="w-3 h-3 animate-spin" />
 					Checking what this target can build…
 				</p>
@@ -211,7 +211,7 @@
 					</div>
 
 					<div class="flex items-center gap-2 flex-wrap">
-						<p class="flex-1 min-w-0 m-0 text-[11px] text-slate-500 dark:text-slate-500">
+						<p class="flex-1 min-w-0 m-0 text-sm text-slate-500 dark:text-slate-500">
 							{#if isBlocked}
 								Set that up and check again — no need to close this.
 							{:else}
@@ -268,7 +268,7 @@
 						{#each suggestions as branch (branch)}
 							<button
 								type="button"
-								class="h-6 px-2 font-mono text-[11px] rounded border cursor-pointer transition-colors duration-150
+								class="h-6 px-2 font-mono text-sm rounded border cursor-pointer transition-colors duration-150
 									{ref === branch
 									? 'border-violet-500/50 bg-violet-500/10 text-violet-700 dark:text-violet-300'
 									: 'border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-violet-500/40'}"
@@ -297,7 +297,7 @@
 					<span class="text-xs font-medium text-slate-700 dark:text-slate-300">
 						Deploy to production
 					</span>
-					<span class="text-[11px] text-slate-500 dark:text-slate-500">
+					<span class="text-sm text-slate-500 dark:text-slate-500">
 						Off by default. A production build replaces what is live once it finishes; leave this
 						off and you get a preview URL instead.
 					</span>

@@ -192,7 +192,7 @@
 </script>
 
 {#if backgroundTasksUi.open && tasks.length > 0}
-	<PickerSurface anchor={backgroundTasksUi.anchor} onClose={closeBackgroundTasks} label={focusId ? 'Background task' : 'Tasks'} width="w-[28rem]" maxHeight={480} gap={8} align={focusId ? 'start' : 'end'}>
+	<PickerSurface anchor={backgroundTasksUi.anchor} onClose={closeBackgroundTasks} label={focusId ? 'Background task' : 'Tasks'} width="w-[28rem]" maxHeight={37} gap={8} align={focusId ? 'start' : 'end'}>
 		<div class="flex items-center gap-2 pl-3 pr-1.5 py-1.5 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<span class="flex-1 text-xs font-semibold text-slate-700 dark:text-slate-200">{focusId ? 'Background task' : 'Tasks'}</span>
 			<button

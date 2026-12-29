@@ -32,7 +32,7 @@
 			No image matches that search.
 		</p>
 	{:else}
-		<p class="m-0 px-1 pb-1 text-[11px] text-slate-400 dark:text-slate-600">
+		<p class="m-0 px-1 pb-1 text-sm text-slate-400 dark:text-slate-600">
 			{images.length} shown · {unused} used by nothing on this host
 		</p>
 	{/if}
@@ -55,7 +55,7 @@
 					</span>
 					{#if image.dangling}
 						<span
-							class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+							class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 							title="An untagged layer left behind by a rebuild"
 						>
 							dangling
@@ -73,7 +73,7 @@
 				</span>
 			</div>
 
-			<span class="shrink-0 text-[11px] text-slate-500 dark:text-slate-500 tabular-nums">
+			<span class="shrink-0 text-sm text-slate-500 dark:text-slate-500 tabular-nums">
 				{image.size}
 			</span>
 

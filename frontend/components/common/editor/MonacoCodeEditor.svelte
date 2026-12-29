@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { onMount } from 'svelte';
 	import type { editor } from 'monaco-editor';
 	import { themeStore } from '$frontend/stores/ui/theme.svelte';
@@ -70,7 +71,7 @@
 	let resizeObserver: ResizeObserver | null = null;
 
 	/** Below this width (a phone, a squeezed panel) the gutter gives up its spare digits. */
-	const NARROW_WIDTH = 480;
+	const NARROW_WIDTH = $derived(rem(37));
 	let gutterIsNarrow: boolean | null = null;
 
 	const EDITOR_CONFIG: editor.IStandaloneEditorConstructionOptions = {

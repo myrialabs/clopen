@@ -116,7 +116,7 @@
 					</div>
 				{:else if cell.cell_type === 'code'}
 					<div class="flex gap-2 min-w-0">
-						<span class="w-10 flex-shrink-0 pt-2 text-right text-[11px] font-mono text-slate-400">
+						<span class="w-10 flex-shrink-0 pt-2 text-right text-sm font-mono text-slate-400">
 							[{cell.execution_count ?? ' '}]
 						</span>
 						<div class="flex-1 min-w-0 flex flex-col gap-2">

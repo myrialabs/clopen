@@ -132,7 +132,7 @@
 									</td>
 									{#each result.columns as col (col.name)}
 										<td class="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 {col.name === refColumn ? 'font-medium text-violet-700 dark:text-violet-300' : ''}">
-											<span class="block max-w-[280px] truncate">{fmt(row[col.name])}</span>
+											<span class="block max-w-86 truncate">{fmt(row[col.name])}</span>
 										</td>
 									{/each}
 								</tr>
@@ -140,7 +140,7 @@
 						</tbody>
 					</table>
 				</div>
-				<div class="text-[11px] text-slate-400">
+				<div class="text-sm text-slate-400">
 					Showing {filtered.length}{rows.length === LIMIT ? ` of first ${LIMIT}` : ''} row{filtered.length === 1 ? '' : 's'} — click one to use its <span class="font-medium">{refColumn}</span>.
 				</div>
 			{:else if result}

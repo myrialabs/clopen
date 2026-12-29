@@ -178,7 +178,7 @@
 						ondblclick={() => (renaming = { sessionId: tab.sessionId, title: tab.title })}
 					>
 						<Icon name="lucide:terminal" class="w-3.5 h-3.5 shrink-0" />
-						<span class="truncate max-w-[140px]">{tab.title}</span>
+						<span class="truncate max-w-43">{tab.title}</span>
 					</button>
 					<button
 						type="button"

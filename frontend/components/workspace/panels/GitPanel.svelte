@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -16,7 +17,6 @@
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { clickOutside } from '$frontend/utils/click-outside';
-	import { settings } from '$frontend/stores/features/settings.svelte';
 	import ws, { onWsReconnect } from '$frontend/utils/ws';
 	import { loadGitStatus, noteGitStatusChange } from '$frontend/stores/features/git-status.svelte';
 	import { acquireFileWatch } from '$frontend/utils/file-watch';
@@ -1445,7 +1445,7 @@
 	let containerWidth = $state(0);
 	let leftPanelWidth = $state(256); // default w-64
 	let isResizing = $state(false);
-	const TWO_COLUMN_THRESHOLD = $derived(Math.round(600 * (settings.fontSize / 13)));
+	const TWO_COLUMN_THRESHOLD = $derived(rem(46));
 	const isTwoColumnMode = $derived(containerWidth >= TWO_COLUMN_THRESHOLD);
 
 	// Track last project for re-fetch
@@ -6743,7 +6743,7 @@
 						<Icon name={tab.icon} class="w-4 h-4" />
 					{/if}
 					{#if tab.badge}
-						<span class="absolute -top-1.5 left-3 min-w-3.5 h-3.5 px-0.5 rounded-full bg-violet-500 text-white text-[9px] leading-none font-semibold flex items-center justify-center">{tab.badge > 99 ? '99+' : tab.badge}</span>
+						<span class="absolute -top-1.5 left-3 min-w-3.5 h-3.5 px-0.5 rounded-full bg-violet-500 text-white text-2xs leading-none font-semibold flex items-center justify-center">{tab.badge > 99 ? '99+' : tab.badge}</span>
 					{/if}
 				</span>
 				<span class="hidden @[26rem]:flex items-center gap-1.5 min-w-0">

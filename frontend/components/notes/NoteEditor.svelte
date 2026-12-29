@@ -1294,7 +1294,7 @@
 					aria-label="Image actions"
 					aria-haspopup="menu"
 					class="absolute z-20 flex items-center justify-center rounded-full bg-slate-900/80 text-white hover:bg-violet-600 transition-colors shadow-md
-						{isTouch ? 'w-9 h-9' : 'w-[26px] h-[26px]'}"
+						{isTouch ? 'w-9 h-9' : 'w-8 h-8'}"
 					style="left: {imageOverlayPos.x}px; top: {imageOverlayPos.y}px"
 				>
 					<Icon name="lucide:ellipsis" class={isTouch ? 'w-5 h-5' : 'w-4 h-4'} />

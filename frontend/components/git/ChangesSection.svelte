@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import FileChangeItem from './FileChangeItem.svelte';
 	import type { GitFileChange } from '$shared/types/git';
@@ -66,7 +67,7 @@
 	}
 
 	// Virtual scroll — only render visible items when list is large
-	const ITEM_HEIGHT = 32;
+	const ITEM_HEIGHT = $derived(rem(2.5));
 	const BUFFER = 10;
 	const VIRTUALIZE_THRESHOLD = 200;
 

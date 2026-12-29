@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { BASE_FONT_SIZE } from '$frontend/utils/base-font-size';
+	import { rem } from '$frontend/utils/rem';
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { fade, slide } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -121,7 +123,7 @@
 	const isCollapsed = $derived(workspaceState.navigatorCollapsed);
 	const currentProjectId = $derived(projectState.currentProject?.id);
 	const navigatorWidth = $derived(
-		workspaceState.navigatorCollapsed ? 48 : Math.round(workspaceState.navigatorWidth * (settings.fontSize / 13))
+		workspaceState.navigatorCollapsed ? rem(3.75) : Math.round(workspaceState.navigatorWidth * (settings.fontSize / BASE_FONT_SIZE))
 	);
 	const selectionActive = $derived(projectSelectionState.active);
 	const selectionCount = $derived(projectSelectionState.selectedIds.length);

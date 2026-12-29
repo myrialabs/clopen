@@ -42,7 +42,7 @@
 				<Icon name="lucide:folder-git-2" class="w-4 h-4 shrink-0 text-slate-400" />
 				<span class="flex-1 min-w-0">
 					<span class="block text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">Only in {currentProject.name}</span>
-					<span class="block text-[11px] text-slate-400">Added on top of the above while you work in this project.</span>
+					<span class="block text-sm text-slate-400">Added on top of the above while you work in this project.</span>
 				</span>
 				<Icon name={projectOpen ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-4 h-4 shrink-0 text-slate-400" />
 			</button>

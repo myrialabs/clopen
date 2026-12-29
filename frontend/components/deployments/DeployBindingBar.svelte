@@ -79,7 +79,7 @@
 				</div>
 
 				{#if binding?.detected}
-					<p class="px-3 py-2 m-0 shrink-0 text-[11px] text-slate-500 dark:text-slate-500 border-b border-slate-200 dark:border-slate-700">
+					<p class="px-3 py-2 m-0 shrink-0 text-sm text-slate-500 dark:text-slate-500 border-b border-slate-200 dark:border-slate-700">
 						Detected from this project. Change it if it picked the wrong one.
 					</p>
 				{/if}
@@ -110,7 +110,7 @@
 								<span class="flex flex-col min-w-0">
 									<span class="truncate">{target.name}</span>
 									{#if target.teamName || target.gitRepo}
-										<span class="truncate text-[10px] text-slate-400 dark:text-slate-600">
+										<span class="truncate text-xs text-slate-400 dark:text-slate-600">
 											{[target.teamName, target.gitRepo].filter(Boolean).join(' · ')}
 										</span>
 									{/if}

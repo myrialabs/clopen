@@ -320,7 +320,7 @@
 				>
 					{entry.label}
 					{#if entry.id === 'leaks' && leakCount > 0}
-						<span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[11px] font-semibold">
+						<span class="ml-1.5 px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 text-sm font-semibold">
 							{leakCount}
 						</span>
 					{/if}

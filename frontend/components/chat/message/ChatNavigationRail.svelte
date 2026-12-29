@@ -614,7 +614,7 @@
 
 {#snippet tooltip(item: NavItem)}
 	<div
-		class="absolute right-full top-1/2 -translate-y-1/2 mr-3 px-3 py-2 rounded-xl shadow-lg pointer-events-none z-30 max-w-[260px] w-max
+		class="absolute right-full top-1/2 -translate-y-1/2 mr-3 px-3 py-2 rounded-xl shadow-lg pointer-events-none z-30 max-w-80 w-max
 			bg-white/95 text-slate-900 ring-1 ring-slate-200
 			dark:bg-slate-700/95 dark:text-white dark:ring-0"
 	>
@@ -691,7 +691,7 @@
 					onclick={() => pageBy(-pageStep)}
 					disabled={moreAbove === 0}
 					tabindex={moreAbove === 0 ? -1 : 0}
-					class="flex items-center justify-center w-full h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreAbove === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
+					class="flex items-center justify-center w-full h-5.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreAbove === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
 					aria-label="Show {moreAbove} earlier user message{moreAbove === 1 ? '' : 's'}"
 					title="{moreAbove} more above"
 				>
@@ -756,7 +756,7 @@
 					onclick={() => pageBy(pageStep)}
 					disabled={moreBelow === 0}
 					tabindex={moreBelow === 0 ? -1 : 0}
-					class="flex items-center justify-center w-full h-[18px] text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreBelow === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
+					class="flex items-center justify-center w-full h-5.5 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-[color,opacity] duration-200 {moreBelow === 0 || !expanded ? 'opacity-0 pointer-events-none' : ''}"
 					aria-label="Show {moreBelow} later user message{moreBelow === 1 ? '' : 's'}"
 					title="{moreBelow} more below"
 				>
@@ -798,7 +798,7 @@
 		{#if scrub && scrubItem}
 			<div
 				bind:clientHeight={previewHeight}
-				class="absolute right-full mr-3 pointer-events-none z-30 w-[min(280px,calc(100vw-5rem))] px-3 py-2.5 rounded-xl shadow-lg transition-opacity duration-100
+				class="absolute right-full mr-3 pointer-events-none z-30 w-[min(21.5rem,calc(100vw-5rem))] px-3 py-2.5 rounded-xl shadow-lg transition-opacity duration-100
 					bg-white/95 text-slate-900 ring-1 ring-slate-200
 					dark:bg-slate-700/95 dark:text-white dark:ring-0
 					{scrub.cancel ? 'opacity-50' : 'opacity-100'}"

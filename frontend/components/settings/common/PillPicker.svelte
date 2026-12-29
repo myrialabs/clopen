@@ -60,7 +60,7 @@
 			{#if icon}<Icon name={icon} class="w-4 h-4" />{/if}
 			{label}
 			{#if showCount && selected.length > 0}
-				<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300">{selected.length}</span>
+				<span class="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300">{selected.length}</span>
 			{/if}
 		</p>
 		{#if showBulk}
@@ -71,7 +71,7 @@
 			/>
 		{/if}
 	</div>
-	{#if hint}<p class="text-[11px] text-slate-400">{hint}</p>{/if}
+	{#if hint}<p class="text-sm text-slate-400">{hint}</p>{/if}
 
 	{#if searchable}
 		<SearchField bind:value={query} placeholder="Search {label.toLowerCase()}…" />

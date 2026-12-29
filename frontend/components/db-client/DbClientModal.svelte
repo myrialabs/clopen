@@ -1051,7 +1051,7 @@
 													onclick={() => dbClientStore.openTable(activeConnection.id, tab, 'data', { remember: true })}
 												>
 													<Icon name={objectIcon(tab.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-													<span class="truncate max-w-[120px] md:max-w-[160px]">{tab.name}</span>
+													<span class="truncate max-w-37 md:max-w-49">{tab.name}</span>
 												</button>
 												<button
 													type="button"
@@ -1132,15 +1132,15 @@
 										title="Overview of {activeObject.database || scopeDb || activeConnection.name}"
 									>
 										<Icon name="lucide:database" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-										<span class="truncate max-w-[140px]">{activeObject.database || scopeDb || activeConnection.name}</span>
+										<span class="truncate max-w-43">{activeObject.database || scopeDb || activeConnection.name}</span>
 									</button>
 									{#if activeObject.schema}
 										<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
-										<span class="truncate max-w-[120px]">{activeObject.schema}</span>
+										<span class="truncate max-w-37">{activeObject.schema}</span>
 									{/if}
 									<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
 									<Icon name={objectIcon(activeObject.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-									<span class="truncate max-w-[160px] font-semibold text-slate-700 dark:text-slate-200">{activeObject.name}</span>
+									<span class="truncate max-w-49 font-semibold text-slate-700 dark:text-slate-200">{activeObject.name}</span>
 								</nav>
 							</div>
 						{/if}
@@ -1218,7 +1218,7 @@
 							party to report.
 						-->
 						{#if thirdPartyFooter}
-							<footer class="flex items-center gap-2 px-3 py-1.5 text-[0.7rem] text-slate-500 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 min-w-0">
+							<footer class="flex items-center gap-2 px-3 py-1.5 text-2xs text-slate-500 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 min-w-0">
 								<span class="flex items-center gap-1.5 shrink-0 min-w-0">
 									<ProviderMark provider={thirdPartyFooter.provider} size="w-3.5 h-3.5" fallback="lucide:database" />
 									{thirdPartyFooter.providerName}
@@ -1403,7 +1403,7 @@
 	size="lg"
 >
 	{#snippet children()}
-		<div class="space-y-3 flex flex-col h-[min(500px,70dvh)]">
+		<div class="space-y-3 flex flex-col h-[min(38.5rem,70dvh)]">
 			<div class="shrink-0">
 				<label for="view-name" class="text-xs font-medium text-slate-700 dark:text-slate-300">View name</label>
 				<input
@@ -1441,7 +1441,7 @@
 		size="lg"
 	>
 		{#snippet children()}
-			<div class="space-y-3 flex flex-col h-[min(500px,70dvh)]">
+			<div class="space-y-3 flex flex-col h-[min(38.5rem,70dvh)]">
 				<div class="flex-1 flex flex-col min-h-0">
 					<span class="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Definition</span>
 					<div class="flex-1 min-h-0 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">

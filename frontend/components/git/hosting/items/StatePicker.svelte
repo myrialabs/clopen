@@ -91,7 +91,7 @@
 						{option.label}
 					</span>
 					{#if isCurrent}
-						<span class="shrink-0 px-1.5 py-0.5 text-[0.65rem] rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-300">
+						<span class="shrink-0 px-1.5 py-0.5 text-3xs rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-300">
 							current
 						</span>
 					{/if}

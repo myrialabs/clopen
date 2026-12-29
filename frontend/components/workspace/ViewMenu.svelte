@@ -96,7 +96,7 @@
 
 	{#if isOpen}
 		<div
-			class="absolute bottom-full left-0 mb-1 w-[280px] bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 z-50 overflow-hidden"
+			class="absolute bottom-full left-0 mb-1 w-86 bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 z-50 overflow-hidden"
 			transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
 		>
 			<div class="py-1.5 max-h-[32rem] overflow-y-auto">

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { SvelteFlow, Background, Controls, MarkerType, type Node, type Edge } from '@xyflow/svelte';
 	import dagre from '@dagrejs/dagre';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
@@ -37,10 +38,10 @@
 
 	// Card geometry — kept in sync with TableNode.svelte so dagre reserves
 	// roughly the right amount of space per node.
-	const NODE_W = 240;
-	const HEADER_H = 33;
-	const ROW_H = 22;
-	const BODY_PAD_Y = 8;
+	const NODE_W = $derived(rem(18.5));
+	const HEADER_H = $derived(rem(2.5));
+	const ROW_H = $derived(rem(1.75));
+	const BODY_PAD_Y = $derived(rem(0.5));
 	const nodeHeight = (cols: number) => HEADER_H + BODY_PAD_Y + cols * ROW_H;
 
 	const nodeTypes = { table: TableNode };
@@ -62,6 +63,7 @@
 		void database;
 		void schema;
 		void tableName;
+		void NODE_W;
 		void load(++loadSeq);
 	});
 

@@ -550,7 +550,7 @@
 						{/if}
 						<span>{filter.label}</span>
 						<span
-							class="px-1.5 rounded-full text-[10px] font-semibold {isSelected
+							class="px-1.5 rounded-full text-xs font-semibold {isSelected
 								? 'bg-violet-500/20 text-violet-700 dark:text-violet-300'
 								: 'bg-slate-200/80 dark:bg-slate-700/80 text-slate-500 dark:text-slate-400'}"
 						>

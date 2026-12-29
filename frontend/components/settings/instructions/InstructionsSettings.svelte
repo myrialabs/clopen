@@ -83,7 +83,7 @@
 	{/if}
 
 	<div class="flex items-center justify-between">
-		<p class="text-[11px] text-slate-400">
+		<p class="text-sm text-slate-400">
 			{#if savedAt}Last saved {savedAt}{/if}
 		</p>
 		<Button variant="primary" loading={saving} disabled={!loaded} onclick={save}>Save</Button>

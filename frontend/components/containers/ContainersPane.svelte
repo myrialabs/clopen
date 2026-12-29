@@ -119,7 +119,7 @@
 						<Icon name={tab.icon} class="w-3.5 h-3.5" />
 						<span class="hidden md:inline">{tab.label}</span>
 						{#if counts[tab.id] > 0}
-							<span class="text-[10px] text-slate-400 dark:text-slate-600">{counts[tab.id]}</span>
+							<span class="text-xs text-slate-400 dark:text-slate-600">{counts[tab.id]}</span>
 						{/if}
 					</button>
 				{/each}

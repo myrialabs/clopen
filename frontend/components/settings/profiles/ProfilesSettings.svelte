@@ -276,9 +276,9 @@
 						<div class="flex-1 min-w-0">
 							<div class="flex items-center gap-2 flex-wrap">
 								<span class="font-semibold text-slate-900 dark:text-slate-100">{profile.name}</span>
-								<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{profile.itemCount} item{profile.itemCount === 1 ? '' : 's'}</span>
+								<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{profile.itemCount} item{profile.itemCount === 1 ? '' : 's'}</span>
 								{#if isDefault}
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 font-semibold">project default</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 font-semibold">project default</span>
 								{/if}
 							</div>
 							{#if profile.description}
@@ -287,7 +287,7 @@
 							<div class="flex items-center gap-3 flex-wrap mt-2">
 								{#each TYPE_META as tm}
 									{#if profile.items[tm.type].length > 0}
-										<span class="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+										<span class="inline-flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400">
 											<Icon name={tm.icon} class="w-3.5 h-3.5" />
 											{profile.items[tm.type].length} {tm.label.toLowerCase()}
 										</span>
@@ -386,7 +386,7 @@
 								{#if items.length > 0}
 									<div class="flex flex-wrap gap-1.5">
 										{#each items as pattern (pattern)}
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-mono font-semibold
 												{isDeny ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}">
 												{pattern}
 												<button type="button" onclick={() => removePattern(list, pattern)} title="Remove {pattern}" aria-label="Remove {pattern}" class="hover:opacity-70">
@@ -420,7 +420,7 @@
 														class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-violet-500/10 transition-colors group"
 													>
 														<span class="text-xs font-mono text-slate-700 dark:text-slate-200 truncate">{s.value}</span>
-														<span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
+														<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
 													</button>
 												</li>
 											{/each}

@@ -187,7 +187,7 @@
 			     where an earlier version let someone switch it on. -->
 			<div class="flex items-center gap-3 px-4 py-2 min-w-0">
 				<div class="flex-1 min-w-0">
-					<div class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Old chats</div>
+					<div class="text-base font-semibold text-slate-900 dark:text-slate-100">Old chats</div>
 					<p class="text-xs text-slate-500 dark:text-slate-400 truncate">Removes screenshots, keeps messages</p>
 				</div>
 				{#if sizeOf(oldChats, 'over 90d')}

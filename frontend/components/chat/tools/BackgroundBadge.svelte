@@ -45,7 +45,7 @@
 {#if task && status}
 	<button
 		type="button"
-		class="inline-flex items-center gap-1 px-1.5 py-[1px] rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10px] font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+		class="inline-flex items-center gap-1 px-1.5 py-px rounded-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
 		onclick={open}
 		title="Show background tasks"
 	>
@@ -53,7 +53,7 @@
 		Background · {status.text}
 	</button>
 {:else if requested}
-	<span class="inline-flex items-center px-1.5 py-[1px] rounded-full border border-slate-200 dark:border-slate-700 text-[10px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+	<span class="inline-flex items-center px-1.5 py-px rounded-full border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
 		Background
 	</span>
 {/if}

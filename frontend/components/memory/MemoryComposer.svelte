@@ -136,7 +136,7 @@
 				></textarea>
 
 				{#if !hasModel}
-					<p class="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+					<p class="mt-2 text-sm text-slate-500 dark:text-slate-400">
 						No memory model is configured, so this will be saved exactly as written. That is fine —
 						nothing here needs one.
 					</p>
@@ -145,33 +145,33 @@
 				{#if draft.note}
 					<div class="mb-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-slate-500/5 dark:bg-slate-400/5">
 						<Icon name="lucide:info" class="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-						<p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">{draft.note}</p>
+						<p class="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">{draft.note}</p>
 					</div>
 				{/if}
 
 				{#if draft.duplicateOf}
 					<div class="mb-3 px-3 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/15 border border-amber-200 dark:border-amber-900/40">
-						<p class="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+						<p class="text-sm text-amber-800 dark:text-amber-300 leading-relaxed">
 							Something very close to this is already stored:
 							<span class="font-medium">“{draft.duplicateOf.label}”</span>
 						</p>
 						<label class="flex items-start gap-2 mt-2 cursor-pointer">
 							<input type="checkbox" bind:checked={reinforce} class="mt-0.5" />
-							<span class="text-[11px] text-amber-800 dark:text-amber-300">
+							<span class="text-sm text-amber-800 dark:text-amber-300">
 								Strengthen that one instead of adding a second copy
 							</span>
 						</label>
 					</div>
 				{/if}
 
-				<label class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1">The claim</label>
+				<label class="block text-2xs uppercase tracking-wide text-slate-400 mb-1">The claim</label>
 				<input
 					bind:value={draft.label}
 					onkeydown={onKeydown}
 					class="field mb-3"
 				/>
 
-				<label class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1">Why it holds</label>
+				<label class="block text-2xs uppercase tracking-wide text-slate-400 mb-1">Why it holds</label>
 				<textarea
 					bind:value={draft.body}
 					rows="4"
@@ -180,13 +180,13 @@
 
 				<div class="grid grid-cols-2 gap-3">
 					<div>
-						<span class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1">Kind</span>
+						<span class="block text-2xs uppercase tracking-wide text-slate-400 mb-1">Kind</span>
 						<div class="flex flex-wrap gap-1">
 							{#each EPISODIC_SUBKINDS as subkind (subkind)}
 								<button
 									type="button"
 									onclick={() => draft && (draft.subkind = subkind)}
-									class="px-2 py-1 text-[10px] rounded border capitalize transition-colors {draft.subkind === subkind
+									class="px-2 py-1 text-xs rounded border capitalize transition-colors {draft.subkind === subkind
 										? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 										: 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}"
 								>
@@ -196,13 +196,13 @@
 						</div>
 					</div>
 					<div>
-						<span class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1">Applies to</span>
+						<span class="block text-2xs uppercase tracking-wide text-slate-400 mb-1">Applies to</span>
 						<div class="flex gap-1">
 							{#each [{ value: 'project' as const, label: 'This project' }, { value: 'global' as const, label: 'Everywhere' }] as option (option.value)}
 								<button
 									type="button"
 									onclick={() => draft && (draft.scope = option.value)}
-									class="px-2 py-1 text-[10px] rounded border transition-colors {draft.scope === option.value
+									class="px-2 py-1 text-xs rounded border transition-colors {draft.scope === option.value
 										? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 										: 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}"
 								>
@@ -214,7 +214,7 @@
 				</div>
 
 				{#if draft.entities.length > 0 || draft.relatedPaths.length > 0}
-					<p class="mt-3 text-[10px] text-slate-400 leading-relaxed">
+					<p class="mt-3 text-xs text-slate-400 leading-relaxed">
 						Will be connected to
 						{#if draft.entities.length > 0}<span class="text-slate-500 dark:text-slate-400">{draft.entities.join(', ')}</span>{/if}
 						{#if draft.entities.length > 0 && draft.relatedPaths.length > 0} · {/if}

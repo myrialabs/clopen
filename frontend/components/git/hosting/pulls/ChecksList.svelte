@@ -204,7 +204,7 @@
 							<div class="flex items-center gap-1.5 flex-wrap">
 								<button
 									type="button"
-									class="flex items-center gap-1 h-7 px-2 text-[0.7rem] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
+									class="flex items-center gap-1 h-7 px-2 text-2xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
 									disabled={sendingRunId !== null}
 									onclick={() => hostItemsStore.sendCheckToChat(active)}
 								>
@@ -218,7 +218,7 @@
 								</button>
 								<button
 									type="button"
-									class="flex items-center gap-1 h-7 px-2 text-[0.7rem] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
+									class="flex items-center gap-1 h-7 px-2 text-2xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
 									disabled={!logs?.text}
 									onclick={copyLogs}
 								>

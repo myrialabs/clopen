@@ -159,14 +159,14 @@
 					<span class="flex-1 min-w-0">
 						<span class="flex items-center gap-1.5 min-w-0">
 							<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{key.label}</span>
-							<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
+							<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
 							{#if key.agentEnabled}
-								<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Terminals & git</span>
+								<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Terminals & git</span>
 							{/if}
 						</span>
-						<span class="block text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{key.fingerprintSha256 || 'fingerprint unavailable'}</span>
+						<span class="block text-sm font-mono text-slate-500 dark:text-slate-400 truncate">{key.fingerprintSha256 || 'fingerprint unavailable'}</span>
 						{#if key.usedBy.length > 0}
-							<span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Used by {key.usedBy.map((u) => u.label).join(', ')}</span>
+							<span class="block text-sm text-slate-500 dark:text-slate-400 truncate">Used by {key.usedBy.map((u) => u.label).join(', ')}</span>
 						{/if}
 					</span>
 					<Icon name="lucide:chevron-right" class="w-4 h-4 shrink-0 text-slate-400" />
@@ -192,9 +192,9 @@
 					<button type="button" class="flex-1 min-w-0 text-left" onclick={() => (openMachineKey = machineKey)}>
 						<p class="m-0 flex items-center gap-1.5 text-sm text-slate-800 dark:text-slate-200 min-w-0">
 							<span class="font-mono truncate">{machineKey.publicKeyPath.split(/[\\/]/).pop()}</span>
-							<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{machineKey.typeLabel}</span>
+							<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{machineKey.typeLabel}</span>
 						</p>
-						<p class="m-0 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+						<p class="m-0 text-sm font-mono text-slate-500 dark:text-slate-400 truncate">
 							{machineKey.fingerprintSha256}{machineKey.comment ? ` · ${machineKey.comment}` : ''}
 						</p>
 					</button>
@@ -202,7 +202,7 @@
 						<Icon name={copiedPath === machineKey.publicKeyPath ? 'lucide:check' : 'lucide:copy'} class="w-3.5 h-3.5 mr-1" />Copy
 					</Button>
 					{#if machineKey.importedAs}
-						<button type="button" class="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline" onclick={() => (openKeyId = machineKey.importedAs)}>
+						<button type="button" class="text-sm text-emerald-600 dark:text-emerald-400 hover:underline" onclick={() => (openKeyId = machineKey.importedAs)}>
 							In Clopen
 						</button>
 					{:else if machineKey.privateKeyPath}

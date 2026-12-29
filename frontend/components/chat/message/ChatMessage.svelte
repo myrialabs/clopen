@@ -445,7 +445,7 @@
 		{#if isRailMessage}
 			<!-- Continuous timeline rail — bridges the gap to adjacent rail messages -->
 			<div
-				class="absolute -z-10 w-0.5 rounded-full bg-slate-300 dark:bg-slate-700 left-[6px] {railConnectUp ? 'top-0' : 'top-[14px]'} {railConnectDown ? '-bottom-2' : 'bottom-[10px]'}"
+				class="absolute -z-10 w-0.5 rounded-full bg-slate-300 dark:bg-slate-700 left-1.75 {railConnectUp ? 'top-0' : 'top-4.25'} {railConnectDown ? '-bottom-2' : 'bottom-3'}"
 			></div>
 		{/if}
 		<MessageBubbleCompact
@@ -464,13 +464,13 @@
 	</div>
 {:else}
 	<div
-		class="flex {roleCategory === 'user' ? 'justify-end my-6 md:my-8' : 'justify-start mb-2 md:mb-4'} group transition-opacity {shouldBeDimmed ? 'opacity-40 cursor-not-allowed' : ''}"
+		class="@container flex {roleCategory === 'user' ? 'justify-end my-6 md:my-8' : 'justify-start mb-2 md:mb-4'} group transition-opacity {shouldBeDimmed ? 'opacity-40 cursor-not-allowed' : ''}"
 		onclick={handleMessageClick}
 		role="button"
 		tabindex="0"
 		onkeydown={handleBubbleKeydown}
 	>
-		<div class="flex items-start space-x-2 md:space-x-3 max-w-[95%] md:max-w-[85%] lg:max-w-[75%] {shouldBeDimmed ? 'pointer-events-none' : ''}"
+		<div class="flex items-start space-x-2 md:space-x-3 max-w-full @lg:max-w-[85%] @3xl:max-w-[75%] {shouldBeDimmed ? 'pointer-events-none' : ''}"
 	>
 			{#if roleCategory !== 'user'}
 				<!-- Avatar for assistant/system -->
@@ -480,7 +480,7 @@
 			{/if}
 
 			<!-- Message content -->
-			<div class="grid space-y-1 md:space-y-2 min-w-44">
+			<div class="grid min-w-0 space-y-1 md:space-y-2">
 				<!-- Message bubble -->
 				<MessageBubbleClassic
 					{message}

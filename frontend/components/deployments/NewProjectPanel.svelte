@@ -121,7 +121,7 @@
 					value={name}
 					oninput={(event) => (name = event.currentTarget.value)}
 				/>
-				<span class="text-[11px] text-slate-500 dark:text-slate-500">
+				<span class="text-sm text-slate-500 dark:text-slate-500">
 					Lowercase letters, numbers and hyphens.
 				</span>
 			</label>
@@ -137,7 +137,7 @@
 						<span class="text-xs font-medium text-slate-700 dark:text-slate-300">
 							Connect <span class="font-mono">{gitRepo}</span>
 						</span>
-						<span class="text-[11px] text-slate-500 dark:text-slate-500">
+						<span class="text-sm text-slate-500 dark:text-slate-500">
 							Read from this project's git remote. Without a connected repository there is nothing
 							to build from, and deploying has to be done with the provider's CLI.
 						</span>

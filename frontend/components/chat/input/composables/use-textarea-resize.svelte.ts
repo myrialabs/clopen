@@ -1,17 +1,18 @@
 import { onDestroy } from 'svelte';
+import { rem } from '$frontend/utils/rem';
 
 /** The box never grows past this... */
-const MAX_HEIGHT_PX = 22.5 * 16; // 360px = 22.5rem
+const MAX_HEIGHT_REM = 27.5;
 /** ...nor past this share of the chat panel, so the send button stays on screen in a short panel. */
 const MAX_PANEL_SHARE = 0.35;
 /** But it always fits a few lines. */
-const MIN_CAP_PX = 6 * 16;
+const MIN_CAP_REM = 7.5;
 
 /** How tall the box may grow where it is now. */
 function maxHeightFor(textarea: HTMLTextAreaElement): number {
 	const panel = textarea.closest<HTMLElement>('[data-chat-panel]');
 	const available = panel?.clientHeight || window.innerHeight;
-	return Math.max(MIN_CAP_PX, Math.min(MAX_HEIGHT_PX, Math.floor(available * MAX_PANEL_SHARE)));
+	return Math.max(rem(MIN_CAP_REM), Math.min(rem(MAX_HEIGHT_REM), Math.floor(available * MAX_PANEL_SHARE)));
 }
 
 export function useTextareaResize() {

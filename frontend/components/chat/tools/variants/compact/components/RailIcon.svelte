@@ -35,11 +35,11 @@
 	});
 </script>
 
-<span class="relative shrink-0 w-[14px] mt-[1px] flex items-center justify-center z-10 {tone}" {title}>
-	<span class="absolute inset-0 -m-[3px] rounded bg-slate-50 dark:bg-slate-900"></span>
+<span class="relative shrink-0 w-4.25 mt-px flex items-center justify-center z-10 {tone}" {title}>
+	<span class="absolute inset-0 -m-1 rounded bg-slate-50 dark:bg-slate-900"></span>
 	{#if status === 'processing'}
-		<Icon name="lucide:loader-circle" class="relative w-[13px] h-[13px] animate-spin" />
+		<Icon name="lucide:loader-circle" class="relative w-4 h-4 animate-spin" />
 	{:else}
-		<Icon name={icon} class="relative w-[13px] h-[13px]" />
+		<Icon name={icon} class="relative w-4 h-4" />
 	{/if}
 </span>

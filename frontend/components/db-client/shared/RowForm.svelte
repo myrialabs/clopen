@@ -133,13 +133,13 @@
 					<div class="flex items-center justify-between gap-2 mb-1.5">
 						<label for={`row-${col.name}`} class="flex items-center gap-1.5 min-w-0">
 							<span class="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">{col.name}</span>
-							<span class="text-[11px] font-normal text-slate-400 dark:text-slate-500 shrink-0">{col.type}</span>
-							{#if col.isPrimary}<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 shrink-0">PK</span>{/if}
-							{#if fkMap.has(col.name)}<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 shrink-0" title={`→ ${fkMap.get(col.name)?.refTable}.${fkMap.get(col.name)?.refColumn}`}>FK</span>{/if}
-							{#if !col.nullable}<span class="text-[10px] font-medium text-red-500 shrink-0">required</span>{/if}
+							<span class="text-sm font-normal text-slate-400 dark:text-slate-500 shrink-0">{col.type}</span>
+							{#if col.isPrimary}<span class="text-xs font-medium px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 shrink-0">PK</span>{/if}
+							{#if fkMap.has(col.name)}<span class="text-xs font-medium px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 shrink-0" title={`→ ${fkMap.get(col.name)?.refTable}.${fkMap.get(col.name)?.refColumn}`}>FK</span>{/if}
+							{#if !col.nullable}<span class="text-xs font-medium text-red-500 shrink-0">required</span>{/if}
 						</label>
 						{#if col.nullable}
-							<label class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer select-none shrink-0">
+							<label class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400 cursor-pointer select-none shrink-0">
 								<input type="checkbox"
 									checked={!!nullFlags[col.name]}
 									onchange={(event) => (nullFlags = { ...nullFlags, [col.name]: event.currentTarget.checked })}

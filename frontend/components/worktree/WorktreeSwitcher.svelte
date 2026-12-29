@@ -374,13 +374,13 @@
 								<div class="relative z-10 mt-1 ml-6.5 flex items-start gap-1.5">
 									<Icon name="lucide:triangle-alert" class="w-3 h-3 mt-0.5 shrink-0 text-amber-500" />
 									<div class="min-w-0 flex-1">
-										<p class="text-[11px] text-amber-700 dark:text-amber-400 leading-snug">
+										<p class="text-sm text-amber-700 dark:text-amber-400 leading-snug">
 											{worktree.branch.envDetail ??
 												`${worktree.branch.envVar} was not written into ${worktree.branch.envFile}.`}
 										</p>
 										<button
 											type="button"
-											class="mt-0.5 text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:underline"
+											class="mt-0.5 text-sm font-medium text-violet-600 dark:text-violet-400 hover:underline"
 											onclick={() => retryEnv(worktree)}
 										>
 											Try again

@@ -146,7 +146,7 @@
 								{#each visibleLabels as label (label)}
 									<button
 										type="button"
-										class="h-6 px-1.5 text-[0.7rem] rounded border transition-colors duration-150 cursor-pointer
+										class="h-6 px-1.5 text-2xs rounded border transition-colors duration-150 cursor-pointer
 											{filters.labels.includes(label)
 											? 'bg-violet-500/10 border-violet-500/40 text-slate-900 dark:text-slate-100'
 											: 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-violet-500/40'}"

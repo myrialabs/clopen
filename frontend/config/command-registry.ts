@@ -6,6 +6,7 @@
  * the palette.
  */
 
+import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 import type { IconName } from '$shared/types/ui/icons';
 import { setTab, type NotesTab } from '$frontend/stores/features/notes.svelte';
 import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -107,7 +108,7 @@ export type CommandAction = CommandBase &
 // slider can't drift out of sync. Default matches AppSettings.fontSize.
 const FONT_SIZE_MIN = 8;
 const FONT_SIZE_MAX = 24;
-const FONT_SIZE_DEFAULT = 13;
+const FONT_SIZE_DEFAULT = DEFAULT_FONT_SIZE;
 
 /** Set the base font size (clamped) and persist it — mirrors AppearanceSettings. */
 function setFontSize(size: number): void {

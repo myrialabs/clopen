@@ -12,6 +12,8 @@
 	 * of their own under the title — change controls at the start, actions at
 	 * the end — and Close stays beside the title.
 	 */
+	import { BASE_FONT_SIZE } from '$frontend/utils/base-font-size';
+	import { rem } from '$frontend/utils/rem';
 	import type { Snippet } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ChangeToolbar from './ChangeToolbar.svelte';
@@ -56,7 +58,12 @@
 	let leadingWidth = $state(0);
 	let leadWidth = $state(0);
 
-	const layout = $derived(headerLayout({ width, leadingWidth, leadWidth, actions, hasClose: !!onClose }));
+	// The layout counts in pixels at the base Font Size, so what was measured
+	// is brought to that scale, and the bar splits its actions on it too.
+	const scale = $derived(rem(1) / BASE_FONT_SIZE);
+	const layout = $derived(
+		headerLayout({ width: width / scale, leadingWidth: leadingWidth / scale, leadWidth: leadWidth / scale, actions, hasClose: !!onClose })
+	);
 
 	const gridClass = $derived(
 		layout.stacked

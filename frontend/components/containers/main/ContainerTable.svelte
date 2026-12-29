@@ -61,12 +61,12 @@
 						class="w-3.5 h-3.5 shrink-0 text-slate-400"
 					/>
 					<span
-						class="text-[11px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400"
+						class="text-sm font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-400"
 					>
 						{group.title}
 					</span>
-					<span class="text-[11px] text-slate-400 dark:text-slate-600">{group.entries.length}</span>
-					<span class="hidden sm:block flex-1 text-[11px] text-slate-400 dark:text-slate-600 truncate">
+					<span class="text-sm text-slate-400 dark:text-slate-600">{group.entries.length}</span>
+					<span class="hidden sm:block flex-1 text-sm text-slate-400 dark:text-slate-600 truncate">
 						{group.blurb}
 					</span>
 				</button>
@@ -101,7 +101,7 @@
 		{/if}
 
 		<section class="flex flex-col gap-1.5 mt-2 p-3 rounded-lg bg-slate-100 dark:bg-slate-900/60">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 				How this host was read
 			</h4>
 			<p class="m-0 text-xs text-slate-500 dark:text-slate-500">

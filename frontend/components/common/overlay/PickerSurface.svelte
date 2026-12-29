@@ -4,6 +4,7 @@
   a bottom sheet on a phone, like every other menu.
 -->
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
@@ -18,6 +19,7 @@
 		label: string;
 		/** Width utilities; a sheet is always as wide as the phone. */
 		width?: string;
+		/** In rem. */
 		maxHeight?: number;
 		gap?: number;
 		align?: 'start' | 'end';
@@ -37,7 +39,7 @@
 	<div use:portal class="fixed inset-0 z-9998" onclick={onClose} aria-hidden="true"></div>
 	<div
 		use:portal
-		use:anchoredPopover={{ anchor, onClose, maxHeight, gap, align }}
+		use:anchoredPopover={{ anchor, onClose, maxHeight: maxHeight === undefined ? undefined : rem(maxHeight), gap, align }}
 		class="fixed z-9999 flex flex-col {width} max-w-[calc(100vw-1rem)] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden"
 		role="dialog"
 		aria-label={label}

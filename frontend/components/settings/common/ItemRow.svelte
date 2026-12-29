@@ -33,7 +33,7 @@
 		<span class="flex items-center gap-2 min-w-0">
 			<span class="font-semibold truncate group-hover:text-violet-600 {dimmed ? 'text-slate-400' : 'text-slate-900 dark:text-slate-100'}">{name}</span>
 			{#if command}
-				<code class="text-[11px] text-violet-600 dark:text-violet-400 shrink-0">{command}</code>
+				<code class="text-sm text-violet-600 dark:text-violet-400 shrink-0">{command}</code>
 			{/if}
 		</span>
 		{#if description}
@@ -43,7 +43,7 @@
 	{#if onToggle && enabled !== undefined}
 		<Switch checked={enabled} onchange={onToggle} label={enabled ? 'Turn off' : 'Turn on'} disabled={busy} />
 	{:else if tag}
-		<span class="inline-flex items-center gap-1 max-w-40 shrink-0 text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500" title={tagTitle}>
+		<span class="inline-flex items-center gap-1 max-w-40 shrink-0 text-sm px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500" title={tagTitle}>
 			{#if tagIcon}<Icon name={tagIcon} class="w-3 h-3 shrink-0" />{/if}
 			<span class="truncate">{tag}</span>
 		</span>

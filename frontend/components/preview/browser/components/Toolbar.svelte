@@ -641,7 +641,7 @@
 				<Icon name="lucide:terminal" class="h-4 w-4" />
 				{#if consoleIssueCount > 0 && !isConsoleOpen}
 					<span
-						class="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-5xs font-semibold leading-none text-white"
+						class="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-3xs font-semibold leading-none text-white"
 					>
 						{consoleIssueCount > 99 ? '99+' : consoleIssueCount}
 					</span>

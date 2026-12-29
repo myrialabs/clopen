@@ -35,7 +35,7 @@
 			No network matches that search.
 		</p>
 	{:else}
-		<p class="m-0 px-1 pb-1 text-[11px] text-slate-400 dark:text-slate-600">
+		<p class="m-0 px-1 pb-1 text-sm text-slate-400 dark:text-slate-600">
 			{networks.length} shown · {unused} with nothing attached
 		</p>
 	{/if}
@@ -58,7 +58,7 @@
 					</span>
 					{#if network.predefined}
 						<span
-							class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+							class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 							title="Created by the runtime itself and part of how it works"
 						>
 							built-in
@@ -66,7 +66,7 @@
 					{/if}
 					{#if network.internal}
 						<span
-							class="hidden sm:inline shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+							class="hidden sm:inline shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 							title="No route out of this network"
 						>
 							internal
@@ -84,7 +84,7 @@
 				</span>
 			</div>
 
-			<span class="hidden md:block shrink-0 text-[11px] text-slate-400 dark:text-slate-600">
+			<span class="hidden md:block shrink-0 text-sm text-slate-400 dark:text-slate-600">
 				{network.driver}
 			</span>
 

@@ -343,15 +343,15 @@
 						<span class="font-semibold text-slate-900 dark:text-slate-100">{row.name}</span>
 						<div class="flex items-center gap-1.5 flex-wrap mt-1">
 							{#if row.kind === 'builtin'}
-								<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">Built-in</span>
+								<span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">Built-in</span>
 							{:else if row.kind === 'apps'}
-								<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400">Integration</span>
+								<span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400">Integration</span>
 							{/if}
 							{#if row.server}
-								<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{row.server.namespace}</span>
-								<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(row.server.transport)}</span>
+								<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{row.server.namespace}</span>
+								<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(row.server.transport)}</span>
 								{#if row.server.restrictedToolCount > 0}
-									<span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
+									<span class="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400">
 										<Icon name="lucide:sliders-horizontal" class="w-3 h-3" />
 										{row.server.restrictedToolCount} restricted
 									</span>
@@ -364,18 +364,18 @@
 						{#if row.server && row.server.source !== 'internal'}
 							<div class="flex items-center gap-2 mt-2">
 								{#if !row.server.enabled}
-									<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+									<span class="inline-flex items-center gap-1 text-sm font-semibold text-slate-400">
 										<Icon name="lucide:ban" class="w-3.5 h-3.5" />
 										Disabled
 									</span>
 								{:else if mcpServersStore.checking[row.server.id]}
-									<span class="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+									<span class="inline-flex items-center gap-1.5 text-sm text-slate-400">
 										<span class="w-3 h-3 border-2 border-slate-300 border-t-transparent rounded-full animate-spin"></span>
 										Checking…
 									</span>
 								{:else if statuses[row.server.id]}
 									{@const meta = statusMeta(statuses[row.server.id].state)}
-									<span class="inline-flex items-center gap-1 text-[11px] font-semibold {meta.class}">
+									<span class="inline-flex items-center gap-1 text-sm font-semibold {meta.class}">
 										<Icon name={meta.icon} class="w-3.5 h-3.5" />
 										{meta.label}
 									</span>

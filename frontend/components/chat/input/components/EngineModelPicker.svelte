@@ -837,7 +837,7 @@
 	<button
 		bind:this={triggerButton}
 		type="button"
-		class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+		class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 			bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -847,10 +847,10 @@
 		aria-expanded={showDropdown}
 	>
 		{#if currentEngine}
-			<div class="flex dark:hidden items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.light}</div>
-			<div class="hidden dark:flex items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.dark}</div>
+			<div class="flex dark:hidden shrink-0 items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.light}</div>
+			<div class="hidden dark:flex shrink-0 items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.dark}</div>
 		{/if}
-		<span class="font-medium max-w-40 truncate">{triggerLabel}</span>
+		<span class="min-w-0 font-medium max-w-40 truncate">{triggerLabel}</span>
 		<Icon name="lucide:chevron-down" class="w-3 h-3 flex-shrink-0" />
 	</button>
 
@@ -860,7 +860,7 @@
 			<button
 				bind:this={accountTriggerButton}
 				type="button"
-				class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+				class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 					bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -874,22 +874,22 @@
 				{#if accountSwitching}
 					<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin"></div>
 				{:else}
-					<Icon name="lucide:user" class="w-3.5 h-3.5" />
+					<Icon name="lucide:user" class="shrink-0 w-3.5 h-3.5" />
 				{/if}
-				<span class="font-medium max-w-24 truncate">{currentAccount?.name || 'Account'}</span>
-				<Icon name="lucide:chevron-down" class="w-3 h-3" />
+				<span class="min-w-0 font-medium max-w-24 truncate">{currentAccount?.name || 'Account'}</span>
+				<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 			</button>
 		{:else}
 			<button
 				type="button"
-				class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-colors
+				class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-colors
 					bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/40
 					border border-amber-200 dark:border-amber-700/50 cursor-pointer"
 				onclick={connectAccount}
 				title="Connect an account in Settings → Engines"
 			>
 				<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 flex-shrink-0" />
-				<span class="font-medium">No accounts connected</span>
+				<span class="min-w-0 truncate font-medium">No accounts connected</span>
 				<span class="underline underline-offset-2">Connect</span>
 			</button>
 		{/if}
@@ -900,7 +900,7 @@
 		<button
 			bind:this={ocAccountTriggerButton}
 			type="button"
-			class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+			class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 				bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -914,10 +914,10 @@
 			{#if accountSwitching}
 				<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin"></div>
 			{:else}
-				<Icon name="lucide:key" class="w-3.5 h-3.5" />
+				<Icon name="lucide:key" class="shrink-0 w-3.5 h-3.5" />
 			{/if}
-			<span class="font-medium max-w-24 truncate">{currentOCAccount?.name || 'Account'}</span>
-			<Icon name="lucide:chevron-down" class="w-3 h-3" />
+			<span class="min-w-0 font-medium max-w-24 truncate">{currentOCAccount?.name || 'Account'}</span>
+			<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 		</button>
 	{/if}
 
@@ -928,7 +928,7 @@
 		<button
 			bind:this={reasoningTriggerButton}
 			type="button"
-			class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+			class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 				bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -938,9 +938,9 @@
 			aria-haspopup="listbox"
 			aria-expanded={showReasoningDropdown}
 		>
-			<Icon name="lucide:gauge" class="w-3.5 h-3.5" />
-			<span class="font-medium max-w-24 truncate">{currentReasoningLabel || 'Reasoning'}</span>
-			<Icon name="lucide:chevron-down" class="w-3 h-3" />
+			<Icon name="lucide:gauge" class="shrink-0 w-3.5 h-3.5" />
+			<span class="min-w-0 font-medium max-w-24 truncate">{currentReasoningLabel || 'Reasoning'}</span>
+			<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 		</button>
 	{/if}
 
@@ -950,7 +950,7 @@
 
 <!-- Account dropdown (Claude Code + Copilot) -->
 {#if showAccountDropdown}
-	<PickerSurface anchor={accountTriggerButton} onClose={closeAccountDropdown} label={accountPickerLabel} width="min-w-48" maxHeight={256}>
+	<PickerSurface anchor={accountTriggerButton} onClose={closeAccountDropdown} label={accountPickerLabel} width="min-w-48" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:user" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{accountPickerLabel}</span>
@@ -1001,7 +1001,7 @@
 
 <!-- OpenCode Account dropdown -->
 {#if showOCAccountDropdown && ocMatchingProvider}
-	<PickerSurface anchor={ocAccountTriggerButton} onClose={closeOCAccountDropdown} label="{ocMatchingProvider.name} Account" width="min-w-48" maxHeight={256}>
+	<PickerSurface anchor={ocAccountTriggerButton} onClose={closeOCAccountDropdown} label="{ocMatchingProvider.name} Account" width="min-w-48" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:key" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{ocMatchingProvider.name} Account</span>
@@ -1039,7 +1039,7 @@
 
 <!-- Reasoning-level dropdown -->
 {#if showReasoningDropdown && currentReasoningControl}
-	<PickerSurface anchor={reasoningTriggerButton} onClose={closeReasoningDropdown} label="Reasoning effort" width="min-w-40" maxHeight={256}>
+	<PickerSurface anchor={reasoningTriggerButton} onClose={closeReasoningDropdown} label="Reasoning effort" width="min-w-40" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:gauge" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">Reasoning effort</span>
@@ -1073,7 +1073,7 @@
 
 <!-- Model dropdown rendered as fixed portal to escape overflow-hidden parent -->
 {#if showDropdown}
-	<PickerSurface anchor={triggerButton} onClose={closeDropdown} label="Model" width="w-80" maxHeight={384}>
+	<PickerSurface anchor={triggerButton} onClose={closeDropdown} label="Model" width="w-80" maxHeight={29.5}>
 
 		<!-- Engine tabs -->
 		<div class="flex border-b border-slate-200 dark:border-slate-700 flex-shrink-0 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Engines">
@@ -1192,7 +1192,7 @@
 						<span class="text-2xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide truncate min-w-0">
 							{formatProvider(provider)}
 						</span>
-						<span class="text-4xs text-slate-400 dark:text-slate-500 flex-shrink-0">
+						<span class="text-3xs text-slate-400 dark:text-slate-500 flex-shrink-0">
 							{providerModels.length}
 						</span>
 						{#if hasSelectedModel}
@@ -1240,7 +1240,7 @@
 									{#if getModelTags(model).length > 0}
 										<div class="flex flex-wrap gap-1 mt-0.5">
 											{#each getModelTags(model) as tag}
-												<span class="px-1 py-px text-4xs font-medium rounded bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400">{tag}</span>
+												<span class="px-1 py-px text-3xs font-medium rounded bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400">{tag}</span>
 											{/each}
 										</div>
 									{/if}

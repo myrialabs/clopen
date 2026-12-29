@@ -227,17 +227,17 @@
 						<div class="flex items-center gap-1.5 min-w-0">
 							<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{identity.label}</span>
 							{#if identity.isDefault}
-								<span class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Default</span>
+								<span class="shrink-0 text-xs font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Default</span>
 							{/if}
 							{#if identity.authMethod !== 'none'}
-								<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{methodLabel(identity.authMethod)}</span>
+								<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{methodLabel(identity.authMethod)}</span>
 							{/if}
 						</div>
-						<p class="m-0 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+						<p class="m-0 text-sm text-slate-500 dark:text-slate-400 truncate">
 							{identity.name} &lt;{identity.email}&gt;{identity.hosts.length > 0 ? ` · ${identity.hosts.join(', ')}` : ''}
 						</p>
 						{#if identity.hosts.length === 0 && identity.authMethod !== 'none'}
-							<p class="m-0 text-[11px] text-amber-600 dark:text-amber-400">No host listed, so this credential is never used for a push.</p>
+							<p class="m-0 text-sm text-amber-600 dark:text-amber-400">No host listed, so this credential is never used for a push.</p>
 						{/if}
 					</div>
 					<div class="flex items-center gap-0.5 shrink-0">

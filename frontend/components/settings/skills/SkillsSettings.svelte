@@ -597,7 +597,7 @@
 									<Icon name="lucide:shield-check" class="w-3.5 h-3.5 shrink-0 text-emerald-500" />
 								{/if}
 								{#if skill.stars != null}
-									<span class="inline-flex items-center gap-0.5 text-[11px] text-slate-400 shrink-0">
+									<span class="inline-flex items-center gap-0.5 text-sm text-slate-400 shrink-0">
 										<Icon name="lucide:star" class="w-3 h-3" />{formatStars(skill.stars)}
 									</span>
 								{/if}
@@ -645,7 +645,7 @@
 		<div class="space-y-4 text-sm">
 			{#if edReadOnly && editorItem}
 				<p class="text-xs text-slate-500 dark:text-slate-400">
-					From <code class="text-[11px]">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-[11px]">.agents/skills</code> to edit it here.
+					From <code class="text-sm">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-sm">.agents/skills</code> to edit it here.
 				</p>
 				<pre class="max-h-[60vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{edBody}</pre>
 			{:else}
@@ -672,7 +672,7 @@
 
 				<div class="space-y-1">
 					<Input label="When to use it" required type="text" placeholder="e.g. Extract text and tables from PDF files" bind:value={edDescription} />
-					<p class="text-[11px] text-slate-400">The agent reads this to decide whether the skill fits.</p>
+					<p class="text-sm text-slate-400">The agent reads this to decide whether the skill fits.</p>
 				</div>
 
 				{#if edTarget === 'machine'}
@@ -680,7 +680,7 @@
 						<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Runs</p>
 						<OptionCards options={RUN_OPTIONS} value={edRun} onChange={(id) => (edRun = id as RunMode)} />
 						{#if edIsSlash}
-							<p class="text-[11px] text-slate-400">Run it by typing <code class="text-violet-600 dark:text-violet-400">/{edSlug || 'name'}</code> in chat.</p>
+							<p class="text-sm text-slate-400">Run it by typing <code class="text-violet-600 dark:text-violet-400">/{edSlug || 'name'}</code> in chat.</p>
 						{/if}
 					</div>
 					{#if edIsSlash}
@@ -699,7 +699,7 @@
 					></textarea>
 				</div>
 
-				<p class="flex items-center gap-1.5 text-[11px] text-slate-400" title={editorSkill?.path ?? editorItem?.path ?? ''}>
+				<p class="flex items-center gap-1.5 text-sm text-slate-400" title={editorSkill?.path ?? editorItem?.path ?? ''}>
 					<Icon name="lucide:globe" class="w-3.5 h-3.5 shrink-0" />
 					{scopeNote}
 				</p>
@@ -719,7 +719,7 @@
 									onblur={() => (edSlug = toSlug(edSlug))}
 									class="block w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:focus:ring-violet-900/20 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
 								/>
-								<p class="text-[11px] text-slate-400">Follows the name. It is also the /command, so it can't change later.</p>
+								<p class="text-sm text-slate-400">Follows the name. It is also the /command, so it can't change later.</p>
 							</div>
 						{/if}
 
@@ -771,9 +771,9 @@
 	{#snippet children()}
 		<p class="text-sm text-slate-600 dark:text-slate-300">
 			Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{edName}</span>? Its folder
-			<code class="text-[11px] break-all">{deletePath}</code> is removed{edTarget === 'machine' ? ', so your other AI tools lose it too' : ' from the repository'}.
+			<code class="text-sm break-all">{deletePath}</code> is removed{edTarget === 'machine' ? ', so your other AI tools lose it too' : ' from the repository'}.
 			{#if editorSkill && editorSkill.copies.length > 1}
-				The copy in <code class="text-[11px] break-all">{editorSkill.copies[1].path}</code> is used from then on.
+				The copy in <code class="text-sm break-all">{editorSkill.copies[1].path}</code> is used from then on.
 			{/if}
 		</p>
 	{/snippet}
@@ -796,7 +796,7 @@
 				<Input label="Name" required type="text" placeholder="e.g. PDF processing" bind:value={inName} />
 				<div class="space-y-1">
 					<Input label="When to use it" required type="text" placeholder="What it does and when to use it" bind:value={inDescription} />
-					<p class="text-[11px] text-slate-400">The agent reads this to decide whether the skill fits.</p>
+					<p class="text-sm text-slate-400">The agent reads this to decide whether the skill fits.</p>
 				</div>
 				<div class="space-y-1">
 					<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Instructions</p>
@@ -805,7 +805,7 @@
 						rows="12"
 						class="field font-mono resize-y"
 					></textarea>
-					<p class="text-[11px] text-slate-400">Review before adding — edits are saved with the skill.</p>
+					<p class="text-sm text-slate-400">Review before adding — edits are saved with the skill.</p>
 				</div>
 				{#if installError}
 					<p class="text-xs text-red-500">{installError}</p>
@@ -854,13 +854,13 @@
 				<div class="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1">
 					<div class="flex items-center gap-2 flex-wrap">
 						<span class="font-semibold text-slate-900 dark:text-slate-100">{importPreview.name || '(unnamed)'}</span>
-						<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="text-xs px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{importPreview.triggers.length === 2 ? 'both' : importPreview.triggers[0] === 'slash' ? 'command' : 'automatic'}
 						</span>
 					</div>
 					<p class="text-xs text-slate-500 dark:text-slate-400">{importPreview.description || '(no description)'}</p>
 					{#each importPreview.warnings as w (w)}
-						<p class="text-[11px] text-amber-600 dark:text-amber-400">{w}</p>
+						<p class="text-sm text-amber-600 dark:text-amber-400">{w}</p>
 					{/each}
 				</div>
 			{/if}

@@ -3,6 +3,7 @@
  * Split pane-based workspace layout with visual preset editor
  */
 
+import { BASE_FONT_SIZE } from '$frontend/utils/base-font-size';
 import { viewport } from '$frontend/stores/ui/viewport.svelte';
 import { debug } from '$shared/utils/logger';
 import type { IconName } from '$shared/types/ui/icons';
@@ -735,8 +736,8 @@ export function toggleNavigator(): void {
 	saveWorkspaceState();
 }
 
-export function setNavigatorWidth(width: number, fontSize: number = 13): void {
-	const scale = fontSize / 13;
+export function setNavigatorWidth(width: number, fontSize: number = BASE_FONT_SIZE): void {
+	const scale = fontSize / BASE_FONT_SIZE;
 	workspaceState.navigatorWidth = Math.max(Math.round(180 * scale), Math.min(Math.round(400 * scale), width));
 	saveWorkspaceState();
 }
