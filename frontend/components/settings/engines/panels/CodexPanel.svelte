@@ -478,7 +478,7 @@
 												type="text"
 												bind:value={codexAddName}
 												placeholder="Account name (e.g. Personal, Work)"
-												class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field"
 											/>
 
 											<RadioCardGroup
@@ -531,7 +531,7 @@
 											type="text"
 											bind:value={codexAddApiKey}
 											placeholder="sk-…"
-											class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+											class="field"
 										/>
 										<div class="flex gap-2">
 											<button type="button" class="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" onclick={submitCodexApiKey} disabled={!codexAddName.trim() || !codexAddApiKey.trim()}>

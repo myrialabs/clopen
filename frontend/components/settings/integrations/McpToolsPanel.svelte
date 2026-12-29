@@ -10,11 +10,12 @@
 	 * The filter is enforced in Clopen's proxy bridge, so hiding a tool from an
 	 * engine takes effect on that engine's next stream regardless of its SDK.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Markdown from '$frontend/components/common/display/Markdown.svelte';
 	import BulkButton from '$frontend/components/settings/common/BulkButton.svelte';
-	import ListSearch from '$frontend/components/settings/common/ListSearch.svelte';
 	import { SEARCH_THRESHOLD, bulkLabel, matchItems } from '$frontend/utils/pick-list';
 	import { ENGINES } from '$shared/constants/engines';
 	import { mcpServersStore, type InstalledMcpServer, type McpToolInfo } from '$frontend/stores/features/mcp-servers.svelte';
@@ -282,7 +283,7 @@
 		</div>
 
 		{#if searchable}
-			<ListSearch bind:value={query} placeholder="Search tools…" />
+			<SearchField bind:value={query} placeholder="Search tools…" />
 		{/if}
 
 		<div class="space-y-2">
@@ -313,17 +314,7 @@
 								<Icon name={open ? 'lucide:chevron-down' : 'lucide:flask-conical'} class="w-3.5 h-3.5" />
 								Inspect
 							</button>
-							<button
-								type="button"
-								role="switch"
-								aria-checked={entry?.enabled ?? true}
-								onclick={() => toggleTool(tool.name)}
-								class="relative w-10 h-6 rounded-full transition-colors shrink-0 {entry?.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-								title={entry?.enabled ? 'Disable tool' : 'Enable tool'}
-								aria-label={entry?.enabled ? 'Disable tool' : 'Enable tool'}
-							>
-								<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {entry?.enabled ? 'translate-x-4' : ''}"></span>
-							</button>
+							<Switch checked={entry?.enabled ?? true} onchange={() => toggleTool(tool.name)} label={entry?.enabled ? 'Disable tool' : 'Enable tool'} />
 						</div>
 					</div>
 
@@ -390,7 +381,7 @@
 									bind:value={inspectArgs}
 									rows="5"
 									spellcheck="false"
-									class="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 resize-y"
+									class="field font-mono resize-y"
 								></textarea>
 							</div>
 

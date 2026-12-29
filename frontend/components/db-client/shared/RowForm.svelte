@@ -2,7 +2,6 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import Checkbox from './Checkbox.svelte';
 	import FkPicker from './FkPicker.svelte';
 	import type { DbClientObjectColumn, DbClientObjectForeignKey, DbDriver } from '$shared/types/db-client';
 
@@ -141,10 +140,10 @@
 						</label>
 						{#if col.nullable}
 							<label class="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 cursor-pointer select-none shrink-0">
-								<Checkbox
+								<input type="checkbox"
 									checked={!!nullFlags[col.name]}
-									onchange={(c) => (nullFlags = { ...nullFlags, [col.name]: c })}
-									ariaLabel={`Set ${col.name} to NULL`}
+									onchange={(event) => (nullFlags = { ...nullFlags, [col.name]: event.currentTarget.checked })}
+									aria-label={`Set ${col.name} to NULL`}
 								/>
 								<span class="italic">NULL</span>
 							</label>
@@ -155,7 +154,7 @@
 							id={`row-${col.name}`}
 							type="text"
 							placeholder={nullFlags[col.name] ? 'NULL' : ''}
-							class="flex-1 min-w-0 px-2.5 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 focus:outline-none focus:border-violet-500 dark:focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-shadow"
+							class="field flex-1"
 							bind:value={row[col.name]}
 							disabled={nullFlags[col.name]}
 						/>

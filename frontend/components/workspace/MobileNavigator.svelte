@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { slide } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -484,28 +485,7 @@
 		<!-- Search Box -->
 		{#if realProjectCount > 0}
 			<div class="mb-3">
-				<div
-					class="flex items-center gap-2 py-2 px-3 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors focus-within:border-violet-400/60 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-violet-500/15"
-				>
-					<Icon name="lucide:search" class="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-					<input
-						type="text"
-						bind:value={searchQuery}
-						placeholder="Search projects..."
-						class="flex-1 min-w-0 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
-					/>
-					{#if searchQuery}
-						<button
-							type="button"
-							class="flex items-center justify-center w-5 h-5 shrink-0 bg-slate-500/10 hover:bg-slate-500/20 border-none rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer transition-colors"
-							onclick={() => (searchQuery = '')}
-							title="Clear search"
-							aria-label="Clear search"
-						>
-							<Icon name="lucide:x" class="w-3 h-3" />
-						</button>
-					{/if}
-				</div>
+				<SearchField bind:value={searchQuery} placeholder="Search projects..." />
 			</div>
 		{/if}
 
@@ -520,7 +500,6 @@
 					checked={allVisibleSelected}
 					onchange={handleToggleSelectAll}
 					disabled={shownProjects.length === 0}
-					class="h-4 w-4 shrink-0 rounded accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
 					aria-label="Select all projects"
 					title="Select all / clear all"
 				/>
@@ -594,8 +573,7 @@
 						<input
 							type="checkbox"
 							checked={isProjectSelected(project.id)}
-							onchange={() => toggleProjectSelection(project.id)}
-							class="w-4.5 h-4.5 ml-3 shrink-0 accent-violet-600 cursor-pointer"
+							onchange={() => toggleProjectSelection(project.id)} class="ml-3"
 							aria-label="Select {project.name}"
 						/>
 					{/if}

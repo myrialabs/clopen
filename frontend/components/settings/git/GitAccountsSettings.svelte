@@ -9,7 +9,7 @@
 	 *                for servers no service account covers.
 	 * They used to be two Settings sections whose names said the same thing.
 	 */
-	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
 	import GitServicesTab from './GitServicesTab.svelte';
 	import GitIdentitiesSettings from './GitIdentitiesSettings.svelte';
 	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
@@ -38,24 +38,7 @@
 		<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 m-0">Git Accounts</h3>
 	</div>
 
-	<div class="flex gap-1 border-b border-slate-200 dark:border-slate-800" role="tablist">
-		{#each TABS as entry (entry.id)}
-			<button
-				type="button"
-				role="tab"
-				aria-selected={tab === entry.id}
-				class="relative flex items-center gap-1.5 px-3 py-2 text-sm font-medium bg-transparent border-none cursor-pointer transition-colors
-					{tab === entry.id ? 'text-violet-600 dark:text-violet-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}"
-				onclick={() => (tab = entry.id)}
-			>
-				<Icon name={entry.icon} class="w-4 h-4" />
-				{entry.label}
-				{#if tab === entry.id}
-					<span class="absolute bottom-0 inset-x-0 h-0.5 rounded-full bg-violet-600 dark:bg-violet-400"></span>
-				{/if}
-			</button>
-		{/each}
-	</div>
+	<Tabs tabs={TABS} active={tab} onChange={(id) => (tab = id)} />
 
 	{#if tab === 'services'}
 		<GitServicesTab />

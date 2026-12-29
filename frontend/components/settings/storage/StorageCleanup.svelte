@@ -5,6 +5,7 @@
 	 * on top and an "auto" box on each row, so the schedule lives where the
 	 * actions are instead of on a tab of its own.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupActionId, CleanupEstimate, StoragePolicy } from '$shared/types/storage';
@@ -91,18 +92,7 @@
 	<!-- Auto clean -->
 	{#if policy}
 		<div class="flex items-center gap-3 flex-wrap px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50">
-			<button
-				type="button"
-				role="switch"
-				aria-checked={policy.enabled}
-				title="Auto clean"
-				aria-label="Auto clean"
-				disabled={saving}
-				onclick={() => update({ ...policy, enabled: !policy.enabled })}
-				class="relative w-9 h-5 rounded-full transition-colors duration-200 shrink-0 cursor-pointer {policy.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-			>
-				<span class="absolute top-0.5 left-0 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 {policy.enabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
-			</button>
+			<Switch checked={policy.enabled} onchange={() => update({ ...policy, enabled: !policy.enabled })} label="Auto clean" disabled={saving} />
 			<div class="min-w-0 flex-1">
 				<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Auto clean</div>
 				<div class="text-2xs text-slate-500 truncate">Last run {formatRelative(policy.lastRunAt)}</div>

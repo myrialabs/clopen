@@ -15,6 +15,7 @@
   and the Undo after the restore makes every choice here safe to try.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathLabel from '$frontend/components/git/PathLabel.svelte';
@@ -349,15 +350,7 @@
 				</div>
 
 				{#if reviewItems.length > SEARCH_FROM}
-					<label class="flex items-center gap-2 px-3 h-10 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 focus-within:border-violet-500">
-						<Icon name="lucide:search" class="w-4 h-4 text-slate-400 shrink-0" />
-						<input
-							type="search"
-							bind:value={query}
-							placeholder="Search files…"
-							class="flex-1 min-w-0 bg-transparent text-sm outline-none text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
-						/>
-					</label>
+					<SearchField bind:value={query} placeholder="Search files…" />
 				{/if}
 
 				<div>

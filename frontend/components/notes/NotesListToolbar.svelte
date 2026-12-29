@@ -7,6 +7,7 @@
 </script>
 
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import type { Snippet } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { exitSelection, notesState, startSelection } from '$frontend/stores/features/notes.svelte';
@@ -24,16 +25,7 @@
 </script>
 
 <div class="flex items-center gap-2 px-3 py-2 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-	<label class="{TOOLBAR_CONTROL} !shrink flex-1 min-w-0 md:max-w-72 flex items-center gap-2 px-2.5 focus-within:border-violet-500">
-		<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-		<input
-			type="text"
-			bind:value={notesState.search}
-			placeholder="Search {noun}…"
-			aria-label="Search {noun}"
-			class="flex-1 min-w-0 bg-transparent border-none outline-none placeholder:text-slate-400"
-		/>
-	</label>
+	<div class="flex-1 min-w-0"><SearchField bind:value={notesState.search} placeholder="Search {noun}…" /></div>
 	{@render filter?.()}
 	<button
 		type="button"

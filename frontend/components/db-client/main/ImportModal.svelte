@@ -137,7 +137,7 @@
 				<label for="imp-format" class="text-xs font-medium text-slate-700 dark:text-slate-300">Format</label>
 				<select
 					id="imp-format"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+					class="field mt-1"
 					bind:value={format}
 				>
 					{#each formats as f (f)}
@@ -152,7 +152,7 @@
 					<input
 						id="imp-target"
 						type="text"
-						class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+						class="field mt-1"
 						placeholder={`Existing ${itemLabel} name`}
 						bind:value={targetTable}
 					/>

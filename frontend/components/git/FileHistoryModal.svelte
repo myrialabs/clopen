@@ -157,7 +157,7 @@
 	bare
 	closable
 	mobileFullscreen
-	className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-[95vw] md:max-w-[1200px] h-[85vh] flex flex-col overflow-hidden"
+	frame="page"
 >
 	<div class="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 md:px-4 dark:border-slate-800 shrink-0">
 		{#if showDiffOnPhone}

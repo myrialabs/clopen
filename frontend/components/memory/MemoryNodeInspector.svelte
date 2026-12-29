@@ -166,9 +166,7 @@
 			{#if editing}
 				<input
 					bind:value={draftLabel}
-					class="w-full px-2.5 py-1.5 text-sm rounded-md bg-white dark:bg-slate-800 border
-					       border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 outline-none
-					       focus:border-violet-500"
+					class="field"
 				/>
 			{:else}
 				<h3 class="text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 break-words">
@@ -190,15 +188,12 @@
 					bind:value={draftBody}
 					rows="6"
 					placeholder="Why is this true? What does it rule out?"
-					class="w-full px-2.5 py-2 text-xs leading-relaxed rounded-md bg-white dark:bg-slate-800 border
-					       border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none
-					       focus:border-violet-500 resize-y"
+					class="field leading-relaxed resize-y"
 				></textarea>
 
 				<select
 					bind:value={draftSubkind}
-					class="w-full px-2.5 py-1.5 text-xs rounded-md bg-white dark:bg-slate-800 border border-slate-200
-					       dark:border-slate-700 text-slate-700 dark:text-slate-200 outline-none"
+					class="field"
 				>
 					{#each SUBKINDS as subkind (subkind)}
 						<option value={subkind}>{subkind}</option>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
@@ -211,15 +212,7 @@
 	</div>
 </div>
 
-<Modal isOpen={showCommitConfig} onClose={() => showCommitConfig = false} size="md">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure Commit Message</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showCommitConfig = false} title="Close" aria-label="Close">
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showCommitConfig} onClose={() => showCommitConfig = false} size="md" title="Configure Commit Message">
 	{#snippet children()}
 		<div class="space-y-5">
 			<div>
@@ -253,14 +246,14 @@
 			<div>
 				<label class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Allowed types <span class="text-slate-400 font-normal">(optional)</span></label>
 				<input type="text" bind:value={commitConfigDraft.allowedTypes}
-					class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-violet-500/30 focus:border-violet-400"
+					class="field"
 					placeholder="feat, fix, docs, chore" />
 				<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Comma-separated. Empty = AI decides freely.</p>
 			</div>
 			<div>
 				<label class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Additional context <span class="text-slate-400 font-normal">(optional)</span></label>
 				<textarea bind:value={commitConfigDraft.context} rows="3"
-					class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder:text-slate-400 resize-none outline-none focus:ring-1 focus:ring-violet-500/30 focus:border-violet-400"
+					class="field resize-none"
 					placeholder="e.g. monorepo — scopes map to top-level packages; subject should state why, not what moved"></textarea>
 				<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Guides the AI for your project's conventions.</p>
 			</div>
@@ -276,15 +269,7 @@
 	{/snippet}
 </Modal>
 
-<Modal isOpen={showBranchConfig} onClose={() => showBranchConfig = false} size="md">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure Branch Name</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => showBranchConfig = false} title="Close" aria-label="Close">
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showBranchConfig} onClose={() => showBranchConfig = false} size="md" title="Configure Branch Name">
 	{#snippet children()}
 		<div class="space-y-5">
 			<div>
@@ -304,14 +289,14 @@
 			<div>
 				<label class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Allowed prefixes <span class="text-slate-400 font-normal">(optional)</span></label>
 				<input type="text" bind:value={branchConfigDraft.allowedPrefixes}
-					class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder:text-slate-400 outline-none focus:ring-1 focus:ring-violet-500/30 focus:border-violet-400"
+					class="field"
 					placeholder="feature, fix, docs, chore" />
 				<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Comma-separated. Empty = auto-detected from current branch.</p>
 			</div>
 			<div>
 				<label class="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Additional context <span class="text-slate-400 font-normal">(optional)</span></label>
 				<textarea bind:value={branchConfigDraft.context} rows="3"
-					class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-300 placeholder:text-slate-400 resize-none outline-none focus:ring-1 focus:ring-violet-500/30 focus:border-violet-400"
+					class="field resize-none"
 					placeholder="e.g. always include ticket ID if found in diff; keep names to a single topic area"></textarea>
 				<p class="mt-1 text-xs text-slate-500 dark:text-slate-400">Guides the AI for your project's conventions.</p>
 			</div>
@@ -327,19 +312,7 @@
 	{/snippet}
 </Modal>
 
-<Modal isOpen={showModelConfig} onClose={() => showModelConfig = false} size="lg">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure Model</h2>
-			<button
-				type="button"
-				class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer"
-				onclick={() => showModelConfig = false} title="Close" aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showModelConfig} onClose={() => showModelConfig = false} size="lg" title="Configure Model">
 	{#snippet children()}
 		<div class="space-y-4">
 			<button
@@ -347,11 +320,7 @@
 				class="flex items-center gap-3 w-full text-left"
 				onclick={toggleCustomModel}
 			>
-				<div class="relative w-9 h-5 rounded-full transition-colors duration-200 flex-shrink-0
-					{useCustomModel ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}">
-					<div class="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200
-						{useCustomModel ? 'translate-x-4.5' : 'translate-x-0.5'}"></div>
-				</div>
+				<Switch checked={useCustomModel} />
 				<div>
 					<span class="text-sm font-medium text-slate-900 dark:text-slate-100">Use custom model</span>
 					<p class="text-xs text-slate-500 dark:text-slate-400">Use a different engine and model instead of the assistant model</p>

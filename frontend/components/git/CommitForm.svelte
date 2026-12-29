@@ -370,7 +370,7 @@
 			bind:this={textareaEl}
 			value={repoPath ? localCommitMessage : gitDraft.commitMessage}
 			placeholder="Commit message..."
-			class="w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 resize-none outline-none focus:ring-1 focus:ring-violet-500 transition-colors"
+			class="field resize-none"
 			rows="1"
 			style="overflow-y: hidden;"
 			onkeydown={handleKeydown}

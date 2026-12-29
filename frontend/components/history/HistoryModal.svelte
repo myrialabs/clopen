@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import {
 		sessionState,
@@ -25,7 +26,6 @@
 	import { worktreeById } from '$frontend/stores/features/worktrees.svelte';
 	import { parseSnippet } from '$frontend/utils/fts-snippet';
 	import { openSessionAtMatch } from '$frontend/stores/ui/chat-search.svelte';
-	import Checkbox from '$frontend/components/common/form/Checkbox.svelte';
 	import { SESSION_TITLE_MAX, sessionTitleProblem } from '$shared/utils/session-title';
 
 	interface Props {
@@ -521,31 +521,7 @@
 		<!-- Search Box -->
 		{#if sessions.length > 0}
 			<div class="mb-4">
-				<div
-					class="flex items-center gap-2 py-2.5 px-3.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg"
-				>
-					<Icon name="lucide:search" class="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-					<input
-						type="text"
-						bind:value={searchQuery}
-						placeholder="Search chats..."
-						class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-500 dark:placeholder:text-slate-400"
-					/>
-					{#if deepSearching}
-						<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin shrink-0"></div>
-					{/if}
-					{#if searchQuery}
-						<button
-							type="button"
-							class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer transition-all duration-150 hover:text-slate-600 dark:hover:text-slate-300"
-							onclick={() => (searchQuery = '')}
-							title="Clear search"
-							aria-label="Clear search"
-						>
-							<Icon name="lucide:x" class="w-3.5 h-3.5" />
-						</button>
-					{/if}
-				</div>
+				<SearchField bind:value={searchQuery} placeholder="Search chats..." busy={deepSearching} />
 			</div>
 		{/if}
 
@@ -742,7 +718,10 @@
 				{deleteAllCount} {deleteAllCount === 1 ? 'chat' : 'chats'} in this project will be permanently removed, with all messages, snapshots and related data. Other projects are not affected.
 			</p>
 			{#if pinnedCount > 0}
-				<Checkbox id="delete-all-keep-pinned" bind:checked={keepPinned} label="Keep pinned chats ({pinnedCount})" />
+				<label class="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-400 cursor-pointer">
+					<input type="checkbox" bind:checked={keepPinned} />
+					Keep pinned chats ({pinnedCount})
+				</label>
 			{/if}
 		</div>
 	</div>

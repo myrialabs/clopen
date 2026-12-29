@@ -89,6 +89,8 @@ env -u CLAUDE_CONFIG_DIR HOME=$T/home CLOPEN_DATA_DIR=$T/data CLOPEN_PORT=9461 b
 
 - Every overlay is drawn by `OverlaySurface`, through `Modal`, `Dialog`, `Alert`, `MenuSurface` or `ContextMenu`. Do not build another backdrop, sheet, transition or `fixed inset-0` layer
 - On a phone nothing floats with gaps around it: short content is a bottom sheet that rises from below, long content fills the screen and slides in from the side like a page
+- Form controls have one look, set in `app.css`: write a plain `<input type="checkbox">`, `<input type="radio">` or `<select>` without styling it, and give text fields the `field` class. Use `Switch` for a setting that applies at once, `Slider` for a range, `SearchField` above a list and `Tabs` for the parts of a page
+- A full view sizes itself with Modal's `frame` (`compact`, `narrow`, `page`, `wide`), not with classes of its own
 - Ask `$frontend/stores/ui/viewport.svelte` whether this is a phone, a compact screen or touch; do not read `innerWidth` or `matchMedia` in a component
 - Size text and spacing in `rem` (Tailwind's scale), not `px`, so Settings → Font Size applies
 

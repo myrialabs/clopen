@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -296,15 +297,7 @@
 	{/if}
 
 	<div class="flex items-center gap-2">
-		<div class="relative flex-1 min-w-0">
-			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-			<input
-				type="text"
-				bind:value={filter}
-				placeholder="Search subagents…"
-				class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-			/>
-		</div>
+		<div class="flex-1 min-w-0"><SearchField bind:value={filter} placeholder="Search subagents…" /></div>
 		<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
 			<Icon name="lucide:upload" class="w-4 h-4" />
 			Import
@@ -395,7 +388,7 @@
 						rows="12"
 						disabled={editorLoading}
 						placeholder={'# Role\n\nHow this subagent should behave when it is handed a task.'}
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+						class="field font-mono resize-y"
 					></textarea>
 				</div>
 
@@ -465,7 +458,7 @@
 				bind:value={importText}
 				rows="10"
 				placeholder={'---\nname: code-reviewer\ndescription: Reviews diffs for bugs. Use after changes.\ntools: Read, Grep\n---\n\n# Role\n…'}
-				class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+				class="field font-mono resize-y"
 			></textarea>
 			{#if importError}
 				<p class="text-xs text-red-500">{importError}</p>

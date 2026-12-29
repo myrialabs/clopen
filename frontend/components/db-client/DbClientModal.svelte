@@ -9,7 +9,6 @@
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
 	import { DRIVER_LABELS, objectsLabel } from './shared/driver-labels';
 	import ConfirmTyped from './shared/ConfirmTyped.svelte';
-	import Checkbox from './shared/Checkbox.svelte';
 	import QueryEditor from './main/QueryEditor.svelte';
 	import DataGrid from './main/DataGrid.svelte';
 	import StructureManager from './main/StructureManager.svelte';
@@ -906,7 +905,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="db-client-title"
-	className="flex flex-col w-full max-w-[90vw] h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="wide"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		{#if isMobile}
@@ -1351,12 +1351,12 @@
 					<input
 						id="dup-name"
 						type="text"
-						class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+						class="field mt-1"
 						bind:value={duplicateName}
 					/>
 				</div>
 				<label class="inline-flex items-center gap-1.5 text-sm cursor-pointer">
-					<Checkbox bind:checked={duplicateWithData} ariaLabel="Copy the rows too" /> Copy the rows too
+					<input type="checkbox" bind:checked={duplicateWithData} aria-label="Copy the rows too" /> Copy the rows too
 				</label>
 			</div>
 		{/snippet}
@@ -1410,7 +1410,7 @@
 					id="view-name"
 					type="text"
 					placeholder="active_users"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+					class="field mt-1"
 					bind:value={createViewName}
 				/>
 			</div>

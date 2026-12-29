@@ -8,6 +8,7 @@
 	 * (EngineType → model id; absent = inherit). Model only truly applies where the
 	 * engine has a native slot (Claude, OpenCode); other engines are best-effort.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -115,15 +116,7 @@
 	</button>
 </div>
 
-<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure {label}</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => (showConfig = false)} title="Close" aria-label="Close">
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg" title={`Configure ${label}`}>
 	{#snippet children()}
 		<div class="space-y-4">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
@@ -160,18 +153,7 @@
 			</button>
 
 			<!-- Search -->
-			<div class="relative">
-				<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-					<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-					<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-				</svg>
-				<input
-					type="text"
-					bind:value={searchQuery}
-					placeholder="Search models…"
-					class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-				/>
-			</div>
+			<SearchField bind:value={searchQuery} placeholder="Search models…" />
 
 			<!-- Model list for the active engine -->
 			<div class="max-h-72 overflow-y-auto flex flex-col gap-1">

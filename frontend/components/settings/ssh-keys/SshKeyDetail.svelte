@@ -3,6 +3,7 @@
 	 * One key: fingerprints, public key, where it lives, and what to do with it —
 	 * add it to GitHub/GitLab, install it on a server, export it to ~/.ssh.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -179,7 +180,7 @@
 		{#if renaming}
 			<input
 				bind:value={labelDraft}
-				class="flex-1 min-w-0 px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+				class="field flex-1"
 				onkeydown={(event) => event.key === 'Enter' && saveLabel()}
 			/>
 			<Button size="sm" onclick={saveLabel}>Save</Button>
@@ -251,9 +252,7 @@
 			<span class="block text-sm font-semibold text-slate-800 dark:text-slate-200">Use in terminals and git</span>
 			<span class="block text-xs text-slate-500 dark:text-slate-400">ssh and git inside Clopen can use this key.</span>
 		</span>
-		<span class="relative shrink-0 w-9 h-5 rounded-full transition-colors {key.agentEnabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}">
-			<span class="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform {key.agentEnabled ? 'translate-x-4' : ''}"></span>
-		</span>
+		<Switch checked={key.agentEnabled} />
 	</button>
 
 	<!-- GitHub / GitLab -->
@@ -372,7 +371,7 @@
 			<input
 				bind:value={exportName}
 				placeholder="id_ed25519_{key.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}"
-				class="flex-1 min-w-0 px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+				class="field flex-1"
 			/>
 			<Button size="sm" variant="outline" loading={exporting} disabled={exporting} onclick={doExport}>Export</Button>
 		</div>

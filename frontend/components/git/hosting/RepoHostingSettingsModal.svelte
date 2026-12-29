@@ -119,7 +119,7 @@
 						     and work). With one, "automatic" and that account are the same
 						     thing, and offering both read as two different options. -->
 						<select
-							class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+							class="field"
 							value={accountDraft}
 							onchange={(event) => (accountDraft = event.currentTarget.value)}
 						>
@@ -141,7 +141,7 @@
 				<div class="space-y-1.5">
 					<span class="block text-xs font-medium text-slate-700 dark:text-slate-300">Issues and pull requests come from</span>
 					<input
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+						class="field font-mono"
 						bind:value={locatorDraft}
 						list="repo-hosting-locators"
 						placeholder="owner/repository"

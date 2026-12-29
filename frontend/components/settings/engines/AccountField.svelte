@@ -26,6 +26,6 @@
 		spellcheck={secret ? 'false' : undefined}
 		bind:value
 		placeholder={resolvedPlaceholder}
-		class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+		class="field"
 	/>
 </div>

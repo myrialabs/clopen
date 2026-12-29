@@ -501,7 +501,7 @@
 								type="text"
 								bind:value={remoteName}
 								placeholder="e.g. My Dev Tunnel"
-								class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+								class="field"
 							/>
 						</div>
 
@@ -516,7 +516,7 @@
 									type={showRemoteToken ? 'text' : 'password'}
 									bind:value={remoteToken}
 									placeholder="eyJhIjoiNWE3ZjY0Nz..."
-									class="w-full px-3 py-2 pr-10 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field pr-10 font-mono"
 								/>
 								<button
 									type="button"
@@ -667,7 +667,7 @@
 												type="text"
 												bind:value={zoneInput}
 												placeholder="example.com"
-												class="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field flex-1"
 												onkeydown={(e) => { if (e.key === 'Enter') handleSetZone(); }}
 											/>
 											<button
@@ -738,7 +738,7 @@
 									type="text"
 									bind:value={zoneInput}
 									placeholder="example.com"
-									class="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field flex-1"
 									onkeydown={(e) => { if (e.key === 'Enter') handleSetZone(); }}
 								/>
 								<button
@@ -860,7 +860,7 @@
 															type="text"
 															bind:value={domainSubdomain}
 															placeholder="dev"
-															class="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-l-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500 focus:z-10"
+															class="field"
 														/>
 														<span class="inline-flex items-center px-3 py-2 text-sm font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-l-0 border-slate-300 dark:border-slate-600 rounded-r-lg">
 															.{authorizedZone}
@@ -873,7 +873,7 @@
 														type="text"
 														bind:value={domainService}
 														placeholder="http://localhost:3000"
-														class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+														class="field"
 													/>
 												</div>
 												<div class="flex gap-2">
@@ -941,7 +941,7 @@
 									type="text"
 									bind:value={localName}
 									placeholder="e.g. my-dev-tunnel"
-									class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field"
 								/>
 								<p class="text-2xs text-slate-400 dark:text-slate-500">
 									A unique name for the tunnel (lowercase, no spaces)

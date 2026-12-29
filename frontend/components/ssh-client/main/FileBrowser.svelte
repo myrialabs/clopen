@@ -11,6 +11,8 @@
 	dead margin at its edges.
 -->
 <script lang="ts">
+	import Button from '$frontend/components/common/display/Button.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
@@ -1111,7 +1113,7 @@
 	const bulkAction =
 		'flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors disabled:opacity-40';
 	const fieldClass =
-		'px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-slate-100';
+		'field';
 </script>
 
 {#snippet breadcrumbs()}
@@ -1171,28 +1173,7 @@
 				{@render breadcrumbs()}
 			</nav>
 
-			<div
-				class="flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md flex-1 @2xl:flex-none @2xl:w-44 @4xl:w-64 min-w-0"
-			>
-				<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-				<input
-					type="text"
-					bind:value={searchQuery}
-					placeholder="Filter…"
-					class="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-				/>
-				{#if searchQuery}
-					<button
-						type="button"
-						class="shrink-0 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-						onclick={() => (searchQuery = '')}
-						title="Clear filter"
-						aria-label="Clear filter"
-					>
-						<Icon name="lucide:x" class="w-3.5 h-3.5" />
-					</button>
-				{/if}
-			</div>
+			<div class="flex-1 min-w-0"><SearchField bind:value={searchQuery} placeholder="Filter…" /></div>
 
 			<button
 				type="button"
@@ -1399,7 +1380,6 @@
 		<div class="w-9 shrink-0 flex items-center justify-center">
 			<input
 				type="checkbox"
-				class="w-3.5 h-3.5 accent-violet-600 cursor-pointer"
 				checked={allVisibleSelected}
 				onchange={toggleSelectAll}
 				aria-label="Select all"
@@ -1433,7 +1413,6 @@
 					<div class="w-9 shrink-0 flex items-center justify-center">
 						<input
 							type="checkbox"
-							class="w-3.5 h-3.5 accent-violet-600 cursor-pointer"
 							checked={selected}
 							onchange={() => toggleSelection(entry.path)}
 							aria-label="Select {entry.name}"
@@ -1641,29 +1620,11 @@
 <Modal
 	bind:isOpen={compressOpen}
 	onClose={() => (compressOpen = false)}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="ssh-compress-title"
-	className="flex flex-col w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	title={`Compress ${selectedPaths.length} item${selectedPaths.length === 1 ? '' : 's'}`}
+	size="sm"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800"
-		>
-			<h2 id="ssh-compress-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">
-				Compress {selectedPaths.length} item{selectedPaths.length === 1 ? '' : 's'}
-			</h2>
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (compressOpen = false)}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
-		<div class="flex flex-col gap-3 p-4">
+		<div class="flex flex-col gap-3">
 			<label class="flex flex-col gap-1">
 				<span class="text-xs text-slate-500 dark:text-slate-400">Archive name</span>
 				<input type="text" bind:value={compressName} class={fieldClass} placeholder="archive" />
@@ -1696,25 +1657,10 @@
 				Written into {listing?.path ?? ''}. Needs <code>zip</code> or <code>tar</code> on the remote
 				host.
 			</span>
-		</div>
-		<footer
-			class="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800"
-		>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => (compressOpen = false)}
-			>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white"
-				onclick={commitCompress}
-			>
-				Compress
-			</button>
-		</footer>
+		</div>	{/snippet}
+	{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (compressOpen = false)}>Cancel</Button>
+			<Button variant="primary" size="sm" onclick={commitCompress}>Compress</Button>
 	{/snippet}
 </Modal>
 
@@ -1722,30 +1668,10 @@
 <Modal
 	isOpen={transferMode !== null}
 	onClose={() => (transferMode = null)}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="ssh-transfer-title"
-	className="flex flex-col w-full max-w-lg h-[60dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	title={`${transferMode === 'move' ? 'Move' : 'Copy'} ${selectedPaths.length} item${selectedPaths.length === 1 ? '' : 's'} to…`}
+	size="md"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<h2 id="ssh-transfer-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">
-				{transferMode === 'move' ? 'Move' : 'Copy'}
-				{selectedPaths.length} item{selectedPaths.length === 1 ? '' : 's'} to…
-			</h2>
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (transferMode = null)}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
-
 		<div class="flex items-center gap-2 px-4 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
 			<button
 				type="button"
@@ -1784,25 +1710,10 @@
 				{/each}
 			{/if}
 		</div>
-
-		<footer
-			class="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => (transferMode = null)}
-			>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white"
-				onclick={commitTransfer}
-			>
-				{transferMode === 'move' ? 'Move here' : 'Copy here'}
-			</button>
-		</footer>
+	{/snippet}
+	{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (transferMode = null)}>Cancel</Button>
+			<Button variant="primary" size="sm" onclick={commitTransfer}>{transferMode === 'move' ? 'Move here' : 'Copy here'}</Button>
 	{/snippet}
 </Modal>
 
@@ -1810,31 +1721,13 @@
 <Modal
 	isOpen={conflictPrompt !== null}
 	onClose={() => (conflictPrompt = null)}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="ssh-conflict-title"
-	className="flex flex-col w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	title={conflictPrompt?.conflicts.length === 1
+		? 'That name is already taken'
+		: `${conflictPrompt?.conflicts.length ?? 0} names are already taken`}
+	size="sm"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800"
-		>
-			<h2 id="ssh-conflict-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">
-				{conflictPrompt?.conflicts.length === 1
-					? 'That name is already taken'
-					: `${conflictPrompt?.conflicts.length ?? 0} names are already taken`}
-			</h2>
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (conflictPrompt = null)}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
-		<div class="flex flex-col gap-3 p-4">
+		<div class="flex flex-col gap-3">
 			<p class="text-xs text-slate-600 dark:text-slate-400 m-0">
 				{conflictPrompt?.destination ?? ''} already has
 				{conflictPrompt?.conflicts.length === 1 ? 'an entry' : 'entries'} with
@@ -1856,39 +1749,12 @@
 			<p class="text-xs text-slate-500 dark:text-slate-500 m-0">
 				Replacing a folder deletes everything inside it first.
 			</p>
-		</div>
-		<footer
-			class="flex flex-wrap items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800"
-		>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => (conflictPrompt = null)}
-			>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => resolveConflicts('skip')}
-			>
-				Skip these
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-red-600 dark:text-red-400 hover:bg-red-500/10"
-				onclick={() => resolveConflicts('overwrite')}
-			>
-				Replace
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white"
-				onclick={() => resolveConflicts('rename')}
-			>
-				Keep both
-			</button>
-		</footer>
+		</div>	{/snippet}
+	{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (conflictPrompt = null)}>Cancel</Button>
+			<Button variant="ghost" size="sm" onclick={() => resolveConflicts('skip')}>Skip these</Button>
+			<Button variant="danger" size="sm" onclick={() => resolveConflicts('overwrite')}>Replace</Button>
+			<Button variant="primary" size="sm" onclick={() => resolveConflicts('rename')}>Keep both</Button>
 	{/snippet}
 </Modal>
 
@@ -1896,33 +1762,11 @@
 <Modal
 	isOpen={extractTarget !== null}
 	onClose={() => (extractTarget = null)}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="ssh-extract-title"
-	className="flex flex-col w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	title={`Extract “${extractTarget?.name ?? ''}”`}
+	size="sm"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between gap-3 px-4 py-3 border-b border-slate-200 dark:border-slate-800"
-		>
-			<h2
-				id="ssh-extract-title"
-				class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate m-0"
-			>
-				Extract “{extractTarget?.name ?? ''}”
-			</h2>
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10 shrink-0"
-				onclick={() => (extractTarget = null)}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
-
-		<div class="flex flex-col gap-3 p-4 overflow-y-auto">
+		<div class="flex flex-col gap-3">
 			{#if extractLoading}
 				<span class="text-xs text-slate-500 dark:text-slate-400">Reading the archive…</span>
 			{:else if extractInfo}
@@ -1948,8 +1792,7 @@
 					>
 						<input
 							type="radio"
-							name="ssh-extract-mode"
-							class="mt-0.5 accent-violet-600"
+							name="ssh-extract-mode" class="mt-0.5"
 							checked={extractMode === choice.value}
 							onchange={() => chooseExtractMode(choice.value)}
 						/>
@@ -1991,25 +1834,10 @@
 				</span>
 			{/if}
 		</div>
-
-		<footer
-			class="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800"
-		>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => (extractTarget = null)}
-			>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white"
-				onclick={commitExtract}
-			>
-				Extract
-			</button>
-		</footer>
+	{/snippet}
+	{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (extractTarget = null)}>Cancel</Button>
+			<Button variant="primary" size="sm" onclick={commitExtract}>Extract</Button>
 	{/snippet}
 </Modal>
 
@@ -2020,7 +1848,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="ssh-file-editor-title"
-	className="flex flex-col w-full max-w-[80vw] h-[80dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	frame="page"
 >
 	{#snippet children()}
 		{#if editorEntry}

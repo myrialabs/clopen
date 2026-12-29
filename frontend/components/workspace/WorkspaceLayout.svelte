@@ -128,7 +128,7 @@
 				await initializeProjects(serverState?.currentProjectId);
 
 				// Step 6: Load sessions
-				setProgress(70, 'Restoring sessions...');
+				setProgress(70, 'Restoring chats...');
 				await initializeSessions();
 			} finally {
 				if (isRestoringProject) appState.isRestoring = false;

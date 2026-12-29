@@ -33,7 +33,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="ai-changes-title"
-	className="flex flex-col w-full max-w-[min(85vw,1600px)] h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="wide"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<ChangesView

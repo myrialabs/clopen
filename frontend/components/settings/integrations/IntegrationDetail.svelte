@@ -17,6 +17,7 @@
 	 * DERIVED, so an edit would be undone by the next re-projection; the
 	 * credential is changed on the account instead.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -354,17 +355,7 @@
 						{/if}
 					</div>
 					<span class="text-[11px] font-semibold text-slate-400 shrink-0">{server.enabled ? 'Enabled' : 'Off'}</span>
-					<button
-						type="button"
-						role="switch"
-						aria-checked={server.enabled}
-						onclick={toggleEnabled}
-						class="relative w-10 h-6 rounded-full transition-colors shrink-0 {server.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-						title={server.enabled ? 'Disable' : 'Enable'}
-						aria-label={server.enabled ? 'Disable' : 'Enable'}
-					>
-						<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {server.enabled ? 'translate-x-4' : ''}"></span>
-					</button>
+					<Switch checked={server.enabled} onchange={toggleEnabled} label={server.enabled ? 'Disable' : 'Enable'} />
 				</div>
 				{#if health?.message && health.state !== 'ok' && health.state !== 'local'}
 					<p class="text-[11px] break-words {health.state === 'needs_auth' || health.state === 'needs_config' ? 'text-amber-600 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}">

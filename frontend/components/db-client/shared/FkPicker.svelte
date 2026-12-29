@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -95,15 +96,7 @@
 	{#snippet children()}
 		<div class="space-y-2">
 			<div class="flex items-center gap-2">
-				<div class="relative flex-1">
-					<Icon name="lucide:search" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-					<input
-						type="text"
-						placeholder="Filter rows…"
-						class="w-full pl-8 pr-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500"
-						bind:value={filter}
-					/>
-				</div>
+				<div class="flex-1"><SearchField bind:value={filter} placeholder="Filter rows…" /></div>
 				<button
 					type="button"
 					class="flex items-center justify-center w-8 h-8 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"

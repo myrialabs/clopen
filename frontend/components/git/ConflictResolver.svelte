@@ -461,7 +461,7 @@
 	bare
 	closable
 	mobileFullscreen
-	className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-[95vw] xl:max-w-[1280px] h-[95vh] md:h-[90vh] flex flex-col overflow-hidden"
+	frame="wide"
 >
 	<!-- Header -->
 	<div

@@ -97,7 +97,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="work-file-title"
-	className="flex flex-col w-full max-w-5xl h-[85dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-2xl"
+	frame="page"
 >
 	{#snippet children()}
 		<div class="flex flex-col flex-1 min-h-0">

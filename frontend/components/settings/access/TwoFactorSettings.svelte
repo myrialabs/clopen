@@ -153,7 +153,7 @@
 			oninput={onCodeInput}
 			readonly={busy}
 			placeholder="000000"
-			class="w-full px-3 py-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-xl text-center font-mono tracking-widest focus:outline-none focus:ring-2 focus:ring-violet-500 read-only:opacity-50"
+			class="field text-xl text-center font-mono tracking-widest read-only:opacity-50"
 		/>
 		{#if error}
 			<p class="text-sm text-center text-red-500">{error}</p>

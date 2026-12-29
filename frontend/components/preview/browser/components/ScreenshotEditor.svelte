@@ -533,7 +533,7 @@
 						? 'A cropped image does not fit a device frame'
 						: 'Only a capture of the whole screen fits a device frame'}
 			>
-				<input type="checkbox" class="accent-violet-600" bind:checked={withFrame} disabled={!frameable} />
+				<input type="checkbox" bind:checked={withFrame} disabled={!frameable} />
 				Device frame
 			</label>
 		</div>

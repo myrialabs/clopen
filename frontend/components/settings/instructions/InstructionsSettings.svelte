@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import ArtifactGenerateBar from '$frontend/components/settings/common/ArtifactGenerateBar.svelte';
@@ -63,17 +64,7 @@
 		<div class="flex items-center justify-between">
 			<label for="instructions-body" class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Global instructions</label>
 			<label class="inline-flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 cursor-pointer">
-				<button
-					type="button"
-					role="switch"
-					aria-checked={enabled}
-					onclick={() => (enabled = !enabled)}
-					class="relative w-9 h-5 rounded-full transition-colors {enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-					title={enabled ? 'Disable instructions' : 'Enable instructions'}
-					aria-label={enabled ? 'Disable instructions' : 'Enable instructions'}
-				>
-					<span class="absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform {enabled ? 'translate-x-4' : ''}"></span>
-				</button>
+				<Switch checked={enabled} onchange={() => (enabled = !enabled)} label={enabled ? 'Disable instructions' : 'Enable instructions'} />
 				Enabled
 			</label>
 		</div>
@@ -83,7 +74,7 @@
 			rows="16"
 			disabled={!loaded}
 			placeholder={'e.g. Always respond concisely. Prefer TypeScript. Follow the project conventions in CONTRIBUTING.md.'}
-			class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+			class="field font-mono resize-y"
 		></textarea>
 	</div>
 

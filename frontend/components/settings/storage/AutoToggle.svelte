@@ -47,7 +47,6 @@
 				disabled={saving || !policy.enabled}
 				aria-label="Auto clean {ACTION_COPY[action].label}"
 				onchange={(event) => update({ enabled: (event.currentTarget as HTMLInputElement).checked })}
-				class="w-3.5 h-3.5 accent-violet-600 cursor-pointer disabled:cursor-not-allowed"
 			/>
 			{label}
 		</label>

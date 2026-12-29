@@ -83,7 +83,7 @@
 			<div class="flex @5xl:hidden items-center gap-2 px-3 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
 				<Icon name="lucide:git-commit-horizontal" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
 				<select
-					class="flex-1 min-w-0 h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field flex-1"
 					value={selected ?? ''}
 					onchange={(event) => hostItemsStore.openCommit(event.currentTarget.value)}
 					aria-label="Pick a commit"

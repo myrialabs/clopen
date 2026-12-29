@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
@@ -456,13 +457,7 @@
 							>
 								<Icon name="lucide:frame" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
 								<span class="flex-1">Show device frame</span>
-								<span
-									class="relative inline-flex h-4 w-7 shrink-0 rounded-full transition-colors {showFrame && currentDevice !== 'responsive' ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-								>
-									<span
-										class="absolute top-0.5 h-3 w-3 rounded-full bg-white shadow transition-all {showFrame && currentDevice !== 'responsive' ? 'left-3.5' : 'left-0.5'}"
-									></span>
-								</span>
+								<Switch checked={showFrame && currentDevice !== 'responsive'} />
 							</button>
 							<div class="flex items-center gap-2.5 px-3 {isMobile ? 'py-2.5' : 'py-2'} text-sm text-slate-700 dark:text-slate-300">
 								<Icon name="lucide:zoom-in" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />

@@ -251,7 +251,7 @@
 				<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Branch</span>
 				<input
 					type="text"
-					class="w-full h-9 px-2.5 font-mono text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field font-mono"
 					placeholder="main"
 					value={ref}
 					oninput={(event) => {
@@ -289,8 +289,7 @@
 
 			<label class="flex items-start gap-2.5 cursor-pointer">
 				<input
-					type="checkbox"
-					class="mt-0.5 w-3.5 h-3.5 accent-rose-600 cursor-pointer"
+					type="checkbox" class="mt-0.5"
 					checked={production}
 					onchange={(event) => (production = event.currentTarget.checked)}
 				/>

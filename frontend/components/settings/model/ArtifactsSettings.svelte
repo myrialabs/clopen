@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { ENGINES } from '$shared/constants/engines';
@@ -57,11 +58,7 @@
 	</p>
 
 	<button type="button" class="flex items-center gap-3 w-full text-left mb-4" onclick={toggleArtifactsCustom}>
-		<div class="relative w-9 h-5 rounded-full transition-colors duration-200 flex-shrink-0
-			{artifactsCustom ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}">
-			<div class="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200
-				{artifactsCustom ? 'translate-x-4.5' : 'translate-x-0.5'}"></div>
-		</div>
+		<Switch checked={artifactsCustom} />
 		<div>
 			<span class="text-sm font-medium text-slate-900 dark:text-slate-100">Use custom model</span>
 			<p class="text-xs text-slate-500 dark:text-slate-400">Use a different engine and model instead of the assistant model</p>

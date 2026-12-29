@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -183,15 +184,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center gap-2">
-		<div class="relative flex-1">
-			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-			<input
-				type="text"
-				bind:value={filter}
-				placeholder="Filter servers…"
-				class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-			/>
-		</div>
+		<div class="flex-1"><SearchField bind:value={filter} placeholder="Filter servers…" /></div>
 		<Button variant="primary" size="sm" class="gap-1.5 shrink-0" disabled={!!agentsMcp?.error} onclick={openCreate}>
 			<Icon name="lucide:plus" class="w-4 h-4" />
 			New

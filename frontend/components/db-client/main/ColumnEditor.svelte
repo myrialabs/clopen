@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import type { DbClientObjectColumn, DbDriver } from '$shared/types/db-client';
 
 	interface Props {
@@ -90,7 +89,7 @@
 					<input
 						id="ce-name"
 						type="text"
-						class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+						class="field mt-1"
 						bind:value={name}
 					/>
 				</div>
@@ -99,7 +98,7 @@
 					<input
 						id="ce-type"
 						type="text"
-						class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+						class="field mt-1"
 						bind:value={type}
 					/>
 				</div>
@@ -109,24 +108,24 @@
 				<input
 					id="ce-default"
 					type="text"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+					class="field mt-1"
 					bind:value={defaultVal}
 					placeholder="e.g. NULL, 0, 'text'"
 				/>
 			</div>
 			<div class="flex flex-wrap gap-3 text-sm">
 				<label class="inline-flex items-center gap-1.5 cursor-pointer">
-					<Checkbox bind:checked={nullable} ariaLabel="Nullable" /> Nullable
+					<input type="checkbox" bind:checked={nullable} aria-label="Nullable" /> Nullable
 				</label>
 				<label class="inline-flex items-center gap-1.5 cursor-pointer">
-					<Checkbox bind:checked={primary} ariaLabel="Primary key" /> Primary key
+					<input type="checkbox" bind:checked={primary} aria-label="Primary key" /> Primary key
 				</label>
 				<label class="inline-flex items-center gap-1.5 cursor-pointer">
-					<Checkbox bind:checked={unique} ariaLabel="Unique" /> Unique
+					<input type="checkbox" bind:checked={unique} aria-label="Unique" /> Unique
 				</label>
 				{#if driver === 'mysql' || driver === 'sqlite'}
 					<label class="inline-flex items-center gap-1.5 cursor-pointer">
-						<Checkbox bind:checked={autoIncrement} ariaLabel="Auto-increment" /> Auto-increment
+						<input type="checkbox" bind:checked={autoIncrement} aria-label="Auto-increment" /> Auto-increment
 					</label>
 				{/if}
 			</div>

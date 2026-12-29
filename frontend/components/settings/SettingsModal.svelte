@@ -133,7 +133,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="settings-title"
-	className="flex flex-col w-full max-w-225 h-[85dvh] max-h-175 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="compact"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<!-- Mobile Header -->

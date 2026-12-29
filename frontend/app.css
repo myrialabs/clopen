@@ -25,10 +25,32 @@
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* A text field, select or textarea in a form. */
+@utility field {
+	@apply block w-full min-w-0 px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 outline-none transition-colors focus:border-violet-500 focus:ring-2 focus:ring-violet-500/20 disabled:opacity-60 disabled:cursor-not-allowed;
+}
+
 /* A row a thumb can hit. 44px is the size of a finger, which does not follow
    the Font Size setting; larger text still grows the row. */
 @utility touch-row {
 	min-height: max(2.75rem, 44px);
+}
+
+/* The buttons that end a form in a bottom sheet: they share the width, each a
+   thumb high, whether they sit in the row directly or in a group inside it. */
+@utility sheet-actions {
+	& > div {
+		display: flex;
+		flex: 1;
+		gap: 0.5rem;
+	}
+
+	& > button,
+	& > div > button {
+		@apply touch-row;
+		flex: 1;
+		justify-content: center;
+	}
 }
 
 /* A menu inside a bottom sheet: the same markup as beside a mouse, one text
@@ -209,6 +231,139 @@
 
 	button:active {
 		transform: none;
+	}
+
+	/* Form controls. Styled here, on the elements themselves, so every checkbox,
+	   radio, slider and select looks the same without its author doing anything.
+	   A utility on the element still wins, for a size that has to differ. */
+	input[type='checkbox'],
+	input[type='radio'] {
+		appearance: none;
+		flex-shrink: 0;
+		width: 1.125rem;
+		height: 1.125rem;
+		margin: 0;
+		vertical-align: middle;
+		cursor: pointer;
+		border: 1px solid var(--color-slate-400);
+		border-radius: 0.3125rem;
+		background: center / 100% no-repeat white;
+		transition: background-color 0.15s ease, border-color 0.15s ease;
+	}
+
+	input[type='radio'] {
+		border-radius: 9999px;
+	}
+
+	.dark :is(input[type='checkbox'], input[type='radio']) {
+		border-color: var(--color-slate-500);
+		background-color: var(--color-slate-900);
+	}
+
+	input[type='checkbox']:is(:checked, :indeterminate),
+	.dark input[type='checkbox']:is(:checked, :indeterminate) {
+		border-color: var(--color-violet-600);
+		background-color: var(--color-violet-600);
+	}
+
+	input[type='checkbox']:checked {
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 8.5 2.6 2.6L12 5.5'/%3E%3C/svg%3E");
+	}
+
+	input[type='checkbox']:indeterminate {
+		background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='white' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4.5 8h7'/%3E%3C/svg%3E");
+	}
+
+	/* A ring with a dot, like the choices drawn in the model and sound lists. */
+	input[type='radio'] {
+		border-width: 2px;
+	}
+
+	input[type='radio']:checked,
+	.dark input[type='radio']:checked {
+		border-color: var(--color-violet-600);
+		background-image: radial-gradient(circle, var(--color-violet-600) 0 40%, transparent 44%);
+	}
+
+	/* Confirms that something will be lost. */
+	input[type='checkbox'][data-danger]:checked,
+	.dark input[type='checkbox'][data-danger]:checked {
+		border-color: var(--color-red-600);
+		background-color: var(--color-red-600);
+	}
+
+	:is(input[type='checkbox'], input[type='radio']):focus-visible {
+		box-shadow: 0 0 0 3px rgb(139 92 246 / 0.35);
+	}
+
+	:is(input[type='checkbox'], input[type='radio'], input[type='range'], select):disabled {
+		cursor: not-allowed;
+		opacity: 0.5;
+	}
+
+	/* `--filled` runs from 0 to 1 and comes from Slider.svelte. */
+	input[type='range'] {
+		--thumb: 1rem;
+		--track: linear-gradient(
+			to right,
+			var(--color-violet-600) calc(var(--filled, 0) * (100% - var(--thumb)) + var(--thumb) / 2),
+			var(--color-slate-300) 0
+		);
+		appearance: none;
+		width: 100%;
+		height: var(--thumb);
+		margin: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+
+	.dark input[type='range'] {
+		--track: linear-gradient(
+			to right,
+			var(--color-violet-600) calc(var(--filled, 0) * (100% - var(--thumb)) + var(--thumb) / 2),
+			var(--color-slate-700) 0
+		);
+	}
+
+	input[type='range']::-webkit-slider-runnable-track {
+		height: 0.375rem;
+		border-radius: 9999px;
+		background: var(--track);
+	}
+
+	input[type='range']::-moz-range-track {
+		height: 0.375rem;
+		border-radius: 9999px;
+		background: var(--track);
+	}
+
+	input[type='range']::-webkit-slider-thumb {
+		appearance: none;
+		width: var(--thumb);
+		height: var(--thumb);
+		margin-top: calc((0.375rem - var(--thumb)) / 2);
+		border: 2px solid var(--color-violet-600);
+		border-radius: 9999px;
+		background: white;
+		box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
+	}
+
+	input[type='range']::-moz-range-thumb {
+		box-sizing: border-box;
+		width: var(--thumb);
+		height: var(--thumb);
+		border: 2px solid var(--color-violet-600);
+		border-radius: 9999px;
+		background: white;
+	}
+
+	/* The arrow of a native select differs per system; this one does not. */
+	select:not([multiple]) {
+		appearance: none;
+		cursor: pointer;
+		background: right 0.5rem center / 1rem no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+		padding-right: 1.875rem !important;
+		text-overflow: ellipsis;
 	}
 
 	/* On a touchscreen the app behaves like one, not like a page: no grey flash

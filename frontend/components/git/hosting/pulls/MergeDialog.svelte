@@ -305,7 +305,6 @@
 								: 'border-slate-200 dark:border-slate-800 hover:bg-violet-500/5'}">
 							<input
 								type="radio"
-								class="w-4 h-4 accent-violet-600 cursor-pointer"
 								checked={method === option}
 								onchange={() => selectMethod(option)}
 							/>
@@ -319,7 +318,7 @@
 						<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Commit title</span>
 						<input
 							type="text"
-							class="w-full h-9 px-3 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+							class="field"
 							value={title}
 							oninput={(event) => {
 								title = event.currentTarget.value;
@@ -375,7 +374,7 @@
 						<textarea
 							id="merge-commit-message"
 							rows="8"
-							class="w-full px-3 py-2 text-sm leading-relaxed bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 resize-y focus:outline-none focus:border-violet-500"
+							class="field leading-relaxed resize-y"
 							placeholder="Optional. Sent exactly as written — left empty, the commit has no description."
 							value={message}
 							oninput={(event) => {
@@ -396,8 +395,7 @@
 						{#if canDeleteRemote}
 							<label class="flex items-start gap-2 cursor-pointer">
 								<input
-									type="checkbox"
-									class="w-4 h-4 mt-0.5 accent-violet-600 cursor-pointer"
+									type="checkbox" class="mt-0.5"
 									checked={deleteRemoteBranch}
 									onchange={(event) => (deleteRemoteBranch = event.currentTarget.checked)}
 								/>
@@ -409,8 +407,7 @@
 						{#if canCleanUpLocal && local}
 							<label class="flex items-start gap-2 cursor-pointer">
 								<input
-									type="checkbox"
-									class="w-4 h-4 mt-0.5 accent-violet-600 cursor-pointer"
+									type="checkbox" class="mt-0.5"
 									checked={cleanUpLocal}
 									onchange={(event) => (cleanUpLocal = event.currentTarget.checked)}
 								/>

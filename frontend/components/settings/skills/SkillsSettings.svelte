@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -496,10 +498,6 @@
 		return String(n);
 	}
 
-	const tabClass = (active: boolean) =>
-		`px-3 py-1.5 text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
-			active ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-		}`;
 </script>
 
 <div class="space-y-5">
@@ -515,15 +513,7 @@
 	<div class="space-y-2">
 		{#if activeTab === 'mine'}
 			<div class="flex items-center gap-2">
-				<div class="relative flex-1 min-w-0">
-					<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-					<input
-						type="text"
-						bind:value={filter}
-						placeholder="Search skills…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1 min-w-0"><SearchField bind:value={filter} placeholder="Search skills…" /></div>
 				<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
 					<Icon name="lucide:upload" class="w-4 h-4" />
 					Import
@@ -535,15 +525,7 @@
 			</div>
 		{:else}
 			<form class="flex items-center gap-2" onsubmit={(e) => { e.preventDefault(); runSearch(); }}>
-				<div class="relative flex-1 min-w-0">
-					<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-					<input
-						type="text"
-						bind:value={searchInput}
-						placeholder="Search the registry (e.g. pdf, frontend, testing)…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1 min-w-0"><SearchField bind:value={searchInput} placeholder="Search the registry (e.g. pdf, frontend, testing)…" /></div>
 				{#if skillsStore.catalogLoading}
 					<Button variant="outline" size="sm" class="shrink-0" onclick={() => skillsStore.cancelSearch()}>Cancel</Button>
 				{:else}
@@ -551,14 +533,7 @@
 				{/if}
 			</form>
 		{/if}
-		<div class="flex gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg" role="tablist">
-			<button type="button" role="tab" aria-selected={activeTab === 'mine'} class={tabClass(activeTab === 'mine')} onclick={() => (activeTab = 'mine')}>
-				My skills
-			</button>
-			<button type="button" role="tab" aria-selected={activeTab === 'browse'} class={tabClass(activeTab === 'browse')} onclick={goBrowse}>
-				Browse
-			</button>
-		</div>
+		<Tabs tabs={[{ id: 'mine', label: 'My skills' }, { id: 'browse', label: 'Browse' }]} active={activeTab} onChange={(id) => (id === 'browse' ? goBrowse() : (activeTab = 'mine'))} />
 	</div>
 
 	{#if activeTab === 'mine'}
@@ -720,7 +695,7 @@
 						rows="12"
 						disabled={editorLoading}
 						placeholder={edBodyPlaceholder}
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+						class="field font-mono resize-y"
 					></textarea>
 				</div>
 
@@ -828,7 +803,7 @@
 					<textarea
 						bind:value={inBody}
 						rows="12"
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+						class="field font-mono resize-y"
 					></textarea>
 					<p class="text-[11px] text-slate-400">Review before adding — edits are saved with the skill.</p>
 				</div>
@@ -872,7 +847,7 @@
 				bind:value={importText}
 				rows="10"
 				placeholder={'---\nname: pdf-processing\ndescription: Extract text from PDFs. Use when working with PDF files.\n---\n\n# Instructions\n...'}
-				class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+				class="field font-mono resize-y"
 			></textarea>
 
 			{#if importPreview}

@@ -7,6 +7,7 @@
 	 * statistics had all the same information and no shape, so nothing stood out
 	 * as the thing you were looking for.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
@@ -168,15 +169,7 @@
 						</p>
 					</div>
 				</div>
-				<div
-					class="relative w-9 h-5 rounded-full transition-colors duration-200 shrink-0
-					{config.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-				>
-					<div
-						class="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200
-						{config.enabled ? 'translate-x-4.5' : 'translate-x-0.5'}"
-					></div>
-				</div>
+				<Switch checked={config.enabled} />
 			</button>
 
 			{#if config.enabled}
@@ -192,15 +185,7 @@
 								<span class="text-[13px] font-medium text-slate-800 dark:text-slate-200">{behaviour.title}</span>
 								<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{behaviour.description}</p>
 							</div>
-							<div
-								class="relative w-8 h-[18px] rounded-full transition-colors duration-200 flex-shrink-0
-								{behaviour.value ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-							>
-								<div
-									class="absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform duration-200
-									{behaviour.value ? 'translate-x-4' : 'translate-x-0.5'}"
-								></div>
-							</div>
+							<Switch checked={behaviour.value} />
 						</button>
 					{/each}
 				</div>
