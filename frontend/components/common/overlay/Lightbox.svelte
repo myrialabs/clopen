@@ -37,9 +37,6 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { fade } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MediaPreview from '$frontend/components/common/media/MediaPreview.svelte';
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
@@ -47,8 +44,8 @@
 	import { isImageFile } from '$frontend/utils/file-type';
 	import { base64ToBlob } from '$frontend/utils/base64';
 	import { fetchStoredAttachment } from '$frontend/utils/attachment-upload';
-	import { portal } from '$frontend/utils/portal';
-	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { FOLDER_MEDIA_TYPE } from '$shared/constants/attachments';
 	import ws from '$frontend/utils/ws';
@@ -159,14 +156,10 @@
 		index = (index + direction + items.length) % items.length;
 	}
 
-	let viewerElement = $state<HTMLDivElement>();
-
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			event.preventDefault();
-			// A file opened from a folder goes back to the folder first.
-			if (openedEntry) openedEntry = null;
-			else onClose();
+			goBack();
 		} else if (event.key === 'ArrowRight' && hasMany) {
 			event.preventDefault();
 			step(1);
@@ -226,83 +219,87 @@
 		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	}
 
-	$effect(() => {
-		const element = viewerElement;
-		if (!isOpen || !element) return;
-		return untrack(() => openOverlayLayer(element, { onKeydown: handleKeydown }));
-	});
+	/** Back leaves a file of a folder first, then the viewer. */
+	function goBack() {
+		if (openedEntry) openedEntry = null;
+		else onClose();
+	}
+
+	function handlePanelKeydown(event: KeyboardEvent) {
+		event.stopPropagation();
+		if (!event.defaultPrevented) handleKeydown(event);
+	}
 </script>
 
 {#if isOpen && item}
-	<div
-		bind:this={viewerElement}
-		use:portal
-		class="outline-none fixed inset-0 z-[150] flex flex-col bg-black/85 backdrop-blur-sm"
-		role="dialog"
-		aria-modal="true"
-		aria-label="View attachment"
-		tabindex="-1"
-		in:fade={{ duration: 160, easing: cubicOut }}
-		out:fade={{ duration: 120, easing: cubicOut }}
+	<OverlaySurface
+		mode={viewport.isPhone ? 'fullscreen' : 'dialog'}
+		{onClose}
+		onBack={goBack}
+		onKeydown={handleKeydown}
+		onPanelKeydown={handlePanelKeydown}
+		label="View attachment"
+		dialogClass="flex flex-col w-full max-w-6xl h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden"
+		fullscreenClass="bg-white dark:bg-slate-900"
 	>
 		<!-- Header: which file, where in the set, and what can be done with it -->
-		<div class="flex items-center gap-2 px-2 sm:px-4 py-2 text-white shrink-0">
+		<div class="flex items-center gap-2 px-2 sm:px-4 py-2 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800 shrink-0">
 			{#if openedEntry}
-				<button type="button" onclick={() => (openedEntry = null)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Back to the folder" title="Back to {item.name} (Esc)">
+				<button type="button" onclick={() => (openedEntry = null)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors shrink-0" aria-label="Back to the folder" title="Back to {item.name} (Esc)">
 					<Icon name="lucide:arrow-left" class="w-5 h-5" />
 				</button>
 			{/if}
 			{#if item.number}
-				<span class="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-md bg-violet-600 text-xs font-semibold tabular-nums shrink-0" title="Write @{item.number} to refer to this file">
+				<span class="inline-flex items-center justify-center min-w-6 h-6 px-1.5 rounded-md bg-violet-600 text-white text-xs font-semibold tabular-nums shrink-0" title="Write @{item.number} to refer to this file">
 					@{item.number}
 				</span>
 			{/if}
 			<Icon name={getAttachmentIcon(shown!.name, shown!.mediaType)} class="w-5 h-5 shrink-0" />
 			<div class="min-w-0 flex-1">
 				<div class="text-sm font-medium truncate" title={openedEntry ? `${item.name}/${openedEntry.path}` : shown!.name}>
-					{#if openedEntry}<span class="text-white/60">{item.name}/</span>{openedEntry.path}{:else}{shown!.name}{/if}
+					{#if openedEntry}<span class="text-slate-500 dark:text-slate-400">{item.name}/</span>{openedEntry.path}{:else}{shown!.name}{/if}
 				</div>
 				{#if showsFolder && folderEntries}
-					<div class="text-xs text-white/60">{folderEntries.length} {folderEntries.length === 1 ? 'file' : 'files'}{#if shown!.size !== undefined} · {formatFileSize(shown!.size)}{/if}</div>
+					<div class="text-xs text-slate-500 dark:text-slate-400">{folderEntries.length} {folderEntries.length === 1 ? 'file' : 'files'}{#if shown!.size !== undefined} · {formatFileSize(shown!.size)}{/if}</div>
 				{:else if shown!.size !== undefined}
-					<div class="text-xs text-white/60">{formatFileSize(shown!.size)}</div>
+					<div class="text-xs text-slate-500 dark:text-slate-400">{formatFileSize(shown!.size)}</div>
 				{/if}
 			</div>
 
 			{#if hasMany}
 				<div class="flex items-center gap-0.5 shrink-0">
-					<button type="button" onclick={() => step(-1)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors" aria-label="Previous file" title="Previous (←)">
+					<button type="button" onclick={() => step(-1)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors" aria-label="Previous file" title="Previous (←)">
 						<Icon name="lucide:chevron-left" class="w-5 h-5" />
 					</button>
-					<span class="text-xs tabular-nums text-white/80 min-w-10 text-center">{index + 1} / {items.length}</span>
-					<button type="button" onclick={() => step(1)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors" aria-label="Next file" title="Next (→)">
+					<span class="text-xs tabular-nums text-slate-500 dark:text-slate-400 min-w-10 text-center">{index + 1} / {items.length}</span>
+					<button type="button" onclick={() => step(1)} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors" aria-label="Next file" title="Next (→)">
 						<Icon name="lucide:chevron-right" class="w-5 h-5" />
 					</button>
 				</div>
-				<span class="w-px h-5 bg-white/20 shrink-0"></span>
+				<span class="w-px h-5 bg-slate-200 dark:bg-slate-700 shrink-0"></span>
 			{/if}
 
 			{#if !showsFolder}
-				<button type="button" onclick={openInNewTab} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Open in new tab" title="Open in new tab">
+				<button type="button" onclick={openInNewTab} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors shrink-0" aria-label="Open in new tab" title="Open in new tab">
 					<Icon name="lucide:external-link" class="w-4.5 h-4.5" />
 				</button>
-				<button type="button" onclick={download} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Download" title="Download">
+				<button type="button" onclick={download} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors shrink-0" aria-label="Download" title="Download">
 					<Icon name="lucide:download" class="w-4.5 h-4.5" />
 				</button>
 			{/if}
-			<button type="button" onclick={onClose} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-white/15 transition-colors shrink-0" aria-label="Close" title="Close (Esc)">
+			<button type="button" onclick={onClose} class="inline-flex items-center justify-center w-9 h-9 rounded-lg hover:bg-violet-500/10 transition-colors shrink-0" aria-label="Close" title="Close (Esc)">
 				<Icon name="lucide:x" class="w-5 h-5" />
 			</button>
 		</div>
 
 		<!-- The file -->
 		<div
-			class="flex-1 min-h-0 w-full max-w-6xl mx-auto sm:px-4 sm:pb-4"
+			class="flex-1 min-h-0 w-full"
 			ontouchstart={handleTouchStart}
 			ontouchend={handleTouchEnd}
 			role="presentation"
 		>
-			<div class="h-full w-full overflow-hidden sm:rounded-xl bg-white dark:bg-slate-900">
+			<div class="h-full w-full overflow-hidden">
 				{#if showsFolder}
 					<!-- The folder: every file in it, each one opens in this viewer -->
 					<div class="h-full overflow-y-auto p-2" role="list" aria-label="Files in {item.name}">
@@ -343,5 +340,5 @@
 				{/if}
 			</div>
 		</div>
-	</div>
+	</OverlaySurface>
 {/if}

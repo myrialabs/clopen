@@ -47,7 +47,7 @@
 		>
 			<div class="flex items-center gap-2.5 min-w-0">
 				<Icon name="lucide:container" class="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
-				<span id="containers-title" class="text-md font-bold text-slate-900 dark:text-slate-100">
+				<span id="containers-title" class="text-base font-bold text-slate-900 dark:text-slate-100">
 					Containers
 				</span>
 				<span class="hidden sm:block text-xs text-slate-500 dark:text-slate-500 truncate">

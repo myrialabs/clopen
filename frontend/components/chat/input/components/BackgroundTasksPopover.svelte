@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import PickerSurface from '$frontend/components/common/overlay/PickerSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -17,8 +16,6 @@
 	} from '$frontend/stores/ui/background-tasks.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { groupBackgroundTasks, visibleBackgroundTasks } from '$frontend/utils/chat/background-tasks';
-	import { anchoredPopover } from '$frontend/utils/anchored-popover';
-	import { portal } from '$frontend/utils/portal';
 	import { cleanTerminalOutput, processAnsiCodes } from '$frontend/utils/terminal-formatter';
 	import { formatDuration } from '$frontend/utils/format';
 	import type { TrackedBackgroundTask } from '$shared/types/unified';
@@ -195,16 +192,7 @@
 </script>
 
 {#if backgroundTasksUi.open && tasks.length > 0}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeBackgroundTasks} aria-hidden="true"></div>
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: backgroundTasksUi.anchor, onClose: closeBackgroundTasks, maxHeight: 480, gap: 8, align: focusId ? 'start' : 'end' }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-xl overflow-hidden w-[28rem] max-w-[calc(100vw-1rem)] flex flex-col"
-		role="dialog"
-		aria-label={focusId ? 'Background task' : 'Tasks'}
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={backgroundTasksUi.anchor} onClose={closeBackgroundTasks} label={focusId ? 'Background task' : 'Tasks'} width="w-[28rem]" maxHeight={480} gap={8} align={focusId ? 'start' : 'end'}>
 		<div class="flex items-center gap-2 pl-3 pr-1.5 py-1.5 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<span class="flex-1 text-xs font-semibold text-slate-700 dark:text-slate-200">{focusId ? 'Background task' : 'Tasks'}</span>
 			<button
@@ -311,5 +299,5 @@
 		</ul>
 		{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}

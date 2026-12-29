@@ -55,7 +55,7 @@
 		>
 			<div class="flex items-center gap-2.5 min-w-0">
 				<Icon name="lucide:cable" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-				<span id="ports-title" class="text-md font-bold text-slate-900 dark:text-slate-100">Ports</span>
+				<span id="ports-title" class="text-base font-bold text-slate-900 dark:text-slate-100">Ports</span>
 				<span class="hidden sm:block text-xs text-slate-500 dark:text-slate-500 truncate">
 					on this machine
 				</span>

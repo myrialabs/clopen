@@ -74,7 +74,7 @@
 	</button>
 
 	{#if open}
-		<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72">
+		<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (open = false)} label={placeholder}>
 			<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
 				<input
 					type="search"

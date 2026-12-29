@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import { settings, togglePinnedModel, setReasoningDefault } from '$frontend/stores/features/settings.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
@@ -17,6 +15,7 @@
 	} from '$frontend/stores/ui/chat-model.svelte';
 	import { ENGINES, getModelTags, pickDefaultModel, reasoningLevelLabel } from '$shared/constants/engines';
 	import type { EngineType, EngineModel } from '$shared/types/unified';
+	import PickerSurface from '$frontend/components/common/overlay/PickerSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { latestRoutedModel } from '$frontend/utils/chat/routed-model';
 	import ProfilePicker from './ProfilePicker.svelte';
@@ -33,8 +32,6 @@
 	import { debug } from '$shared/utils/logger';
 	import { formatProvider, formatTokens } from '$frontend/utils/format';
 	import { CLIENT_ID } from '$frontend/utils/client-id';
-	import { anchoredPopover } from '$frontend/utils/anchored-popover';
-	import { portal } from '$frontend/utils/portal';
 
 	// ════════════════════════════════════════════
 	// Collaborative sync
@@ -953,15 +950,7 @@
 
 <!-- Account dropdown (Claude Code + Copilot) -->
 {#if showAccountDropdown}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeAccountDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: accountTriggerButton, onClose: closeAccountDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={accountTriggerButton} onClose={closeAccountDropdown} label={accountPickerLabel} width="min-w-48" maxHeight={256}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:user" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{accountPickerLabel}</span>
@@ -1007,20 +996,12 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- OpenCode Account dropdown -->
 {#if showOCAccountDropdown && ocMatchingProvider}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeOCAccountDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: ocAccountTriggerButton, onClose: closeOCAccountDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={ocAccountTriggerButton} onClose={closeOCAccountDropdown} label="{ocMatchingProvider.name} Account" width="min-w-48" maxHeight={256}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:key" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{ocMatchingProvider.name} Account</span>
@@ -1053,20 +1034,12 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- Reasoning-level dropdown -->
 {#if showReasoningDropdown && currentReasoningControl}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeReasoningDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: reasoningTriggerButton, onClose: closeReasoningDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-40 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={reasoningTriggerButton} onClose={closeReasoningDropdown} label="Reasoning effort" width="min-w-40" maxHeight={256}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:gauge" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">Reasoning effort</span>
@@ -1095,20 +1068,12 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- Model dropdown rendered as fixed portal to escape overflow-hidden parent -->
 {#if showDropdown}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: triggerButton, onClose: closeDropdown, maxHeight: 384 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden w-80 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={triggerButton} onClose={closeDropdown} label="Model" width="w-80" maxHeight={384}>
 
 		<!-- Engine tabs -->
 		<div class="flex border-b border-slate-200 dark:border-slate-700 flex-shrink-0 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Engines">
@@ -1298,5 +1263,5 @@
 				{/each}
 			{/if}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}

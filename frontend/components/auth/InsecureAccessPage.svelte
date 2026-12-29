@@ -7,7 +7,7 @@
 	const host = window.location.host;
 </script>
 
-<div class="fixed inset-0 z-[9999] bg-white dark:bg-slate-950 flex items-center justify-center overflow-y-auto">
+<div class="fixed inset-0 z-[9999] p-safe bg-white dark:bg-slate-950 flex items-center justify-center overflow-y-auto">
 	<div class="flex flex-col gap-5 px-5 py-8 max-w-lg w-full">
 		<img src="/favicon.svg" alt="Clopen" class="w-14 h-14 rounded-2xl shadow-xl self-center" />
 

@@ -154,7 +154,7 @@
 						class="flex items-center justify-between py-1.5 px-4 pl-6 border-b border-slate-200 dark:border-slate-800 shrink-0"
 					>
 						<div
-							class="flex items-center gap-2.5 text-md font-bold text-slate-900 dark:text-slate-100"
+							class="flex items-center gap-2.5 text-base font-bold text-slate-900 dark:text-slate-100"
 						>
 							<span id="ssh-client-title">SSH Client</span>
 						</div>

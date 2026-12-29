@@ -268,7 +268,7 @@
 					</button>
 
 					{#if menuOpen}
-						<MenuSurface width="w-48" class="py-1">
+						<MenuSurface width="w-48" class="py-1" onClose={() => (menuOpen = false)} label="More actions">
 							{#if capabilities?.editTitle}
 								<button
 									type="button"

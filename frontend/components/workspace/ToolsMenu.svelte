@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
@@ -232,11 +231,8 @@
 			uncapped list ran off the top of the screen — and did so first on the
 			small screens that can least afford it.
 		-->
-		<div
-			class="absolute {mobile ? 'top-full right-0 mt-1' : 'bottom-full left-0 mb-1'} flex flex-col w-80 max-w-[calc(100vw-1.5rem)] max-h-[min(28rem,70dvh)] bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 z-50 overflow-hidden"
-			transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
-		>
-			<div class="flex flex-col min-h-0 overflow-y-auto py-2">
+		<MenuSurface prefer="start" width="w-96" class="max-h-[28rem]" label="More Tools" onClose={() => (isOpen = false)}>
+			<div class="flex flex-col py-2">
 				{#each groups as group, groupIndex (group.name)}
 					{#if groupIndex > 0}
 						<div class="my-2 mx-3 border-t border-slate-200 dark:border-slate-800"></div>
@@ -271,6 +267,6 @@
 					</div>
 				{/each}
 			</div>
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

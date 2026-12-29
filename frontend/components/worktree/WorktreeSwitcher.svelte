@@ -4,8 +4,7 @@
 	 * run each tree's actions inline. A separate manager screen would only be a
 	 * second copy of this list.
 	 */
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -237,11 +236,8 @@
 		{/if}
 
 		{#if isOpen}
-			<div
-				class="absolute {mobile ? 'top-full right-0 mt-1' : 'bottom-full left-0 mb-1'} w-72 bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 z-50 overflow-hidden"
-				transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
-			>
-				<div class="py-1.5 max-h-[28rem] overflow-y-auto">
+			<MenuSurface prefer={mobile ? 'end' : 'start'} width="w-72" class="max-h-[28rem]" label="Worktree" onClose={closeMenu}>
+				<div class="py-1.5">
 					<div class="px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-500 uppercase tracking-wider">
 						Worktree
 					</div>
@@ -416,7 +412,7 @@
 						<span class="text-xs font-medium">Database branching…</span>
 					</button>
 				</div>
-			</div>
+			</MenuSurface>
 		{/if}
 	</div>
 

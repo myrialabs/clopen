@@ -154,7 +154,7 @@
 	}
 </script>
 
-<div class="fixed inset-0 z-9999 bg-white dark:bg-slate-950 overflow-y-auto">
+<div class="fixed inset-0 z-9999 p-safe bg-white dark:bg-slate-950 overflow-y-auto">
 	<div class="min-h-full grid place-items-center px-4 py-8">
 	<div class="flex flex-col items-center gap-6 text-center max-w-xl w-full">
 		<!-- Logo -->
