@@ -25,9 +25,14 @@
 	padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* A row a thumb can hit. 44px is the size of a finger, which does not follow
+   the Font Size setting; larger text still grows the row. */
+@utility touch-row {
+	min-height: max(2.75rem, 44px);
+}
+
 /* A menu inside a bottom sheet: the same markup as beside a mouse, one text
-   size up and with rows a thumb can hit. 44px is the size of a finger, which
-   does not follow the Font Size setting; larger text still grows the row. */
+   size up and with rows for a thumb. */
 @utility sheet-menu {
 	--text-sm: 1rem;
 	--text-xs: 0.9375rem;
@@ -35,7 +40,7 @@
 	--text-3xs: 0.75rem;
 
 	& :is(button.w-full, [role='menuitem'], [role='option'], [data-popover-item]) {
-		min-height: max(2.75rem, 44px);
+		@apply touch-row;
 	}
 }
 

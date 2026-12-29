@@ -51,7 +51,7 @@ export async function openSession(projectId: string, chatSessionId: string): Pro
 		await waitForProjects();
 		const project = projectState.projects.find((entry) => entry.id === projectId);
 		if (!project) {
-			addNotification({ type: 'error', title: 'Session not available', message: 'That project is not one you can open.' });
+			addNotification({ type: 'error', title: 'Chat not available', message: 'That project is not one you can open.' });
 			return;
 		}
 		if (project.id !== projectState.currentProject?.id) await setCurrentProject(project);
@@ -60,7 +60,7 @@ export async function openSession(projectId: string, chatSessionId: string): Pro
 		setCurrentView('chat');
 	} catch (error) {
 		debug.warn('session', 'Opening a session failed:', error);
-		addNotification({ type: 'error', title: 'Session not available', message: 'That session no longer exists or you cannot open it.' });
+		addNotification({ type: 'error', title: 'Chat not available', message: 'That chat no longer exists or you cannot open it.' });
 	}
 }
 

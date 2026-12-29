@@ -162,7 +162,7 @@
 						<Icon name="lucide:brain" class="w-5 h-5 text-violet-600 dark:text-violet-400" />
 					</div>
 					<div class="min-w-0">
-						<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remember across sessions</div>
+						<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remember across chats</div>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							When off, nothing is recorded and no memory reaches any agent. What is already stored is kept.
 						</p>

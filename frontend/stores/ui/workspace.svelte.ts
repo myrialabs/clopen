@@ -3,6 +3,7 @@
  * Split pane-based workspace layout with visual preset editor
  */
 
+import { viewport } from '$frontend/stores/ui/viewport.svelte';
 import { debug } from '$shared/utils/logger';
 import type { IconName } from '$shared/types/ui/icons';
 import { registerDock, requestWorkspaceSave } from '$frontend/stores/ui/project-workspace.svelte';
@@ -494,12 +495,13 @@ const defaultPanels: Record<PanelId, PanelConfig> = {
 	}
 };
 
-export const PANEL_OPTIONS: { id: PanelId; title: string; icon: IconName }[] = [
-	{ id: 'chat', title: 'AI Assistant', icon: 'lucide:bot' },
-	{ id: 'files', title: 'Files', icon: 'lucide:folder' },
-	{ id: 'git', title: 'Source Control', icon: 'lucide:git-branch' },
-	{ id: 'terminal', title: 'Terminal', icon: 'lucide:terminal' },
-	{ id: 'preview', title: 'Preview', icon: 'lucide:globe' }
+/** `short` is the name where there is room for one word, under an icon. */
+export const PANEL_OPTIONS: { id: PanelId; title: string; short: string; icon: IconName }[] = [
+	{ id: 'chat', title: 'AI Assistant', short: 'Chat', icon: 'lucide:bot' },
+	{ id: 'files', title: 'Files', short: 'Files', icon: 'lucide:folder' },
+	{ id: 'git', title: 'Source Control', short: 'Git', icon: 'lucide:git-branch' },
+	{ id: 'terminal', title: 'Terminal', short: 'Terminal', icon: 'lucide:terminal' },
+	{ id: 'preview', title: 'Preview', short: 'Preview', icon: 'lucide:globe' }
 ];
 
 // Default: Sidebar layout (chat narrow left, files wide right)
@@ -748,12 +750,10 @@ export function setActiveMobilePanel(panelId: PanelId): void {
 	saveWorkspaceState();
 }
 
-// Below this width WorkspaceLayout swaps the dock for the one-panel mobile
-// layout, so showing a panel switches the active one instead of the split tree.
-const MOBILE_BREAKPOINT = 1024;
-
+// On a compact screen WorkspaceLayout swaps the dock for the one-panel layout,
+// so showing a panel switches the active one instead of the split tree.
 export function isMobileViewport(): boolean {
-	return typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT;
+	return viewport.isCompact;
 }
 
 /**

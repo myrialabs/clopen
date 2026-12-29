@@ -1,12 +1,14 @@
 <script lang="ts">
-	import { browser } from '$frontend/app-environment';
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { portal } from '$frontend/utils/portal';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import { chatTitle, NEW_CHAT_NAME } from '$frontend/utils/chat-title';
+	import { automaticSessionTitle } from '$shared/utils/session-title';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import {
 		workspaceState,
@@ -15,7 +17,6 @@
 		splitPanel,
 		closePanel,
 		canClosePanel,
-		setActiveMobilePanel,
 		PANEL_OPTIONS
 	} from '$frontend/stores/ui/workspace.svelte';
 	import { openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
@@ -54,9 +55,7 @@
 		onHistoryOpen
 	}: Props = $props();
 
-	// Mobile detection
-	let isMobile = $state(false);
-
+	const isMobile = $derived(viewport.isCompact);
 
 	// Touchscreen detection
 	let isTouchDevice = $state(false);
@@ -84,11 +83,7 @@
 
 	function handleSwitch(targetId: PanelId) {
 		if (targetId === panelId) return;
-		if (isMobile) {
-			setActiveMobilePanel(targetId);
-		} else {
-			swapPanel(panelId, targetId);
-		}
+		swapPanel(panelId, targetId);
 	}
 
 	function handleSplit(direction: 'vertical' | 'horizontal') {
@@ -134,39 +129,53 @@
 		return zoom === 'fit' ? 'Fit' : `${Math.round(zoom * 100)}%`;
 	}
 
-	function handleResize() {
-		if (browser) {
-			isMobile = window.innerWidth < 1024;
-		}
-	}
-
 	onMount(() => {
-		handleResize();
-		if (browser) {
-			isTouchDevice = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-			window.addEventListener('resize', handleResize);
-		}
+		isTouchDevice = navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
 	});
 
-	onDestroy(() => {
-		if (browser) {
-			window.removeEventListener('resize', handleResize);
-		}
+	// On a compact screen the row says what is on it: the open chat's name, which
+	// also opens the other chats, or the panel's.
+	const panelName = $derived(PANEL_OPTIONS.find((option) => option.id === panelId)?.short ?? '');
+	const chatName = $derived.by(() => {
+		const current = sessionState.currentSession;
+		if (!current) return NEW_CHAT_NAME;
+		const name = chatTitle(sessionState.sessions.find((session) => session.id === current.id) ?? current);
+		if (name !== NEW_CHAT_NAME) return name;
+		// The first message names the chat on the server; the list only hears of it
+		// when it is next loaded, so until then the name is worked out here.
+		const first = sessionState.messages.find((message) => message.type === 'user');
+		const text = first?.content.find((block) => block.type === 'text');
+		return text?.type === 'text' && text.text.trim() ? automaticSessionTitle(text.text.trim()) : NEW_CHAT_NAME;
 	});
 </script>
 
 <header
 	class="@container flex items-center justify-between shrink-0 {isMobile
-		? 'h-11 pb-2 px-4 bg-white/90 dark:bg-slate-900/98 border-b border-slate-200 dark:border-slate-800'
+		? 'h-11 gap-2 pb-2 pl-4 pr-3 bg-white/90 dark:bg-slate-900/98 border-b border-slate-200 dark:border-slate-800'
 		: 'py-1 px-3.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800'}"
 >
-	<div class="flex items-center text-sm font-medium text-slate-900 dark:text-slate-100">
+	<div class="flex items-center text-sm font-medium text-slate-900 dark:text-slate-100 {isMobile ? 'flex-1 min-w-0' : ''}">
+		{#if isMobile}
+			{#if panelId === 'chat'}
+				<button
+					type="button"
+					class="flex items-center gap-1 h-9 min-w-0 max-w-full -ml-1 px-1 bg-transparent border-none rounded-lg font-semibold cursor-pointer hover:bg-violet-500/10"
+					onclick={onHistoryOpen}
+					title="Chats"
+					aria-label="Chats: {chatName}"
+				>
+					<span class="truncate">{chatName}</span>
+					<Icon name="lucide:chevron-down" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
+				</button>
+			{:else}
+				<h2 class="truncate font-semibold">{panelName}</h2>
+			{/if}
+		{:else}
 		<div
-			class="flex {isMobile ? 'gap-0.5' : 'gap-1'}"
+			class="flex gap-1"
 			role="tablist"
 			aria-label="Switch panel"
 		>
-			{#if !isMobile}
 				<button
 					bind:this={actionsButtonRef}
 					type="button"
@@ -176,11 +185,10 @@
 				>
 					<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
 				</button>
-			{/if}
 			{#each PANEL_OPTIONS as option}
 				<button
 					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-7 h-7'} bg-transparent border-none rounded-md cursor-pointer transition-all duration-150
+					class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md cursor-pointer transition-all duration-150
 						{option.id === panelId
 						? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400'
 						: 'text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
@@ -190,10 +198,11 @@
 					title={option.title}
 					onclick={() => handleSwitch(option.id)}
 				>
-					<Icon name={option.icon} class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+					<Icon name={option.icon} class="w-4 h-4" />
 				</button>
 			{/each}
 		</div>
+		{/if}
 
 
 		{#if showActionsMenu}
@@ -240,7 +249,7 @@
 		{/if}
 	</div>
 
-	<div class="flex items-center">
+	<div class="flex items-center shrink-0">
 		<!-- Panel-specific actions -->
 		<div class="flex items-center {isMobile ? 'gap-0.5' : 'gap-1.5'}">
 			{#if panelId === 'chat'}
@@ -258,14 +267,16 @@
 						<Icon name="lucide:search" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
 					</button>
 				{/if}
-				<button
-					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-					onclick={onHistoryOpen}
-					title="Switch Session"
-				>
-					<Icon name="lucide:history" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
-				</button>
+				{#if !isMobile}
+					<button
+						type="button"
+						class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+						onclick={onHistoryOpen}
+						title="Chats"
+					>
+						<Icon name="lucide:history" class="w-4 h-4" />
+					</button>
+				{/if}
 					{#if sessionState.messages.length > 0 || sessionState.hasMessageHistory}
 					<button
 						type="button"

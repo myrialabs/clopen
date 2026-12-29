@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import OverlaySurface from './OverlaySurface.svelte';
+	import { NEW_CHAT_NAME } from '$frontend/utils/chat-title';
 	import { isMac } from '$frontend/utils/platform';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import {
@@ -387,7 +388,7 @@
 			list.push({
 				kind: 'session',
 				id: `session-${session.id}`,
-				label: session.title || session.head_title || 'Untitled session',
+				label: session.title || session.head_title || NEW_CHAT_NAME,
 				description: session.matchSnippet ? undefined : session.head_summary || undefined,
 				snippet: session.matchSnippet,
 				meta,
@@ -409,7 +410,7 @@
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
 			{ label: 'Notes & tasks', items: indexedItems.filter((i) => i.kind === 'note') },
 			{ label: 'Files & folders', items: indexedItems.filter((i) => i.kind === 'file') },
-			{ label: 'Sessions', items: indexedItems.filter((i) => i.kind === 'session') }
+			{ label: 'Chats', items: indexedItems.filter((i) => i.kind === 'session') }
 		];
 		return all.filter((g) => g.items.length > 0);
 	});
@@ -702,7 +703,7 @@
 					bind:this={inputEl}
 					bind:value={query}
 					type="text"
-					placeholder="Search projects, files, folders, actions, settings, notes, sessions..."
+					placeholder="Search projects, files, folders, actions, settings, notes, chats..."
 					class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
 				/>
 				{#if sessionsLoading || filesLoading}

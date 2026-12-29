@@ -241,7 +241,7 @@
 					<Icon name="lucide:eye-off" class="w-5 h-5 text-slate-500 shrink-0" />
 					<div class="flex-1 min-w-0">
 						<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remove from list</p>
-						<p class="text-xs text-slate-500 dark:text-slate-400">Sessions will be restored when you re-add this folder.</p>
+						<p class="text-xs text-slate-500 dark:text-slate-400">Its chats come back when you add this folder again.</p>
 					</div>
 				</button>
 				<button

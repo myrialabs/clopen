@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { browser } from '$frontend/app-environment';
 
 	// Stores
 	import {
@@ -44,14 +43,13 @@
 	import { applyCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import { presenceState, initPresence } from '$frontend/stores/core/presence.svelte';
 	import { updateTitleBadge } from '$frontend/services/title.service';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 
 	const { children } = $props();
 
-	// Responsive state
-	let isMobile = $state(false);
-	let windowWidth = $state(0);
+	const isMobile = $derived(viewport.isCompact);
 
 	// Here and not in the Files panel, so it also works while that is closed.
 	function handleNewFileShortcut(event: KeyboardEvent) {
@@ -71,19 +69,8 @@
 		if (text) loadingText = text;
 	}
 
-	// Responsive handler
-	function handleResize() {
-		if (browser) {
-			windowWidth = window.innerWidth;
-			isMobile = windowWidth < 1024;
-		}
-	}
-
 	// Initialize
 	onMount(async () => {
-		handleResize();
-		window.addEventListener('resize', handleResize);
-
 		setAppLoading(true);
 
 		try {
@@ -157,12 +144,6 @@
 			setTimeout(() => {
 				setAppInitialized();
 			}, 100);
-		}
-	});
-
-	onDestroy(() => {
-		if (browser) {
-			window.removeEventListener('resize', handleResize);
 		}
 	});
 

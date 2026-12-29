@@ -145,7 +145,7 @@
 		{#if isError && result?.content}
 			<p class="text-xs text-red-500 dark:text-red-400">{result.content}</p>
 		{:else}
-			<p class="text-xs text-red-500 dark:text-red-400">Session ended before question was answered</p>
+			<p class="text-xs text-red-500 dark:text-red-400">The chat ended before this was answered</p>
 		{/if}
 	</div>
 
