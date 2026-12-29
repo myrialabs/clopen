@@ -11,12 +11,12 @@
   can also be edited; double-click editing stays for the mouse.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
 	import CellViewer from '../shared/CellViewer.svelte';
 	import RowForm from '../shared/RowForm.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import NullValue from '../shared/NullValue.svelte';
 	import PanelLoader from '../shared/PanelLoader.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
@@ -945,16 +945,7 @@
 			{/if}
 
 			{#if isSqlGrid && mode === 'search'}
-				<div class="flex-1 min-w-[10rem] flex items-center gap-1.5 {fieldClass}">
-					<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-					<input
-						type="search"
-						bind:value={searchText}
-						placeholder="Find a value in any column…"
-						aria-label="Find a value in any column"
-						class="flex-1 min-w-0 bg-transparent border-none outline-none p-0 text-sm"
-					/>
-				</div>
+				<div class="flex-1 min-w-[10rem]"><SearchField bind:value={searchText} placeholder="Find a value in any column…" /></div>
 			{:else if isSqlGrid && mode === 'where'}
 				<label class="flex-1 min-w-[10rem] flex items-center gap-2 {fieldClass} font-mono">
 					<span class="text-2xs font-bold text-violet-600 dark:text-violet-400 shrink-0 select-none">WHERE</span>
@@ -1080,12 +1071,12 @@
 				<thead class="sticky top-0 bg-slate-200 dark:bg-slate-800 z-10">
 					<tr>
 						<th class="px-2 py-1.5 w-8 border-b border-slate-200 dark:border-slate-800">
-							<Checkbox
+							<input type="checkbox"
 								disabled={result.rows.length === 0}
 								checked={selected.size > 0 && selected.size === result.rows.length}
 								indeterminate={selected.size > 0 && selected.size < result.rows.length}
 								onchange={toggleAll}
-								ariaLabel="Select every row on this page"
+								aria-label="Select every row on this page"
 							/>
 						</th>
 						<th class="px-2 py-1.5 text-left font-semibold text-slate-500 border-b border-slate-200 dark:border-slate-800 w-12">#</th>
@@ -1129,7 +1120,7 @@
 					{#each result.rows as row, i (i)}
 						<tr class="hover:bg-slate-100 dark:hover:bg-slate-800/60 {selected.has(i) ? 'bg-violet-500/5' : ''}">
 							<td class="px-2 py-1.5 border-b border-slate-100 dark:border-slate-800">
-								<Checkbox checked={selected.has(i)} onchange={() => toggleSelect(i)} ariaLabel="Select row {page * pageSize + i + 1}" />
+								<input type="checkbox" checked={selected.has(i)} onchange={() => toggleSelect(i)} aria-label="Select row {page * pageSize + i + 1}" />
 							</td>
 							<td class="px-1 py-0.5 border-b border-slate-100 dark:border-slate-800">
 								<button

@@ -7,6 +7,7 @@
 	 * covers, and how it is saved. The choices are remembered per user, so the
 	 * one click keeps doing what was last set up.
 	 */
+	import Slider from '$frontend/components/common/form/Slider.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { logicallyContains } from '$frontend/utils/portal';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -140,7 +141,6 @@
 					<span>Full page</span>
 					<input
 						type="checkbox"
-						class="accent-violet-600"
 						checked={fullPage}
 						disabled={!fullPageAvailable}
 						onchange={(event) => updatePreferences({ fullPage: event.currentTarget.checked })}
@@ -157,7 +157,6 @@
 					<span>Device frame</span>
 					<input
 						type="checkbox"
-						class="accent-violet-600"
 						checked={prefs.deviceFrame}
 						disabled={!frameAvailable || fullPage}
 						onchange={(event) => updatePreferences({ deviceFrame: event.currentTarget.checked })}
@@ -183,12 +182,11 @@
 					<label class="flex items-center justify-between gap-2">
 						<span>Quality</span>
 						<span class="flex items-center gap-2">
-							<input
-								type="range"
+							<Slider
 								min="40"
 								max="100"
 								step="5"
-								class="w-24 accent-violet-600"
+								class="w-24"
 								value={prefs.quality}
 								onchange={(event) => updatePreferences({ quality: Number(event.currentTarget.value) })}
 							/>

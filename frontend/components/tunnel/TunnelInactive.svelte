@@ -2,7 +2,6 @@
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
-	import Checkbox from '$frontend/components/common/form/Checkbox.svelte';
 
 	let port = $state<number | null>(null);
 	let autoStopMinutes = $state(60);
@@ -120,7 +119,7 @@
 				min="1"
 				max="65535"
 				placeholder="3000"
-				class="block w-full px-3 py-3 border border-slate-300 dark:border-slate-600 rounded-lg transition-colors duration-200 focus:outline-none text-sm font-medium focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:focus:ring-violet-900/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+				class="field"
 			/>
 		</div>
 
@@ -132,7 +131,7 @@
 			<select
 				id="autoStop"
 				bind:value={autoStopMinutes}
-				class="block w-full px-3 py-3 border border-slate-300 dark:border-slate-600 rounded-lg transition-colors duration-200 focus:outline-none text-sm font-medium focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:focus:ring-violet-900/20 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+				class="field"
 			>
 				<option value={10}>10 minutes</option>
 				<option value={30}>30 minutes</option>
@@ -234,11 +233,10 @@
 			</div>
 
 			<div class="pt-2">
-				<Checkbox
-					id="dontShowWarning"
-					bind:checked={dontShowWarningAgain}
-					label="Don't show this warning again"
-				/>
+				<label class="flex items-center gap-2.5 text-sm text-slate-600 dark:text-slate-400 cursor-pointer">
+					<input type="checkbox" bind:checked={dontShowWarningAgain} />
+					Don't show this warning again
+				</label>
 			</div>
 
 			<div class="flex gap-2 justify-end pt-2">

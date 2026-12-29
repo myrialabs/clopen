@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Slider from '$frontend/components/common/form/Slider.svelte';
 	import { onMount, onDestroy } from 'svelte';
 	import { scale as scaleTransition } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -1109,7 +1110,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="image-editor-title"
-	className="flex flex-col w-full max-w-[1150px] xl:max-w-[1280px] h-[90dvh] max-h-[880px] bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-2xl"
+	frame="wide"
 >
 	{#snippet children()}
 		<!-- Header -->
@@ -1233,11 +1234,11 @@
 								<h4 class={HEADING}>Adjust</h4>
 								<button class="text-xs {LINK}" onclick={resetAdjustments}>Reset</button>
 							</div>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Brightness</span><span>{brightness.toFixed(2)}</span></span><input type="range" min="0" max="2" step="0.01" bind:value={brightness} class="w-full accent-violet-500" /></label>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Contrast</span><span>{contrast.toFixed(2)}</span></span><input type="range" min="0" max="2" step="0.01" bind:value={contrast} class="w-full accent-violet-500" /></label>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Saturation</span><span>{saturation.toFixed(2)}</span></span><input type="range" min="0" max="2" step="0.01" bind:value={saturation} class="w-full accent-violet-500" disabled={grayscale} /></label>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Hue</span><span>{hue}°</span></span><input type="range" min="-180" max="180" step="1" bind:value={hue} class="w-full accent-violet-500" disabled={grayscale} /></label>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Blur</span><span>{blurAmt}px</span></span><input type="range" min="0" max="20" step="0.5" bind:value={blurAmt} class="w-full accent-violet-500" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Brightness</span><span>{brightness.toFixed(2)}</span></span><Slider min="0" max="2" step="0.01" bind:value={brightness} class="w-full" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Contrast</span><span>{contrast.toFixed(2)}</span></span><Slider min="0" max="2" step="0.01" bind:value={contrast} class="w-full" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Saturation</span><span>{saturation.toFixed(2)}</span></span><Slider min="0" max="2" step="0.01" bind:value={saturation} class="w-full" disabled={grayscale} /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Hue</span><span>{hue}°</span></span><Slider min="-180" max="180" step="1" bind:value={hue} class="w-full" disabled={grayscale} /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Blur</span><span>{blurAmt}px</span></span><Slider min="0" max="20" step="0.5" bind:value={blurAmt} class="w-full" /></label>
 							<div class="flex flex-wrap gap-1.5 pt-1">
 								<button class="px-2.5 py-1 text-xs rounded-lg transition-colors {grayscale ? ACTIVE : BTN}" onclick={() => (grayscale = !grayscale)}>Grayscale</button>
 								<button class="px-2.5 py-1 text-xs rounded-lg transition-colors {sepia ? ACTIVE : BTN}" onclick={() => (sepia = !sepia)}>Sepia</button>
@@ -1260,8 +1261,8 @@
 								{/each}
 								<input type="color" bind:value={penColor} class="w-6 h-6 rounded bg-transparent border border-slate-300 dark:border-slate-600 p-0" aria-label="Custom color" />
 							</div>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Brush size</span><span>{penSize}px</span></span><input type="range" min="2" max="48" step="1" bind:value={penSize} class="w-full accent-violet-500" /></label>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Opacity</span><span>{Math.round(penOpacity * 100)}%</span></span><input type="range" min="0.1" max="1" step="0.05" bind:value={penOpacity} class="w-full accent-violet-500" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Brush size</span><span>{penSize}px</span></span><Slider min="2" max="48" step="1" bind:value={penSize} class="w-full" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Opacity</span><span>{Math.round(penOpacity * 100)}%</span></span><Slider min="0.1" max="1" step="0.05" bind:value={penOpacity} class="w-full" /></label>
 						</section>
 					{:else if activePanel === 'mask'}
 						<section class="space-y-3">
@@ -1270,7 +1271,7 @@
 								<button class="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 text-xs rounded-lg {maskType === 'blur' ? ACTIVE : BTN}" onclick={() => (maskType = 'blur')}><Icon name="lucide:droplet" class="w-4 h-4" /> Blur</button>
 								<button class="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 text-xs rounded-lg {maskType === 'pixelate' ? ACTIVE : BTN}" onclick={() => (maskType = 'pixelate')}><Icon name="lucide:grid-2x2" class="w-4 h-4" /> Mosaic</button>
 							</div>
-							<label class="block text-xs"><span class={LABEL_ROW}><span>Strength</span><span>{maskStrength}</span></span><input type="range" min="5" max="100" step="1" bind:value={maskStrength} class="w-full accent-violet-500" /></label>
+							<label class="block text-xs"><span class={LABEL_ROW}><span>Strength</span><span>{maskStrength}</span></span><Slider min="5" max="100" step="1" bind:value={maskStrength} class="w-full" /></label>
 						</section>
 					{:else if activePanel === 'resize'}
 						<section class="space-y-3">
@@ -1294,7 +1295,7 @@
 									<button class="flex-1 px-1.5 py-1 text-xs rounded-lg {BTN}" onclick={() => onResizeWidthInput(wpx)} title="Set width to {wpx}px">{wpx}</button>
 								{/each}
 							</div>
-							<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" bind:checked={lockAspect} class="accent-violet-500" /> Lock aspect ratio</label>
+							<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" bind:checked={lockAspect} /> Lock aspect ratio</label>
 							<div class="text-xs text-slate-500 dark:text-slate-400">{resizeScalePct}% of {preWidth}×{preHeight}</div>
 							{#if Math.round(resizeWidth) > preWidth || Math.round(resizeHeight) > preHeight}
 								<p class="text-xs text-amber-600 dark:text-amber-400">Upscaling beyond the original size may reduce sharpness.</p>
@@ -1319,12 +1320,12 @@
 						</section>
 						<section class="space-y-2">
 							<h4 class={HEADING}>Compression</h4>
-							<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 font-medium"><input type="checkbox" bind:checked={compress} class="accent-violet-500" /> Compress (reduce file size)</label>
+							<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 font-medium"><input type="checkbox" bind:checked={compress} /> Compress (reduce file size)</label>
 							{#if compress}
 								{#if format === 'png'}
-									<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" checked={!lossless} onchange={(e) => (lossless = !(e.target as HTMLInputElement).checked)} class="accent-violet-500" /> Reduce colors for a smaller file (lossy)</label>
+									<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" checked={!lossless} onchange={(e) => (lossless = !(e.target as HTMLInputElement).checked)} /> Reduce colors for a smaller file (lossy)</label>
 								{:else if format === 'webp'}
-									<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" bind:checked={lossless} class="accent-violet-500" /> Lossless (pixel-perfect)</label>
+									<label class="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300"><input type="checkbox" bind:checked={lossless} /> Lossless (pixel-perfect)</label>
 								{/if}
 								{#if hasQuality}
 									<div class="flex gap-1.5">
@@ -1332,7 +1333,7 @@
 											<button class="flex-1 px-2 py-1 text-xs rounded-lg transition-colors {!lossless && quality === preset.value ? ACTIVE : BTN}" onclick={() => applyPreset(preset.value)}>{preset.label}</button>
 										{/each}
 									</div>
-									<label class="block text-xs"><span class={LABEL_ROW}><span>Quality</span><span>{quality}</span></span><input type="range" min="1" max="100" step="1" bind:value={quality} class="w-full accent-violet-500" /></label>
+									<label class="block text-xs"><span class={LABEL_ROW}><span>Quality</span><span>{quality}</span></span><Slider min="1" max="100" step="1" bind:value={quality} class="w-full" /></label>
 									<p class="text-xs text-slate-500">Smaller file at the same visual quality — format and dimensions stay the same.</p>
 								{:else if format === 'png'}
 									<p class="text-xs text-slate-500">PNG → PNG, re-encoded losslessly: identical quality, smaller when the original was saved inefficiently.</p>

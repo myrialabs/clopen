@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { ENGINES, getModelTags } from '$shared/constants/engines';
@@ -149,18 +150,7 @@
 	</p>
 
 	<!-- Search -->
-	<div class="relative mb-3">
-		<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-			<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-			<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-		</svg>
-		<input
-			type="text"
-			bind:value={searchQuery}
-			placeholder="Search models..."
-			class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-		/>
-	</div>
+	<div class="mb-3"><SearchField bind:value={searchQuery} placeholder="Search models..." /></div>
 
 	<!-- Model List -->
 	<div class="flex flex-col gap-1.5">

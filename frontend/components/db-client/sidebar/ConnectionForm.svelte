@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
@@ -350,7 +351,7 @@
 				bind:value={database}
 				readonly={isManaged}
 				placeholder={isSqlite ? '/absolute/path/to.db' : ''}
-				class="read-only:bg-slate-100 read-only:text-slate-500 dark:read-only:bg-slate-800/60 dark:read-only:text-slate-400 read-only:cursor-not-allowed flex-1 min-w-0 px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-slate-100"
+				class="field read-only:bg-slate-100 read-only:text-slate-500 read-only:cursor-not-allowed flex-1"
 			/>
 			{#if isSqlite}
 				<button
@@ -398,13 +399,7 @@
 				<Icon name="lucide:key" class="w-4 h-4" />
 				SSH Tunnel
 			</span>
-			<span
-				class="text-xs px-2 py-0.5 rounded-full {sshEnabled
-					? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300'
-					: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}"
-			>
-				{sshEnabled ? 'On' : 'Off'}
-			</span>
+			<Switch checked={sshEnabled} />
 		</button>
 
 		{#if sshEnabled}

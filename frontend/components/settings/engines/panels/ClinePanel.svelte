@@ -407,7 +407,7 @@
 								Add a Cline provider account
 							</div>
 							<div class="space-y-2">
-								<input type="text" bind:value={clineAddName} placeholder="Account name (e.g. Personal, Work)" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500" />
+								<input type="text" bind:value={clineAddName} placeholder="Account name (e.g. Personal, Work)" class="field" />
 								<select bind:value={clineAddProvider} onchange={() => { clineAddValues = {}; }} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500">
 									{#each clinePresets as preset (preset.id)}
 										<option value={preset.id}>{preset.name}</option>
@@ -454,7 +454,7 @@
 								{#each clineFieldsFor(clineAddProvider) as field (field.key)}
 									<div class="space-y-1">
 										<label class="text-2xs font-medium text-slate-500 dark:text-slate-400" for="cline-add-{field.key}">{field.label}{field.optional ? ' (optional)' : ''}</label>
-										<input id="cline-add-{field.key}" type="text" bind:value={clineAddValues[field.key]} placeholder={field.placeholder ?? `Enter ${field.label}`} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500" />
+										<input id="cline-add-{field.key}" type="text" bind:value={clineAddValues[field.key]} placeholder={field.placeholder ?? `Enter ${field.label}`} class="field" />
 									</div>
 								{/each}
 								{#if clineSelectedPreset?.apiKeyUrl}
@@ -499,7 +499,7 @@
 								{#if clineLoginPrompt}
 									<div class="space-y-2">
 										<p class="text-xs font-medium text-slate-700 dark:text-slate-300">{clineLoginPrompt.message}</p>
-										<input type="text" bind:value={clineLoginPromptValue} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+										<input type="text" bind:value={clineLoginPromptValue} class="field" />
 									</div>
 									<div class="flex gap-2">
 										<button type="button" class="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors" onclick={() => submitClineLoginPrompt()}>

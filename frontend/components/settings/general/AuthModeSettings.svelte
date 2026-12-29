@@ -119,12 +119,12 @@
 					<div>
 						<label for="mode-password" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Choose a password</label>
 						<input id="mode-password" type="password" autocomplete="new-password" bind:value={password}
-							class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+							class="field" />
 					</div>
 					<div>
 						<label for="mode-password-again" class="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Type it again</label>
 						<input id="mode-password-again" type="password" autocomplete="new-password" bind:value={passwordAgain}
-							class="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500" />
+							class="field" />
 					</div>
 				</div>
 			{/if}

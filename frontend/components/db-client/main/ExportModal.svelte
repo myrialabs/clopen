@@ -2,7 +2,6 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
@@ -155,10 +154,10 @@
 					{:else}
 						{#each objects as obj (obj.name)}
 							<label class="flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer">
-								<Checkbox
+								<input type="checkbox"
 									checked={selected.has(obj.name)}
 									onchange={() => toggle(obj.name)}
-									ariaLabel={`Select ${obj.name}`}
+									aria-label={`Select ${obj.name}`}
 								/>
 								<span class="truncate text-slate-700 dark:text-slate-300">{obj.name}</span>
 							</label>
@@ -171,7 +170,7 @@
 				<label for="exp-format" class="text-xs font-medium text-slate-700 dark:text-slate-300">Format</label>
 				<select
 					id="exp-format"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+					class="field mt-1"
 					bind:value={format}
 				>
 					{#each formats as f (f)}
@@ -186,11 +185,11 @@
 			{#if !isRedis}
 				<div class="flex flex-wrap gap-3 text-sm">
 					<label class="inline-flex items-center gap-1.5 cursor-pointer">
-						<Checkbox bind:checked={withData} disabled={schemaOnly} ariaLabel="Include data" /> Include data
+						<input type="checkbox" bind:checked={withData} disabled={schemaOnly} aria-label="Include data" /> Include data
 					</label>
 					{#if !isMongo}
 						<label class="inline-flex items-center gap-1.5 cursor-pointer">
-							<Checkbox bind:checked={schemaOnly} ariaLabel="Schema only" /> Schema only
+							<input type="checkbox" bind:checked={schemaOnly} aria-label="Schema only" /> Schema only
 						</label>
 					{/if}
 				</div>

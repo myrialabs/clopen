@@ -84,7 +84,7 @@
 		}
 	}
 
-	const inputClass = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500';
+	const inputClass = 'field';
 	const linkClass = 'text-xs font-semibold text-violet-600 dark:text-violet-400 hover:underline';
 </script>
 

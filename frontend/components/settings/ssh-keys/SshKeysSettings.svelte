@@ -291,7 +291,7 @@
 					bind:value={draft.privateKey}
 					rows="6"
 					placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-					class="block w-full px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field font-mono"
 				></textarea>
 			</div>
 			<Input bind:value={draft.passphrase} type="password" label="Passphrase" placeholder="Only if the key has one" />

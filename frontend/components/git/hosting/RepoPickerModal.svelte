@@ -5,6 +5,7 @@
 	 * The URL form stays where it was for anything not on a connected account;
 	 * this is the common case made one search and one click.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -94,7 +95,7 @@
 		}
 	}
 
-	const fieldClass = 'w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500';
+	const fieldClass = 'field';
 </script>
 
 <Modal {isOpen} {onClose} title="Add a remote from your repositories" size="md">
@@ -114,10 +115,7 @@
 							{/each}
 						</select>
 					{/if}
-					<div class="relative flex-1">
-						<Icon name="lucide:search" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-						<input class="{fieldClass} pl-8" placeholder="Search repositories…" bind:value={search} />
-					</div>
+					<div class="flex-1"><SearchField bind:value={search} placeholder="Search repositories…" /></div>
 				</div>
 
 				<div class="max-h-72 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">

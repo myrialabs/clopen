@@ -92,7 +92,7 @@
 		}
 	}
 
-	const selectClass = 'w-full px-2 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer disabled:opacity-60';
+	const selectClass = 'field font-semibold cursor-pointer';
 </script>
 
 <CleanupConfirm
@@ -130,7 +130,7 @@
 			</div>
 		{/if}
 		<label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
-			<input type="checkbox" bind:checked={remove} class="w-4 h-4 accent-red-600 cursor-pointer" />
+			<input type="checkbox" data-danger bind:checked={remove} />
 			Delete completely instead
 		</label>
 	{/snippet}

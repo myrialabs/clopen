@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import DriverIcon from '../shared/DriverIcon.svelte';
@@ -294,7 +295,7 @@
 					bind:value={createDbName}
 					placeholder="database_name"
 					autofocus
-					class="flex-1 min-w-0 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500"
+					class="field flex-1"
 					onkeydown={(e) => {
 						if (e.key === 'Escape') {
 							e.preventDefault();
@@ -325,21 +326,7 @@
 
 	<!-- One filter for everything listed below, always in reach. -->
 	<div class="px-2 pt-2 pb-1 shrink-0">
-		<div class="flex items-center gap-2 px-2.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md focus-within:ring-1 focus-within:ring-violet-500/50">
-			<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-			<input
-				type="search"
-				bind:value={search}
-				placeholder={showingDatabases ? 'Filter databases…' : `Filter ${tableLabel.toLowerCase()}, views…`}
-				aria-label="Filter the list"
-				class="py-1.5 pointer-coarse:py-2 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-			/>
-			{#if search}
-				<button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0" onclick={() => (search = '')} title="Clear filter" aria-label="Clear filter">
-					<Icon name="lucide:x" class="w-3.5 h-3.5" />
-				</button>
-			{/if}
-		</div>
+		<SearchField bind:value={search} placeholder={showingDatabases ? 'Filter databases…' : `Filter ${tableLabel.toLowerCase()}, views…`} />
 	</div>
 
 	<div class="@container flex-1 min-h-0 overflow-y-auto px-1 pb-2">

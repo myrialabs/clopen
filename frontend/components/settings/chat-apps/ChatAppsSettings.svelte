@@ -10,6 +10,7 @@
 	 * Everything here is pushed: a chat pairing from the phone, a bot coming up or switching between webhook and polling all arrive as
 	 * `chat-apps:changed`, so the page never needs reopening to be current.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import ws from '$frontend/utils/ws';
 	import { integrationsStore } from '$frontend/stores/features/integrations.svelte';
@@ -332,20 +333,7 @@
 
 										<label class="flex items-center gap-2 shrink-0 text-xs text-slate-500" title={link.isEnabled ? 'This chat can control Clopen' : 'This chat can do nothing until it is switched on'}>
 											<span>{link.isEnabled ? 'On' : 'Off'}</span>
-											<span class="relative inline-block w-10 h-5.5">
-												<input
-													type="checkbox"
-													checked={link.isEnabled}
-													disabled={busy === link.id}
-													onchange={() => setEnabled(link)}
-													class="opacity-0 w-0 h-0"
-												/>
-												<span
-													class="absolute cursor-pointer inset-0 bg-slate-600/40 rounded-3xl transition-all duration-200
-													before:absolute before:content-[''] before:h-4 before:w-4 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-													{link.isEnabled ? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-4.5' : ''}"
-												></span>
-											</span>
+											<Switch checked={link.isEnabled} onchange={() => setEnabled(link)} label="Allow this chat to control Clopen" disabled={busy === link.id} />
 										</label>
 									</div>
 

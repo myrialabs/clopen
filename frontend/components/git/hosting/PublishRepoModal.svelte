@@ -138,7 +138,7 @@
 		}
 	}
 
-	const selectClass = 'w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500';
+	const selectClass = 'field';
 	const inputClass = selectClass;
 </script>
 

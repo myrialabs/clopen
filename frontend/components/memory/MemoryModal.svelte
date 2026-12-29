@@ -458,7 +458,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="memory-title"
-	className="flex flex-col w-full max-w-[1100px] h-[82dvh] max-h-[820px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
 >
 	{#snippet children()}
 		<header
@@ -478,9 +478,7 @@
 					bind:value={searchInput}
 					oninput={handleSearchInput}
 					placeholder="Search memory"
-					class="w-full pl-8 pr-7 py-1.5 text-xs rounded-md bg-slate-50 dark:bg-slate-800/70
-					       border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100
-					       placeholder:text-slate-400 outline-none focus:border-violet-500"
+					class="field pl-8 pr-7"
 				/>
 				{#if searchInput}
 					<button
@@ -802,8 +800,7 @@
 										<input
 											type="checkbox"
 											checked={forgottenSelection.has(node.id)}
-											onchange={() => memoryGraphStore.toggleForgottenSelection(node.id)}
-											class="mt-0.5 accent-violet-600"
+											onchange={() => memoryGraphStore.toggleForgottenSelection(node.id)} class="mt-0.5"
 											aria-label="Select {node.label}"
 										/>
 										<div class="min-w-0 flex-1">
@@ -967,15 +964,11 @@ Type DELETE to confirm.`}
 <Modal
 	bind:isOpen={deleteAllOpen}
 	onClose={() => (deleteAllOpen = false)}
-	bare
-	ariaLabelledBy="memory-delete-all-title"
-	className="w-full max-w-[420px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.3)]"
+	title="Delete memories in bulk"
+	size="sm"
 >
 	{#snippet children()}
-		<div class="px-4 py-3.5">
-			<h3 id="memory-delete-all-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
-				Delete memories in bulk
-			</h3>
+		<div>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mb-3.5 leading-relaxed">
 				Neither of these can be undone. Individual memories can be forgotten and restored instead —
 				that is what the list behind this is for.

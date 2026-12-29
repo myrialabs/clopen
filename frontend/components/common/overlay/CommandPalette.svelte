@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import OverlaySurface from './OverlaySurface.svelte';
 	import { NEW_CHAT_NAME } from '$frontend/utils/chat-title';
@@ -643,10 +645,6 @@
 		}`;
 	}
 
-	function rangePercent(control: { value: number; min: number; max: number }): number {
-		return ((control.value - control.min) / (control.max - control.min)) * 100;
-	}
-
 </script>
 
 <svelte:window onkeydowncapture={handleGlobalKeydown} />
@@ -752,16 +750,7 @@
 											refocusQuery();
 										}}
 									/>
-									<span
-										class="relative w-8 h-4.5 shrink-0 rounded-full transition-colors duration-150
-											{control.checked ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}
-											{control.disabled ? 'opacity-50' : ''}"
-									>
-										<span
-											class="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform duration-150
-												{control.checked ? 'translate-x-3.5' : ''}"
-										></span>
-									</span>
+									<Switch checked={control.checked} />
 								</label>
 							{:else if control}
 								<div
@@ -797,14 +786,7 @@
 										</div>
 									{:else}
 										<div class="flex items-center gap-2 shrink-0">
-											<div class="relative w-28 h-1.5">
-												<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
-												<div
-													class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
-													style="width: {rangePercent(control)}%"
-												></div>
-												<input
-													type="range"
+											<Slider
 													aria-label={item.label}
 													min={control.min}
 													max={control.max}
@@ -812,13 +794,8 @@
 													value={control.value}
 													oninput={(event) => setRange(item, Number(event.currentTarget.value))}
 													onchange={refocusQuery}
-													class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+													class="w-28"
 												/>
-												<div
-													class="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
-													style="left: calc({rangePercent(control)}% - {(rangePercent(control) / 100) * 14}px)"
-												></div>
-											</div>
 											<span class="w-10 text-right text-xs font-semibold tabular-nums text-violet-600 dark:text-violet-400">
 												{control.format(control.value)}
 											</span>

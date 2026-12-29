@@ -715,7 +715,7 @@
 					onkeydown={handleSearchKeydown}
 					type="text"
 					placeholder="Search {searchMode === 'files' ? 'files...' : 'code...'}"
-					class="w-full pl-3 pr-16 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field pl-3 pr-16"
 				/>
 				<div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
 					{#if submittedQuery}
@@ -745,7 +745,7 @@
 						bind:value={replaceQuery}
 						type="text"
 						placeholder="Replace with..."
-						class="w-full pl-3 pr-16 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+						class="field pl-3 pr-16"
 					/>
 					<div class="absolute right-2 top-1/2 -translate-y-1/2">
 						<button
@@ -828,13 +828,13 @@
 					bind:value={filesToInclude}
 					type="text"
 					placeholder="files to include (e.g. *.ts, src/)"
-					class="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field"
 				/>
 				<input
 					bind:value={filesToExclude}
 					type="text"
 					placeholder="files to exclude (e.g. *.min.js, *.map)"
-					class="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field"
 				/>
 			</div>
 		</div>

@@ -78,7 +78,7 @@
 					bind:value={draft.argsText}
 					rows="3"
 					placeholder={'-y\nxcodebuildmcp\nmcp'}
-					class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+					class="field font-mono resize-y"
 				></textarea>
 				<p class="text-[11px] text-slate-400">One argument per line, in order.</p>
 			</div>

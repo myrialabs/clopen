@@ -1,7 +1,7 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import BulkButton from './BulkButton.svelte';
-	import ListSearch from './ListSearch.svelte';
 	import { SEARCH_THRESHOLD, bulkLabel, matchItems, setPicked, setPickedAllWhenEmpty } from '$frontend/utils/pick-list';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -74,7 +74,7 @@
 	{#if hint}<p class="text-[11px] text-slate-400">{hint}</p>{/if}
 
 	{#if searchable}
-		<ListSearch bind:value={query} placeholder="Search {label.toLowerCase()}…" />
+		<SearchField bind:value={query} placeholder="Search {label.toLowerCase()}…" />
 	{/if}
 
 	{#if options.length === 0}

@@ -22,7 +22,14 @@
 		size?: 'sm' | 'md' | 'lg' | 'xl' | 'full';
 		closable?: boolean;
 		className?: string;
+		/** Only the panel: the content brings its own header and layout, at the size of `frame`. */
 		bare?: boolean;
+		/**
+		 * How much room a `bare` modal takes: `compact` for a menu beside a page
+		 * (Settings), `narrow` for one list, `page` for a tool, `wide` for one with
+		 * several columns. Every full view uses one of these, so they line up.
+		 */
+		frame?: 'compact' | 'narrow' | 'page' | 'wide';
 		/**
 		 * Cover the whole screen on a phone. Otherwise it is a sheet from the
 		 * bottom, except for the `xl` and `full` sizes, which always need the room.
@@ -44,6 +51,7 @@
 		closable = true,
 		className = '',
 		bare = false,
+		frame,
 		mobileFullscreen = false,
 		ariaLabelledBy,
 		children,
@@ -60,6 +68,15 @@
 	);
 
 	let panel = $state<HTMLDivElement>();
+
+	const FRAMES = {
+		compact: 'max-w-225 h-[85dvh] max-h-175',
+		narrow: 'max-w-3xl h-[85dvh] max-h-[60rem]',
+		page: 'max-w-6xl h-[85dvh] max-h-[60rem]',
+		wide: 'max-w-[90vw] h-[88dvh] max-h-[70rem]'
+	};
+	const PANEL = 'flex flex-col w-full rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden';
+	const bareClass = $derived(frame ? `${PANEL} ${FRAMES[frame]} bg-white dark:bg-slate-900 ${className}` : className);
 
 	/** Escape here cancels what is being typed, or belongs to the program in a terminal. */
 	const TYPING = 'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([data-escape-closes]), textarea, select, [contenteditable="true"]';
@@ -100,9 +117,9 @@
 		initialFocus={() => (viewport.isTouch ? panel : firstFocusable(panel))}
 		labelledby={ariaLabelledBy ?? (title ? titleId : undefined)}
 		dialogClass={bare
-			? className
+			? bareClass
 			: `${surfaceClass} rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full ${sizeClasses[size]} max-h-full overflow-hidden flex flex-col wrap-anywhere ${className}`}
-		fullscreenClass={bare ? className : `${surfaceClass} wrap-anywhere`}
+		fullscreenClass={bare ? bareClass : `${surfaceClass} wrap-anywhere`}
 		bind:panel
 	>
 		{#if bare}
@@ -139,7 +156,8 @@
 			</div>
 
 			{#if footer}
-				<div class="flex items-center justify-end gap-2 md:gap-3 px-4 py-3 md:p-6 border-t border-slate-200 dark:border-slate-800 flex-shrink-0">
+				<!-- On a phone the buttons share the width, each a full thumb high. -->
+				<div class="flex items-center justify-end gap-2 md:gap-3 border-t border-slate-200 dark:border-slate-800 flex-shrink-0 {mode === 'dialog' ? 'px-6 py-4' : 'px-4 py-3 sheet-actions'}">
 					{@render footer()}
 				</div>
 			{/if}

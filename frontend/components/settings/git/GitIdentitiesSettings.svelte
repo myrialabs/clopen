@@ -375,7 +375,7 @@
 					</span>
 					<select
 						bind:value={draft.integrationAccountId}
-						class="block w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+						class="field"
 					>
 						<option value="">Choose an account…</option>
 						{#each githubAccounts as account (account.id)}

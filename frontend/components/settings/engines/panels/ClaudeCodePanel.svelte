@@ -411,13 +411,13 @@
 										type="text"
 										bind:value={claudeCodeAuthCode}
 										placeholder="Paste authentication code here"
-										class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+										class="field"
 									/>
 									<input
 										type="text"
 										bind:value={claudeCodeAccountName}
 										placeholder="Account name (e.g. Personal, Work)"
-										class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+										class="field"
 									/>
 								</div>
 

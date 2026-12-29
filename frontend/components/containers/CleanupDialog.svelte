@@ -272,8 +272,7 @@
 						class="flex items-start gap-2.5 p-2 rounded-lg cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/60"
 					>
 						<input
-							type="checkbox"
-							class="mt-0.5 w-4 h-4 shrink-0 accent-violet-600 cursor-pointer"
+							type="checkbox" class="mt-0.5"
 							checked={selected.has(sweep.kind)}
 							disabled={running}
 							onchange={() => toggle(sweep.kind)}

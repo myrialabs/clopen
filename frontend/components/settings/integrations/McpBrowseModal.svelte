@@ -5,6 +5,7 @@
 	 * Still exactly as possible as it was — it just stops being the front door.
 	 * The hub's own list and catalogue come first; this is reached from a button.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -134,18 +135,7 @@
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
 			<form class="flex gap-2" onsubmit={(e) => { e.preventDefault(); runSearch(); }}>
-				<div class="relative flex-1">
-					<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-						<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-						<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-					</svg>
-					<input
-						type="text"
-						bind:value={searchInput}
-						placeholder="Search the MCP registry (e.g. filesystem, github)…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1"><SearchField bind:value={searchInput} placeholder="Search the MCP registry (e.g. filesystem, github)…" /></div>
 				{#if mcpServersStore.catalogLoading}
 					<Button variant="outline" size="sm" onclick={() => mcpServersStore.cancelSearch()}>Cancel</Button>
 				{:else}

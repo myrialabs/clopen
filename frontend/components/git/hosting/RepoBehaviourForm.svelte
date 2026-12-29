@@ -77,7 +77,7 @@
 			<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Branch name</span>
 			<input
 				type="text"
-				class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+				class="field font-mono"
 				value={branchTemplate}
 				onchange={(event) => (branchTemplate = event.currentTarget.value)}
 				placeholder={DEFAULT_BRANCH_TEMPLATE}
@@ -91,7 +91,7 @@
 		<label class="flex flex-col gap-1.5">
 			<span class="text-xs font-medium text-slate-700 dark:text-slate-300">When an issue is opened in a worktree</span>
 			<select
-				class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+				class="field"
 				value={onOpen}
 				onchange={(event) => (onOpen = event.currentTarget.value)}
 			>
@@ -105,7 +105,7 @@
 		<label class="flex flex-col gap-1.5">
 			<span class="text-xs font-medium text-slate-700 dark:text-slate-300">When a pull request is opened for it</span>
 			<select
-				class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+				class="field"
 				value={onPrOpen}
 				onchange={(event) => (onPrOpen = event.currentTarget.value)}
 			>

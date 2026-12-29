@@ -121,7 +121,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="deployments-title"
-	className="flex flex-col w-full max-w-[72rem] h-[88dvh] max-h-[880px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<header class="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 shrink-0">
@@ -154,7 +155,7 @@
 							<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
 								<input
 									type="search"
-									class="w-full h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+									class="field"
 									placeholder="Filter projects…"
 									value={projectFilter}
 									oninput={(event) => (projectFilter = event.currentTarget.value)}

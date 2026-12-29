@@ -282,7 +282,7 @@
 						disabled={submitting}
 						onkeydown={handleKeydown}
 						aria-label="New project name"
-						class="w-full px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 disabled:opacity-60"
+						class="field"
 					/>
 					{#if nameProblem}
 						<p class="text-xs text-red-600 dark:text-red-400">{nameProblem}</p>

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import type { DbClientObjectColumn } from '$shared/types/db-client';
 
 	interface Props {
@@ -59,7 +58,7 @@
 				<input
 					id="ix-name"
 					type="text"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded"
+					class="field mt-1"
 					bind:value={name}
 				/>
 			</div>
@@ -68,10 +67,10 @@
 				<div class="space-y-1 max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded p-2">
 					{#each columns as col (col.name)}
 						<label class="flex items-center gap-2 text-sm cursor-pointer">
-							<Checkbox
+							<input type="checkbox"
 								checked={selected.includes(col.name)}
 								onchange={() => toggleColumn(col.name)}
-								ariaLabel={`Select ${col.name}`}
+								aria-label={`Select ${col.name}`}
 							/>
 							<span>{col.name}</span>
 							<span class="text-slate-400 text-xs">— {col.type}</span>
@@ -80,7 +79,7 @@
 				</div>
 			</div>
 			<label class="flex items-center gap-2 text-sm cursor-pointer">
-				<Checkbox bind:checked={unique} ariaLabel="Unique index" /> Unique index
+				<input type="checkbox" bind:checked={unique} aria-label="Unique index" /> Unique index
 			</label>
 			{#if error}
 				<div class="text-sm text-red-600 dark:text-red-400">{error}</div>

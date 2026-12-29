@@ -219,7 +219,7 @@
 				maxlength="80"
 				placeholder="e.g. refactor auth"
 				disabled={worktreeState.isCreating}
-				class="w-full px-3 py-2 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg text-sm text-slate-900 dark:text-slate-100 outline-none focus:border-violet-500/50 disabled:opacity-60"
+				class="field"
 			/>
 		</div>
 
@@ -237,8 +237,7 @@
 						<input
 							type="checkbox"
 							bind:checked={useDatabase}
-							disabled={worktreeState.isCreating}
-							class="mt-0.5 accent-violet-600"
+							disabled={worktreeState.isCreating} class="mt-0.5"
 						/>
 						<span class="text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
 							Give it its own {noun} of

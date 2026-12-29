@@ -6,6 +6,7 @@
 	 *             addresses. A row opens a dialog, so the page stays this short.
 	 *   Devices — who is in: signed-in browsers and recent sign-ins.
 	 */
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
 	import { systemSettings } from '$frontend/stores/features/settings.svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -36,24 +37,7 @@
 {/snippet}
 
 <div class="space-y-4">
-	<div class="flex gap-1 border-b border-slate-200 dark:border-slate-800" role="tablist">
-		{#each tabs as entry (entry.id)}
-			<button
-				type="button"
-				role="tab"
-				aria-selected={tab === entry.id}
-				class="relative flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap bg-transparent border-none cursor-pointer transition-colors
-					{tab === entry.id ? 'text-violet-600 dark:text-violet-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'}"
-				onclick={() => (tab = entry.id)}
-			>
-				<Icon name={entry.icon} class="w-4 h-4" />
-				{entry.label}
-				{#if tab === entry.id}
-					<span class="absolute bottom-0 inset-x-0 h-0.5 rounded-full bg-violet-600 dark:bg-violet-400"></span>
-				{/if}
-			</button>
-		{/each}
-	</div>
+	<Tabs {tabs} active={tab} onChange={(id) => (tab = id)} />
 
 	{#if tab === 'sign-in'}
 		{@render section('Who can open Clopen')}

@@ -7,6 +7,7 @@
 	 * Auto clean beside them (Clean up), and what each project holds (Projects).
 	 * Labels avoid internal names; the full story of each cleanup is behind its ⓘ.
 	 */
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import {
@@ -66,19 +67,7 @@
 		<div class="mb-3 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 text-xs text-red-600 dark:text-red-400">{storageStore.error}</div>
 	{/if}
 
-	<div class="inline-flex gap-1 p-1 mb-4 bg-slate-100 dark:bg-slate-900 rounded-lg">
-		{#each TABS as item (item.id)}
-			<button
-				type="button"
-				aria-pressed={tab === item.id}
-				onclick={() => (tab = item.id)}
-				class="px-3 py-1 text-sm font-semibold rounded-md transition-colors cursor-pointer
-				{tab === item.id ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}"
-			>
-				{item.label}
-			</button>
-		{/each}
-	</div>
+	<div class="mb-4"><Tabs tabs={TABS} active={tab} onChange={(id) => (tab = id)} /></div>
 
 	{#if !report}
 		<div class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-5 animate-pulse">

@@ -9,6 +9,8 @@
 -->
 
 <script lang="ts">
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import AccountQuotaRow from '$frontend/components/usage/AccountQuotaRow.svelte';
@@ -383,24 +385,13 @@
 	}
 
 	const cardClass = 'rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50';
-	const selectClass = 'px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40';
+	const selectClass = 'field w-auto';
 	const buttonClass = 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50';
 </script>
 
 <div class="@container space-y-4">
 	<!-- Tabs -->
-	<div class="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 w-fit max-w-full overflow-x-auto">
-		{#each TABS as t (t.id)}
-			<button
-				type="button"
-				class="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap {usageUi.tab === t.id ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}"
-				onclick={() => (usageUi.tab = t.id)}
-			>
-				<Icon name={t.icon} class="w-4 h-4" />
-				{t.label}
-			</button>
-		{/each}
-	</div>
+	<Tabs tabs={TABS} active={usageUi.tab} onChange={(id) => (usageUi.tab = id)} />
 
 	<!-- Filters: one row, above everything they affect -->
 	{#if usageUi.tab !== 'budgets'}
@@ -537,10 +528,7 @@
 		{:else}
 			<!-- Find an account and narrow by how it stands -->
 			<div class="flex flex-wrap items-center gap-2">
-				<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 focus-within:ring-2 focus-within:ring-violet-500/40 w-full @md:w-60">
-					<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-					<input type="text" placeholder="Search accounts" bind:value={limitsSearch} class="w-full bg-transparent text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none" />
-				</div>
+				<div class="w-full"><SearchField bind:value={limitsSearch} placeholder="Search accounts" /></div>
 				<div class="flex flex-wrap items-center gap-1">
 					{#each HEALTH_FILTERS as f (f.id)}
 						{#if f.id === 'all' || healthCounts[f.id] > 0}
