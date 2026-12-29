@@ -4,6 +4,7 @@
 	 * run each tree's actions inline. A separate manager screen would only be a
 	 * second copy of this list.
 	 */
+	import { untrack } from 'svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
@@ -31,12 +32,14 @@
 
 	interface Props {
 		collapsed?: boolean;
-		mobile?: boolean;
+		/** Bind to open the list from another control. */
+		isOpen?: boolean;
+		/** Without its own button, for when another control opens it. */
+		trigger?: boolean;
 	}
 
-	const { collapsed = false, mobile = false }: Props = $props();
+	let { collapsed = false, isOpen = $bindable(false), trigger = true }: Props = $props();
 
-	let isOpen = $state(false);
 	let showCreate = $state(false);
 	let showTransfer = $state(false);
 	let showBranching = $state(false);
@@ -55,8 +58,11 @@
 
 	function toggleMenu() {
 		isOpen = !isOpen;
-		if (isOpen) void loadPending();
 	}
+
+	$effect(() => {
+		if (isOpen) untrack(() => void loadPending());
+	});
 
 	function closeMenu() {
 		isOpen = false;
@@ -200,11 +206,13 @@
 
 {#if hasProject}
 	<div class="relative" use:clickOutside={closeMenu}>
-		{#if collapsed}
+		{#if !trigger}
+			<!-- Opened from outside. -->
+		{:else if collapsed}
 			<button
 				type="button"
 				class="flex items-center justify-center bg-transparent border-none cursor-pointer transition-all duration-150 relative
-					{mobile ? 'w-9 h-8 rounded-md active:bg-violet-500/10' : 'w-9 h-9 rounded-lg hover:bg-violet-500/10'}
+					w-9 h-9 rounded-lg hover:bg-violet-500/10
 					{inWorktree ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'}
 					{isOpen ? 'bg-violet-500/10' : ''}"
 				onclick={toggleMenu}
@@ -212,7 +220,7 @@
 				aria-expanded={isOpen}
 				title="Worktree: {contextName}"
 			>
-				<Icon name="lucide:git-fork" class={mobile ? 'w-4.5 h-4.5' : 'w-5 h-5'} />
+				<Icon name="lucide:git-fork" class="w-5 h-5" />
 				{#if inWorktree}
 					<span
 						class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-amber-500 border-2 border-slate-50 dark:border-slate-900/95"
@@ -236,7 +244,7 @@
 		{/if}
 
 		{#if isOpen}
-			<MenuSurface prefer={mobile ? 'end' : 'start'} width="w-72" class="max-h-[28rem]" label="Worktree" onClose={closeMenu}>
+			<MenuSurface prefer={trigger ? 'start' : 'end'} width="w-72" class="max-h-[28rem]" label="Worktree" onClose={closeMenu}>
 				<div class="py-1.5">
 					<div class="px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-500 uppercase tracking-wider">
 						Worktree

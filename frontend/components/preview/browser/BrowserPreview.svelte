@@ -10,6 +10,7 @@
 	import DialogOverlay from './components/DialogOverlay.svelte';
 	import PermissionPrompt from './components/PermissionPrompt.svelte';
 	import ScreenshotEditor from './components/ScreenshotEditor.svelte';
+	import { viewport as screen } from '$frontend/stores/ui/viewport.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import type {
 		BrowserSelectInfo,
@@ -126,7 +127,7 @@
 	let panelElement = $state<HTMLDivElement | undefined>();
 	let panelBounds = $state<DOMRect | null>(null);
 
-	let isMobile = $state(false);
+	const isMobile = $derived(screen.isCompact);
 
 	/** Errors and warnings drive the badge on the console button. */
 	const consoleIssueCount = $derived(
@@ -285,7 +286,6 @@
 		coordinator.initialize();
 
 		const syncLayout = () => {
-			isMobile = window.innerWidth < 1024;
 			const rect = panelElement?.getBoundingClientRect() ?? null;
 			panelBounds = rect;
 			panelWidth = rect?.width ?? 0;

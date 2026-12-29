@@ -821,17 +821,7 @@
 			<!-- Footer Actions -->
 			<footer class="flex flex-col p-3 border-t border-slate-200 dark:border-slate-800" in:fade={{ duration: 150 }}>
 				<WorktreeSwitcher />
-				<ToolsMenu
-					onRemoteAccess={openRemoteAccessDialog}
-					onPublicTunnel={openTunnelDialog}
-					onDbClient={openDbClientDialog}
-					onSshClient={openSshClientDialog}
-					onPorts={openPortsDialog}
-					onContainers={openContainersDialog}
-					onMemory={openMemoryDialog}
-					onNotes={openNotesDialog}
-					onDeployments={() => openDeploymentsDialog()}
-				/>
+				<ToolsMenu />
 				<QuickSearchButton />
 				<SettingButton onClick={() => openSettingsModal()} />
 				<ViewMenu />
@@ -923,18 +913,7 @@
 
 			<footer class="flex flex-col gap-2 py-3 px-2 border-t border-slate-200 dark:border-slate-800">
 				<WorktreeSwitcher collapsed={true} />
-				<ToolsMenu
-					collapsed={true}
-					onRemoteAccess={openRemoteAccessDialog}
-					onPublicTunnel={openTunnelDialog}
-					onDbClient={openDbClientDialog}
-					onSshClient={openSshClientDialog}
-					onPorts={openPortsDialog}
-					onContainers={openContainersDialog}
-					onMemory={openMemoryDialog}
-					onNotes={openNotesDialog}
-					onDeployments={() => openDeploymentsDialog()}
-				/>
+				<ToolsMenu collapsed />
 				<QuickSearchButton collapsed={true} />
 				<SettingButton collapsed={true} onClick={() => openSettingsModal()} />
 				<ViewMenu collapsed={true} />
@@ -994,7 +973,7 @@
 				<Icon name="lucide:eye-off" class="w-5 h-5 text-slate-500 shrink-0" />
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remove from list</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Sessions will be restored when you re-add this project.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Its chats come back when you add this project again.</p>
 				</div>
 			</button>
 			<button
@@ -1005,7 +984,7 @@
 				<Icon name="lucide:trash-2" class="w-5 h-5 text-slate-500 shrink-0" />
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Delete with all data</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Delete all sessions, snapshots, and related data.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Delete all chats, snapshots, and related data.</p>
 				</div>
 			</button>
 			<button

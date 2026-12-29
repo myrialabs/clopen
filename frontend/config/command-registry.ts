@@ -208,8 +208,8 @@ export function getCommandActions(): CommandAction[] {
 	if (project) {
 		actions.push({
 			id: 'new-chat-session',
-			label: 'New Chat Session',
-			description: `Start a fresh session in ${project.name}`,
+			label: 'New Chat',
+			description: `Start a new chat in ${project.name}`,
 			icon: 'lucide:message-square-plus',
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: () => startNewChat(project.id)

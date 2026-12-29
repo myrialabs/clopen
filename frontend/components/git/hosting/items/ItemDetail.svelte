@@ -333,7 +333,7 @@
 					class="flex items-center justify-center gap-1.5 h-7 px-2.5 text-xs font-semibold bg-violet-600 hover:bg-violet-700 border-none rounded-md text-white cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
 					disabled={starting}
 					onclick={() => hostItemsStore.openInWorktree(detail)}
-					title="A new worktree and chat session for this {isPullRequest ? gitHostingStore.prNoun.long : 'issue'}, with the agent briefed on it"
+					title="A new worktree and chat for this {isPullRequest ? gitHostingStore.prNoun.long : 'issue'}, with the agent briefed on it"
 				>
 					{#if starting}
 						<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />

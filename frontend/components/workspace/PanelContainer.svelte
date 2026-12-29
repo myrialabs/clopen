@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { browser } from '$frontend/app-environment';
-	import { onMount, onDestroy } from 'svelte';
 	import PanelHeader from './PanelHeader.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ChatPanel from './panels/ChatPanel.svelte';
@@ -10,6 +8,7 @@
 	import GitPanel from './panels/GitPanel.svelte';
 	import HistoryModal from '$frontend/components/history/HistoryModal.svelte';
 	import { workspaceState, type PanelId } from '$frontend/stores/ui/workspace.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { isPanelLoading } from '$frontend/stores/ui/project-workspace.svelte';
 
@@ -32,14 +31,7 @@
 	// History modal state
 	let showHistoryModal = $state(false);
 
-	// Mobile detection
-	let isMobile = $state(false);
-
-	function handleResize() {
-		if (browser) {
-			isMobile = window.innerWidth < 1024;
-		}
-	}
+	const isMobile = $derived(viewport.isCompact);
 
 	function openHistoryModal() {
 		showHistoryModal = true;
@@ -48,19 +40,6 @@
 	function closeHistoryModal() {
 		showHistoryModal = false;
 	}
-
-	onMount(() => {
-		handleResize();
-		if (browser) {
-			window.addEventListener('resize', handleResize);
-		}
-	});
-
-	onDestroy(() => {
-		if (browser) {
-			window.removeEventListener('resize', handleResize);
-		}
-	});
 </script>
 
 <div

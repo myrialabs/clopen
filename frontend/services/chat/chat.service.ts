@@ -683,8 +683,8 @@ class ChatService {
       } else {
         addNotification({
           type: 'error',
-          title: 'Session Creation Failed',
-          message: 'Failed to create chat session. Please try again.',
+          title: 'Could not start the chat',
+          message: 'Please try again.',
           duration: 5000
         });
         return false;
@@ -695,8 +695,8 @@ class ChatService {
     if (!sessionState.currentSession?.id) {
       addNotification({
         type: 'error',
-        title: 'No Valid Session',
-        message: 'No valid chat session available. Please refresh and try again.',
+        title: 'No chat open',
+        message: 'Refresh the page and try again.',
         duration: 5000
       });
       return false;

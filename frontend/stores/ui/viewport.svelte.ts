@@ -27,9 +27,12 @@ let width = $state(hasWindow ? window.innerWidth : 1280);
 let height = $state(hasWindow ? window.innerHeight : 800);
 let hiddenTop = $state(0);
 let hiddenBottom = $state(0);
+/** Tallest the window has been at this width: what it is without a keyboard. */
+let tallest = $state(hasWindow ? window.innerHeight : 800);
 let touch = $state(matches('(hover: none) and (pointer: coarse)'));
 
 function measure() {
+	tallest = window.innerWidth === width ? Math.max(tallest, window.innerHeight) : window.innerHeight;
 	width = window.innerWidth;
 	height = window.innerHeight;
 	const view = window.visualViewport;
@@ -78,8 +81,8 @@ export const viewport = {
 	get isCompact() {
 		return width < COMPACT_MAX_WIDTH;
 	},
-	/** An on-screen keyboard covers part of the page. */
+	/** An on-screen keyboard is up: iOS covers part of the page with it, Android shrinks the page. */
 	get keyboardOpen() {
-		return hiddenTop + hiddenBottom > KEYBOARD_MIN_HEIGHT;
+		return hiddenTop + hiddenBottom > KEYBOARD_MIN_HEIGHT || (touch && tallest - height > KEYBOARD_MIN_HEIGHT);
 	}
 };

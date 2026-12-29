@@ -15,9 +15,11 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
-	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
+	import { menuPoint, openRowMenu, rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { presenceState, isSessionWaitingInput } from '$frontend/stores/core/presence.svelte';
 	import { isSessionUnread, markAllSessionsRead } from '$frontend/stores/core/app.svelte';
+	import { chatTitle } from '$frontend/utils/chat-title';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { worktreeById } from '$frontend/stores/features/worktrees.svelte';
@@ -178,7 +180,7 @@
 
 	/** What was typed is in the session's name or summary. */
 	function matchesByName(session: ChatSession, query: string): boolean {
-		const title = session.title || session.head_title || 'New Conversation';
+		const title = chatTitle(session);
 		return `${title}\n${session.head_summary || ''}`.toLowerCase().includes(query.toLowerCase());
 	}
 
@@ -243,17 +245,19 @@
 
 	function sessionActions(session: ChatSession): RowAction[] {
 		const pinned = Boolean(session.pinned_at);
-		return [
-			{ id: 'rename', label: 'Rename session', icon: 'lucide:pencil', run: () => openRenameDialog(session) },
-			{ id: 'delete', label: 'Delete session', icon: 'lucide:trash-2', tone: 'red', danger: true, run: () => openDeleteDialog(session) },
+		const actions: RowAction[] = [
+			{ id: 'rename', label: 'Rename chat', icon: 'lucide:pencil', run: () => openRenameDialog(session) },
+			{ id: 'delete', label: 'Delete chat', icon: 'lucide:trash-2', tone: 'red', danger: true, run: () => openDeleteDialog(session) },
 			{
 				id: 'pin',
-				label: pinned ? 'Unpin session' : 'Pin session',
+				label: pinned ? 'Unpin chat' : 'Pin chat',
 				icon: pinned ? 'lucide:pin-off' : 'lucide:pin',
 				primary: true,
 				run: () => void togglePin(session)
 			}
 		];
+		// On a phone the name needs the width; everything is behind ⋯ and a hold.
+		return viewport.isPhone ? actions.map((action) => ({ ...action, menuOnly: true })) : actions;
 	}
 
 	async function togglePin(session: ChatSession): Promise<void> {
@@ -266,7 +270,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Error',
-				message: pinned ? 'Failed to pin session' : 'Failed to unpin session',
+				message: pinned ? 'Failed to pin chat' : 'Failed to unpin chat',
 				duration: 5000
 			});
 		}
@@ -300,13 +304,13 @@
 		try {
 			const updated = await ws.http('sessions:update', { id: target.id, title: renameToAutomatic ? null : renameTitle });
 			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
-			addNotification({ type: 'success', title: 'Session renamed', message: updated.title ?? '', duration: 3000 });
+			addNotification({ type: 'success', title: 'Chat renamed', message: updated.title ?? '', duration: 3000 });
 			// Closed and reopened for another session meanwhile: that one stays.
 			if (sessionToRename?.id === target.id) closeRenameDialog();
 		} catch (error) {
 			// The dialog stays open, so the typed name is not lost.
 			debug.error('session', 'Failed to rename session:', error);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename session', duration: 5000 });
+			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename chat', duration: 5000 });
 		} finally {
 			renaming = false;
 		}
@@ -339,7 +343,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Resume Failed',
-				message: 'Failed to resume session',
+				message: 'Failed to resume chat',
 				duration: 5000
 			});
 		}
@@ -364,8 +368,8 @@
 
 			addNotification({
 				type: 'success',
-				title: 'Session Deleted',
-				message: 'Chat session and related data have been deleted',
+				title: 'Chat Deleted',
+				message: 'Chat and related data have been deleted',
 				duration: 3000
 			});
 
@@ -376,7 +380,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Error',
-				message: 'Failed to delete session',
+				message: 'Failed to delete chat',
 				duration: 5000
 			});
 		}
@@ -408,8 +412,8 @@
 
 			addNotification({
 				type: 'success',
-				title: 'Sessions Deleted',
-				message: `${result.deletedCount} sessions and related data have been deleted`,
+				title: 'Chats Deleted',
+				message: `${result.deletedCount} chats and related data have been deleted`,
 				duration: 3000
 			});
 
@@ -419,7 +423,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Error',
-				message: 'Failed to delete all sessions',
+				message: 'Failed to delete all chats',
 				duration: 5000
 			});
 		} finally {
@@ -430,6 +434,16 @@
 	function closeDeleteAllDialog() {
 		showDeleteAllDialog = false;
 	}
+
+	/** What applies to the whole list rather than one chat. */
+	const listActions = $derived<RowAction[]>([
+		...(unreadCount > 0
+			? [{ id: 'read-all', label: 'Mark all as read', icon: 'lucide:check-check' as const, run: handleMarkAllRead }]
+			: []),
+		...(statusCounts.all > 0
+			? [{ id: 'delete-all', label: 'Delete all chats…', icon: 'lucide:trash-2' as const, danger: true, run: openDeleteAllDialog }]
+			: [])
+	]);
 
 	function closeModal() {
 		searchQuery = '';
@@ -472,46 +486,32 @@
 
 <Modal bind:isOpen onClose={closeModal} size="md">
 	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
-			<h2 class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Sessions</h2>
-			<div class="flex items-center gap-2">
-				{#if unreadCount > 0}
+		<div class="flex items-center justify-between {viewport.isPhone ? 'pl-4 pr-2 pb-2' : 'px-6 py-4'}">
+			<h2 class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Chats</h2>
+			<div class="flex items-center gap-1">
+				{#if listActions.length > 0}
 					<button
 						type="button"
-						class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-500/10 transition-colors"
-						onclick={handleMarkAllRead}
-						aria-label="Mark all sessions as read"
+						class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
+						onclick={(event) => {
+							const { x, y } = menuPoint(event);
+							openRowMenu(listActions, 'Chats', x, y);
+						}}
+						title="List actions"
+						aria-label="List actions"
+						aria-haspopup="menu"
 					>
-						<Icon name="lucide:check-check" class="w-3.5 h-3.5" />
-						<span class="hidden sm:inline">Mark all read</span>
-					</button>
-				{/if}
-				{#if filteredSessions.length > 0}
-					<button
-						type="button"
-						class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
-						onclick={openDeleteAllDialog}
-						aria-label="Delete all sessions"
-					>
-						<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
-						<span class="hidden sm:inline">Delete All</span>
+						<Icon name="lucide:ellipsis" class="w-5 h-5" />
 					</button>
 				{/if}
 				<button
 					type="button"
-					class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
+					class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
 					onclick={closeModal}
-					title="Close modal"
-					aria-label="Close modal"
+					title="Close"
+					aria-label="Close"
 				>
-					<svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							stroke-width="2"
-							d="M6 18L18 6M6 6l12 12"
-						/>
-					</svg>
+					<Icon name="lucide:x" class="w-5 h-5" />
 				</button>
 			</div>
 		</div>
@@ -528,7 +528,7 @@
 					<input
 						type="text"
 						bind:value={searchQuery}
-						placeholder="Search sessions..."
+						placeholder="Search chats..."
 						class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-500 dark:placeholder:text-slate-400"
 					/>
 					{#if deepSearching}
@@ -589,14 +589,14 @@
 		{#if filteredSessions.length === 0}
 			<div class="flex flex-col items-center gap-3 py-8 text-slate-600 dark:text-slate-500 text-sm">
 				<Icon name="lucide:message-square-off" class="w-12 h-12 text-slate-400 opacity-40" />
-				<p class="font-medium">No sessions found</p>
+				<p class="font-medium">No chats found</p>
 				<p class="text-xs text-slate-500 dark:text-slate-500">
 					{searchQuery
 						? 'Try adjusting your search'
 						: statusFilter === 'pinned'
-							? 'Pin a session to find it here'
+							? 'Pin a chat to find it here'
 						: statusFilter !== 'all'
-							? 'No sessions match this status'
+							? 'No chats match this status'
 							: 'Start a new chat to see it here'}
 				</p>
 				{#if searchQuery || statusFilter !== 'all'}
@@ -614,12 +614,12 @@
 			</div>
 		{:else}
 			<!-- @container: the row buttons collapse behind ⋯ when the list is narrow. -->
-			<div class="@container space-y-2">
+			<div class="@container space-y-0.5">
 				{#each visibleSessions as session (session.id)}
 					{@const isActive = isActiveSession(session)}
-					{@const streaming = isSessionStreaming(session.id)}
+					{@const status = getSessionStatus(session)}
 					{@const modelName = getSessionModel(session)}
-					{@const title = session.title || session.head_title || 'New Conversation'}
+					{@const title = chatTitle(session)}
 					{@const summary = session.head_summary || 'No messages yet'}
 					{@const deepSnippet = matchingMessage(session.id)?.snippet}
 					{@const userCount = session.user_count ?? 0}
@@ -632,102 +632,56 @@
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
 						oncontextmenu={(event) => rowContextMenu(event, actions, title)}
-						class="flex items-center gap-2 w-full p-3 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 text-sm text-left transition-all duration-150
-							{isActive
-							? 'border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-900/10'
-							: ''}"
+						class="flex items-center gap-1 pr-1 rounded-lg transition-colors {isActive ? 'bg-violet-500/10 dark:bg-violet-500/20' : 'hover:bg-violet-500/5'}"
 					>
 						<button
 							type="button"
-							class="flex items-center gap-3 flex-1 min-w-0 bg-transparent border-none cursor-pointer text-left"
+							class="pointer-coarse:touch-row flex items-start gap-2.5 flex-1 min-w-0 px-2.5 py-2 bg-transparent border-none rounded-lg cursor-pointer text-left"
 							onclick={() => resumeSession(session)}
+							aria-current={isActive ? 'true' : undefined}
+							title={[title, `${userCount} message${userCount === 1 ? '' : 's'}`, modelName].filter(Boolean).join(' · ')}
 						>
-							<div
-								class="relative w-8 h-8 {isActive
-									? 'bg-violet-200 dark:bg-violet-800/30'
-									: 'bg-violet-100 dark:bg-violet-900/20'} rounded-lg flex items-center justify-center flex-shrink-0"
-							>
-								<Icon name="lucide:message-square" class="text-violet-600 dark:text-violet-400 w-4 h-4" />
-								{#if streaming}
-									<span
-										class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {isSessionWaitingInput(session.id, projectState.currentProject?.id) ? 'bg-amber-500' : 'bg-emerald-500'}"
-									></span>
-								{:else if isSessionUnread(session.id) && session.id !== sessionState.currentSession?.id}
-									<span
-										class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 bg-blue-500"
-									></span>
+							<span class="flex items-center justify-center w-4 h-[1.4em] mt-px shrink-0 text-sm" aria-hidden="true">
+								{#if status === 'running'}
+									<span class="w-3.5 h-3.5 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin"></span>
 								{:else}
-									<span
-										class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 bg-slate-300 dark:bg-slate-600"
-									></span>
+									<span class="w-2 h-2 rounded-full {status === 'needs_input' ? 'bg-amber-500' : status === 'unread' ? 'bg-blue-500' : 'bg-slate-300 dark:bg-slate-600'}"></span>
 								{/if}
-							</div>
-							<div class="flex-1 min-w-0">
-								<div class="flex items-center gap-2">
-									<p class="font-semibold text-slate-900 dark:text-slate-100 truncate text-sm">
-										{title}
-									</p>
+							</span>
+							<span class="flex-1 min-w-0">
+								<span class="flex items-center gap-2">
+									<span class="flex-1 min-w-0 truncate text-sm text-slate-900 dark:text-slate-100 {isActive || status === 'unread' ? 'font-semibold' : 'font-medium'}">{title}</span>
 									{#if session.pinned_at}
 										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500 shrink-0" />
 									{/if}
-									{#if isActive}
-										<span
-											class="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300 text-xs font-medium rounded-full shrink-0"
-										>
-											<Icon name="lucide:circle-check" class="w-3 h-3" />
-											Active
-										</span>
-									{/if}
-								</div>
-								<div class="flex items-center gap-2 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+									<span class="shrink-0 text-xs text-slate-400 dark:text-slate-500">{getLastActive(session)}</span>
+								</span>
+								<span class="flex items-center gap-1.5 mt-0.5 text-xs text-slate-500 dark:text-slate-400">
 									{#if sessionWorktree}
-										<span
-											class="flex items-center gap-1 min-w-0 max-w-32 text-amber-600 dark:text-amber-400"
-											title="Worktree: {sessionWorktree.name}"
-										>
+										<span class="flex items-center gap-1 min-w-0 max-w-32 shrink-0 text-amber-600 dark:text-amber-400" title="Worktree: {sessionWorktree.name}">
 											<Icon name="lucide:git-fork" class="w-3 h-3 shrink-0" />
 											<span class="truncate">{sessionWorktree.name}</span>
 										</span>
-										<span>·</span>
 									{/if}
-									<span class="flex items-center gap-1 flex-none">
-										<Icon name="lucide:messages-square" class="w-3 h-3" />
-										{userCount}
-									</span>
-									<span>·</span>
-									<span class="flex items-center gap-1 flex-none">
-										<Icon name="lucide:clock" class="w-3 h-3" />
-										{getLastActive(session)}
+									<span class="flex-1 min-w-0 truncate">
+										{#if status === 'needs_input'}
+											<span class="font-medium text-amber-600 dark:text-amber-400">Waiting for you</span>
+										{:else if status === 'running'}
+											<span class="font-medium text-emerald-600 dark:text-emerald-400">Working…</span>
+										{:else if deepSnippet}
+											{#each parseSnippet(deepSnippet) as part}
+												{#if part.hl}<mark class="bg-transparent text-violet-600 dark:text-violet-400 font-semibold">{part.text}</mark>{:else}{part.text}{/if}
+											{/each}
+										{:else}
+											{summary}
+										{/if}
 									</span>
 									{#if modelName}
-										<span>·</span>
-										<span class="truncate">{modelName}</span>
+										<!-- Where there is room for it; the row's tooltip has it everywhere. -->
+										<span class="hidden @[32rem]:block shrink-0 max-w-40 truncate text-slate-400 dark:text-slate-500">{modelName}</span>
 									{/if}
-								</div>
-								{#if streaming}
-								{#if isSessionWaitingInput(session.id, projectState.currentProject?.id)}
-									<p class="text-xs text-amber-500 dark:text-amber-400 mt-0.5 flex items-center gap-1.5">
-										<Icon name="lucide:message-circle-question-mark" class="w-3 h-3 shrink-0" />
-										Waiting for input...
-									</p>
-								{:else}
-									<p class="text-xs text-violet-500 dark:text-violet-400 mt-0.5 flex items-center gap-1.5">
-										<span class="inline-block w-3 h-3 border-2 border-violet-400 border-t-transparent rounded-full animate-spin shrink-0"></span>
-										Processing...
-									</p>
-								{/if}
-							{:else if deepSnippet}
-								<p class="text-xs text-slate-400 dark:text-slate-500 truncate mt-0.5">
-									{#each parseSnippet(deepSnippet) as part}
-										{#if part.hl}<mark class="bg-transparent text-violet-600 dark:text-violet-400 font-semibold">{part.text}</mark>{:else}{part.text}{/if}
-									{/each}
-								</p>
-							{:else}
-								<p class="text-xs text-slate-400 dark:text-slate-500 truncate mt-0.5">
-									{summary}
-								</p>
-							{/if}
-							</div>
+								</span>
+							</span>
 						</button>
 						<RowActions {actions} {title} />
 					</div>
@@ -744,31 +698,31 @@
 <Dialog
 	bind:isOpen={showRenameDialog}
 	onClose={closeRenameDialog}
-	title="Rename Session"
+	title="Rename Chat"
 	message={renameProblem === 'too-long' ? `Use at most ${SESSION_TITLE_MAX} characters.` : 'Leave it empty to use the first message as the name.'}
 	bind:inputValue={renameTitle}
-	inputPlaceholder="Enter new session name"
+	inputPlaceholder="Enter new chat name"
 	confirmText={renaming ? 'Renaming...' : renameToAutomatic ? 'Use automatic name' : 'Rename'}
 	confirmDisabled={renameProblem === 'too-long' || renaming}
 	closeOnConfirm={false}
 	onConfirm={() => void confirmRenameSession()}
 />
 
-<!-- Delete Single Session Confirmation Dialog -->
+<!-- Delete one chat -->
 <Dialog
 	bind:isOpen={showDeleteDialog}
 	onClose={closeDeleteDialog}
 	type="error"
-	title="Delete Session"
+	title="Delete Chat"
 	message={sessionToDelete && isSessionStreaming(sessionToDelete.id)
-		? 'This session is currently running. Deleting it will stop the active chat and permanently remove all messages, snapshots, and related data.'
-		: 'Are you sure you want to delete this session? All messages, snapshots, and related data will be permanently removed.'}
+		? 'This chat is working right now. Deleting it stops the work and permanently removes all messages, snapshots, and related data.'
+		: 'Are you sure you want to delete this chat? All messages, snapshots, and related data will be permanently removed.'}
 	confirmText="Delete"
 	cancelText="Cancel"
 	onConfirm={confirmDeleteSession}
 />
 
-<!-- Delete All Sessions Confirmation Dialog -->
+<!-- Delete All Chats Confirmation Dialog -->
 <Dialog
 	bind:isOpen={showDeleteAllDialog}
 	onClose={closeDeleteAllDialog}
@@ -783,12 +737,12 @@
 			<Icon name="lucide:circle-x" class="w-6 h-6 text-red-600 dark:text-red-400" />
 		</div>
 		<div class="flex-1 min-w-0 space-y-3">
-			<h3 id="dialog-title" class="text-lg font-semibold text-red-900 dark:text-red-100">Delete All Sessions</h3>
+			<h3 id="dialog-title" class="text-lg font-semibold text-red-900 dark:text-red-100">Delete All Chats</h3>
 			<p id="dialog-message" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-				{deleteAllCount} {deleteAllCount === 1 ? 'session' : 'sessions'} in this project will be permanently removed, with all messages, snapshots and related data. Other projects are not affected.
+				{deleteAllCount} {deleteAllCount === 1 ? 'chat' : 'chats'} in this project will be permanently removed, with all messages, snapshots and related data. Other projects are not affected.
 			</p>
 			{#if pinnedCount > 0}
-				<Checkbox id="delete-all-keep-pinned" bind:checked={keepPinned} label="Keep pinned sessions ({pinnedCount})" />
+				<Checkbox id="delete-all-keep-pinned" bind:checked={keepPinned} label="Keep pinned chats ({pinnedCount})" />
 			{/if}
 		</div>
 	</div>
