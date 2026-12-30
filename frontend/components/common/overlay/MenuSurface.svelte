@@ -24,7 +24,7 @@
 	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal, portalOwner } from '$frontend/utils/portal';
-	import { isBehindOverlay } from '$frontend/utils/overlay-layers';
+	import { clearsSearch, isBehindOverlay } from '$frontend/utils/overlay-layers';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import OverlaySurface from './OverlaySurface.svelte';
 
@@ -143,7 +143,7 @@
 		// Focus usually stays on the button that opened the menu, so Escape is
 		// taken from the window — before an enclosing modal reads it as its own.
 		const onEscape = (event: KeyboardEvent) => {
-			if (event.key === 'Escape' && element && !isBehindOverlay(element)) handleKeydown(event);
+			if (event.key === 'Escape' && element && !isBehindOverlay(element) && !clearsSearch(event)) handleKeydown(event);
 		};
 		window.addEventListener('keydown', onEscape, true);
 		window.addEventListener('scroll', onMove, true);

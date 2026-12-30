@@ -10,6 +10,7 @@
 	 * Paged server-side. A project with fifty thousand users is ordinary, and a
 	 * client-side filter over all of them is not.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import InlineError from '$frontend/components/common/display/InlineError.svelte';
 	import { dbAccountsStore } from '$frontend/stores/features/db-client-accounts.svelte';
@@ -58,16 +59,7 @@
 
 <div class="flex flex-col gap-3 p-3">
 	<div class="flex items-center gap-2">
-		<div class="flex-1 flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md min-w-0">
-			<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-			<input
-				type="text"
-				value={search}
-				oninput={(e) => onSearch(e.currentTarget.value)}
-				placeholder="Search email or phone…"
-				class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-			/>
-		</div>
+		<div class="flex-1 min-w-0"><SearchField bind:value={() => search, onSearch} placeholder="Search email or phone…" /></div>
 		{#if page}
 			<span class="text-xs text-slate-500 dark:text-slate-400 shrink-0">
 				{page.total} {page.total === 1 ? 'user' : 'users'}

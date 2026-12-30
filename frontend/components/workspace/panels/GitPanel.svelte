@@ -6027,13 +6027,7 @@
 				</div>
 				{#if nestedSubTab === 'local'}
 					<div class="pb-2">
-						<div class="flex items-center gap-2 py-1.5 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-							<input type="text" value={nestedQ} oninput={(e) => setNestedSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
-							{#if nestedQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
-							{/if}
-						</div>
+						<SearchField bind:value={() => nestedQ, (value) => setNestedSearchQuery(nested.relPath, value)} placeholder="Search branches..." />
 					</div>
 					<div>
 						{#if nestedShowCreateForm[nested.relPath]}
@@ -6050,13 +6044,7 @@
 					</div>
 				{:else}
 					<div>
-						<div class="flex items-center gap-2 py-1.5 px-2.5 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-lg">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-							<input type="text" value={nestedRemoteQ} oninput={(e) => setNestedRemoteSearchQuery(nested.relPath, e.currentTarget.value)} placeholder="Search branches..." class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-xs placeholder:text-slate-500 dark:placeholder:text-slate-400" />
-							{#if nestedRemoteQ}
-								<button type="button" class="flex items-center justify-center w-5 h-5 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-600 dark:hover:text-slate-300" onclick={() => setNestedRemoteSearchQuery(nested.relPath, '')} title="Clear search" aria-label="Clear search"><Icon name="lucide:x" class="w-3 h-3" /></button>
-							{/if}
-						</div>
+						<SearchField bind:value={() => nestedRemoteQ, (value) => setNestedRemoteSearchQuery(nested.relPath, value)} placeholder="Search branches..." />
 					</div>
 				{/if}
 			</div>

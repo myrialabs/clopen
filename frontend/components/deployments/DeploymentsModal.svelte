@@ -76,6 +76,12 @@
 	const aliasRequest = $derived(deploymentsStore.pendingAliasRequest);
 	const autoRefresh = $derived(source?.binding?.config.autoRefresh ?? true);
 
+	/** The branch is applied on Enter; emptying the field takes the filter off at once. */
+	function setBranchInput(value: string) {
+		branchInput = value;
+		if (!value && deploymentsStore.branch) deploymentsStore.setBranch('');
+	}
+
 	function toggleAutoRefresh() {
 		const binding = source?.binding;
 		if (!binding) return;
@@ -327,36 +333,14 @@
 							them — and the row they belong on is the one they act upon.
 						-->
 						<div class="flex items-center gap-1 px-2 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
-							<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 ml-1 text-slate-400" />
-							<input
-								type="search"
-								class="flex-1 min-w-0 h-7 px-1.5 text-xs bg-transparent border-none text-slate-900 dark:text-slate-100 focus:outline-none placeholder:text-slate-400 dark:placeholder:text-slate-600"
-								placeholder="Filter by branch…"
-								value={branchInput}
-								oninput={(event) => (branchInput = event.currentTarget.value)}
-								onkeydown={(event) => {
-									if (event.key === 'Enter') deploymentsStore.setBranch(branchInput);
-									if (event.key === 'Escape') {
-										branchInput = '';
-										deploymentsStore.setBranch('');
-									}
-								}}
-							/>
-
-							{#if deploymentsStore.branch}
-								<button
-									type="button"
-									class="flex items-center justify-center w-6 h-6 shrink-0 bg-transparent border-none rounded text-slate-400 cursor-pointer hover:text-slate-700 dark:hover:text-slate-200"
-									onclick={() => {
-										branchInput = '';
-										deploymentsStore.setBranch('');
-									}}
-									title="Clear the branch filter"
-									aria-label="Clear the branch filter"
-								>
-									<Icon name="lucide:x" class="w-3 h-3" />
-								</button>
-							{/if}
+							<div class="flex-1 min-w-0">
+								<SearchField
+									bind:value={() => branchInput, setBranchInput}
+									placeholder="Filter by branch…"
+									compact
+									onEnter={() => deploymentsStore.setBranch(branchInput)}
+								/>
+							</div>
 
 							<!--
 								Auto-refresh was in the binding config from the start with
