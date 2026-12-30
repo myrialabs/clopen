@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Memory — a global modal, opened from More Tools.
+	 * Memory — a global modal, opened from Tools.
 	 *
 	 * It lives here rather than in the workspace dock because the graph is not
 	 * project-scoped: it spans every project and holds preferences that belong to

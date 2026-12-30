@@ -8,7 +8,7 @@
  * whole point is "what is live right now".
  *
  * The project is part of that state and NOT read from the workspace. This
- * surface lives in More Tools, which is global: watching another project's
+ * surface lives in Tools, which is global: watching another project's
  * build must not require abandoning the session you are in. Every request
  * carries the project explicitly, and the workspace only moves when an action
  * genuinely relocates you — opening a build in the preview browser.

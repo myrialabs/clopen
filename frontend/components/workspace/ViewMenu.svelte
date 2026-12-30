@@ -1,26 +1,19 @@
+<!-- How the panels are laid out, beside the project they show. -->
 <script lang="ts">
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LayoutPreview from '$frontend/components/settings/appearance/LayoutPreview.svelte';
 	import {
-		workspaceState,
 		builtInPresets,
 		applyLayoutPreset,
 		type LayoutPreset
 	} from '$frontend/stores/ui/workspace.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
-	import type { IconName } from '$shared/types/ui/icons';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 
-	interface Props {
-		collapsed?: boolean;
-	}
-
-	const { collapsed = false }: Props = $props();
+	/** The narrow sidebar, where every button has the size of the footer's. */
+	const { collapsed = false }: { collapsed?: boolean } = $props();
 
 	let isOpen = $state(false);
-
-	const isCollapsed = $derived(collapsed || workspaceState.navigatorCollapsed);
 
 	// Group presets by category
 	const presetCategories = [
@@ -66,40 +59,21 @@
 </script>
 
 <div class="relative" use:clickOutside={handleClickOutside}>
-	{#if isCollapsed}
-		<!-- Collapsed: Icon Only -->
-		<button
-			type="button"
-			class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100
-				{isOpen ? 'bg-violet-500/10 text-slate-900 dark:text-slate-100' : ''}"
-			onclick={toggleMenu}
-			aria-label="Layout Presets"
-			aria-expanded={isOpen}
-			title="Layout Presets"
-		>
-			<Icon name="lucide:layout-template" class="w-5 h-5" />
-		</button>
-	{:else}
-		<!-- Expanded: Full Width -->
-		<button
-			type="button"
-			class="flex items-center gap-2.5 w-full py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-500 text-sm cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100
-				{isOpen ? 'bg-violet-500/10 text-slate-900 dark:text-slate-100' : ''}"
-			onclick={toggleMenu}
-			aria-label="Layout Presets"
-			aria-expanded={isOpen}
-		>
-			<Icon name="lucide:layout-template" class="w-4 h-4" />
-			<span class="flex-1 text-left">Layout Presets</span>
-		</button>
-	{/if}
+	<button
+		type="button"
+		class="flex items-center justify-center {collapsed ? 'w-9 h-9 rounded-lg' : 'w-7 h-6 rounded-md'} border-none cursor-pointer transition-colors hover:bg-violet-500/15 hover:text-slate-900 dark:hover:text-slate-100
+			{isOpen ? 'bg-violet-500/15 text-slate-900 dark:text-slate-100' : 'bg-transparent text-slate-500 dark:text-slate-400'}"
+		onclick={toggleMenu}
+		aria-label="Layout presets"
+		aria-expanded={isOpen}
+		title="Layout presets"
+	>
+		<Icon name="lucide:layout-template" class={collapsed ? 'w-5 h-5' : 'w-4 h-4'} />
+	</button>
 
 	{#if isOpen}
-		<div
-			class="absolute bottom-full left-0 mb-1 w-86 bg-white dark:bg-slate-800 border border-violet-500/20 rounded-lg shadow-2xl shadow-slate-900/20 dark:shadow-black/40 z-50 overflow-hidden"
-			transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
-		>
-			<div class="py-1.5 max-h-[32rem] overflow-y-auto">
+		<MenuSurface prefer="start" width="w-86" class="max-h-[32rem]" label="Layout presets" onClose={() => (isOpen = false)}>
+			<div class="py-1.5">
 				<!-- Layout Presets Header -->
 				<div
 					class="px-3 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-500 uppercase tracking-wider"
@@ -141,6 +115,6 @@
 					{/if}
 				{/each}
 			</div>
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

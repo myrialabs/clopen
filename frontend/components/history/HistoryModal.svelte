@@ -20,6 +20,8 @@
 	import { presenceState, isSessionWaitingInput } from '$frontend/stores/core/presence.svelte';
 	import { isSessionUnread, markAllSessionsRead } from '$frontend/stores/core/app.svelte';
 	import { chatTitle } from '$frontend/utils/chat-title';
+	import ProjectAvatar from '$frontend/components/workspace/ProjectAvatar.svelte';
+	import { openProjectsSheet } from '$frontend/stores/ui/quick-panels.svelte';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -445,6 +447,11 @@
 			: [])
 	]);
 
+	function changeProject() {
+		closeModal();
+		openProjectsSheet();
+	}
+
 	function closeModal() {
 		searchQuery = '';
 		deepSearchResults = null;
@@ -518,6 +525,23 @@
 	{/snippet}
 
 	{#snippet children()}
+		<!-- Whose chats these are. On a compact screen the way to another project is a small button in the bar, easily missed. -->
+		{#if viewport.isCompact && projectState.currentProject}
+			<button
+				type="button"
+				class="touch-row flex items-center gap-3 w-full px-2 py-1.5 mb-3 bg-slate-500/8 dark:bg-slate-400/10 border-none rounded-xl text-left cursor-pointer transition-colors active:bg-violet-500/20"
+				onclick={changeProject}
+				aria-label="Change project, now {projectState.currentProject.name}"
+			>
+				<ProjectAvatar project={projectState.currentProject} class="w-8 h-8 rounded-lg text-sm" />
+				<span class="flex-1 min-w-0 truncate text-sm font-medium text-slate-900 dark:text-slate-100">{projectState.currentProject.name}</span>
+				<span class="flex items-center gap-1 shrink-0 text-sm font-medium text-violet-600 dark:text-violet-400">
+					Change
+					<Icon name="lucide:chevron-right" class="w-4 h-4" />
+				</span>
+			</button>
+		{/if}
+
 		<!-- Search Box -->
 		{#if sessions.length > 0}
 			<div class="mb-4">

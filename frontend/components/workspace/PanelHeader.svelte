@@ -1,15 +1,13 @@
 <script lang="ts">
 	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
-	import { portal } from '$frontend/utils/portal';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { chatTitle, NEW_CHAT_NAME } from '$frontend/utils/chat-title';
 	import { automaticSessionTitle } from '$shared/utils/session-title';
+	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 	import {
 		workspaceState,
@@ -34,6 +32,8 @@
 		type PreviewZoom
 	} from '$frontend/utils/preview-constants';
 	import ContextIndicator from '$frontend/components/chat/widgets/ContextIndicator.svelte';
+	import MobileHeader from './MobileHeader.svelte';
+	import type { MenuTile } from './MenuTiles.svelte';
 	import QuotaIndicator from '$frontend/components/chat/widgets/QuotaIndicator.svelte';
 
 	interface Props {
@@ -57,6 +57,7 @@
 	}: Props = $props();
 
 	const isMobile = $derived(viewport.isCompact);
+	const iconButton = $derived(isMobile ? 'w-10 h-10 rounded-full' : 'w-6 h-6 rounded-md');
 
 	// Touchscreen detection
 	let isTouchDevice = $state(false);
@@ -66,15 +67,8 @@
 
 	// Panel actions menu state
 	let showActionsMenu = $state(false);
-	let actionsButtonRef = $state<HTMLButtonElement | null>(null);
-	let menuPosition = $state({ top: 0, left: 0 });
 
-	function toggleActionsMenu(e: MouseEvent) {
-		e.stopPropagation();
-		if (!showActionsMenu && actionsButtonRef) {
-			const rect = actionsButtonRef.getBoundingClientRect();
-			menuPosition = { top: rect.bottom + 4, left: rect.left };
-		}
+	function toggleActionsMenu() {
 		showActionsMenu = !showActionsMenu;
 	}
 
@@ -148,172 +142,86 @@
 		const text = first?.content.find((block) => block.type === 'text');
 		return text?.type === 'text' && text.text.trim() ? automaticSessionTitle(text.text.trim()) : NEW_CHAT_NAME;
 	});
+
+	const hasMessages = $derived(sessionState.messages.length > 0 || sessionState.hasMessageHistory);
+
+	// A compact screen shows one level at a time: the list, or what was opened from it.
+	const goBack = $derived.by(() => {
+		if (panelId === 'files') {
+			const files = filesPanelRef?.panelActions;
+			return files && !files.isTwoColumnMode() && files.getViewMode() === 'viewer' ? () => files.setViewMode('tree') : undefined;
+		}
+		if (panelId === 'git') {
+			const git = gitPanelRef?.panelActions;
+			return git && !git.isTwoColumnMode() && git.getViewMode() === 'diff' ? () => git.setViewMode('list') : undefined;
+		}
+		return undefined;
+	});
+
+	/** The file or diff on a compact screen, which names the bar while it is open. */
+	const openFile = $derived.by((): { name: string; folder: string } | null => {
+		if (!goBack) return null;
+		return (panelId === 'files' ? filesPanelRef : gitPanelRef)?.panelActions?.getOpenFile() ?? null;
+	});
+
+	const mobileMenu = $derived<MenuTile[]>(
+		panelId === 'chat' && hasMessages
+			? [
+					{ label: 'Search in chat', icon: 'lucide:text-search', run: openChatSearch },
+					{ label: 'Checkpoints', title: 'Restore a checkpoint', icon: 'lucide:undo-2', run: () => chatPanelRef?.panelActions?.checkpoints() }
+				]
+			: []
+	);
 </script>
 
-<header
-	class="@container flex items-center justify-between shrink-0 {isMobile
-		? 'h-11 gap-2 pb-2 pl-4 pr-3 bg-white/90 dark:bg-slate-900/98 border-b border-slate-200 dark:border-slate-800'
-		: 'py-1 px-3.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800'}"
->
-	<div class="flex items-center text-sm font-medium text-slate-900 dark:text-slate-100 {isMobile ? 'flex-1 min-w-0' : 'min-w-0 overflow-x-auto [scrollbar-width:none]'}">
-		{#if isMobile}
-			{#if panelId === 'chat'}
-				<button
-					type="button"
-					class="flex items-center gap-1 h-9 min-w-0 max-w-full -ml-1 px-1 bg-transparent border-none rounded-lg font-semibold cursor-pointer hover:bg-violet-500/10"
-					onclick={onHistoryOpen}
-					title="Chats"
-					aria-label="Chats: {chatName}"
-				>
-					<span class="truncate">{chatName}</span>
-					<Icon name="lucide:chevron-down" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-				</button>
-			{:else}
-				<h2 class="truncate font-semibold">{panelName}</h2>
-			{/if}
-		{:else}
-		<div
-			class="flex shrink-0 gap-1"
-			role="tablist"
-			aria-label="Switch panel"
-		>
-				<button
-					bind:this={actionsButtonRef}
-					type="button"
-					class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200"
-					onclick={toggleActionsMenu}
-					title="Panel actions"
-				>
-					<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
-				</button>
-			{#each PANEL_OPTIONS as option}
-				<button
-					type="button"
-					class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md cursor-pointer transition-all duration-150
-						{option.id === panelId
-						? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400'
-						: 'text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
-					role="tab"
-					aria-selected={option.id === panelId}
-					aria-label={option.title}
-					title={option.title}
-					onclick={() => handleSwitch(option.id)}
-				>
-					<Icon name={option.icon} class="w-4 h-4" />
-				</button>
-			{/each}
-		</div>
-		{/if}
-
-
-		{#if showActionsMenu}
-			<div use:portal class="fixed inset-0 z-40" onclick={closeActionsMenu}></div>
-			<div
-				use:portal
-				class="fixed z-50 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg overflow-hidden min-w-44 py-1"
-				style="top: {menuPosition.top}px; left: {menuPosition.left}px;"
-				transition:scale={{ duration: 150, easing: cubicOut, start: 0.95, opacity: 0 }}
-			>
-				<!-- Split actions -->
-				<button
-					type="button"
-					class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-violet-500/10 text-slate-700 dark:text-slate-300"
-					onclick={() => handleSplit('vertical')}
-				>
-					<Icon name="lucide:columns-2" class="w-3.5 h-3.5" />
-					<span>Split Right</span>
-				</button>
-				<button
-					type="button"
-					class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-violet-500/10 text-slate-700 dark:text-slate-300"
-					onclick={() => handleSplit('horizontal')}
-				>
-					<Icon name="lucide:rows-2" class="w-3.5 h-3.5" />
-					<span>Split Down</span>
-				</button>
-
-				<!-- Divider -->
-				<div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
-
-				<!-- Close -->
-				<button
-					type="button"
-					class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-red-500/10 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed"
-					onclick={handleClose}
-					disabled={!canClosePanel()}
-					title={!canClosePanel() ? 'Cannot close last panel' : 'Close this panel'}
-				>
-					<Icon name="lucide:x" class="w-3.5 h-3.5" />
-					<span>Close Panel</span>
-				</button>
-			</div>
-		{/if}
-	</div>
-
-	<div class="flex items-center shrink-0">
-		<!-- Panel-specific actions -->
-		<div class="flex items-center {isMobile ? 'gap-0.5' : 'gap-1.5'}">
+{#snippet panelActions()}
 			{#if panelId === 'chat'}
 				<QuotaIndicator {isMobile} />
-				{#if sessionState.messages.length > 0 || sessionState.hasMessageHistory}
-					<ContextIndicator {isMobile} />
-					<!-- A phone's header has no room left; there it is in Quick Search. -->
-					<button
-						type="button"
-						class="items-center justify-center {isMobile ? 'hidden @[30rem]:flex w-9 h-8' : 'flex w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-						onclick={openChatSearch}
-						title="Search in This Chat ({findShortcutLabel()})"
-						aria-label="Search in this chat"
-					>
-						<Icon name="lucide:search" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
-					</button>
-				{/if}
+				{#if hasMessages}<ContextIndicator {isMobile} />{/if}
+				<!-- A compact bar keeps the title readable: these are under its "⋯" and behind the title. -->
 				{#if !isMobile}
-					<button
-						type="button"
-						class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-						onclick={onHistoryOpen}
-						title="Chats"
-					>
+					{#if hasMessages}
+						<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={openChatSearch} title="Search in This Chat ({findShortcutLabel()})" aria-label="Search in this chat">
+							<Icon name="lucide:search" class="w-4 h-4" />
+						</button>
+					{/if}
+					<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={onHistoryOpen} title="Chats">
 						<Icon name="lucide:history" class="w-4 h-4" />
 					</button>
+					{#if hasMessages}
+						<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={() => chatPanelRef?.panelActions?.checkpoints()} title="Restore Checkpoint">
+							<Icon name="lucide:undo-2" class="w-4 h-4" />
+						</button>
+					{/if}
 				{/if}
-					{#if sessionState.messages.length > 0 || sessionState.hasMessageHistory}
-					<button
-						type="button"
-						class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-						onclick={() => chatPanelRef?.panelActions?.checkpoints()}
-						title="Restore Checkpoint"
-					>
-						<Icon name="lucide:undo-2" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-					onclick={() => chatPanelRef?.panelActions?.newChat()}
-					title="New Chat"
-				>
-					<Icon name="lucide:plus" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+				<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={() => chatPanelRef?.panelActions?.newChat()} title="New Chat" aria-label="New chat">
+					<Icon name={isMobile ? 'lucide:square-pen' : 'lucide:plus'} class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 				</button>
 			{:else if panelId === 'files'}
 				<!-- Hide view mode toggles when in two-column mode -->
-				{#if !filesPanelRef?.panelActions?.isTwoColumnMode()}
+				{#if isMobile}
+					<!-- The bar's back button leaves the open file; this returns to it. -->
+					{#if !goBack && !filesPanelRef?.panelActions?.isTwoColumnMode() && filesPanelRef?.panelActions?.canShowViewer()}
+						<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={() => filesPanelRef?.panelActions?.setViewMode('viewer')} title="Open files" aria-label="Open files">
+							<Icon name="lucide:file-code" class="w-5 h-5" />
+						</button>
+					{/if}
+				{:else if !filesPanelRef?.panelActions?.isTwoColumnMode()}
 					<div class="flex gap-1 bg-slate-100/80 dark:bg-slate-800/50 rounded-md">
 						<button
 							type="button"
-							class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
+							class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
 								{filesPanelRef?.panelActions?.getViewMode() === 'tree'
 								? 'bg-violet-500/15 dark:bg-violet-500/25 text-violet-600'
 								: ''}"
 							onclick={() => filesPanelRef?.panelActions?.setViewMode('tree')}
 							title="Tree View"
 						>
-							<Icon name="lucide:folder-tree" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+							<Icon name="lucide:folder-tree" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 						</button>
 						<button
 							type="button"
-							class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
+							class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
 								{filesPanelRef?.panelActions?.getViewMode() === 'viewer'
 								? 'bg-violet-500/15 dark:bg-violet-500/25 text-violet-600'
 								: ''}"
@@ -321,66 +229,35 @@
 							disabled={!filesPanelRef?.panelActions?.canShowViewer()}
 							title="File Viewer"
 						>
-							<Icon name="lucide:file-code" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+							<Icon name="lucide:file-code" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 						</button>
 					</div>
 				{/if}
 			{:else if panelId === 'terminal'}
 				<button
 					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+					class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 					onclick={() => terminalPanelRef?.panelActions?.handleClear()}
 					title="Clear Terminal"
 				>
-					<Icon name="lucide:trash-2" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+					<Icon name="lucide:trash-2" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 				</button>
 				<button
 					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed"
+					class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-50 disabled:cursor-not-allowed"
 					onclick={() => terminalPanelRef?.panelActions?.handleCancel()}
 					disabled={terminalPanelRef?.panelActions?.isCancelling()}
 					title="{isMobile ? 'Cancel Command (Ctrl+C)' : 'Send Ctrl+C Signal'}"
 				>
 					{#if terminalPanelRef?.panelActions?.isCancelling()}
 						<div
-							class="{isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} border-2 border-red-500/20 border-t-red-600 rounded-full animate-spin"
+							class="{isMobile ? 'w-5 h-5' : 'w-4 h-4'} border-2 border-red-500/20 border-t-red-600 rounded-full animate-spin"
 						></div>
 					{:else}
-						<Icon name="lucide:square" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+						<Icon name="lucide:square" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 					{/if}
 				</button>
 			{:else if panelId === 'preview'}
-				<!-- Connection status indicator -->
-				<!-- {@const sessionInfo = previewPanelRef?.panelActions?.getSessionInfo()}
-				{@const isStreamReady = previewPanelRef?.panelActions?.getIsStreamReady()}
-				{@const errorMessage = previewPanelRef?.panelActions?.getErrorMessage()}
-				{@const url = previewPanelRef?.panelActions?.getUrl()}
-
-				{#if url}
-					<div class="flex items-center gap-1.5 {isMobile ? 'px-2 h-9' : 'px-2 h-6'} rounded-md">
-						<div class="relative">
-							{#if !sessionInfo}
-								<span class="w-2 h-2 rounded-full block bg-amber-400"></span>
-							{:else if errorMessage}
-								<span class="w-2 h-2 rounded-full block bg-red-500"></span>
-							{:else if isStreamReady}
-								<span class="w-2 h-2 rounded-full block bg-emerald-500"></span>
-								<span class="absolute inset-0 w-2 h-2 bg-emerald-500 rounded-full animate-ping opacity-75"></span>
-							{:else}
-								<span class="w-2 h-2 rounded-full block bg-blue-400 animate-pulse"></span>
-							{/if}
-						</div>
-						<span class="text-xs font-medium {
-							!sessionInfo ? 'text-amber-600 dark:text-amber-400' :
-							errorMessage ? 'text-red-600 dark:text-red-400' :
-							isStreamReady ? 'text-emerald-600 dark:text-emerald-400' :
-							'text-blue-600 dark:text-blue-400'
-						}">
-							{!sessionInfo ? 'Ready' : errorMessage ? 'Offline' : isStreamReady ? 'Online' : 'Connecting'}
-						</span>
-					</div>
-				{/if} -->
-
 				<!-- Device size dropdown -->
 				{@const currentDevice = previewPanelRef?.panelActions?.getDeviceSize()}
 				{@const currentViewport = previewPanelRef?.panelActions?.getViewport()}
@@ -393,11 +270,11 @@
 				<div class="relative" use:clickOutside={closeDeviceDropdown}>
 					<button
 						type="button"
-						class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md transition-all duration-150 text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+						class="flex items-center justify-center {iconButton} bg-transparent border-none transition-all duration-150 text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 						onclick={toggleDeviceDropdown}
 						title={`Device: ${deviceLabel}${currentViewport ? ` · ${currentViewport.width}×${currentViewport.height}` : ''}`}
 					>
-						<Icon name={deviceIcon as IconName} class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+						<Icon name={deviceIcon as IconName} class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 					</button>
 
 					<!-- Dropdown menu -->
@@ -438,13 +315,13 @@
 								class="flex items-center gap-2.5 w-full px-3 {isMobile ? 'py-2.5' : 'py-2'} text-left text-sm bg-transparent border-none transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50 enabled:cursor-pointer enabled:hover:bg-violet-500/10 {currentDevice === 'responsive' ? 'bg-violet-500/5 text-violet-600' : 'text-slate-700 dark:text-slate-300'}"
 								onclick={() => selectDevice('responsive')}
 							>
-								<Icon name="lucide:scaling" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+								<Icon name="lucide:scaling" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 								<div class="flex-1">
 									<div class="font-medium">Responsive</div>
 									<div class="text-xs text-slate-500 dark:text-slate-400">Any size — drag or type it</div>
 								</div>
 								{#if currentDevice === 'responsive'}
-									<Icon name="lucide:check" class="{isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} text-violet-600" />
+									<Icon name="lucide:check" class="{isMobile ? 'w-5 h-5' : 'w-4 h-4'} text-violet-600" />
 								{/if}
 							</button>
 
@@ -455,12 +332,12 @@
 								class="flex items-center gap-2.5 w-full px-3 {isMobile ? 'py-2.5' : 'py-2'} text-left text-sm bg-transparent border-none text-slate-700 dark:text-slate-300 transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50 enabled:cursor-pointer enabled:hover:bg-violet-500/10"
 								onclick={() => previewPanelRef?.panelActions?.setShowFrame(!showFrame)}
 							>
-								<Icon name="lucide:frame" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+								<Icon name="lucide:frame" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 								<span class="flex-1">Show device frame</span>
 								<Switch checked={showFrame && currentDevice !== 'responsive'} />
 							</button>
 							<div class="flex items-center gap-2.5 px-3 {isMobile ? 'py-2.5' : 'py-2'} text-sm text-slate-700 dark:text-slate-300">
-								<Icon name="lucide:zoom-in" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+								<Icon name="lucide:zoom-in" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 								<span class="flex-1">Zoom</span>
 								<div class="flex gap-0.5 rounded-md bg-slate-100 dark:bg-slate-900/60 p-0.5">
 									{#each ['fit', ...PREVIEW_ZOOM_LEVELS] as level (level)}
@@ -483,7 +360,7 @@
 					{@const touchMode = previewPanelRef?.panelActions?.getTouchMode()}
 					<button
 						type="button"
-						class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md cursor-pointer transition-all duration-150 hover:bg-violet-500/10
+						class="flex items-center justify-center {iconButton} bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-violet-500/10
 							{touchMode === 'cursor' ? 'text-violet-600 dark:text-violet-400' : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-100'}"
 						onclick={() => {
 							const current = touchMode || 'scroll';
@@ -491,7 +368,7 @@
 						}}
 						title={touchMode === 'cursor' ? 'Cursor mode — tap switches to touch' : 'Touch mode — tap switches to cursor'}
 					>
-						<Icon name={touchMode === 'cursor' ? 'lucide:mouse-pointer-2' : 'lucide:pointer'} class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+						<Icon name={touchMode === 'cursor' ? 'lucide:mouse-pointer-2' : 'lucide:pointer'} class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 					</button>
 				{/if}
 
@@ -500,7 +377,7 @@
 				{@const rotationLocked = previewPanelRef?.panelActions?.getIsMcpControlled() || !canRotate(previewPanelRef?.panelActions?.getDeviceSize() ?? 'laptop')}
 				<button
 					type="button"
-					class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded-md transition-all duration-150 {rotationLocked ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-50' : 'text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
+					class="flex items-center justify-center {iconButton} bg-transparent border-none transition-all duration-150 {rotationLocked ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed opacity-50' : 'text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
 					onclick={rotationLocked ? undefined : () => previewPanelRef?.panelActions?.toggleRotation()}
 					disabled={rotationLocked}
 					title={previewPanelRef?.panelActions?.getIsMcpControlled()
@@ -509,27 +386,34 @@
 							? 'A laptop screen does not rotate'
 							: `Orientation: ${rotation === 'portrait' ? 'Portrait' : 'Landscape'} — click to toggle`}
 				>
-					<Icon name="lucide:rotate-cw" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+					<Icon name="lucide:rotate-cw" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 				</button>
 
 			{:else if panelId === 'git'}
 				<!-- View mode toggles (only in single-column mode, like Files panel) -->
-				{#if !gitPanelRef?.panelActions?.isTwoColumnMode()}
+				{#if isMobile}
+					<!-- The bar's back button leaves the open file; this returns to it. -->
+					{#if !goBack && !gitPanelRef?.panelActions?.isTwoColumnMode() && gitPanelRef?.panelActions?.canShowDiff()}
+						<button type="button" class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100" onclick={() => gitPanelRef?.panelActions?.setViewMode('diff')} title="Open diffs" aria-label="Open diffs">
+							<Icon name="lucide:file-diff" class="w-5 h-5" />
+						</button>
+					{/if}
+				{:else if !gitPanelRef?.panelActions?.isTwoColumnMode()}
 					<div class="flex gap-1 bg-slate-100/80 dark:bg-slate-800/50 rounded-md">
 						<button
 							type="button"
-							class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100
+							class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100
 								{gitPanelRef?.panelActions?.getViewMode() === 'list'
 								? 'bg-violet-500/15 dark:bg-violet-500/25 text-violet-600'
 								: ''}"
 							onclick={() => gitPanelRef?.panelActions?.setViewMode('list')}
 							title="Changes List"
 						>
-							<Icon name="lucide:list" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+							<Icon name="lucide:list" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 						</button>
 						<button
 							type="button"
-							class="flex items-center justify-center {isMobile ? 'w-9 h-8' : 'w-6 h-6'} bg-transparent border-none rounded text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
+							class="flex items-center justify-center {iconButton} bg-transparent border-none text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 disabled:cursor-not-allowed
 								{gitPanelRef?.panelActions?.getViewMode() === 'diff'
 								? 'bg-violet-500/15 dark:bg-violet-500/25 text-violet-600'
 								: ''}"
@@ -537,7 +421,7 @@
 							disabled={!gitPanelRef?.panelActions?.canShowDiff()}
 							title="Diff Viewer"
 						>
-							<Icon name="lucide:file-diff" class={isMobile ? 'w-4.5 h-4.5' : 'w-4 h-4'} />
+							<Icon name="lucide:file-diff" class={isMobile ? 'w-5 h-5' : 'w-4 h-4'} />
 						</button>
 					</div>
 				{/if}
@@ -546,7 +430,7 @@
 				{#if gitPanelRef?.panelActions?.getIsRepo()}
 					<button
 						type="button"
-						class="flex items-center gap-1 {isMobile ? 'h-8 px-2' : 'h-6 px-1.5'} bg-slate-100 dark:bg-slate-800/60 border-none rounded-md text-slate-700 dark:text-slate-300 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400"
+						class="flex items-center gap-1 {isMobile ? 'h-8 px-2.5 mx-1 rounded-full' : 'h-6 px-1.5 rounded-md'} bg-slate-100 dark:bg-slate-800/60 border-none text-slate-700 dark:text-slate-300 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400"
 						onclick={() => gitPanelRef?.panelActions?.openBranches('local')}
 						title="Manage branches"
 					>
@@ -556,7 +440,88 @@
 				{/if}
 
 			{/if}
+{/snippet}
+
+{#if isMobile}
+	<MobileHeader
+		title={panelId === 'chat' ? chatName : (openFile?.name ?? panelName)}
+		subtitle={openFile ? openFile.folder || projectState.currentProject?.name : undefined}
+		onTitle={panelId === 'chat' ? onHistoryOpen : undefined}
+		titleLabel={panelId === 'chat' ? `Chats: ${chatName}` : undefined}
+		onBack={goBack}
+		actions={panelActions}
+		menu={mobileMenu}
+	/>
+{:else}
+	<header class="@container flex items-center justify-between shrink-0 py-1 px-3.5 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800">
+		<div class="flex items-center gap-1 min-w-0 overflow-x-auto [scrollbar-width:none]">
+			<div class="relative shrink-0" use:clickOutside={closeActionsMenu}>
+				<button
+					type="button"
+					class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md text-slate-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200"
+					onclick={toggleActionsMenu}
+					title="Panel actions"
+					aria-expanded={showActionsMenu}
+				>
+					<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
+				</button>
+				{#if showActionsMenu}
+					<MenuSurface prefer="start" width="w-44" class="py-1" label="Panel actions" onClose={closeActionsMenu}>
+						<!-- Split actions -->
+						<button
+							type="button"
+							class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-violet-500/10 text-slate-700 dark:text-slate-300"
+							onclick={() => handleSplit('vertical')}
+						>
+							<Icon name="lucide:columns-2" class="w-3.5 h-3.5" />
+							<span>Split Right</span>
+						</button>
+						<button
+							type="button"
+							class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-violet-500/10 text-slate-700 dark:text-slate-300"
+							onclick={() => handleSplit('horizontal')}
+						>
+							<Icon name="lucide:rows-2" class="w-3.5 h-3.5" />
+							<span>Split Down</span>
+						</button>
+
+						<!-- Divider -->
+						<div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
+
+						<!-- Close -->
+						<button
+							type="button"
+							class="flex items-center gap-2.5 w-full px-3 py-1.5 text-left text-xs bg-transparent border-none cursor-pointer transition-all duration-150 hover:bg-red-500/10 text-red-600 dark:text-red-400 disabled:opacity-40 disabled:cursor-not-allowed"
+							onclick={handleClose}
+							disabled={!canClosePanel()}
+							title={!canClosePanel() ? 'Cannot close last panel' : 'Close this panel'}
+						>
+							<Icon name="lucide:x" class="w-3.5 h-3.5" />
+							<span>Close Panel</span>
+						</button>
+					</MenuSurface>
+				{/if}
+			</div>
+			<div class="flex shrink-0 gap-1" role="tablist" aria-label="Switch panel">
+				{#each PANEL_OPTIONS as option}
+					<button
+						type="button"
+						class="flex items-center justify-center w-7 h-7 bg-transparent border-none rounded-md cursor-pointer transition-all duration-150
+							{option.id === panelId
+							? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400'
+							: 'text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
+						role="tab"
+						aria-selected={option.id === panelId}
+						aria-label={option.title}
+						title={option.title}
+						onclick={() => handleSwitch(option.id)}
+					>
+						<Icon name={option.icon} class="w-4 h-4" />
+					</button>
+				{/each}
+			</div>
 		</div>
 
-	</div>
-</header>
+		<div class="flex items-center gap-1.5 shrink-0">{@render panelActions()}</div>
+	</header>
+{/if}

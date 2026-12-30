@@ -1,27 +1,21 @@
+<!-- The project list of a compact screen, opened from the bar at the top, and the dialogs its projects open. -->
 <script lang="ts">
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { slide } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import HomeProjectEntry from './HomeProjectEntry.svelte';
-	import HomeMark from './HomeMark.svelte';
+	import ProjectContextBar from './ProjectContextBar.svelte';
+	import ProjectAvatar from './ProjectAvatar.svelte';
+	import { isSharedProjectName } from '$frontend/stores/ui/project-avatars.svelte';
 	import ProjectGroupHeader from './ProjectGroupHeader.svelte';
 	import { isHomeProject } from '$shared/utils/home-project';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { projectState, removeProject } from '$frontend/stores/core/projects.svelte';
-	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
-	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
-	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
-	import ToolsGrid from '$frontend/components/workspace/ToolsGrid.svelte';
-	import { toolsActive } from '$frontend/components/workspace/tools';
-	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
-	import { clickOutside } from '$frontend/utils/click-outside';
-	import { activeContextName, isInWorktree } from '$frontend/stores/features/worktrees.svelte';
 	import { menuPoint, openRowMenu } from '$frontend/stores/ui/row-menu.svelte';
-	import WorktreeSwitcher from '$frontend/components/worktree/WorktreeSwitcher.svelte';
 	import TunnelModal from '$frontend/components/tunnel/TunnelModal.svelte';
 	import RemoteAccessPanel from '$frontend/components/remote-access/RemoteAccessPanel.svelte';
 	import DbClientModal from '$frontend/components/db-client/DbClientModal.svelte';
@@ -54,6 +48,7 @@
 	import { debug } from '$shared/utils/logger';
 	import {
 		quickPanelsState,
+		closeProjectsSheet,
 		openNewProjectDialog,
 		closeNewProjectDialog,
 		closeRemoteAccessDialog,
@@ -66,7 +61,6 @@
 		closeNotesDialog,
 		closeDeploymentsDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
-	import { openCommandPalette } from '$frontend/stores/ui/command-palette.svelte';
 	import {
 		projectSelectionState,
 		enterSelectionMode,
@@ -86,20 +80,7 @@
 
 	const headerButton =
 		'flex items-center justify-center w-10 h-10 shrink-0 bg-transparent border-none rounded-lg text-slate-500 dark:text-slate-400 cursor-pointer active:bg-violet-500/10';
-	const moreRow =
-		'flex items-center gap-3 w-full px-3 py-2 bg-transparent border-none text-left text-sm text-slate-800 dark:text-slate-200 cursor-pointer hover:bg-violet-500/10';
-
-	let showMore = $state(false);
-	let showWorktrees = $state(false);
-
-	/** Close the menu, then act: what opens next must not open inside it. */
-	function pickMore(action: () => void) {
-		showMore = false;
-		action();
-	}
-
 	// Project dropdown state
-	let showProjectMenu = $state(false);
 	let showDeleteDialog = $state(false);
 	let showBulkDeleteDialog = $state(false);
 	let bulkDeleting = $state(false);
@@ -213,17 +194,9 @@
 		);
 	}
 
-	/** Names used by more than one project, which need their path to be told apart. */
-	const sharedNames = $derived.by(() => {
-		const seen = new Set<string>();
-		const shared = new Set<string>();
-		for (const { name } of projectState.projects) (seen.has(name) ? shared : seen).add(name);
-		return shared;
-	});
-
 	/** The path takes a line only where it says something the name does not. */
 	function pathNeeded(project: Project): boolean {
-		return sharedNames.has(project.name) || (searching && !project.name.toLowerCase().includes(searchQuery.toLowerCase()));
+		return isSharedProjectName(project.name) || (searching && !project.name.toLowerCase().includes(searchQuery.toLowerCase()));
 	}
 
 	function handleBulkGroup(event: MouseEvent) {
@@ -232,22 +205,22 @@
 		openProjectGroupPicker([...projectSelectionState.selectedIds], rect.left, rect.bottom, exitSelectionMode);
 	}
 
-	function toggleProjectMenu() {
-		showProjectMenu = !showProjectMenu;
-		if (!showProjectMenu) {
-			searchQuery = '';
-		}
-	}
-
 	// Status color for project indicator — uses shared helper from presence store
 
+	// The list opens where the open project is, also far down a long list.
+	$effect(() => {
+		if (!quickPanelsState.projectsOpen) return;
+		const request = requestAnimationFrame(() => document.querySelector('[data-open-project]')?.scrollIntoView({ block: 'nearest' }));
+		return () => cancelAnimationFrame(request);
+	});
+
 	function openAddProject() {
-		showProjectMenu = false;
+		closeProjectMenu();
 		openNewProjectDialog();
 	}
 
 	function closeProjectMenu() {
-		showProjectMenu = false;
+		closeProjectsSheet();
 		searchQuery = '';
 		exitSelectionMode();
 	}
@@ -385,80 +358,8 @@
 	}
 </script>
 
-<header
-	class="flex items-center gap-0.5 pt-1.5 px-3 bg-white/90 dark:bg-slate-900/98 relative z-30"
->
-	<!-- Which project, and in which worktree -->
-	<button
-		type="button"
-		class="flex items-center gap-2.5 h-10 px-2 -ml-1 flex-1 min-w-0 bg-transparent border-none rounded-lg text-left cursor-pointer active:bg-violet-500/10"
-		onclick={toggleProjectMenu}
-		aria-expanded={showProjectMenu}
-		aria-haspopup="menu"
-		aria-label="Project: {projectState.currentProject?.name ?? 'none'}"
-	>
-		<span class="relative shrink-0">
-			{#if isHomeProject(projectState.currentProject)}<HomeMark class="w-6 h-6 rounded-md" />{:else}<Icon name="lucide:folder-open" class="w-5 h-5 text-violet-600 dark:text-violet-400" />{/if}
-			<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {getProjectStatusColor(projectState.currentProject?.id ?? '')}"></span>
-		</span>
-		<span class="flex items-center gap-1 min-w-0">
-			<span class="truncate text-base font-semibold text-slate-900 dark:text-slate-100">{projectState.currentProject?.name ?? 'No project'}</span>
-			{#if isInWorktree()}
-				<span class="flex items-center gap-1 min-w-0 shrink text-xs font-medium text-amber-600 dark:text-amber-400">
-					<Icon name="lucide:git-fork" class="w-3.5 h-3.5 shrink-0" />
-					<span class="truncate">{activeContextName()}</span>
-				</span>
-			{/if}
-			<Icon name="lucide:chevron-down" class="w-4 h-4 shrink-0 text-slate-400" />
-		</span>
-	</button>
-
-	<button type="button" class={headerButton} onclick={openCommandPalette} aria-label="Quick search" title="Quick search">
-		<Icon name="lucide:search" class="w-5 h-5" />
-	</button>
-
-	<div class="relative shrink-0" use:clickOutside={() => (showMore = false)}>
-		<button
-			type="button"
-			class="{headerButton} relative {showMore ? 'bg-violet-500/10' : ''}"
-			onclick={() => (showMore = !showMore)}
-			aria-label="More"
-			aria-haspopup="menu"
-			aria-expanded={showMore}
-			title="More"
-		>
-			<Icon name="lucide:ellipsis" class="w-5 h-5" />
-			{#if toolsActive()}
-				<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-green-500 border border-white dark:border-slate-900"></span>
-			{/if}
-		</button>
-		{#if showMore}
-			<MenuSurface width="w-96" label="More" onClose={() => (showMore = false)}>
-				<ToolsGrid onPick={() => (showMore = false)} />
-				<div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
-				{#if projectState.currentProject}
-					<button type="button" class={moreRow} onclick={() => pickMore(() => (showWorktrees = true))}>
-						<Icon name="lucide:git-fork" class="w-5 h-5 shrink-0 {isInWorktree() ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}" />
-						<span class="flex-1 font-medium">Worktree</span>
-						<span class="max-w-40 truncate text-xs text-slate-500 dark:text-slate-400">{activeContextName()}</span>
-					</button>
-				{/if}
-				<button type="button" class={moreRow} onclick={() => pickMore(() => openLibrary())}>
-					<Icon name="lucide:library" class="w-5 h-5 shrink-0 text-slate-500" />
-					<span class="flex-1 font-medium">Library</span>
-				</button>
-				<button type="button" class={moreRow} onclick={() => pickMore(() => openSettingsModal())}>
-					<Icon name="lucide:settings" class="w-5 h-5 shrink-0 text-slate-500" />
-					<span class="flex-1 font-medium">Settings</span>
-				</button>
-			</MenuSurface>
-		{/if}
-		<WorktreeSwitcher bind:isOpen={showWorktrees} trigger={false} />
-	</div>
-</header>
-
 <!-- Project Selection Modal -->
-<Modal bind:isOpen={showProjectMenu} onClose={closeProjectMenu} size="md">
+<Modal isOpen={quickPanelsState.projectsOpen} onClose={closeProjectMenu} size="md">
 	{#snippet header()}
 		<div class="flex items-center gap-1 {viewport.isPhone ? 'pl-4 pr-2 pb-2' : 'px-6 py-4'}">
 			<h2 class="flex-1 text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Projects</h2>
@@ -480,6 +381,8 @@
 		<!-- Home: chat without a project. Always first, never part of the list below. -->
 		<div class="mb-3">
 			<HomeProjectEntry
+				contextBar={!selectionActive}
+				onSwitchWorktree={closeProjectMenu}
 				onSelect={(project) => {
 					import('$frontend/stores/core/projects.svelte').then((m) => m.setCurrentProject(project));
 					closeProjectMenu();
@@ -567,9 +470,11 @@
 			{#snippet projectRow(project: Project)}
 				{@const isActive = projectState.currentProject?.id === project.id}
 				<div
-					class="flex items-center rounded-lg transition-colors {isActive && !selectionActive
-						? 'bg-violet-500/10 dark:bg-violet-500/20'
-						: 'hover:bg-violet-500/5'}"
+					class="rounded-lg transition-colors {isActive && !selectionActive ? 'bg-violet-500/10 dark:bg-violet-500/20' : 'hover:bg-violet-500/5'}"
+					data-open-project={isActive ? '' : undefined}
+				>
+				<div
+					class="flex items-center"
 					title={project.path}
 					oncontextmenu={(event) => openProjectContextMenu(project, event)}
 					role="presentation"
@@ -589,25 +494,7 @@
 						aria-current={isActive ? 'true' : undefined}
 					>
 						{#if !selectionActive}
-							<span class="relative flex items-center justify-center w-7 h-7 shrink-0">
-								<Icon
-									name={project.missing
-										? 'lucide:folder-x'
-										: isProjectArchived(project.id)
-											? 'lucide:archive'
-											: isActive
-												? 'lucide:folder-open'
-												: 'lucide:folder'}
-									class="w-5 h-5 {project.missing
-										? 'text-amber-500'
-										: isActive
-											? 'text-violet-600 dark:text-violet-400'
-											: 'text-slate-500 dark:text-slate-400'}"
-								/>
-								<span
-									class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {getProjectStatusColor(project.id ?? '')}"
-								></span>
-							</span>
+							<ProjectAvatar {project} class="w-9 h-9 rounded-lg text-sm" />
 						{/if}
 						<span class="flex-1 min-w-0">
 							<span class="block truncate text-base text-slate-900 dark:text-slate-100 {isActive ? 'font-semibold' : 'font-medium'}">{project.name}</span>
@@ -626,6 +513,10 @@
 							<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
 						</button>
 					{/if}
+				</div>
+				{#if isActive && !selectionActive}
+					<div class="pl-11 pr-1 pb-1"><ProjectContextBar onSwitch={closeProjectMenu} /></div>
+				{/if}
 				</div>
 			{/snippet}
 

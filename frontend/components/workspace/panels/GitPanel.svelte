@@ -3,6 +3,8 @@
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import { folderOf } from '$frontend/components/common/editor/header-layout';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
@@ -5688,6 +5690,11 @@
 		},
 		getViewMode: () => viewMode,
 		canShowDiff: () => openTabs.length > 0,
+		getOpenFile: () => {
+			if (activeView === 'host' || !activeTab) return null;
+			const path = activeTab.filePath;
+			return { name: path.split('/').pop() ?? path, folder: folderOf(path) };
+		},
 		isTwoColumnMode: () => isTwoColumnMode
 	};
 </script>
@@ -7721,7 +7728,7 @@
 <!-- Diff panel snippet -->
 {#snippet diffPanel()}
 	{#if activeView === 'host'}
-		<HostingDetail onBack={isTwoColumnMode ? undefined : () => (viewMode = 'list')} />
+		<HostingDetail onBack={isTwoColumnMode || viewport.isCompact ? undefined : () => (viewMode = 'list')} />
 	{:else}
 	{@render tabBar()}
 	<div class="flex-1 overflow-hidden">
@@ -7731,6 +7738,7 @@
 				isLoading={activeTab.isLoading}
 				inlinePreview={activeTab.section === 'conflicted'}
 				section={activeTab.section}
+				titleShown={viewport.isCompact && !isTwoColumnMode}
 				scrollTop={activeTab.scrollTop ?? 0}
 				onScroll={handleDiffScroll}
 			/>

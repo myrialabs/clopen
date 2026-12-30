@@ -12,22 +12,19 @@
 		removeProject,
 		reorderProjects
 	} from '$frontend/stores/core/projects.svelte';
-	import { workspaceState, toggleNavigator } from '$frontend/stores/ui/workspace.svelte';
+	import { NAVIGATOR_DEFAULT_WIDTH, saveWorkspaceState, setNavigatorWidth, toggleNavigator, workspaceState } from '$frontend/stores/ui/workspace.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { projectStatusService } from '$frontend/services/project';
-	import { getProjectStatusColor, getProjectsStatus } from '$frontend/stores/core/presence.svelte';
+	import { getProjectsStatus } from '$frontend/stores/core/presence.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import { debug } from '$shared/utils/logger';
 	import { settings } from '$frontend/stores/features/settings.svelte';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
-	import ViewMenu from '$frontend/components/workspace/ViewMenu.svelte';
 	import ToolsMenu from '$frontend/components/workspace/ToolsMenu.svelte';
-	import WorktreeSwitcher from '$frontend/components/worktree/WorktreeSwitcher.svelte';
-	import QuickSearchButton from '$frontend/components/workspace/QuickSearchButton.svelte';
 	import TunnelModal from '$frontend/components/tunnel/TunnelModal.svelte';
 	import RemoteAccessPanel from '$frontend/components/remote-access/RemoteAccessPanel.svelte';
 	import DbClientModal from '$frontend/components/db-client/DbClientModal.svelte';
@@ -38,6 +35,12 @@
 	import NotesModal from '$frontend/components/notes/NotesModal.svelte';
 	import DeploymentsModal from '$frontend/components/deployments/DeploymentsModal.svelte';
 	import NavigatorButton from './NavigatorButton.svelte';
+	import ResizeHandle from './layout/ResizeHandle.svelte';
+	import ProjectAvatar from './ProjectAvatar.svelte';
+	import ProjectContextBar from './ProjectContextBar.svelte';
+	import { openCommandPalette } from '$frontend/stores/ui/command-palette.svelte';
+	import { isSharedProjectName } from '$frontend/stores/ui/project-avatars.svelte';
+	import { isMac } from '$frontend/utils/platform';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
 	import { openGroupMenu } from '$frontend/services/project/group-menu';
@@ -120,12 +123,34 @@
 	let expandedListEl = $state<HTMLElement>();
 	let collapsedListEl = $state<HTMLElement>();
 
+	const searchTitle = `Quick search (${isMac() ? '⌘' : 'Ctrl+'}K)`;
+
+	/** The path takes a line only where it says something the name does not. */
+	function pathNeeded(project: Project): boolean {
+		return isSharedProjectName(project.name) || (searching && !project.name.toLowerCase().includes(searchQuery.toLowerCase()));
+	}
+
 	// Derived
 	const isCollapsed = $derived(workspaceState.navigatorCollapsed);
 	const currentProjectId = $derived(projectState.currentProject?.id);
-	const navigatorWidth = $derived(
-		workspaceState.navigatorCollapsed ? rem(3.75) : Math.round(workspaceState.navigatorWidth * (settings.fontSize / BASE_FONT_SIZE))
-	);
+	const widthScale = $derived(settings.fontSize / BASE_FONT_SIZE);
+	const navigatorWidth = $derived(isCollapsed ? rem(3.75) : Math.round(workspaceState.navigatorWidth * widthScale));
+
+	// Width when the drag began; null while nothing is dragged.
+	let resizeFrom = $state<number | null>(null);
+	let widthBefore = 0;
+
+	function startResize() {
+		resizeFrom = navigatorWidth;
+		widthBefore = workspaceState.navigatorWidth;
+	}
+
+	function endResize() {
+		// Folded by dragging: unfolding brings back the width it had, not the narrowest it passed.
+		if (isCollapsed) workspaceState.navigatorWidth = widthBefore;
+		resizeFrom = null;
+		saveWorkspaceState();
+	}
 	const selectionActive = $derived(projectSelectionState.active);
 	const selectionCount = $derived(projectSelectionState.selectedIds.length);
 
@@ -242,7 +267,8 @@
 		requestAnimationFrame(() => {
 			const container = collapsed ? collapsedListEl : expandedListEl;
 			const el = container?.querySelector(`[data-project-id="${CSS.escape(id)}"]`);
-			el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+			// The row's parent holds its worktree and layout too.
+			el?.parentElement?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 		});
 	});
 
@@ -387,17 +413,6 @@
 		openProjectGroupPicker([...projectSelectionState.selectedIds], rect.left, rect.bottom, exitSelectionMode);
 	}
 
-	// Get project initials (max 2 characters)
-	function getProjectInitials(name: string): string {
-		const words = name.trim().split(/[\s-_]+/);
-		if (words.length >= 2) {
-			// Multiple words: take first letter of first 2 words
-			return (words[0][0] + words[1][0]).toUpperCase();
-		}
-		// Single word: take first 2 letters
-		return name.substring(0, 2).toUpperCase();
-	}
-
 	function showProjectTooltip(project: Project, event: MouseEvent) {
 		const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		tooltipX = rect.right + 8;
@@ -485,9 +500,16 @@
 	}
 </script>
 
+{#snippet footerButtons(collapsed: boolean)}
+	<ToolsMenu {collapsed} />
+	<NavigatorButton label="Search" icon="lucide:search" title={searchTitle} {collapsed} onClick={openCommandPalette} />
+	<NavigatorButton label="Library" icon="lucide:library" {collapsed} onClick={() => openLibrary()} />
+	<NavigatorButton label="Settings" icon="lucide:settings" {collapsed} onClick={() => openSettingsModal()} />
+{/snippet}
+
 <!-- Project Navigator Sidebar -->
 <aside
-	class="shrink-0 h-full bg-white dark:bg-slate-900/95 border-r border-slate-200 dark:border-slate-800 transition-[width] duration-200 z-20"
+	class="shrink-0 h-full bg-white dark:bg-slate-900/95 border-r border-slate-200 dark:border-slate-800 z-20 {resizeFrom === null ? 'transition-[width] duration-200' : ''}"
 	style="width: {navigatorWidth}px"
 	aria-label="Project Navigator"
 >
@@ -529,7 +551,7 @@
 
 			<!-- Home: chat without a project. Always first, never part of the list below. -->
 			<div class="px-3 pb-1" in:fade={{ duration: 150 }}>
-				<HomeProjectEntry onSelect={selectProject} />
+				<HomeProjectEntry contextBar onSelect={selectProject} />
 			</div>
 
 			<!-- Projects List -->
@@ -645,15 +667,14 @@
 				{/if}
 
 				{#snippet projectRow(project: Project)}
+					{@const isOpen = !selectionActive && currentProjectId === project.id}
+					<div class="rounded-lg transition-colors {isOpen ? 'bg-violet-500/10 dark:bg-violet-500/20' : 'hover:bg-violet-500/10'}">
 					<div
 						data-project-id={project.id}
-						class="flex items-center gap-2.5 py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-600 dark:text-slate-400 text-sm text-left cursor-pointer transition-all duration-150 relative group
-							hover:bg-violet-500/10
+						class="flex items-center gap-2.5 py-1.5 pl-2 pr-1 bg-transparent border-none rounded-lg text-sm text-left cursor-pointer transition-all duration-150 relative group
 							{draggedProjectId === project.id ? 'opacity-50' : ''}
 							{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60 bg-violet-500/10' : ''}
-							{!selectionActive && currentProjectId === project.id
-							? 'bg-violet-500/10 dark:bg-violet-500/20 text-slate-900 dark:text-slate-100'
-							: ''}"
+							{isOpen ? 'text-slate-900 dark:text-slate-100 font-medium' : 'text-slate-600 dark:text-slate-300'}"
 						role="button"
 						title={project.path}
 						tabindex="0"
@@ -682,25 +703,7 @@
 								aria-label="Select {project.name}"
 							/>
 						{:else}
-							<div class="relative shrink-0">
-								<Icon
-									name={project.missing
-										? 'lucide:folder-x'
-										: isProjectArchived(project.id)
-											? 'lucide:archive'
-											: 'lucide:folder'}
-									class="w-4 h-4 {project.missing ? 'text-amber-500' : ''} {canReorderProjects() ? 'group-hover:hidden' : ''}"
-								/>
-								{#if canReorderProjects()}
-									<Icon
-										name="lucide:grip-vertical"
-										class="hidden w-4 h-4 group-hover:block"
-									/>
-								{/if}
-								<span
-									class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {canReorderProjects() ? 'group-hover:hidden' : ''} {getProjectStatusColor(project.id ?? '')}"
-								></span>
-							</div>
+							<ProjectAvatar {project} />
 						{/if}
 
 						<div class="flex-1 flex items-center justify-between gap-2 min-w-0">
@@ -708,17 +711,14 @@
 								<span class="block overflow-hidden text-ellipsis whitespace-nowrap">{project.name}</span>
 								{#if project.missing}
 									<span class="block text-3xs text-amber-600 dark:text-amber-400 overflow-hidden text-ellipsis whitespace-nowrap leading-tight">Folder not found</span>
-								{:else}
+								{:else if pathNeeded(project)}
 									<span class="block text-3xs text-slate-400 dark:text-slate-500 overflow-hidden text-ellipsis whitespace-nowrap font-mono leading-tight">{project.path}</span>
 								{/if}
 							</div>
 							<div class="flex items-center gap-1 shrink-0">
-								<!-- Fixed-size pin slot keeps the ⋮ button position stable. -->
-								<span class="flex h-3.5 w-3.5 items-center justify-center shrink-0" aria-hidden="true">
-									{#if isProjectPinned(project.id)}
-										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500" />
-									{/if}
-								</span>
+								{#if isProjectPinned(project.id)}
+									<Icon name="lucide:pin" class="w-3.5 h-3.5 shrink-0 text-violet-500" />
+								{/if}
 								{#if !selectionActive}
 									<button
 										type="button"
@@ -732,6 +732,10 @@
 								{/if}
 							</div>
 						</div>
+					</div>
+						{#if isOpen}
+							<div class="pl-9 pr-1 pb-1"><ProjectContextBar /></div>
+						{/if}
 					</div>
 				{/snippet}
 
@@ -799,13 +803,8 @@
 			</div>
 
 			<!-- Footer Actions -->
-			<footer class="flex flex-col p-3 border-t border-slate-200 dark:border-slate-800" in:fade={{ duration: 150 }}>
-				<WorktreeSwitcher />
-				<ToolsMenu />
-				<QuickSearchButton />
-				<NavigatorButton label="Library" icon="lucide:library" onClick={() => openLibrary()} />
-				<NavigatorButton label="Settings" icon="lucide:settings" onClick={() => openSettingsModal()} />
-				<ViewMenu />
+			<footer class="grid grid-cols-4 gap-1 p-2 border-t border-slate-200 dark:border-slate-800" in:fade={{ duration: 150 }}>
+				{@render footerButtons(false)}
 			</footer>
 		{:else}
 			<!-- Collapsed State: Icon Buttons -->
@@ -825,18 +824,19 @@
 			<!-- Spacing is padding on each row, not `gap`: the slide animates padding,
 			     while a gap would snap in or out when the row is added or removed. -->
 			<div class="flex-1 flex flex-col items-center px-2 pb-4 min-h-0 overflow-y-auto" bind:this={collapsedListEl}>
-				<HomeProjectEntry collapsed onSelect={selectProject} />
+				<HomeProjectEntry collapsed contextBar onSelect={selectProject} />
 				<!-- Same pinned-first order and groups as the expanded list: width never reorders. -->
 				{#snippet collapsedProject(project: Project)}
+				{@const isOpen = currentProjectId === project.id}
+				<div class="flex flex-col items-center w-10 rounded-xl transition-colors {isOpen ? 'pb-1 bg-violet-500/10 dark:bg-violet-500/20' : ''}">
 				<button
 					type="button"
 					data-project-id={project.id}
-					class="flex items-center justify-center w-9 h-9 shrink-0 border-none rounded-lg cursor-pointer transition-all duration-150 relative font-semibold text-sm
+					class="flex items-center justify-center w-10 h-10 shrink-0 bg-transparent border-none rounded-xl cursor-pointer transition-all duration-150
 						{draggedProjectId === project.id ? 'opacity-50' : ''}
 						{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60' : ''}
-						{currentProjectId === project.id
-						? 'bg-violet-500/10 dark:bg-violet-500/20 text-violet-700 dark:text-violet-300'
-						: 'bg-slate-200/50 dark:bg-slate-800/50 text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100'}"
+						{isOpen ? '' : 'hover:bg-violet-500/10'}"
+					aria-current={isOpen ? 'page' : undefined}
 					draggable={canReorderProjects()}
 					ondragstart={(event) => handleProjectDragStart(event, project.id)}
 					ondragover={(event) => handleProjectDragOver(event, project.id)}
@@ -848,11 +848,10 @@
 					onmouseenter={(e) => showProjectTooltip(project, e)}
 					onmouseleave={hideProjectTooltip}
 				>
-					<span>{getProjectInitials(project.name)}</span>
-					<span
-						class="absolute bottom-1 right-1 w-2.5 h-2.5 rounded-full border-2 border-slate-50 dark:border-slate-900/95 {getProjectStatusColor(project.id ?? '')}"
-					></span>
+					<ProjectAvatar {project} />
 				</button>
+				{#if isOpen}<ProjectContextBar collapsed />{/if}
+				</div>
 				{/snippet}
 				{#each collapsedSections as section (section.group.id)}
 					{#if sectionHasHeader(section)}
@@ -892,17 +891,24 @@
 				{/each}
 			</div>
 
-			<footer class="flex flex-col gap-2 py-3 px-2 border-t border-slate-200 dark:border-slate-800">
-				<WorktreeSwitcher collapsed={true} />
-				<ToolsMenu collapsed />
-				<QuickSearchButton collapsed={true} />
-				<NavigatorButton collapsed label="Library" icon="lucide:library" onClick={() => openLibrary()} />
-				<NavigatorButton collapsed label="Settings" icon="lucide:settings" onClick={() => openSettingsModal()} />
-				<ViewMenu collapsed={true} />
+			<footer class="flex flex-col items-center gap-1 py-2 px-2 border-t border-slate-200 dark:border-slate-800">
+				{@render footerButtons(true)}
 			</footer>
 		{/if}
 	</nav>
 </aside>
+
+<ResizeHandle
+	axis="x"
+	label="Resize sidebar"
+	onStart={startResize}
+	onMove={(distance) => setNavigatorWidth(((resizeFrom ?? navigatorWidth) + distance) / widthScale)}
+	onEnd={endResize}
+	onReset={() => {
+		setNavigatorWidth(NAVIGATOR_DEFAULT_WIDTH);
+		saveWorkspaceState();
+	}}
+/>
 
 <!-- Collapsed project tooltip (fixed position to avoid overflow clipping) -->
 {#if hoveredProject}

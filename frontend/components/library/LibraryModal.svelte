@@ -8,6 +8,8 @@
 	import SubagentsSettings from '$frontend/components/settings/subagents/SubagentsSettings.svelte';
 	import InstructionsSettings from '$frontend/components/settings/instructions/InstructionsSettings.svelte';
 	import IntegrationsSettings from '$frontend/components/settings/integrations/IntegrationsSettings.svelte';
+	import PermissionsSettings from '$frontend/components/settings/permissions/PermissionsSettings.svelte';
+	import ProjectPermissionsPanel from '$frontend/components/settings/project/ProjectPermissionsPanel.svelte';
 	import ProfilesSettings from '$frontend/components/settings/profiles/ProfilesSettings.svelte';
 	import { closeLibrary, libraryModalState, librarySections, setLibrarySection } from '$frontend/stores/ui/library-modal.svelte';
 </script>
@@ -36,6 +38,11 @@
 			<ScopedSection title="Integrations" description="Connected services and MCP servers.">
 				{#snippet global()}<IntegrationsSettings />{/snippet}
 				{#snippet project(projectId)}<ProjectMcpPanel {projectId} />{/snippet}
+			</ScopedSection>
+		{:else if section === 'permissions'}
+			<ScopedSection title="Permissions" description="Allow or deny tools per agent.">
+				{#snippet global()}<PermissionsSettings showHeader={false} />{/snippet}
+				{#snippet project(projectId)}<ProjectPermissionsPanel {projectId} />{/snippet}
 			</ScopedSection>
 		{:else}
 			<ProfilesSettings />

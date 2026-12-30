@@ -3,7 +3,6 @@
  * Split pane-based workspace layout with visual preset editor
  */
 
-import { BASE_FONT_SIZE } from '$frontend/utils/base-font-size';
 import { viewport } from '$frontend/stores/ui/viewport.svelte';
 import { debug } from '$shared/utils/logger';
 import type { IconName } from '$shared/types/ui/icons';
@@ -512,12 +511,14 @@ const defaultPreset = builtInPresets.find((p) => p.id === 'sidebar-main')!;
 // CORE STATE
 // ============================================
 
+export const NAVIGATOR_DEFAULT_WIDTH = 200;
+
 export const workspaceState = $state<WorkspaceState>({
 	panels: { ...defaultPanels },
 	layout: defaultPreset.layout,
 	activePresetId: 'sidebar-main',
 	navigatorCollapsed: false,
-	navigatorWidth: 200,
+	navigatorWidth: NAVIGATOR_DEFAULT_WIDTH,
 	activeMobilePanel: 'chat'
 });
 
@@ -736,10 +737,19 @@ export function toggleNavigator(): void {
 	saveWorkspaceState();
 }
 
-export function setNavigatorWidth(width: number, fontSize: number = BASE_FONT_SIZE): void {
-	const scale = fontSize / BASE_FONT_SIZE;
-	workspaceState.navigatorWidth = Math.max(Math.round(180 * scale), Math.min(Math.round(400 * scale), width));
-	saveWorkspaceState();
+const NAVIGATOR_MIN_WIDTH = 180;
+const NAVIGATOR_MAX_WIDTH = 400;
+/** Dragged narrower than this, the sidebar folds to its icons; dragged back past it, it unfolds. */
+const NAVIGATOR_FOLD_WIDTH = 120;
+
+/**
+ * Resize the sidebar. Widths are kept in pixels at the base Font Size, so it
+ * grows with the text in it. Call `saveWorkspaceState` once the drag is over.
+ */
+export function setNavigatorWidth(width: number): void {
+	workspaceState.navigatorCollapsed = width < NAVIGATOR_FOLD_WIDTH;
+	if (workspaceState.navigatorCollapsed) return;
+	workspaceState.navigatorWidth = Math.round(Math.max(NAVIGATOR_MIN_WIDTH, Math.min(NAVIGATOR_MAX_WIDTH, width)));
 }
 
 // ============================================

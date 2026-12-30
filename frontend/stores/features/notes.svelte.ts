@@ -776,7 +776,7 @@ export function initNotesEvents(): void {
 	});
 }
 
-// Notes has no dock panel — it is reached from More Tools — but it still needs
+// Notes has no dock panel — it is reached from Tools — but it still needs
 // the switch lifecycle: `clear()` drops the previous project's notes before the
 // new project is revealed, and `load()` runs after. Without `panelId` there is
 // no panel to show a skeleton, so `notesState.isLoading` carries the modal's

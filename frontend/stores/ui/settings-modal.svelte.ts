@@ -3,8 +3,8 @@
  * Controls the visibility and active section of the settings modal.
  *
  * Settings is how Clopen behaves. What the user builds and reuses (skills,
- * subagents, instructions, integrations, profiles) lives in the Library, see
- * `library-modal.svelte.ts`.
+ * subagents, instructions, integrations, permissions, profiles) lives in the
+ * Library, see `library-modal.svelte.ts`.
  */
 
 import type { IconName } from '$shared/types/ui/icons';
@@ -16,7 +16,6 @@ export type SettingsSection =
 	| 'engines'
 	| 'usage'
 	| 'memory'
-	| 'permissions'
 	| 'git'
 	| 'chat-apps'
 	| 'tunnel'
@@ -112,14 +111,6 @@ export const settingsSections: SettingsSectionMeta[] = [
 		description: 'What gets remembered',
 		group: 'ai',
 		keywords: ['remember', 'recall', 'knowledge', 'graph', 'forget', 'privacy', 'learned']
-	},
-	{
-		id: 'permissions',
-		label: 'Permissions',
-		icon: 'lucide:shield-check',
-		description: 'Per-agent tool allow/deny',
-		group: 'ai',
-		keywords: ['allow', 'deny', 'tools', 'approve', 'block', 'allowlist', 'security', 'sandbox']
 	},
 	{
 		id: 'git',
