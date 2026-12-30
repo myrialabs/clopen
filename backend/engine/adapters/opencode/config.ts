@@ -18,39 +18,12 @@
 
 import { engineQueries } from '../../../database/queries';
 import { getCachedModelsDevCatalog } from './presets';
+import { fetchEndpointModels, knownModels, parseCredentialMap, resolveEndpoint, withKnownModels, type EndpointModel } from './endpoint';
+import { DEFAULT_MODEL_CONTEXT, DEFAULT_MODEL_OUTPUT } from '$shared/constants/model-limits';
 import { getOpenCodeMcpConfig, getEnabledServerNames, getEnabledToolsForServer } from '../../../mcp';
 import type { OpenCodeMcpServerConfig } from '../../../mcp/shared/opencode-config';
 import { buildOpenCodeAgentCatalog, type OpenCodeInlineAgent } from '$backend/subagents';
 import { getEngineConfigRevision } from '$backend/engine/config-revision';
-
-/**
- * Parse an account credential into a per-env-var map.
- *
- * Accounts created with multi-env-var providers (e.g. AWS Bedrock,
- * Cloudflare) store all secrets as a JSON object in `credential`:
- *   `{"AWS_ACCESS_KEY_ID": "...", "AWS_SECRET_ACCESS_KEY": "..."}`.
- *
- * Older single-env-var accounts store the raw secret string. Returns null
- * when the credential is not a JSON object so callers can fall back to the
- * legacy single-key behavior.
- */
-export function parseCredentialMap(credential: string): Record<string, string> | null {
-	const trimmed = credential.trim();
-	if (!trimmed.startsWith('{')) return null;
-	try {
-		const parsed = JSON.parse(trimmed);
-		if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-			const out: Record<string, string> = {};
-			for (const [k, v] of Object.entries(parsed)) {
-				if (typeof v === 'string') out[k] = v;
-			}
-			return out;
-		}
-	} catch {
-		return null;
-	}
-	return null;
-}
 
 /**
  * Provider settings for the env vars models.dev names, for the providers whose
@@ -162,30 +135,14 @@ async function buildCustomProviders(): Promise<Record<string, unknown>> {
 	for (const provider of engineQueries.getEnabledProviders('opencode')) {
 		if (!provider.api_url) continue;
 
-		// The active account authenticates the endpoint and fills `${VAR}`
-		// placeholders in the base URL. Multi-secret providers (e.g. Cloudflare
-		// Workers AI, whose URL embeds ${CLOUDFLARE_ACCOUNT_ID} and whose bearer is
-		// CLOUDFLARE_API_KEY) store every secret as a JSON bundle; single-key
-		// providers store a raw string.
+		// The active account authenticates the endpoint.
 		const account = engineQueries.getActiveAccount(provider.id);
-		let baseURL = provider.api_url;
-		let apiKey: string | undefined;
-		if (account?.credential) {
-			const credentials = parseCredentialMap(account.credential);
-			if (credentials) {
-				baseURL = baseURL.replace(/\$\{(\w+)\}/g, (_m, name) => credentials[name] ?? '');
-				const keys = Object.keys(credentials);
-				const tokenKey = keys.find(k => /API[_-]?(?:KEY|TOKEN)$/i.test(k)) ?? keys.find(k => /(?:KEY|TOKEN)$/i.test(k));
-				if (tokenKey) apiKey = credentials[tokenKey];
-			} else {
-				apiKey = account.credential;
-			}
-		}
+		const { baseURL, apiKey } = resolveEndpoint(provider.api_url, account?.credential);
 
 		// Per-model limits live in `modelLimits`; provider-level
 		// contextLimit/outputLimit remain a fallback for older rows.
-		let defaultContext = 128000;
-		let defaultOutput = 16384;
+		let defaultContext = DEFAULT_MODEL_CONTEXT;
+		let defaultOutput = DEFAULT_MODEL_OUTPUT;
 		let modelLimits: Record<string, { context?: number; output?: number }> = {};
 		let modelNames: Record<string, string> = {};
 		let hidden = new Set<string>();
@@ -210,33 +167,27 @@ async function buildCustomProviders(): Promise<Record<string, unknown>> {
 		}
 
 		const models: Record<string, { name: string; limit: { context: number; output: number } }> = {};
-		// `advertisedContext` comes from discovery: many OpenAI-compatible
-		// gateways report `context_window`/`context_length` on /models.
-		const addModel = (id: string, advertisedContext?: number) => {
+		const known = knownModels(baseURL);
+		const addModel = ({ id, context }: EndpointModel) => {
 			const limit = modelLimits[id];
 			models[id] = {
-				name: modelNames[id] || id,
-				limit: { context: limit?.context || advertisedContext || defaultContext, output: limit?.output || defaultOutput }
+				name: modelNames[id] || known.find(m => m.id === id)?.name || id,
+				limit: { context: limit?.context || context || defaultContext, output: limit?.output || defaultOutput }
 			};
 		};
 
 		for (const id of stored) {
-			if (!hidden.has(id)) addModel(id);
+			if (!hidden.has(id)) addModel(known.find(m => m.id === id) ?? { id });
 		}
 
 		if (Object.keys(models).length === 0) {
+			let listed: EndpointModel[] = [];
 			try {
-				const res = await fetch(`${baseURL.replace(/\/+$/, '')}/models`, {
-					headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-					signal: AbortSignal.timeout(3000)
-				});
-				if (res.ok) {
-					const body = await res.json() as { data?: { id: string; context_window?: number; context_length?: number }[] };
-					for (const m of body.data ?? []) addModel(m.id, m.context_window || m.context_length);
-				}
+				listed = await fetchEndpointModels(baseURL, apiKey, 3000);
 			} catch {
-				// Provider may not be running — it simply offers no models.
+				// Provider may not be running — it offers only what is known of it.
 			}
+			for (const model of withKnownModels(baseURL, listed)) addModel(model);
 		}
 
 		const options: Record<string, unknown> = { baseURL };

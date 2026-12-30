@@ -19,7 +19,7 @@ import { parsePiCredential } from '$backend/engine/adapters/pi/credential';
 import { parseClineCredential } from '$backend/engine/adapters/cline/credential';
 import { parseQwenCredential } from '$backend/engine/adapters/qwen/credential';
 import { parseGrokBuildCredential } from '$backend/engine/adapters/grok-build/credential';
-import { parseCredentialMap } from '$backend/engine/adapters/opencode/config';
+import { parseCredentialMap } from '$backend/engine/adapters/opencode/endpoint';
 import type { EngineType } from '$shared/types/unified';
 import type { QuotaSourceId, UsageBillingKind } from '$shared/types/usage';
 import { quotaSourceFor, sourceLabel } from './quota/registry';

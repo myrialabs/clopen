@@ -3,15 +3,15 @@
 	import AccountQuotaBadge from '$frontend/components/usage/AccountQuotaBadge.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
-	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
 	import { debug } from '$shared/utils/logger';
 	import { openInstallSettings, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { opencodeProvidersStore, type OpenCodeProviderItem, type OpenCodeAccountItem, type ModelsDevProviderItem } from '$frontend/stores/features/opencode-providers.svelte';
-	import { settings, togglePinnedModel } from '$frontend/stores/features/settings.svelte';
+	import { newModelRow, rowsFromOptions, rowsToOptions, type ProviderModelRow } from '$frontend/utils/provider-model-rows';
 	import AccountEditForm from '../AccountEditForm.svelte';
 	import AccountField from '../AccountField.svelte';
+	import ProviderModelRows from '../ProviderModelRows.svelte';
 	import type { OpenCodeStatus } from './panel-types';
 
 	interface Props {
@@ -39,25 +39,19 @@
 	let ocAddOptions = $state<Record<string, string>>({});
 	let ocCatalogRefreshing = $state(false);
 
-	// Model row: per-model context/output limits (null = fall back to defaults).
-	type OcModelRow = { code: string; alias: string; hidden: boolean; context: number | null; output: number | null };
-
 	// Custom provider form
 	let ocCustomName = $state('');
 	let ocCustomSlug = $state('');
 	let ocCustomBaseUrl = $state('');
 	let ocCustomApiKey = $state('');
-	let ocCustomModelRows = $state<OcModelRow[]>([]);
-	let ocCustomFetching = $state(false);
+	let ocCustomModelRows = $state<ProviderModelRow[]>([]);
 	let ocEditingProviderId = $state<number | null>(null);
 
 	// Edit form (reuses custom provider form fields)
 	let ocEditName = $state('');
 	let ocEditSlug = $state('');
 	let ocEditBaseUrl = $state('');
-	let ocEditModelRows = $state<OcModelRow[]>([]);
-	let ocEditFetching = $state(false);
-	let ocDragIndex = $state<number | null>(null);
+	let ocEditModelRows = $state<ProviderModelRow[]>([]);
 
 	// Derived: split providers
 	const ocCatalogSlugs = $derived(new Set(ocCatalog.map(c => c.id)));
@@ -105,33 +99,6 @@
 		return filtered;
 	});
 
-	// ── Row-based model helpers ──
-
-	function modelRowsToOptions(rows: OcModelRow[]): string {
-		const modelIds: string[] = [];
-		const modelNames: Record<string, string> = {};
-		const hiddenModels: string[] = [];
-		const modelLimits: Record<string, { context: number; output: number }> = {};
-		for (const row of rows) {
-			const code = row.code.trim();
-			if (!code) continue;
-			modelIds.push(code);
-			const alias = row.alias.trim();
-			if (alias) modelNames[code] = alias;
-			if (row.hidden) hiddenModels.push(code);
-			// Store a per-model limit only when the user set at least one value.
-			if (row.context || row.output) {
-				modelLimits[code] = { context: row.context || 128000, output: row.output || 16384 };
-			}
-		}
-		return JSON.stringify({
-			models: modelIds,
-			modelNames: Object.keys(modelNames).length > 0 ? modelNames : undefined,
-			hiddenModels: hiddenModels.length > 0 ? hiddenModels : undefined,
-			modelLimits: Object.keys(modelLimits).length > 0 ? modelLimits : undefined,
-		});
-	}
-
 	// ── Custom Provider CRUD ──
 
 	function startAddProvider() {
@@ -147,7 +114,6 @@
 		ocCustomBaseUrl = '';
 		ocCustomApiKey = '';
 		ocCustomModelRows = [];
-		ocCustomFetching = false;
 	}
 
 	function startCustomProvider() {
@@ -157,39 +123,11 @@
 		ocCustomSlug = '';
 		ocCustomBaseUrl = '';
 		ocCustomApiKey = '';
-		ocCustomModelRows = [{ code: '', alias: '', hidden: false, context: null, output: null }];
-		ocCustomFetching = false;
+		ocCustomModelRows = [newModelRow()];
 	}
 
 	function autoGenerateSlug(name: string): string {
 		return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'custom';
-	}
-
-	function addCustomModelRow() {
-		ocCustomModelRows = [...ocCustomModelRows, { code: '', alias: '', hidden: false, context: null, output: null }];
-	}
-
-	function removeCustomModelRow(index: number) {
-		ocCustomModelRows = ocCustomModelRows.filter((_, i) => i !== index);
-	}
-
-	async function fetchCustomModels() {
-		if (!ocCustomBaseUrl.trim()) return;
-		ocCustomFetching = true;
-		ocAddError = '';
-		try {
-			const baseUrl = ocCustomBaseUrl.trim().replace(/\/+$/, '');
-			const res = await fetch(`${baseUrl}/models`, { signal: AbortSignal.timeout(5000) });
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			const body = await res.json() as { data?: { id: string }[] };
-			const ids = (body.data || []).map(m => m.id);
-			if (ids.length === 0) throw new Error('No models returned');
-			ocCustomModelRows = ids.map(id => ({ code: id, alias: '', hidden: false, context: null, output: null }));
-		} catch (err: any) {
-			ocAddError = `Failed to fetch models: ${err?.message || 'unknown error'}`;
-		} finally {
-			ocCustomFetching = false;
-		}
 	}
 
 	function isCustomProviderValid(): boolean {
@@ -201,7 +139,7 @@
 		ocAddStep = 'saving';
 		ocAddError = '';
 		try {
-			const options = modelRowsToOptions(ocCustomModelRows);
+			const options = rowsToOptions(ocCustomModelRows);
 			await opencodeProvidersStore.addProvider({
 				slug: ocCustomSlug.trim(),
 				name: ocCustomName.trim(),
@@ -225,60 +163,16 @@
 		ocEditName = provider.name;
 		ocEditSlug = provider.slug;
 		ocEditBaseUrl = provider.apiUrl || '';
-		const opts = JSON.parse(provider.options || '{}') as {
-			models?: string[];
-			modelNames?: Record<string, string>;
-			hiddenModels?: string[];
-			modelLimits?: Record<string, { context?: number; output?: number }>;
-			contextLimit?: number;
-			outputLimit?: number;
-		};
-		const hiddenSet = new Set(opts.hiddenModels || []);
-		// Seed each row from its per-model limit, falling back to a legacy
-		// provider-level limit (older data) so nothing is silently dropped.
-		ocEditModelRows = (opts.models || []).map(id => ({
-			code: id,
-			alias: opts.modelNames?.[id] || '',
-			hidden: hiddenSet.has(id),
-			context: opts.modelLimits?.[id]?.context ?? opts.contextLimit ?? null,
-			output: opts.modelLimits?.[id]?.output ?? opts.outputLimit ?? null,
-		}));
-		if (ocEditModelRows.length === 0 && provider.apiUrl) {
-			fetchEditModels();
-		}
+		ocEditModelRows = rowsFromOptions(provider.options);
 	}
 
 	function cancelEditCustomProvider() {
 		ocEditingProviderId = null;
 	}
 
-	function addEditModelRow() {
-		ocEditModelRows = [...ocEditModelRows, { code: '', alias: '', hidden: false, context: null, output: null }];
-	}
-
-	function removeEditModelRow(index: number) {
-		ocEditModelRows = ocEditModelRows.filter((_, i) => i !== index);
-	}
-
-	async function fetchEditModels() {
-		if (!ocEditingProviderId || !ocEditBaseUrl.trim()) return;
-		ocEditFetching = true;
-		try {
-			const result = await ws.http('engine:opencode-provider-fetch-models', {
-				id: ocEditingProviderId,
-			}) as { models: { id: string; name?: string }[] };
-			if (result.models.length === 0) throw new Error('No models returned');
-			ocEditModelRows = result.models.map(m => ({ code: m.id, alias: '', hidden: false, context: null, output: null }));
-		} catch {
-			// silent — user can type manually
-		} finally {
-			ocEditFetching = false;
-		}
-	}
-
 	async function submitEditCustomProvider() {
 		if (!ocEditingProviderId || !ocEditName.trim() || !ocEditSlug.trim() || !ocEditBaseUrl.trim()) return;
-		const options = modelRowsToOptions(ocEditModelRows);
+		const options = rowsToOptions(ocEditModelRows);
 		try {
 			await opencodeProvidersStore.updateProvider(ocEditingProviderId, {
 				slug: ocEditSlug.trim(),
@@ -875,61 +769,7 @@
 									/>
 								</div>
 
-
-								<div>
-									<div class="flex items-center justify-between mb-1">
-										<label class="block text-xs font-medium text-slate-700 dark:text-slate-300">Model IDs</label>
-										<div class="flex items-center gap-2">
-											<button type="button" class="flex items-center gap-1 text-2xs font-medium px-2 py-1 rounded-md border border-violet-300 dark:border-violet-700/60 text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 transition-colors disabled:opacity-50" onclick={fetchCustomModels} disabled={ocCustomFetching || !ocCustomBaseUrl.trim()}>
-												<Icon name={ocCustomFetching ? 'lucide:loader' : 'lucide:refresh-cw'} class="w-3 h-3 {ocCustomFetching ? 'animate-spin' : ''}" />
-												{ocCustomFetching ? 'Fetching...' : 'Fetch from /v1/models'}
-											</button>
-											<button type="button" class="flex items-center gap-1 text-3xs text-violet-600 hover:text-violet-700 transition-colors" onclick={addCustomModelRow}>
-												<Icon name="lucide:plus" class="w-3 h-3" />Add row
-											</button>
-										</div>
-									</div>
-										<div class="space-y-1.5 max-h-48 overflow-y-auto p-0.5">
-											{#each ocCustomModelRows as row, i (i)}
-												<div
-													draggable="true"
-													class="flex items-center gap-2 {row.hidden ? 'opacity-40' : ''} {ocDragIndex === i ? 'opacity-50' : ''} {ocDragIndex !== null && ocDragIndex !== i ? 'hover:cursor-grab' : ''}"
-													ondragstart={(e) => { ocDragIndex = i; e.dataTransfer!.effectAllowed = 'move'; }}
-													ondragover={(e) => e.preventDefault()}
-													ondrop={(e) => { e.preventDefault(); if (ocDragIndex !== null && ocDragIndex !== i) { const a = [...ocCustomModelRows]; const [m] = a.splice(ocDragIndex, 1); a.splice(i, 0, m); ocCustomModelRows = a; } ocDragIndex = null; }}
-													ondragend={() => { ocDragIndex = null; }}
-												>
-													<Icon name="lucide:grip-vertical" class="w-3.5 h-3.5 text-slate-400 cursor-grab active:cursor-grabbing shrink-0" />
-													<input
-														type="text"
-														bind:value={row.code}
-														placeholder="model-id"
-														class="flex-[3] px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
-													/>
-													<input
-														type="text"
-														bind:value={row.alias}
-														placeholder="Alias"
-														class="field flex-1"
-													/>
-														<input type="number" bind:value={row.context} placeholder="ctx" title="Context limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
-														<input type="number" bind:value={row.output} placeholder="out" title="Output limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
-													<button type="button" class="flex p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shrink-0" onclick={() => { row.hidden = !row.hidden; }} title={row.hidden ? 'Show' : 'Hide'}>
-														<Icon name={row.hidden ? 'lucide:eye-off' : 'lucide:eye'} class="w-3.5 h-3.5" />
-													</button>
-													<button type="button" class="flex p-1 rounded-md {settings.pinnedModels?.includes(row.code) ? 'text-amber-500 hover:text-amber-600' : 'text-slate-400 hover:text-amber-600'} hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shrink-0" onclick={() => togglePinnedModel(row.code)} title={settings.pinnedModels?.includes(row.code) ? 'Unpin' : 'Pin'}>
-														<Icon name={settings.pinnedModels?.includes(row.code) ? 'lucide:pin-off' : 'lucide:pin'} class="w-3.5 h-3.5" />
-													</button>
-													<button type="button" class="flex p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors shrink-0" onclick={() => removeCustomModelRow(i)} title="Remove model" aria-label="Remove model">
-														<Icon name="lucide:x" class="w-3.5 h-3.5" />
-													</button>
-												</div>
-											{/each}
-										{#if ocCustomModelRows.length === 0}
-											<p class="text-xs text-slate-400 italic text-center py-2">No models. Click <strong>Add row</strong> or <strong>Fetch</strong>.</p>
-										{/if}
-									</div>
-								</div>
+								<ProviderModelRows bind:rows={ocCustomModelRows} baseUrl={ocCustomBaseUrl} apiKey={ocCustomApiKey} />
 
 								{#if ocAddError}
 									<div class="flex items-center gap-2 p-2 rounded bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800/50">
@@ -1004,50 +844,9 @@
 			<input type="text" bind:value={ocEditBaseUrl} placeholder="http://localhost:11434/v1 (Ollama) · http://localhost:20128/v1 (9router)" class="field" />
 		</div>
 
-		<div>
-			<div class="flex items-center justify-between mb-1">
-				<label class="block text-xs font-medium text-slate-700 dark:text-slate-300">Model IDs</label>
-				<div class="flex items-center gap-2">
-					<button type="button" class="flex items-center gap-1 text-2xs font-medium px-2 py-1 rounded-md border border-violet-300 dark:border-violet-700/60 text-violet-600 dark:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/20 transition-colors disabled:opacity-50" onclick={fetchEditModels} disabled={ocEditFetching || !ocEditBaseUrl.trim()}>
-						<Icon name={ocEditFetching ? 'lucide:loader' : 'lucide:refresh-cw'} class="w-3 h-3 {ocEditFetching ? 'animate-spin' : ''}" />
-						{ocEditFetching ? 'Fetching...' : 'Fetch from /v1/models'}
-					</button>
-					<button type="button" class="flex items-center gap-1 text-3xs text-violet-600 hover:text-violet-700 transition-colors" onclick={addEditModelRow}>
-						<Icon name="lucide:plus" class="w-3 h-3" />Add row
-					</button>
-				</div>
-			</div>
-			<div class="space-y-1.5 max-h-48 overflow-y-auto p-0.5">
-				{#each ocEditModelRows as row, i (i)}
-					<div
-						draggable="true"
-						class="flex items-center gap-2 {row.hidden ? 'opacity-40' : ''} {ocDragIndex === i ? 'opacity-50' : ''} {ocDragIndex !== null && ocDragIndex !== i ? 'hover:cursor-grab' : ''}"
-						ondragstart={(e) => { ocDragIndex = i; e.dataTransfer!.effectAllowed = 'move'; }}
-						ondragover={(e) => e.preventDefault()}
-						ondrop={(e) => { e.preventDefault(); if (ocDragIndex !== null && ocDragIndex !== i) { const a = [...ocEditModelRows]; const [m] = a.splice(ocDragIndex, 1); a.splice(i, 0, m); ocEditModelRows = a; } ocDragIndex = null; }}
-						ondragend={() => { ocDragIndex = null; }}
-					>
-						<Icon name="lucide:grip-vertical" class="w-3.5 h-3.5 text-slate-400 cursor-grab active:cursor-grabbing shrink-0" />
-						<input type="text" bind:value={row.code} placeholder="model-id" class="flex-[3] px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
-						<input type="text" bind:value={row.alias} placeholder="Alias" class="field flex-1" />
-						<input type="number" bind:value={row.context} placeholder="ctx" title="Context limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
-						<input type="number" bind:value={row.output} placeholder="out" title="Output limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
-						<button type="button" class="flex p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shrink-0" onclick={() => { row.hidden = !row.hidden; }} title={row.hidden ? 'Show' : 'Hide'}>
-							<Icon name={row.hidden ? 'lucide:eye-off' : 'lucide:eye'} class="w-3.5 h-3.5" />
-						</button>
-						<button type="button" class="flex p-1 rounded-md {settings.pinnedModels?.includes(row.code) ? 'text-amber-500 hover:text-amber-600' : 'text-slate-400 hover:text-amber-600'} hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shrink-0" onclick={() => togglePinnedModel(row.code)} title={settings.pinnedModels?.includes(row.code) ? 'Unpin' : 'Pin'}>
-							<Icon name={settings.pinnedModels?.includes(row.code) ? 'lucide:pin-off' : 'lucide:pin'} class="w-3.5 h-3.5" />
-						</button>
-						<button type="button" class="flex p-1 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors shrink-0" onclick={() => removeEditModelRow(i)} title="Remove model" aria-label="Remove model">
-							<Icon name="lucide:x" class="w-3.5 h-3.5" />
-						</button>
-					</div>
-				{/each}
-				{#if ocEditModelRows.length === 0}
-					<p class="text-xs text-slate-400 italic text-center py-2">No models. Click <strong>Add row</strong> or <strong>Fetch</strong>.</p>
-				{/if}
-			</div>
-		</div>
+		{#if ocEditingProviderId !== null}
+			<ProviderModelRows bind:rows={ocEditModelRows} baseUrl={ocEditBaseUrl} providerId={ocEditingProviderId} autoFetch />
+		{/if}
 
 		<div class="flex gap-2 pt-1">
 			<button type="button" class="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50" onclick={submitEditCustomProvider}>

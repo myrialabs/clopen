@@ -42,6 +42,15 @@ const CURATED_PROVIDERS: ModelsDevProvider[] = [
 		env: ['VIKEY_API_KEY'],
 		api: 'https://api.vikey.ai/v1',
 	},
+	// Vikey's monthly plan: its own endpoint, which pay-as-you-go does not
+	// share. Its main model is spelled out in ./endpoint.ts.
+	{
+		id: 'vikey-token-plan',
+		name: 'Vikey Token Plan',
+		npm: '@ai-sdk/openai-compatible',
+		env: ['VIKEY_API_KEY'],
+		api: 'https://api-plan.vikey.ai/v1',
+	},
 ];
 
 /** Merge curated providers into a models.dev catalog, keeping it name-sorted. */

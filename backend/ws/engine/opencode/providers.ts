@@ -12,6 +12,7 @@ import {
 	getCachedModelsDevCatalog,
 	withCuratedProviders,
 } from '../../../engine/adapters/opencode/presets';
+import { fetchEndpointModels, resolveEndpoint, withKnownModels } from '../../../engine/adapters/opencode/endpoint';
 import { debug } from '$shared/utils/logger';
 
 // Shared typebox schemas
@@ -294,27 +295,33 @@ export const openCodeProviderHandler = createRouter()
 	// Model Discovery
 	// ═══════════════════════════════════════
 
+	// Asked from here, not the browser: the endpoint may be local to this
+	// machine, and a saved key never leaves the server.
 	.http('engine:opencode-provider-fetch-models', {
-		data: t.Object({ id: t.Number() }),
+		data: t.Object({
+			apiUrl: t.String({ minLength: 1 }),
+			/** A provider not saved yet sends the key from the form. */
+			apiKey: t.Optional(t.String()),
+			/** A saved provider is signed in with its active account. */
+			id: t.Optional(t.Number()),
+		}),
 		response: t.Object({
-			models: t.Array(t.Object({ id: t.String(), name: t.Optional(t.String()) }))
+			models: t.Array(t.Object({
+				id: t.String(),
+				name: t.Optional(t.String()),
+				context: t.Optional(t.Number()),
+			}))
 		})
 	}, async ({ data }) => {
-		const providers = engineQueries.getProvidersWithAccounts('opencode');
-		const provider = providers.find(p => p.id === data.id);
-		if (!provider) throw new Error('Provider not found');
-		if (!provider.api_url) throw new Error('Provider has no API URL');
-
-		const baseUrl = provider.api_url.replace(/\/+$/, '');
-		const activeAccount = provider.accounts.find(a => a.is_active === 1) || provider.accounts[0];
-		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-		if (activeAccount?.credential) {
-			headers['Authorization'] = `Bearer ${activeAccount.credential}`;
+		let credential = data.apiKey?.trim();
+		if (data.id !== undefined) {
+			const provider = engineQueries.getProvidersWithAccounts('opencode').find(p => p.id === data.id);
+			if (!provider) throw new Error('Provider not found');
+			credential = (provider.accounts.find(a => a.is_active === 1) ?? provider.accounts[0])?.credential;
 		}
 
-		const res = await fetch(`${baseUrl}/models`, { headers, signal: AbortSignal.timeout(5000) });
-		if (!res.ok) throw new Error(`HTTP ${res.status}`);
-		const body = await res.json() as { data?: { id: string; name?: string }[] };
-		const models = (body.data || []).map(m => ({ id: m.id, name: m.name }));
+		const { baseURL, apiKey } = resolveEndpoint(data.apiUrl.trim(), credential);
+		const models = withKnownModels(baseURL, await fetchEndpointModels(baseURL, apiKey));
+		if (models.length === 0) throw new Error('The server lists no models.');
 		return { models };
 	});
