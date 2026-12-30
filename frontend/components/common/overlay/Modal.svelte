@@ -157,7 +157,7 @@
 
 			{#if footer}
 				<!-- On a phone the buttons share the width, each a full thumb high. -->
-				<div class="flex items-center justify-end gap-2 md:gap-3 border-t border-slate-200 dark:border-slate-800 flex-shrink-0 {mode === 'dialog' ? 'px-6 py-4' : 'px-4 py-3 sheet-actions'}">
+				<div data-sheet-footer class="flex items-center justify-end gap-2 md:gap-3 border-t border-slate-200 dark:border-slate-800 flex-shrink-0 {mode === 'dialog' ? 'px-6 py-4' : `relative z-10 ${surfaceClass} px-4 py-3 sheet-actions`}">
 					{@render footer()}
 				</div>
 			{/if}
