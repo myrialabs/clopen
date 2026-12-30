@@ -7,6 +7,9 @@
 	 * covers, and how it is saved. The choices are remembered per user, so the
 	 * one click keeps doing what was last set up.
 	 */
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { logicallyContains } from '$frontend/utils/portal';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 	import {
@@ -59,7 +62,7 @@
 
 	function handleWindowPointerDown(event: PointerEvent) {
 		if (!isOpen || !rootElement) return;
-		if (!rootElement.contains(event.target as Node)) isOpen = false;
+		if (!logicallyContains(rootElement, event.target as Node)) isOpen = false;
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
@@ -97,10 +100,7 @@
 	</button>
 
 	{#if isOpen}
-		<div
-			class="absolute right-0 top-full z-50 mt-1 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-xl dark:border-slate-700 dark:bg-slate-900"
-			role="menu"
-		>
+		<MenuSurface width="w-64" class="py-1 text-sm" label="Screenshot options" onClose={() => (isOpen = false)}>
 			<div class="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wide text-slate-400">
 				Screenshot · {scopeLabel}
 			</div>
@@ -141,7 +141,6 @@
 					<span>Full page</span>
 					<input
 						type="checkbox"
-						class="accent-violet-600"
 						checked={fullPage}
 						disabled={!fullPageAvailable}
 						onchange={(event) => updatePreferences({ fullPage: event.currentTarget.checked })}
@@ -158,7 +157,6 @@
 					<span>Device frame</span>
 					<input
 						type="checkbox"
-						class="accent-violet-600"
 						checked={prefs.deviceFrame}
 						disabled={!frameAvailable || fullPage}
 						onchange={(event) => updatePreferences({ deviceFrame: event.currentTarget.checked })}
@@ -184,12 +182,11 @@
 					<label class="flex items-center justify-between gap-2">
 						<span>Quality</span>
 						<span class="flex items-center gap-2">
-							<input
-								type="range"
+							<Slider
 								min="40"
 								max="100"
 								step="5"
-								class="w-24 accent-violet-600"
+								class="w-24"
 								value={prefs.quality}
 								onchange={(event) => updatePreferences({ quality: Number(event.currentTarget.value) })}
 							/>
@@ -210,6 +207,6 @@
 					/>
 				</label>
 			</div>
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

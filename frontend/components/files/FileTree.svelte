@@ -18,6 +18,7 @@
 	import FileNode from './FileNode.svelte';
 	import SearchResults from './SearchResults.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import ws from '$frontend/utils/ws';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { showConfirm } from '$frontend/stores/ui/dialog.svelte';
@@ -513,7 +514,7 @@
 
 			addNotification({
 				type: 'success',
-				title: 'Replace Complete',
+				title: 'Replaced',
 				message: `Replaced ${result.totalReplacements} occurrences in ${result.totalFiles} files`,
 				duration: 5000
 			});
@@ -523,8 +524,8 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Replace Failed',
-				message: error instanceof Error ? error.message : 'Replace failed',
+				title: 'Could not replace',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
@@ -613,10 +614,65 @@
 	}
 </script>
 
+{#snippet rootActions()}
+	{#if localExpandedFolders.size > 0}
+		<button
+			class="flex flex-shrink-0 p-1.5 pointer-coarse:p-2.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
+			onclick={triggerCollapseAll}
+			title="Collapse All Folders"
+		>
+			<Icon name="lucide:fold-vertical" class="w-4 h-4" />
+		</button>
+	{/if}
+	{#if onNewFileInRoot}
+		<button
+			class="flex flex-shrink-0 p-1.5 pointer-coarse:p-2.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
+			onclick={onNewFileInRoot}
+			title="New File"
+		>
+			<Icon name="lucide:file-plus" class="w-4 h-4" />
+		</button>
+	{/if}
+	{#if onNewFolderInRoot}
+		<button
+			class="flex flex-shrink-0 p-1.5 pointer-coarse:p-2.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
+			onclick={onNewFolderInRoot}
+			title="New Folder"
+		>
+			<Icon name="lucide:folder-plus" class="w-4 h-4" />
+		</button>
+	{/if}
+	{#if onUploadToRoot}
+		<button
+			class="flex flex-shrink-0 p-1.5 pointer-coarse:p-2.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+			onclick={onUploadToRoot}
+			disabled={isRootBusy}
+			title={isRootBusy ? 'Uploading…' : 'Upload File'}
+		>
+			{#if isRootBusy}
+				<span class="w-4 h-4 inline-flex items-center justify-center">
+					<span class="w-3.5 h-3.5 border-2 border-violet-500/30 border-t-violet-500 rounded-full animate-spin"></span>
+				</span>
+			{:else}
+				<Icon name="lucide:upload" class="w-4 h-4" />
+			{/if}
+		</button>
+	{/if}
+	{#if onPasteToRoot && canPaste}
+		<button
+			class="flex flex-shrink-0 p-1.5 pointer-coarse:p-2.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
+			onclick={onPasteToRoot}
+			title={hasClipboard ? `Paste to root (${explorerKeys.paste})` : `Paste from system clipboard to root (${explorerKeys.paste})`}
+		>
+			<Icon name="lucide:clipboard" class="w-4 h-4" />
+		</button>
+	{/if}
+{/snippet}
+
 <div class="relative flex flex-col h-full overflow-hidden">
-	<!-- Modern Header -->
-	<div class="px-5 py-2.5 border-b border-slate-200 dark:border-slate-700">
-		<div class="flex items-start justify-between gap-2">
+	<!-- On a compact screen the bar at the top already names the project. -->
+	{#if !viewport.isCompact}
+		<div class="flex items-start justify-between gap-2 px-5 py-2.5 border-b border-slate-200 dark:border-slate-700">
 			<div class="flex-1 min-w-0" title={projectState.currentProject?.path}>
 				<h3 class="text-sm font-bold text-slate-900 dark:text-slate-100">
 					{projectState.currentProject?.name}
@@ -625,62 +681,9 @@
 					{projectState.currentProject?.path}
 				</p>
 			</div>
-			<div class="flex items-center gap-1">
-				{#if localExpandedFolders.size > 0}
-					<button
-						class="flex flex-shrink-0 p-1.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
-						onclick={triggerCollapseAll}
-						title="Collapse All Folders"
-					>
-						<Icon name="lucide:fold-vertical" class="w-4 h-4" />
-					</button>
-				{/if}
-				{#if onNewFileInRoot}
-					<button
-						class="flex flex-shrink-0 p-1.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
-						onclick={onNewFileInRoot}
-						title="New File"
-					>
-						<Icon name="lucide:file-plus" class="w-4 h-4" />
-					</button>
-				{/if}
-				{#if onNewFolderInRoot}
-					<button
-						class="flex flex-shrink-0 p-1.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
-						onclick={onNewFolderInRoot}
-						title="New Folder"
-					>
-						<Icon name="lucide:folder-plus" class="w-4 h-4" />
-					</button>
-				{/if}
-				{#if onUploadToRoot}
-					<button
-						class="flex flex-shrink-0 p-1.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-						onclick={onUploadToRoot}
-						disabled={isRootBusy}
-						title={isRootBusy ? 'Uploading…' : 'Upload File'}
-					>
-						{#if isRootBusy}
-							<span class="w-4 h-4 inline-flex items-center justify-center">
-								<span class="w-3.5 h-3.5 border-2 border-violet-500/30 border-t-violet-500 rounded-full animate-spin"></span>
-							</span>
-						{:else}
-							<Icon name="lucide:upload" class="w-4 h-4" />
-						{/if}
-					</button>
-				{/if}
-				{#if onPasteToRoot && canPaste}
-					<button
-						class="flex flex-shrink-0 p-1.5 text-slate-600 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-50 dark:hover:bg-violet-900/30 rounded-md transition-colors"
-						onclick={onPasteToRoot}
-						title={hasClipboard ? `Paste to root (${explorerKeys.paste})` : `Paste from system clipboard to root (${explorerKeys.paste})`}
-					>
-						<Icon name="lucide:clipboard" class="w-4 h-4" />
-					</button>
-				{/if}
-			</div>
+			<div class="flex items-center gap-1">{@render rootActions()}</div>
 		</div>
-	</div>
+	{/if}
 
 	<!-- Tab Navigation -->
 	<div class="relative flex border-b border-slate-200 dark:border-slate-700">
@@ -702,6 +705,9 @@
 				<span class="absolute bottom-0 inset-x-0 h-px bg-violet-600 dark:bg-violet-400"></span>
 			{/if}
 		</button>
+		{#if viewport.isCompact && !searchVisible}
+			<div class="flex items-center shrink-0 pr-1.5">{@render rootActions()}</div>
+		{/if}
 	</div>
 
 	<!-- Search Bar -->
@@ -715,7 +721,7 @@
 					onkeydown={handleSearchKeydown}
 					type="text"
 					placeholder="Search {searchMode === 'files' ? 'files...' : 'code...'}"
-					class="w-full pl-3 pr-16 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field pl-3 pr-16"
 				/>
 				<div class="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
 					{#if submittedQuery}
@@ -745,7 +751,7 @@
 						bind:value={replaceQuery}
 						type="text"
 						placeholder="Replace with..."
-						class="w-full pl-3 pr-16 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+						class="field pl-3 pr-16"
 					/>
 					<div class="absolute right-2 top-1/2 -translate-y-1/2">
 						<button
@@ -828,13 +834,13 @@
 					bind:value={filesToInclude}
 					type="text"
 					placeholder="files to include (e.g. *.ts, src/)"
-					class="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field"
 				/>
 				<input
 					bind:value={filesToExclude}
 					type="text"
 					placeholder="files to exclude (e.g. *.min.js, *.map)"
-					class="w-full px-2.5 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-1 focus:ring-violet-500 dark:focus:ring-violet-400 text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500"
+					class="field"
 				/>
 			</div>
 		</div>

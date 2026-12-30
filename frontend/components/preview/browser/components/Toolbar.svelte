@@ -513,8 +513,8 @@
 		</div>
 	{/if}
 
-	<!-- Address bar row -->
-	<div class="flex items-center gap-2 px-2 py-1.5">
+	<!-- Address bar row. Too narrow for all of it (a small phone with large text), the address gets a row of its own. -->
+	<div class="@container"><div class="flex items-center justify-between gap-2 px-2 py-1.5 @max-[23rem]:flex-wrap">
 		<!-- Navigation cluster -->
 		<div class="flex shrink-0 items-center gap-0.5">
 			<button
@@ -551,7 +551,7 @@
 
 		<!-- Address field -->
 		<div
-			class="flex min-w-0 flex-1 items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 transition-colors focus-within:border-violet-400 focus-within:bg-white dark:border-slate-700 dark:bg-slate-800 dark:focus-within:bg-slate-800 {isMobile
+			class="flex min-w-0 flex-1 items-center gap-1.5 @max-[23rem]:order-last @max-[23rem]:basis-full rounded-full border border-slate-200 bg-slate-50 px-2.5 transition-colors focus-within:border-violet-400 focus-within:bg-white dark:border-slate-700 dark:bg-slate-800 dark:focus-within:bg-slate-800 {isMobile
 				? 'py-1.5'
 				: 'py-1'}"
 		>
@@ -641,7 +641,7 @@
 				<Icon name="lucide:terminal" class="h-4 w-4" />
 				{#if consoleIssueCount > 0 && !isConsoleOpen}
 					<span
-						class="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-5xs font-semibold leading-none text-white"
+						class="absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-red-500 px-1 text-3xs font-semibold leading-none text-white"
 					>
 						{consoleIssueCount > 99 ? '99+' : consoleIssueCount}
 					</span>
@@ -650,7 +650,7 @@
 
 			<ToolbarMenu icon="lucide:ellipsis-vertical" title="More" items={moreItems} onSelect={handleMoreSelect} />
 		</div>
-	</div>
+	</div></div>
 
 	<!-- Progress bar, overlapping the bottom border -->
 	{#if showProgress}

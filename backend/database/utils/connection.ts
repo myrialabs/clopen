@@ -1,10 +1,10 @@
 import { join } from 'path';
-import { mkdirSync } from 'fs';
 import { Database } from 'bun:sqlite';
 import type { DatabaseConnection } from '$shared/types/database/connection';
 
 import { debug } from '$shared/utils/logger';
 import { getClopenDir } from '../../utils/index.js';
+import { ensurePrivateDir } from '../../utils/private-dir';
 
 export class DatabaseManager {
 	private static instance: DatabaseManager | null = null;
@@ -35,7 +35,7 @@ export class DatabaseManager {
 			// opening a database inside a missing directory fails in ways that
 			// surface much later as "no such table". `mkdirSync` is atomic, creates
 			// parents, and no-ops when the directory is already there.
-			mkdirSync(getClopenDir(), { recursive: true });
+			ensurePrivateDir(getClopenDir());
 
 			// Use Bun's native SQLite exclusively
 			this.db = new Database(this.dbPath);

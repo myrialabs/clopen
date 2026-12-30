@@ -19,7 +19,26 @@
  *   believed from a peer that can be a proxy — loopback or a private address
  *   (the reverse proxy on the same host or network). From anything else they
  *   are whatever the client chose to send.
+ *
+ *   Even a real proxy passes on what the visitor sent: the usual nginx line
+ *   (`$proxy_add_x_forwarded_for`) appends the address it saw to whatever the
+ *   header already held. So the list is read from the right — the end our own
+ *   proxy wrote — skipping private addresses (proxies behind the first one).
+ *   The left end is the visitor's to make up, and believing it would let
+ *   anyone walk around the sign-in limits and the address list.
+ *   With another proxy in front that has a public address (Cloudflare before
+ *   nginx), `CLOPEN_PROXY_HOPS` says how many there are.
+ *
+ *   A private peer is not always the proxy: someone on the same network, or a
+ *   visitor Docker shows as its own gateway, looks the same and could name any
+ *   address. `CLOPEN_TRUSTED_PROXIES` (addresses or ranges) names the proxies:
+ *   only they are believed, and only they are skipped in the list.
  */
+
+import { plainIp } from './ip-address';
+import { contains, parseRange, type Range } from './ip-range';
+
+export { plainIp };
 
 const FORWARDING_HEADERS = [
 	'forwarded',
@@ -36,12 +55,6 @@ export interface AccessContext {
 	local: boolean;
 	/** The client's address, through a trusted proxy if there is one. */
 	clientIp: string | undefined;
-}
-
-/** Strip an IPv4-mapped IPv6 prefix (`::ffff:127.0.0.1`). */
-function plainIp(ip: string): string {
-	const lower = ip.trim().toLowerCase();
-	return lower.startsWith('::ffff:') && lower.includes('.') ? lower.slice(7) : lower;
 }
 
 export function isLoopbackIp(ip: string | undefined): boolean {
@@ -79,14 +92,50 @@ export function hasForwardingHeaders(headers: Headers): boolean {
 	return FORWARDING_HEADERS.some((name) => headers.has(name));
 }
 
-/** Leftmost address a trusted proxy reported, if any. */
-function forwardedClientIp(headers: Headers): string | undefined {
-	const forwardedFor = headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-	if (forwardedFor) return forwardedFor;
+/** An address from a forwarding header, without quotes, brackets or port. */
+function forwardedAddress(value: string): string {
+	const text = value.trim().replace(/^"|"$/g, '');
+	if (text.startsWith('[')) return plainIp(text.slice(1).split(']')[0]);
+	return plainIp(/^[\d.]+:\d+$/.test(text) ? text.slice(0, text.indexOf(':')) : text);
+}
+
+/** `CLOPEN_PROXY_HOPS`: how many proxies stand between the internet and Clopen, if said. */
+function configuredProxyHops(): number | undefined {
+	const hops = Number(process.env.CLOPEN_PROXY_HOPS);
+	return Number.isInteger(hops) && hops > 0 ? hops : undefined;
+}
+
+/** `CLOPEN_TRUSTED_PROXIES`: the proxies whose word is taken, or null when not said. */
+function namedProxies(): Range[] | null {
+	const setting = process.env.CLOPEN_TRUSTED_PROXIES?.trim();
+	return setting ? setting.split(',').map(parseRange).filter((range) => range !== null) : null;
+}
+
+/** Whether forwarding headers from this peer are believed: a named proxy, or any private address when none is named. */
+function isTrustedProxy(socketIp: string | undefined, named: Range[] | null): boolean {
+	return named ? !!socketIp && named.some((range) => contains(range, socketIp)) : isPrivateIp(socketIp);
+}
+
+/**
+ * The visitor in a proxy chain, nearest proxy last — see the module comment.
+ * With the proxies named, the first address that is none of them is the
+ * visitor, private or not: everything left of it is only what they claimed.
+ */
+function visitorOf(chain: string[], hops: number | undefined, named: Range[] | null): string | undefined {
+	if (hops) return chain[Math.max(0, chain.length - hops)];
+	if (named) return chain.findLast((ip) => !named.some((range) => contains(range, ip))) ?? chain[0];
+	return chain.findLast((ip) => !isPrivateIp(ip)) ?? chain.at(-1);
+}
+
+/** The address a trusted proxy reported, if any. */
+function forwardedClientIp(headers: Headers, hops: number | undefined, named: Range[] | null): string | undefined {
+	const list = (value: string | null | undefined) => (value ?? '').split(',').map(forwardedAddress).filter(Boolean);
+	const chain = list(headers.get('x-forwarded-for'));
+	if (chain.length > 0) return visitorOf(chain, hops, named);
 	const single = headers.get('cf-connecting-ip') ?? headers.get('x-real-ip') ?? headers.get('true-client-ip');
-	if (single?.trim()) return single.trim();
-	const forwarded = headers.get('forwarded')?.match(/for="?\[?([^\]";,]+)/i)?.[1];
-	return forwarded?.trim() || undefined;
+	if (single?.trim()) return forwardedAddress(single);
+	const forwarded = [...(headers.get('forwarded') ?? '').matchAll(/for=("[^"]*"|[^;,\s]+)/gi)].map((match) => forwardedAddress(match[1]));
+	return visitorOf(forwarded, hops, named);
 }
 
 /**
@@ -94,7 +143,7 @@ function forwardedClientIp(headers: Headers): string | undefined {
  * Pure: the caller supplies `socketIp` (Bun's `server.requestIP()`, or a
  * WebSocket's `remoteAddress`).
  */
-export function resolveAccess(headers: Headers, socketIp: string | undefined): AccessContext {
+export function resolveAccess(headers: Headers, socketIp: string | undefined, proxyHops = configuredProxyHops()): AccessContext {
 	const host = headers.get('host');
 	const origin = headers.get('origin');
 	let originIsLocal = true;
@@ -111,7 +160,8 @@ export function resolveAccess(headers: Headers, socketIp: string | undefined): A
 		&& !!host && isLocalHostname(hostnameOf(host))
 		&& originIsLocal;
 
-	const viaProxy = isPrivateIp(socketIp) ? forwardedClientIp(headers) : undefined;
+	const named = namedProxies();
+	const viaProxy = isTrustedProxy(socketIp, named) ? forwardedClientIp(headers, proxyHops, named) : undefined;
 	return { local, clientIp: viaProxy ?? (socketIp ? plainIp(socketIp) : undefined) };
 }
 

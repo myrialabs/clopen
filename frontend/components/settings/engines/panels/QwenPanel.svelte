@@ -239,7 +239,7 @@
 												<AccountField label="Account name" bind:value={qwenRenameValue} />
 												<div class="space-y-1">
 													<span class="block text-2xs font-medium text-slate-500 dark:text-slate-400">Provider preset</span>
-													<select bind:value={qwenRenamePreset} class="w-full px-2.5 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500">
+													<select bind:value={qwenRenamePreset} class="field">
 														{#each qwenPresetsStore.presets as preset (preset.id)}
 															<option value={preset.id}>{preset.name}</option>
 														{/each}
@@ -279,11 +279,11 @@
 												type="text"
 												bind:value={qwenAddName}
 												placeholder="Account name (e.g. Personal, Work)"
-												class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field"
 											/>
 											<select
 												bind:value={qwenAddPreset}
-												class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field"
 											>
 												{#each qwenPresetsStore.presets as preset (preset.id)}
 													<option value={preset.id}>{preset.name}</option>
@@ -293,7 +293,7 @@
 												type="text"
 												bind:value={qwenAddApiKey}
 												placeholder="sk-…"
-												class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field"
 											/>
 										</div>
 

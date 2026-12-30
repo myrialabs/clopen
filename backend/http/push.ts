@@ -77,6 +77,7 @@ export const pushRoute = new Elysia()
 				endpoint,
 				p256dh: p256dh as string,
 				auth: auth as string,
+				sessionId: identity.sessionId,
 				userAgent: typeof body.userAgent === 'string' ? body.userAgent.slice(0, 300) : undefined
 			});
 			return Response.json({ id: subscription.id });

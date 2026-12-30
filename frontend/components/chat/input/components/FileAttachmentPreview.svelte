@@ -10,8 +10,9 @@
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { mentionToken } from '$shared/utils/attachment-mentions';
-	import { contextNoun, describeContext } from '$shared/utils/context-document';
+	import { describeContext, sourceNoun } from '$shared/utils/context-document';
 	import { CONTEXT_ICONS } from '$frontend/utils/context-icons';
+	import { sendTargetOf, watchSendTargets } from '$frontend/stores/features/note-send-targets.svelte';
 	import type { FileAttachment } from '../composables/use-file-handling.svelte';
 
 	interface Props {
@@ -26,9 +27,15 @@
 		notices?: string[];
 		/** Try a failed upload again. */
 		onRetry?: (id: string) => void;
+		/** Mark a mentioned task as only referred to, so sending does not move it. */
+		onReferenceOnly?: (id: string, referenceOnly: boolean) => void;
 	}
 
-	const { attachedFiles, pendingCount = 0, onRemove, onClearAll, highlighted = null, notices = [], onRetry }: Props = $props();
+	const { attachedFiles, pendingCount = 0, onRemove, onClearAll, highlighted = null, notices = [], onRetry, onReferenceOnly }: Props = $props();
+
+	// Where the tasks among them go once sent, asked again only when they change.
+	const noteIds = $derived([...new Set(attachedFiles.flatMap((attachment) => attachment.context?.noteId ?? []))].join(' '));
+	$effect(() => watchSendTargets(noteIds ? noteIds.split(' ') : []));
 
 	const totalSize = $derived(attachedFiles.reduce((sum, attachment) => sum + attachment.size, 0));
 
@@ -163,10 +170,12 @@
 				{#each attachedFiles as attachment, i (attachment.id)}
 					{@const name = attachment.context ? describeContext(attachment.context) : attachment.name}
 					{@const failed = attachment.upload?.failed}
+					{@const target = onReferenceOnly ? sendTargetOf(attachment.context?.noteId) : null}
+					{@const reference = attachment.context?.referenceOnly === true}
 					<div
 						role="listitem"
 						data-attachment-number={i + 1}
-						class="group relative flex items-center shrink-0 w-48 h-14 rounded-lg border bg-white dark:bg-slate-900 transition-shadow {highlighted === i + 1
+						class="group relative flex items-center shrink-0 {target ? 'w-72' : 'w-48'} h-14 rounded-lg border bg-white dark:bg-slate-900 transition-shadow {highlighted === i + 1
 							? 'border-violet-500 ring-2 ring-violet-500/40'
 							: failed
 								? 'border-red-300 dark:border-red-800'
@@ -205,11 +214,28 @@
 									<span class="text-3xs text-slate-500 dark:text-slate-400 truncate tabular-nums">Uploading {percentOf(attachment)}% · {formatFileSize(attachment.size)}</span>
 								{:else}
 									<span class="text-3xs text-slate-500 dark:text-slate-400 truncate">
-										{#if attachment.context}{contextNoun(attachment.context.kind)} · {/if}{#if attachment.folder}{attachment.folder.count} {attachment.folder.count === 1 ? 'file' : 'files'} · {/if}{formatFileSize(attachment.size)}
+										{#if attachment.context}{sourceNoun(attachment.context)} · {/if}{#if attachment.folder}{attachment.folder.count} {attachment.folder.count === 1 ? 'file' : 'files'} · {/if}{formatFileSize(attachment.size)}
 									</span>
 								{/if}
 							</span>
 						</button>
+						{#if target}
+							<!-- Sending moves this task. Said, and changeable, before it happens. -->
+							<button
+								type="button"
+								onclick={() => onReferenceOnly?.(attachment.id, !reference)}
+								aria-pressed={!reference}
+								title={reference
+									? `Only mentioned: it stays in its column. Click to have it move to ${target}.`
+									: `Moves to ${target} when you send. Click to only mention it.`}
+								class="flex items-center gap-1 shrink-0 max-w-28 h-6 px-2 rounded-md text-3xs font-medium transition-colors {reference
+									? 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+									: 'bg-violet-500/10 text-violet-700 dark:text-violet-300 hover:bg-violet-500/20'}"
+							>
+								<Icon name={reference ? 'lucide:at-sign' : 'lucide:arrow-right'} class="w-3 h-3 shrink-0" />
+								<span class="truncate">{reference ? 'Reference only' : `Moves to ${target}`}</span>
+							</button>
+						{/if}
 						{#if failed && onRetry}
 							<button
 								type="button"

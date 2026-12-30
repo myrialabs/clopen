@@ -335,7 +335,7 @@ export const REPLIES = {
 	unlinked: 'Unlinked. This chat no longer controls Clopen.',
 	helpIntro:
 		'Type to chat with the session you are in, including photos, files and albums. Reply to any earlier message to continue from that point. Edit a message you sent to rewrite it, like Edit in Clopen.',
-	controlOff: 'Controlling Clopen is switched off for this bot. Turn on "Control Clopen" for it in Settings → Integrations.',
+	controlOff: 'Controlling Clopen is switched off for this bot. Turn on "Control Clopen" for it in Library → Integrations.',
 	unknownCommand: (name: string) => `There is no /${name}. /help lists what this bot can do.`,
 	sendAsMessage: 'Send it to the session as a message instead?',
 	skillNotACommand: (name: string) => `${name.replace(/_/g, '-')} is one of your skills. Run it with /run ${name.replace(/_/g, '-')}, followed by what it needs.`,

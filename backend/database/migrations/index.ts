@@ -99,6 +99,10 @@ import * as migration097 from './097_create_agent_processes';
 import * as migration098 from './098_rename_cursor_to_grok_build';
 import * as migration099 from './099_create_db_client_saved_queries';
 import * as migration100 from './100_create_ssh_keys';
+import * as migration101 from './101_notes_as_tasks';
+import * as migration102 from './102_create_auth_security';
+import * as migration103 from './103_access_ends_with_session';
+import * as migration104 from './104_pin_and_rename_sessions';
 
 // Export all migrations in order
 export const migrations = [
@@ -703,6 +707,30 @@ export const migrations = [
 		description: migration100.description,
 		up: migration100.up,
 		down: migration100.down
+	},
+	{
+		id: '101',
+		description: migration101.description,
+		up: migration101.up,
+		down: migration101.down
+	},
+	{
+		id: '102',
+		description: migration102.description,
+		up: migration102.up,
+		down: migration102.down
+	},
+	{
+		id: '103',
+		description: migration103.description,
+		up: migration103.up,
+		down: migration103.down
+	},
+	{
+		id: '104',
+		description: migration104.description,
+		up: migration104.up,
+		down: migration104.down
 	}
 ];
 

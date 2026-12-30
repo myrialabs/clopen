@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
 	 * Per-engine tool allowlist for subagents. Mirrors the "Permission overlay"
-	 * combobox in Settings → Profiles: engine tabs, each with a chip list + typed
+	 * combobox in Library → Profiles: engine tabs, each with a chip list + typed
 	 * suggestions drawn from that engine's tool inventory.
 	 *
 	 * Tools are stored per engine (EngineType → comma-separated list; absent/empty
@@ -99,13 +99,13 @@
 	>
 		{#if configuredCount === 0}
 			<Icon name="lucide:wrench" class="w-4 h-4 text-slate-400 flex-shrink-0" />
-			<span class="flex-1 min-w-0 text-sm text-slate-500 dark:text-slate-400">All tools <span class="text-xs">— no per-engine restriction</span></span>
+			<span class="flex-1 min-w-0 text-sm text-slate-500 dark:text-slate-400">All tools <span class="text-xs">— no per-agent restriction</span></span>
 		{:else}
 			<div class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
 				{#each ENGINES as engine (engine.type)}
 					{@const n = toolsFor(engine.type).length}
 					{#if n > 0}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-medium bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{engine.name}: {n} tool{n === 1 ? '' : 's'}
 						</span>
 					{/if}
@@ -115,19 +115,11 @@
 	</button>
 </div>
 
-<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure {label}</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => (showConfig = false)}>
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg" title={`Configure ${label}`}>
 	{#snippet children()}
 		<div class="space-y-4">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Restrict which tools this subagent may use, per engine. Leave an engine empty to allow all tools.
+				Restrict which tools this subagent may use, per agent. Leave an agent empty to allow all tools.
 			</p>
 
 			<!-- Engine tabs -->
@@ -149,9 +141,9 @@
 			{#if activeTools.length > 0}
 				<div class="flex flex-wrap gap-1.5">
 					{#each activeTools as tool (tool)}
-						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-mono font-semibold bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{tool}
-							<button type="button" onclick={() => removeTool(tool)} aria-label="Remove {tool}" class="hover:opacity-70">
+							<button type="button" onclick={() => removeTool(tool)} title="Remove {tool}" aria-label="Remove {tool}" class="hover:opacity-70">
 								<Icon name="lucide:x" class="w-3 h-3" />
 							</button>
 						</span>
@@ -183,7 +175,7 @@
 									class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-violet-500/10 transition-colors group"
 								>
 									<span class="text-xs font-mono text-slate-700 dark:text-slate-200 truncate">{s.value}</span>
-									<span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
+									<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
 								</button>
 							</li>
 						{/each}

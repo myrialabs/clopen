@@ -1,7 +1,7 @@
 /**
  * Permissions Store
  *
- * Reactive store for Settings → Permissions. Manages per-engine tool allow/deny
+ * Reactive store for Library → Permissions. Manages per-engine tool allow/deny
  * rules (global scope) and the tool inventory offered as allow/deny targets.
  * Rules are enforced at each engine's runtime auto-approve hook on the next
  * chat stream (real on Claude/Qwen/Copilot; best-effort on OpenCode/Codex).

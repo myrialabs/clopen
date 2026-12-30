@@ -218,14 +218,14 @@
 						{#each usage.rows as row (row.kind)}
 							<div class="flex flex-col p-2 rounded-lg bg-slate-100 dark:bg-slate-950">
 								<span
-									class="text-[10px] uppercase tracking-wide text-slate-500 dark:text-slate-500"
+									class="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-500"
 								>
 									{row.kind === 'build-cache' ? 'build cache' : row.kind}
 								</span>
 								<span class="text-sm font-semibold text-slate-800 dark:text-slate-200">
 									{row.size}
 								</span>
-								<span class="text-[11px] text-emerald-600 dark:text-emerald-400">
+								<span class="text-sm text-emerald-600 dark:text-emerald-400">
 									{row.reclaimable} free
 								</span>
 							</div>
@@ -235,7 +235,7 @@
 					<!-- The figures are cached, so how old they are is part of reading
 					     them. Measuring again is a deliberate act, not something the
 					     dialog does behind the user on every open. -->
-					<div class="flex items-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+					<div class="flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500">
 						{#if measuring}
 							<Icon name="lucide:loader-circle" class="w-3 h-3 animate-spin" />
 							<span>Measuring again — can take a minute.</span>
@@ -272,8 +272,7 @@
 						class="flex items-start gap-2.5 p-2 rounded-lg cursor-pointer transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/60"
 					>
 						<input
-							type="checkbox"
-							class="mt-0.5 w-4 h-4 shrink-0 accent-violet-600 cursor-pointer"
+							type="checkbox" class="mt-0.5"
 							checked={selected.has(sweep.kind)}
 							disabled={running}
 							onchange={() => toggle(sweep.kind)}
@@ -285,14 +284,14 @@
 								</span>
 								{#if sweep.heavy}
 									<span
-										class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
+										class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
 										title="Slow or impossible to undo"
 									>
 										costly
 									</span>
 								{/if}
 								{#if reclaimable}
-									<span class="shrink-0 text-[11px] text-emerald-600 dark:text-emerald-400">
+									<span class="shrink-0 text-sm text-emerald-600 dark:text-emerald-400">
 										up to {reclaimable}
 									</span>
 								{/if}

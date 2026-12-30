@@ -1,22 +1,25 @@
 <script lang="ts">
 	/**
-	 * Memory — a global modal, opened from More Tools.
+	 * Memory — a global modal, opened from Tools.
 	 *
 	 * It lives here rather than in the workspace dock because the graph is not
 	 * project-scoped: it spans every project and holds preferences that belong to
 	 * the user. Same shape as DB Client: centred on a wide screen, fullscreen on a
 	 * small one.
 	 *
-	 * One header row, not two. Everything that steers the view — search, project,
-	 * kind — belongs to the same act of looking, and splitting it across a title
-	 * bar and a toolbar made the modal feel like two stacked apps.
+	 * The header is the one every full view has. Everything that steers what is
+	 * shown (search, project, kind) belongs to one act of looking, so it stays
+	 * together in the row below.
 	 *
 	 * Search highlights inside the graph rather than filtering it down: the point
 	 * of searching here is to find a foothold and then look at what surrounds it,
 	 * which a filtered graph destroys.
 	 */
-	import { onMount } from 'svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
 	import MemoryGraphCanvas from './MemoryGraphCanvas.svelte';
@@ -25,7 +28,7 @@
 	import MemoryPopover from './MemoryPopover.svelte';
 	import MemoryComposer from './MemoryComposer.svelte';
 	import SearchableMultiSelect from '$frontend/components/common/form/SearchableMultiSelect.svelte';
-	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
@@ -75,7 +78,6 @@
 	let history = $state<string[]>([]);
 	let historyIndex = $state(-1);
 
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
 	let sidebarWidth = $state(320);
 	let dragging = $state(false);
 	let body = $state<HTMLDivElement | null>(null);
@@ -102,7 +104,7 @@
 	 */
 	let clustersOnScreen = $state(0);
 
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
 	const meta = $derived(memoryGraphStore.meta);
 	const stats = $derived(memoryGraphStore.stats);
 	const selected = $derived(memoryGraphStore.selected);
@@ -141,13 +143,7 @@
 	 * inspector is a sibling column and flex already shrinks the canvas, so there is
 	 * nothing to compensate for.
 	 */
-	const canvasBottomInset = $derived(isMobile && selected ? Math.round(bodyHeight * 0.62) : 0);
-
-	onMount(() => {
-		const onResize = () => { windowWidth = window.innerWidth; };
-		window.addEventListener('resize', onResize);
-		return () => window.removeEventListener('resize', onResize);
-	});
+	const canvasBottomInset = $derived(isPhone && selected ? Math.round(bodyHeight * 0.62) : 0);
 
 	// Opening or closing the inspector changes how much room the canvas has. On a
 	// wide screen flex resizes the element but sigma does not notice on its own, and
@@ -410,13 +406,12 @@
 	/** Leave Memory and land on its settings, rather than stacking two modals. */
 	function openMemorySettings(): void {
 		onClose();
-		settingsModalState.activeSection = 'memory-graph';
-		settingsModalState.isOpen = true;
+		openSettingsModal('memory');
 	}
 
 	// ── Divider drag ────────────────────────────────────────────────────────
 	function startDrag(event: PointerEvent): void {
-		if (isMobile) return;
+		if (isPhone) return;
 		event.preventDefault();
 		dragging = true;
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -457,41 +452,66 @@
 	onOpened={handleOpened}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="memory-title"
-	className="flex flex-col w-full max-w-[1100px] h-[82dvh] max-h-[820px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center gap-2 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex-wrap"
-		>
-			<div class="flex items-center gap-2 pr-1">
-				<Icon name="lucide:brain" class="w-4 h-4 text-violet-500 shrink-0" />
-				<h2 id="memory-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Memory</h2>
-			</div>
+		<ViewHeader title="Memory" icon="lucide:brain">
+			{#snippet actions()}
+				<!-- Only speaks up when something is happening; see MemoryStatus. -->
+				<MemoryStatus variant="bar" />
 
-			<div class="relative w-[240px] max-w-full">
-				<Icon
-					name="lucide:search"
-					class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"
-				/>
-				<input
-					bind:value={searchInput}
-					oninput={handleSearchInput}
-					placeholder="Search memory"
-					class="w-full pl-8 pr-7 py-1.5 text-xs rounded-md bg-slate-50 dark:bg-slate-800/70
-					       border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100
-					       placeholder:text-slate-400 outline-none focus:border-violet-500"
-				/>
-				{#if searchInput}
-					<button
-						onclick={clearSearch}
-						class="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400
-						       hover:text-slate-600 dark:hover:text-slate-200"
-						aria-label="Clear search"
+				<!--
+					A bare number in a header is a riddle, so it carries an icon, a unit and
+					a title. It counts what MATCHES — every one of them is on the map, and
+					the title says so, including the few a layout pass has not placed yet.
+				-->
+				{#if totalCount > 0}
+					<span
+						class="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md
+						       text-xs text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/70"
+						title={meta && meta.unplaced > 0
+							? `${totalCount} memories. ${meta.unplaced} just arrived and appear once they have been given a place on the map.`
+							: `${totalCount} memories, all of them on the map`}
 					>
-						<Icon name="lucide:x" class="w-3.5 h-3.5" />
-					</button>
+						<Icon name="lucide:circle-dot" class="w-3 h-3 opacity-70" />
+						{totalCount}
+					</span>
 				{/if}
+				{#if stats && !stats.embedding.ready}
+					<span class="hidden sm:inline text-xs text-amber-600 dark:text-amber-400" title="The local search model is still installing. Search matches keywords only until it lands.">
+						preparing search
+					</span>
+				{/if}
+
+				<Button size="sm" class="gap-1.5" onclick={() => (composerOpen = true)}>
+					<Icon name="lucide:plus" class="w-4 h-4" />
+					Remember
+				</Button>
+
+				<button
+					type="button"
+					onclick={openMemorySettings}
+					class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 rounded-lg text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+					aria-label="Memory settings"
+					title="Settings → Memory"
+				>
+					<Icon name="lucide:settings" class="w-5 h-5" />
+				</button>
+			{/snippet}
+		</ViewHeader>
+		<div class="flex items-center gap-2 px-3 py-2 shrink-0 flex-wrap border-b border-slate-200 dark:border-slate-800">
+			<div class="relative w-74 max-md:w-full">
+				<SearchField
+					bind:value={
+						() => searchInput,
+						(text) => {
+							searchInput = text;
+							if (text) handleSearchInput();
+							else clearSearch();
+						}
+					}
+					placeholder="Search memory"
+				/>
 
 				<!--
 					Anchored to the input rather than floated at the top-left of the canvas.
@@ -503,17 +523,17 @@
 					graph are the same gesture.
 				-->
 				{#if searchInput.trim() && !memoryGraphStore.searching}
-					<MemoryPopover class="absolute left-0 right-0 top-[calc(100%+4px)] max-h-[320px] overflow-y-auto">
+					<MemoryPopover class="absolute left-0 right-0 top-[calc(100%+0.25rem)] max-h-98 overflow-y-auto">
 					<div
 						role="listbox"
 						tabindex="-1"
 						onmouseleave={() => memoryGraphStore.setHovered(null)}
 					>
 						{#if hits.length === 0}
-							<p class="px-3 py-2.5 text-[11px] text-slate-400">Nothing matched “{searchInput.trim()}”</p>
+							<p class="px-3 py-2.5 text-sm text-slate-400">Nothing matched “{searchInput.trim()}”</p>
 						{:else}
 							<div class="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800">
-								<span class="text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">
+								<span class="text-xs uppercase tracking-wide text-slate-400 dark:text-slate-500">
 									{hits.length} match{hits.length === 1 ? '' : 'es'}
 								</span>
 							</div>
@@ -527,10 +547,10 @@
 											class="w-full text-left px-3 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800
 											       transition-colors"
 										>
-											<span class="block text-[11px] leading-snug break-words text-slate-700 dark:text-slate-200">
+											<span class="block text-sm leading-snug break-words text-slate-700 dark:text-slate-200">
 												{hit.node.label}
 											</span>
-											<span class="block text-[9px] uppercase tracking-wide text-slate-400 mt-0.5">
+											<span class="block text-2xs uppercase tracking-wide text-slate-400 mt-0.5">
 												{hit.node.subkind}{hit.node.projectId === null ? ' · global' : ''}
 											</span>
 										</button>
@@ -551,7 +571,7 @@
 				than the absence of one.
 			-->
 			<SearchableMultiSelect
-				class="w-[170px] max-w-[45vw]"
+				class="w-52 max-w-[45vw]"
 				options={projectOptions}
 				selected={filter.projectIds}
 				onChange={(projectIds) => memoryGraphStore.setFilter({ projectIds })}
@@ -562,7 +582,7 @@
 
 			<button
 				onclick={() => (panel = panel === 'filters' ? 'none' : 'filters')}
-				class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] rounded-md border transition-colors
+				class="flex items-center gap-1.5 px-2 py-1.5 text-sm rounded-md border transition-colors
 				       {activeFilterCount > 0 || panel === 'filters'
 					? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 					: 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}"
@@ -570,13 +590,13 @@
 				<Icon name="lucide:sliders-horizontal" class="w-3.5 h-3.5" />
 				Filter
 				{#if activeFilterCount > 0}
-					<span class="px-1 rounded bg-violet-500 text-white text-[9px] leading-4">{activeFilterCount}</span>
+					<span class="px-1 rounded bg-violet-500 text-white text-2xs leading-4">{activeFilterCount}</span>
 				{/if}
 			</button>
 
 			<button
 				onclick={() => (panel = panel === 'forgotten' ? 'none' : 'forgotten')}
-				class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] rounded-md border transition-colors
+				class="flex items-center gap-1.5 px-2 py-1.5 text-sm rounded-md border transition-colors
 				       {panel === 'forgotten'
 					? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 					: 'border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'}"
@@ -584,65 +604,7 @@
 				<Icon name="lucide:archive" class="w-3.5 h-3.5" />
 				Forgotten
 			</button>
-
-			<div class="ml-auto flex items-center gap-2">
-				<!-- Only speaks up when something is happening; see MemoryStatus. -->
-				<MemoryStatus variant="bar" />
-
-				<!--
-					A bare number in a header is a riddle, so it carries an icon, a unit and
-					a title. It counts what MATCHES — every one of them is on the map, and
-					the title says so, including the few a layout pass has not placed yet.
-				-->
-				{#if totalCount > 0}
-					<span
-						class="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md
-						       text-[10px] text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/70"
-						title={meta && meta.unplaced > 0
-							? `${totalCount} memories. ${meta.unplaced} just arrived and appear once they have been given a place on the map.`
-							: `${totalCount} memories, all of them on the map`}
-					>
-						<Icon name="lucide:circle-dot" class="w-3 h-3 opacity-70" />
-						{totalCount}
-					</span>
-				{/if}
-				{#if stats && !stats.embedding.ready}
-					<span class="hidden sm:inline text-[10px] text-amber-600 dark:text-amber-400" title="The local search model is still installing. Search matches keywords only until it lands.">
-						preparing search
-					</span>
-				{/if}
-
-				<button
-					onclick={() => (composerOpen = true)}
-					class="flex items-center gap-1.5 px-2 py-1.5 text-[11px] rounded-md border
-					       border-violet-500/40 bg-violet-50 dark:bg-violet-500/10
-					       text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-500/20"
-					title="Write a memory yourself, without going through a conversation"
-				>
-					<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-					<span class="hidden sm:inline">Remember</span>
-				</button>
-
-				<button
-					onclick={openMemorySettings}
-					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
-					       hover:bg-slate-100 dark:hover:bg-slate-800"
-					aria-label="Memory settings"
-					title="Settings → Infrastructure → Memory"
-				>
-					<Icon name="lucide:settings" class="w-4 h-4" />
-				</button>
-
-				<button
-					onclick={onClose}
-					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
-					       hover:bg-slate-100 dark:hover:bg-slate-800"
-					aria-label="Close"
-				>
-					<Icon name="lucide:x" class="w-4 h-4" />
-				</button>
-			</div>
-		</header>
+		</div>
 
 		<div bind:this={body} bind:clientHeight={bodyHeight} class="flex-1 min-h-0 flex relative">
 			<div class="flex-1 min-w-0 flex flex-col relative">
@@ -654,12 +616,12 @@
 						<Icon name="lucide:brain" class="w-10 h-10 opacity-25" />
 						{#if narrowed}
 							<span class="text-sm font-medium">Nothing matches these filters</span>
-							<span class="text-xs max-w-[260px] leading-relaxed">
+							<span class="text-xs max-w-80 leading-relaxed">
 								Widen the project or filter selection to see more of what is remembered.
 							</span>
 						{:else}
 							<span class="text-sm font-medium">No memories yet</span>
-							<span class="text-xs max-w-[260px] leading-relaxed">
+							<span class="text-xs max-w-80 leading-relaxed">
 								This fills itself as you work — what gets decided, what breaks and the files involved
 								are recorded after each conversation.
 							</span>
@@ -673,7 +635,7 @@
 					-->
 					<div class="flex-1 flex flex-col items-center justify-center gap-3 text-slate-400 px-6 text-center">
 						<LoadingSpinner />
-						<span class="text-xs max-w-[260px] leading-relaxed">Arranging {totalCount} memories…</span>
+						<span class="text-xs max-w-80 leading-relaxed">Arranging {totalCount} memories…</span>
 					</div>
 				{:else}
 					<MemoryGraphCanvas
@@ -695,7 +657,7 @@
 					<div
 						class="absolute bottom-3 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full
 						       border border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90
-						       text-[10px] text-slate-500 dark:text-slate-400 shadow-sm backdrop-blur-sm
+						       text-xs text-slate-500 dark:text-slate-400 shadow-sm backdrop-blur-sm
 						       pointer-events-none whitespace-nowrap"
 					>
 						Dense areas are grouped · zoom in to see every memory
@@ -709,24 +671,24 @@
 						thirteen possible narrowings, and a row of thirteen toggles is not a
 						filter, it is a wall.
 					-->
-					<MemoryPopover class="absolute left-3 top-3 w-[280px]">
+					<MemoryPopover class="absolute left-3 top-3 w-86">
 					<div class="p-3">
 						<div class="flex items-center justify-between mb-2.5">
-							<span class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Filter</span>
+							<span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Filter</span>
 							<button
 								onclick={resetFilters}
-								class="text-[10px] text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
+								class="text-xs text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
 							>
 								Reset
 							</button>
 						</div>
 
-						<span class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1.5">Kind of memory</span>
+						<span class="block text-2xs uppercase tracking-wide text-slate-400 mb-1.5">Kind of memory</span>
 						<div class="flex flex-wrap gap-1 mb-3">
 							{#each EPISODIC_SUBKINDS as subkind (subkind)}
 								<button
 									onclick={() => toggleSubkind(subkind)}
-									class="px-2 py-1 text-[10px] rounded border capitalize transition-colors {filter.subkinds.includes(subkind)
+									class="px-2 py-1 text-xs rounded border capitalize transition-colors {filter.subkinds.includes(subkind)
 										? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 										: 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}"
 								>
@@ -735,12 +697,12 @@
 							{/each}
 						</div>
 
-						<span class="block text-[9px] uppercase tracking-wide text-slate-400 mb-1.5">Written by</span>
+						<span class="block text-2xs uppercase tracking-wide text-slate-400 mb-1.5">Written by</span>
 						<div class="flex flex-wrap gap-1">
 							{#each [{ source: 'agent' as GraphSource, label: 'Recorded for you' }, { source: 'user' as GraphSource, label: 'Written by you' }] as option (option.source)}
 								<button
 									onclick={() => toggleSource(option.source)}
-									class="px-2 py-1 text-[10px] rounded border transition-colors {filter.sources.includes(option.source)
+									class="px-2 py-1 text-xs rounded border transition-colors {filter.sources.includes(option.source)
 										? 'border-violet-500/40 bg-violet-50 dark:bg-violet-500/10 text-violet-700 dark:text-violet-300'
 										: 'border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'}"
 								>
@@ -753,16 +715,17 @@
 				{/if}
 
 				{#if panel === 'forgotten'}
-					<MemoryPopover class="absolute left-3 top-3 bottom-3 w-[320px] max-w-[85vw] flex flex-col">
+					<MemoryPopover class="absolute left-3 top-3 bottom-3 w-98 max-w-[85vw] flex flex-col">
 					<div class="flex-1 min-h-0 flex flex-col">
 						<div class="flex items-center justify-between px-3 py-2 border-b border-slate-200 dark:border-slate-800">
 							<div>
-								<span class="text-[11px] font-semibold text-slate-700 dark:text-slate-200">Forgotten</span>
-								<span class="text-[10px] text-slate-400 ml-1.5">{memoryGraphStore.forgottenTotal}</span>
+								<span class="text-sm font-semibold text-slate-700 dark:text-slate-200">Forgotten</span>
+								<span class="text-xs text-slate-400 ml-1.5">{memoryGraphStore.forgottenTotal}</span>
 							</div>
 							<button
 								onclick={() => (panel = 'none')}
 								class="flex p-1 rounded text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+								title="Close forgotten list"
 								aria-label="Close forgotten list"
 							>
 								<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -772,21 +735,21 @@
 						{#if memoryGraphStore.forgottenLoading}
 							<div class="flex-1 flex items-center justify-center"><LoadingSpinner /></div>
 						{:else if forgotten.length === 0}
-							<p class="flex-1 flex items-center justify-center px-4 text-[11px] text-slate-400 text-center">
+							<p class="flex-1 flex items-center justify-center px-4 text-sm text-slate-400 text-center">
 								Nothing has been forgotten. Memories archived here can be restored, or removed for good.
 							</p>
 						{:else}
 							<div class="flex items-center gap-2 px-3 py-1.5 border-b border-slate-100 dark:border-slate-800">
 								<button
 									onclick={() => memoryGraphStore.selectAllForgotten(forgottenSelection.size !== forgotten.length)}
-									class="text-[10px] text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
+									class="text-xs text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
 								>
 									{forgottenSelection.size === forgotten.length ? 'Clear selection' : 'Select all'}
 								</button>
 								{#if forgottenSelection.size > 0}
 									<button
 										onclick={deleteSelected}
-										class="ml-auto text-[10px] font-medium text-red-600 dark:text-red-400 hover:underline"
+										class="ml-auto text-xs font-medium text-red-600 dark:text-red-400 hover:underline"
 									>
 										Delete {forgottenSelection.size} permanently
 									</button>
@@ -799,15 +762,14 @@
 										<input
 											type="checkbox"
 											checked={forgottenSelection.has(node.id)}
-											onchange={() => memoryGraphStore.toggleForgottenSelection(node.id)}
-											class="mt-0.5 accent-violet-600"
+											onchange={() => memoryGraphStore.toggleForgottenSelection(node.id)} class="mt-0.5"
 											aria-label="Select {node.label}"
 										/>
 										<div class="min-w-0 flex-1">
-											<span class="block text-[11px] leading-snug break-words text-slate-600 dark:text-slate-300">
+											<span class="block text-sm leading-snug break-words text-slate-600 dark:text-slate-300">
 												{node.label}
 											</span>
-											<span class="block text-[9px] uppercase tracking-wide text-slate-400 mt-0.5">
+											<span class="block text-2xs uppercase tracking-wide text-slate-400 mt-0.5">
 												{node.subkind} ·
 												<!--
 													Two different claims, and the wording keeps them apart:
@@ -827,7 +789,7 @@
 										-->
 										<button
 											onclick={() => void restore([node.id])}
-											class="text-[10px] text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 shrink-0"
+											class="text-xs text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 shrink-0"
 										>
 											Restore
 										</button>
@@ -849,7 +811,7 @@
 							<button
 								onclick={() => (deleteAllOpen = true)}
 								disabled={purging}
-								class="flex items-center gap-1.5 text-[10px] text-slate-400
+								class="flex items-center gap-1.5 text-xs text-slate-400
 								       hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40 transition-colors"
 							>
 								<Icon name="lucide:trash-2" class="w-3 h-3" />
@@ -861,7 +823,7 @@
 				{/if}
 			</div>
 
-			{#if isMobile}
+			{#if isPhone}
 				{#if selected}
 					<!-- On a phone a side column would be unreadably narrow, so the
 					     inspector becomes a sheet over the graph instead. -->
@@ -964,15 +926,11 @@ Type DELETE to confirm.`}
 <Modal
 	bind:isOpen={deleteAllOpen}
 	onClose={() => (deleteAllOpen = false)}
-	bare
-	ariaLabelledBy="memory-delete-all-title"
-	className="w-full max-w-[420px] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.3)]"
+	title="Delete memories in bulk"
+	size="sm"
 >
 	{#snippet children()}
-		<div class="px-4 py-3.5">
-			<h3 id="memory-delete-all-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 mb-1">
-				Delete memories in bulk
-			</h3>
+		<div>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mb-3.5 leading-relaxed">
 				Neither of these can be undone. Individual memories can be forgotten and restored instead —
 				that is what the list behind this is for.
@@ -988,7 +946,7 @@ Type DELETE to confirm.`}
 					<span class="block text-xs font-medium text-slate-800 dark:text-slate-200">
 						Only the {filter.projectIds?.length === 1 ? 'selected project' : `${filter.projectIds?.length} selected projects`}
 					</span>
-					<span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+					<span class="block text-sm text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
 						Leaves global memories alone — the preferences and conventions that were never a
 						repository's to hold.
 					</span>
@@ -1002,7 +960,7 @@ Type DELETE to confirm.`}
 				       transition-colors"
 			>
 				<span class="block text-xs font-medium text-red-600 dark:text-red-400">Everything, every project</span>
-				<span class="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+				<span class="block text-sm text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
 					Including the global memories about how you work. The graph starts empty.
 				</span>
 			</button>

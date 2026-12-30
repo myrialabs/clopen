@@ -1,7 +1,7 @@
 /**
  * Instructions Store
  *
- * Reactive store for Settings → Instructions. Manages the Clopen-managed
+ * Reactive store for Library → Instructions. Manages the Clopen-managed
  * instruction block for the global scope (and, when given, per project). The
  * block is injected into each engine's memory file (CLAUDE.md / AGENTS.md / …)
  * as a marker-region, so hand-written content is preserved.

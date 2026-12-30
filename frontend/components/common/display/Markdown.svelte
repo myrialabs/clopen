@@ -827,15 +827,15 @@
 	/* Code block copy button — icon-only, smaller than Copy All (w-3 vs w-3.5), always visible */
 	:global(.code-copy-btn) {
 		position: absolute;
-		top: 6px;
-		right: 6px;
+		top: 0.5rem;
+		right: 0.5rem;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		padding: 5px;
-		width: 26px;
-		height: 26px;
-		border-radius: 6px;
+		padding: 0.375rem;
+		width: 2rem;
+		height: 2rem;
+		border-radius: 0.5rem;
 		border: 1px solid rgb(226 232 240);
 		background: rgba(255, 255, 255, 0.95);
 		color: rgb(71 85 105);
@@ -852,7 +852,7 @@
 		display: flex;
 		align-items: center;
 		white-space: nowrap;
-		min-height: 36px;
+		min-height: 2.75rem;
 		scrollbar-width: none;
 	}
 	:global(.markdown-chat .code-block.single-line > pre::-webkit-scrollbar),

@@ -5,7 +5,6 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import EngineCoverage from './EngineCoverage.svelte';
 	import ArtifactGenerateBar from '$frontend/components/settings/common/ArtifactGenerateBar.svelte';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { projectArtifactsStore } from '$frontend/stores/features/project-artifacts.svelte';
 	import { instructionsStore } from '$frontend/stores/features/instructions.svelte';
 
@@ -113,13 +112,12 @@
 				<p class="text-xs text-slate-500 dark:text-slate-400">Committed with the repository, so every tool and teammate gets it.</p>
 			</div>
 			{#if blockLoaded && !agentsMdExists}
-				<span class="text-[11px] text-slate-400 shrink-0">Created on save</span>
+				<span class="text-sm text-slate-400 shrink-0">Created on save</span>
 			{/if}
 		</div>
 		<ArtifactGenerateBar
 			artifactType="instruction"
 			placeholder={'Describe the instructions, e.g. "run bun test before committing"'}
-			onNavigateArtifacts={() => setActiveSection('artifacts')}
 			onGenerated={(f) => { if (typeof f.content === 'string') block = block.trim() ? `${block.trimEnd()}\n\n${f.content}` : f.content; }}
 		/>
 		<textarea
@@ -133,7 +131,7 @@
 			<p class="text-xs text-red-500">{blockError}</p>
 		{/if}
 		<div class="flex items-center justify-end gap-3">
-			{#if blockSaved}<span class="text-[11px] text-emerald-600 dark:text-emerald-400">Saved</span>{/if}
+			{#if blockSaved}<span class="text-sm text-emerald-600 dark:text-emerald-400">Saved</span>{/if}
 			<Button variant="primary" size="sm" loading={blockSaving} disabled={!blockLoaded} onclick={saveBlock}>Save AGENTS.md</Button>
 		</div>
 	</div>
@@ -147,7 +145,6 @@
 		<ArtifactGenerateBar
 			artifactType="instruction"
 			placeholder={'Describe the instructions, e.g. "the staging database is read-only"'}
-			onNavigateArtifacts={() => setActiveSection('artifacts')}
 			onGenerated={(f) => { if (typeof f.content === 'string') privateContent = f.content; }}
 		/>
 		<textarea
@@ -161,7 +158,7 @@
 			<p class="text-xs text-red-500">{privateError}</p>
 		{/if}
 		<div class="flex items-center justify-end gap-3">
-			{#if privateSaved}<span class="text-[11px] text-emerald-600 dark:text-emerald-400">Saved</span>{/if}
+			{#if privateSaved}<span class="text-sm text-emerald-600 dark:text-emerald-400">Saved</span>{/if}
 			<Button variant="primary" size="sm" loading={privateSaving} disabled={!privateLoaded} onclick={savePrivate}>Save</Button>
 		</div>
 	</div>
@@ -171,7 +168,7 @@
 		<div class="space-y-2">
 			<div class="flex items-center gap-2">
 				<span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Other instruction files</span>
-				<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">read-only</span>
+				<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">read-only</span>
 			</div>
 			{#each otherFiles as file (file.path)}
 				<div class="flex items-center gap-3 p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
@@ -179,7 +176,7 @@
 					<div class="flex-1 min-w-0 flex items-center gap-2 flex-wrap">
 						<span class="font-semibold text-slate-900 dark:text-slate-100">{file.path}</span>
 						{#if file.fileCount != null}
-							<span class="text-[10px] text-slate-400">{file.fileCount} file{file.fileCount === 1 ? '' : 's'}</span>
+							<span class="text-xs text-slate-400">{file.fileCount} file{file.fileCount === 1 ? '' : 's'}</span>
 						{/if}
 						<EngineCoverage coverage={file.coverage} />
 					</div>

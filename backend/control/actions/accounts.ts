@@ -2,7 +2,7 @@
  * Engine accounts — which account each engine signs in with.
  *
  * Every call goes through the engine's own account routes, so switching here
- * does exactly what switching in Settings → Engines does (credential files,
+ * does exactly what switching in Settings → Agents does (credential files,
  * hot reload, the lot). Accounts are ADDED in Clopen only: a key or a sign-in
  * never goes through a chat.
  */
@@ -39,20 +39,20 @@ async function accountsOf(call: <T>(action: string, data?: Record<string, unknow
 export const listAccounts = defineAction({
 	id: 'accounts.list',
 	group: 'accounts',
-	title: 'Engine accounts',
-	description: 'Switch an engine account',
+	title: 'Agent accounts',
+	description: 'Switch an agent account',
 	args: t.Object({ engine: t.Optional(t.String()) }),
 	command: { name: 'accounts', argument: { keys: ['engine'], hint: '[engine]' } },
 	async run(ctx, args) {
 		const engine = parseEngine(args.engine);
 		if (!engine) {
 			return {
-				text: '**🔑 Accounts for which engine?**',
+				text: '**🔑 Accounts for which agent?**',
 				choices: ENGINES.map((info) => ({ label: info.name, action: 'accounts.list', args: { engine: info.type } }))
 			};
 		}
 		const accounts = await accountsOf(ctx.call, engine);
-		const hint = '\n\nAdd accounts in Clopen → Settings → Engines.';
+		const hint = '\n\nAdd accounts in Clopen → Settings → Agents.';
 		if (accounts.length === 0) return { text: `No ${engineName(engine)} accounts yet.${hint}` };
 		return {
 			text: `**🔑 ${engineName(engine)} accounts**${hint}`,
@@ -71,11 +71,11 @@ export const switchAccount = defineAction({
 	id: 'accounts.switch',
 	group: 'accounts',
 	title: 'Switch account',
-	description: 'Make an account the one an engine signs in with, for the current session too.',
+	description: 'Make an account the one an agent signs in with, for the current session too.',
 	args: t.Object({ engine: t.String({ minLength: 1 }), accountId: t.Number() }),
 	async run(ctx, args) {
 		const engine = parseEngine(args.engine);
-		if (!engine) throw new Error(`No engine called "${args.engine}".`);
+		if (!engine) throw new Error(`No agent called "${args.engine}".`);
 		const accounts = await accountsOf(ctx.call, engine);
 		const account = accounts.find((row) => row.id === args.accountId);
 		if (!account) throw new Error('That account no longer exists.');

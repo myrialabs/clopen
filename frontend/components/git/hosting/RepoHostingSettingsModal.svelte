@@ -104,7 +104,7 @@
 						{/if}
 					</div>
 					{#if repo.isFork}
-						<p class="flex items-center gap-1.5 m-0 text-[11px] text-slate-500">
+						<p class="flex items-center gap-1.5 m-0 text-sm text-slate-500">
 							<Icon name="lucide:git-fork" class="w-3.5 h-3.5 shrink-0" />
 							Your branches go to <span class="font-mono">{repo.push.locator}</span>; issues and pull requests are read from
 							<span class="font-mono">{repo.home.locator}</span>.
@@ -119,7 +119,7 @@
 						     and work). With one, "automatic" and that account are the same
 						     thing, and offering both read as two different options. -->
 						<select
-							class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+							class="field"
 							value={accountDraft}
 							onchange={(event) => (accountDraft = event.currentTarget.value)}
 						>
@@ -132,16 +132,16 @@
 						</select>
 					{:else if account}
 						<p class="m-0 text-sm text-slate-700 dark:text-slate-300">{accountName(account)}</p>
-						<p class="m-0 text-[11px] text-slate-500">The only {account.providerName} account connected. Connect another to choose between them.</p>
+						<p class="m-0 text-sm text-slate-500">The only {account.providerName} account connected. Connect another to choose between them.</p>
 					{:else}
-						<p class="m-0 text-[11px] text-slate-500">No {repo.home.host} account is connected.</p>
+						<p class="m-0 text-sm text-slate-500">No {repo.home.host} account is connected.</p>
 					{/if}
 				</div>
 
 				<div class="space-y-1.5">
 					<span class="block text-xs font-medium text-slate-700 dark:text-slate-300">Issues and pull requests come from</span>
 					<input
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+						class="field font-mono"
 						bind:value={locatorDraft}
 						list="repo-hosting-locators"
 						placeholder="owner/repository"
@@ -149,7 +149,7 @@
 					<datalist id="repo-hosting-locators">
 						{#each repo.candidates as locator (locator)}<option value={locator}></option>{/each}
 					</datalist>
-					<p class="m-0 text-[11px] text-slate-500">
+					<p class="m-0 text-sm text-slate-500">
 						{#if repo.source === 'pinned'}
 							Pinned here — it no longer follows the remotes.
 						{:else}

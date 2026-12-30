@@ -1,6 +1,5 @@
 /**
- * Project Artifacts Router — the "This project" side of Settings → Artifacts &
- * Access: what the repository carries (`.agents/`, `.claude/`, `AGENTS.md`, …),
+ * Project Artifacts Router — the "This project" side of the Library: what the repository carries (`.agents/`, `.claude/`, `AGENTS.md`, …),
  * which engines read each item, and in-place edits.
  *
  * Every route resolves the repository from `projectId` server-side (never from

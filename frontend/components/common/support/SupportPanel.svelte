@@ -18,6 +18,7 @@
 	 * of it given to donations every release crowded out the button that
 	 * finishes it.
 	 */
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { slide } from 'svelte/transition';
 	import TunnelQRCode from '$frontend/components/tunnel/TunnelQRCode.svelte';
@@ -57,20 +58,7 @@
 </script>
 
 {#snippet coinPicker()}
-	<div class="inline-flex flex-wrap gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg" role="tablist" aria-label="Coin">
-		{#each CRYPTO_SUPPORT_METHODS as method (method.id)}
-			<button
-				type="button"
-				role="tab"
-				aria-selected={selectedId === method.id}
-				onclick={() => select(method.id)}
-				class="px-2.5 py-0.5 text-xs font-semibold rounded-md transition-colors cursor-pointer
-				{selectedId === method.id ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}"
-			>
-				{method.symbol}
-			</button>
-		{/each}
-	</div>
+	<Tabs tabs={CRYPTO_SUPPORT_METHODS.map((method) => ({ id: method.id, label: method.symbol }))} active={selectedId} onChange={select} label="Coin" />
 {/snippet}
 
 {#snippet addressRow()}
@@ -95,6 +83,7 @@
 				type="button"
 				onclick={() => (qrOpen = !qrOpen)}
 				aria-expanded={qrOpen}
+				title={qrOpen ? 'Hide QR code' : 'Show QR code'}
 				aria-label={qrOpen ? 'Hide QR code' : 'Show QR code'}
 				class="shrink-0 inline-flex items-center justify-center w-7 h-6 rounded-md transition-colors cursor-pointer
 				{qrOpen

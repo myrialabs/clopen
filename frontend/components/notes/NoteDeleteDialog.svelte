@@ -1,48 +1,40 @@
 <script lang="ts">
 	/**
-	 * The confirmation before deleting a note.
+	 * The confirmation before deleting notes or tasks — one, or a selection.
 	 *
-	 * Lives in one place because the panel and the modal both need it to say the
-	 * same thing, including that the note's images go with it.
+	 * Mounted once; whatever asks calls `requestDeleteNotes`, so every way to
+	 * delete says the same thing, including that the images go too.
 	 */
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
-	import { notesState, deleteNote } from '$frontend/stores/features/notes.svelte';
-	import { showError } from '$frontend/stores/ui/notification.svelte';
-	import { debug } from '$shared/utils/logger';
+	import { notesState, deleteNotes, noteTitle } from '$frontend/stores/features/notes.svelte';
+	import { attempt } from '$frontend/services/notes/note-actions';
 
-	interface Props {
-		/** The note awaiting confirmation, cleared once the user decides. */
-		noteId: string | null;
+	const notes = $derived(notesState.notes.filter((n) => notesState.pendingDeleteIds.includes(n.id)));
+	const images = $derived(notes.reduce((sum, n) => sum + n.images.length, 0));
+	const noun = $derived(notes[0]?.status ? 'task' : 'note');
+	const message = $derived.by(() => {
+		const what = notes.length === 1 ? `"${noteTitle(notes[0])}"` : `${notes.length} ${noun}s`;
+		const withImages = images > 0 ? ` and ${images} attached ${images === 1 ? 'image' : 'images'}` : '';
+		return `${what}${withImages} will be deleted. This cannot be undone.`;
+	});
+
+	function close(): void {
+		notesState.pendingDeleteIds = [];
 	}
 
-	let { noteId = $bindable() }: Props = $props();
-
-	const note = $derived(notesState.notes.find((n) => n.id === noteId) ?? null);
-	const message = $derived(
-		note
-			? `"${note.title?.trim() || 'Untitled'}"${note.images.length > 0 ? ` and its ${note.images.length} image(s)` : ''} will be deleted. This cannot be undone.`
-			: ''
-	);
-
-	async function run(): Promise<void> {
-		const target = noteId;
-		noteId = null;
-		if (!target) return;
-		try {
-			await deleteNote(target);
-		} catch (error) {
-			debug.error('notes', 'Delete failed:', error);
-			showError('Failed to delete note', error instanceof Error ? error.message : String(error));
-		}
+	function confirm(): void {
+		const ids = notes.map((n) => n.id);
+		close();
+		void attempt(() => deleteNotes(ids), 'Failed to delete');
 	}
 </script>
 
 <Dialog
-	isOpen={noteId !== null}
-	onClose={() => (noteId = null)}
-	title="Delete note"
+	isOpen={notes.length > 0}
+	onClose={close}
+	title={notes.length > 1 ? `Delete ${notes.length} ${noun}s` : `Delete ${noun}`}
 	type="warning"
 	{message}
 	confirmText="Delete"
-	onConfirm={run}
+	onConfirm={confirm}
 />

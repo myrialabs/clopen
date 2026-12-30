@@ -20,7 +20,7 @@ interface NoticeInputs {
  * that does not go inline is saved and the engine opens it with its tools.
  * Only two things stop that: a model with no vision cannot look at an image
  * however it arrives, and an engine whose file tools are all blocked in
- * Settings → Permissions is handed a path it cannot open.
+ * Library → Permissions is handed a path it cannot open.
  */
 export function useAttachmentNotices(inputs: NoticeInputs) {
 	let canOpenFiles = $state(true);
@@ -66,7 +66,7 @@ export function useAttachmentNotices(inputs: NoticeInputs) {
 			.filter(({ attachment }) => attachment.context || !deliversInline(engine, model, attachment.mediaType, attachment.size));
 		if (saved.length > 0 && !canOpenFiles) {
 			const name = ENGINES.find((entry) => entry.type === engine)?.name ?? engine;
-			list.push(`${name} can't open ${tokens(saved.map(({ number }) => number))}: its file tools are blocked in Settings → Permissions.`);
+			list.push(`${name} can't open ${tokens(saved.map(({ number }) => number))}: its file tools are blocked in Library → Permissions.`);
 		}
 		return list;
 	});

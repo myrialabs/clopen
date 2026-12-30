@@ -1,5 +1,5 @@
 /**
- * Skill service — what Settings → Skills does to skills.
+ * Skill service — what Library → Skills does to skills.
  *
  * A skill is its folder (see `./locations.ts`); this service edits SKILL.md
  * files where they live and keeps Clopen's settings (on/off, engines, which

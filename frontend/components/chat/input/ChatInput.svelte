@@ -141,7 +141,7 @@
 	const blockedPlaceholder = $derived.by(() => {
 		switch (chatBlockedReason) {
 			case 'no-claude-account':
-				return 'No Claude Code account connected. Configure it in Settings → Engines → Claude Code → Accounts.';
+				return 'No Claude Code account connected. Configure it in Settings → Agents → Claude Code → Accounts.';
 			case 'no-model':
 				return 'No model selected. Please select a model to start chatting.';
 			case 'model-missing':
@@ -854,6 +854,11 @@
 		void afterAttachmentChange(fileHandling.removeAttachment(id));
 	}
 
+	function handleReferenceOnly(id: string, referenceOnly: boolean) {
+		fileHandling.setReferenceOnly(id, referenceOnly);
+		inputState.saveAttachments(fileHandling.attachedFiles);
+	}
+
 	function handleClearAllAttachments() {
 		replaceTextKeepingDraft(removeAllMentions(messageText, fileHandling.attachedFiles.length));
 		void afterAttachmentChange(fileHandling.clearAllAttachments());
@@ -957,7 +962,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Could not edit queued message',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		}
@@ -1180,6 +1185,7 @@
 			highlighted={caretAttachment}
 			pendingCount={fileHandling.pendingCount}
 			onRemove={handleRemoveAttachment}
+			onReferenceOnly={handleReferenceOnly}
 			onClearAll={handleClearAllAttachments}
 		/>
 
@@ -1221,6 +1227,9 @@
 			aria-label="Message input"
 		>
 			<div class="flex-1 min-w-0">
+				<!-- What the AI is doing and has running -->
+				<LoadingIndicator visibleLoadingText={loadingTextAnimation.visibleLoadingText} />
+
 				<!-- What this chat has changed so far, and the way into the detail -->
 				<AiChangesSummary />
 
@@ -1267,9 +1276,10 @@
 				</div>
 
 				<!-- Toolbar: every picker is always visible with its choice. They wrap among themselves when the
-				     box is narrow; the buttons keep their own column at the bottom right and are never alone. -->
-				<div class="flex items-end gap-2 pl-3 pr-2 pb-2">
-					<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5">
+				     box is narrow; the buttons keep their own column at the bottom right, and only move to a row
+				     below when the pickers would be left with less than 7rem (a slim panel with large text). -->
+				<div class="flex flex-wrap items-end justify-end gap-2 pl-3 pr-2 pb-2">
+					<div class="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-0.5">
 						<EngineModelPicker />
 					</div>
 
@@ -1291,13 +1301,7 @@
 			</div>
 		</div>
 
-		<!-- Loading indicator -->
-		<LoadingIndicator
-			visibleLoadingText={loadingTextAnimation.visibleLoadingText}
-			isWelcomeState={isWelcomeState}
-		/>
-
-		<!-- What runs in the background, opened from the indicator or a tool's badge -->
+		<!-- What runs in the background, opened from the status row or a tool's badge -->
 		<BackgroundTasksPopover />
 	</div>
 </div>

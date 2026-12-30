@@ -1,13 +1,14 @@
 <script lang="ts">
 	/**
 	 * Per-engine model picker for artifacts (Commands / Subagents). Mirrors the
-	 * "Permission overlay" in Settings → Profiles: engine tabs, each engine either
+	 * "Permission overlay" in Library → Profiles: engine tabs, each engine either
 	 * Inherits the session model or pins a specific model from that engine's catalog.
 	 *
 	 * An artifact is materialized into every engine, so model is stored per engine
 	 * (EngineType → model id; absent = inherit). Model only truly applies where the
 	 * engine has a native slot (Claude, OpenCode); other engines are best-effort.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -105,7 +106,7 @@
 		<div class="flex-1 min-w-0 flex flex-wrap items-center gap-1.5">
 			{#each ENGINES as engine (engine.type)}
 				{@const custom = value[engine.type]}
-				<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium {custom
+				<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-medium {custom
 					? 'bg-violet-500/10 text-violet-600 dark:text-violet-400'
 					: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}">
 					{engine.name}: {custom ? modelName(custom) : 'Inherit'}
@@ -115,19 +116,11 @@
 	</button>
 </div>
 
-<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg">
-	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-5 md:py-4">
-			<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Configure {label}</h2>
-			<button type="button" class="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer" onclick={() => (showConfig = false)}>
-				<Icon name="lucide:x" class="w-4 h-4" />
-			</button>
-		</div>
-	{/snippet}
+<Modal isOpen={showConfig} onClose={() => (showConfig = false)} size="lg" title={`Configure ${label}`}>
 	{#snippet children()}
 		<div class="space-y-4">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Pick a model per engine, or leave it on Inherit. A model only applies while the session runs on that engine.
+				Pick a model per agent, or leave it on Inherit. A model only applies while the session runs on that agent.
 			</p>
 
 			<!-- Engine tabs -->
@@ -156,22 +149,11 @@
 				<div class="w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 {!value[activeEngine] ? 'border-violet-600' : 'border-slate-300 dark:border-slate-600'}">
 					{#if !value[activeEngine]}<div class="w-2 h-2 rounded-full bg-violet-600"></div>{/if}
 				</div>
-				<span class="text-sm text-slate-700 dark:text-slate-200">Inherit <span class="text-xs text-slate-400">— use the session's model</span></span>
+				<span class="text-sm text-slate-700 dark:text-slate-200">Inherit <span class="text-xs text-slate-400">— use the chat's model</span></span>
 			</button>
 
 			<!-- Search -->
-			<div class="relative">
-				<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-					<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-					<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-				</svg>
-				<input
-					type="text"
-					bind:value={searchQuery}
-					placeholder="Search models…"
-					class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-				/>
-			</div>
+			<SearchField bind:value={searchQuery} placeholder="Search models…" />
 
 			<!-- Model list for the active engine -->
 			<div class="max-h-72 overflow-y-auto flex flex-col gap-1">
@@ -184,7 +166,7 @@
 					{/each}
 				{:else if activeModels.length === 0}
 					<div class="py-4 text-sm text-slate-500 text-center">
-						{modelStore.getError(activeEngine) ?? 'No models available for this engine.'}
+						{modelStore.getError(activeEngine) ?? 'No models available for this agent.'}
 					</div>
 				{:else}
 					{#each activeModels as mdl (`${mdl.engine.provider}/${mdl.engine.model.id}`)}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { onMount } from 'svelte';
 	import type { editor } from 'monaco-editor';
 	import { themeStore } from '$frontend/stores/ui/theme.svelte';
@@ -13,6 +14,8 @@
 	import { detectLanguageFromFilename as detectLang } from './monaco-languages';
 	import { EDITOR_CHROME, editorFontMetrics } from './editor-options';
 	import { addMentionAction } from './mention-selection';
+	import { setGutterWidth } from './gutter-width';
+	import { isUntitledPath } from '$frontend/utils/editor-tabs';
 	import MentionSelectionButton from './MentionSelectionButton.svelte';
 
 	interface Props {
@@ -68,7 +71,7 @@
 	let resizeObserver: ResizeObserver | null = null;
 
 	/** Below this width (a phone, a squeezed panel) the gutter gives up its spare digits. */
-	const NARROW_WIDTH = 480;
+	const NARROW_WIDTH = $derived(rem(37));
 	let gutterIsNarrow: boolean | null = null;
 
 	const EDITOR_CONFIG: editor.IStandaloneEditorConstructionOptions = {
@@ -206,7 +209,7 @@
 	const setupEditorEventHandlers = () => {
 		if (!monacoEditor) return;
 
-		addMentionAction(monacoEditor, () => ({ path, language }), (mention) => (mentionSelection = mention));
+		addMentionAction(monacoEditor, () => ({ path: isUntitledPath(path) ? undefined : path, language }), (mention) => (mentionSelection = mention));
 
 		monacoEditor.onDidChangeModelContent(() => {
 			const newValue = monacoEditor.getValue();
@@ -236,7 +239,7 @@
 		const narrow = container.clientWidth > 0 && container.clientWidth < NARROW_WIDTH;
 		if (narrow === gutterIsNarrow) return;
 		gutterIsNarrow = narrow;
-		monacoEditor.updateOptions({ lineNumbersMinChars: narrow ? 3 : 5 });
+		setGutterWidth(monacoEditor, { digits: narrow ? 3 : 5 });
 	}
 
 	$effect(() => {

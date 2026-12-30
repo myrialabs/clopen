@@ -71,7 +71,7 @@
 
 		<span class="w-24 shrink-0 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
 			{entry.port}
-			<span class="text-[10px] font-normal text-slate-400 dark:text-slate-500 uppercase">
+			<span class="text-xs font-normal text-slate-400 dark:text-slate-500 uppercase">
 				{entry.protocol}
 			</span>
 		</span>
@@ -84,7 +84,7 @@
 				{#if entry.origin.confidence === 'guess'}
 					<!-- Never dress a guess as a fact: the badge is the whole point. -->
 					<span
-						class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+						class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 						title="Inferred from the command line — it may be wrong"
 					>
 						guess
@@ -92,7 +92,7 @@
 				{/if}
 				{#if entry.container}
 					<span
-						class="hidden sm:inline shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-blue-500/15 text-blue-700 dark:text-blue-400"
+						class="hidden sm:inline shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-blue-500/15 text-blue-700 dark:text-blue-400"
 						title="Published by the {entry.container.name} container from its port {entry.container.containerPort}"
 					>
 						{entry.container.runtime}
@@ -100,7 +100,7 @@
 				{/if}
 				{#if entry.publicUrl}
 					<span
-						class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
+						class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400"
 						title="Reachable from the public internet via {entry.publicUrl}"
 					>
 						public
@@ -115,10 +115,10 @@
 		</span>
 
 		<span class="hidden sm:flex flex-col items-end shrink-0 w-28">
-			<span class="text-[11px] text-slate-500 dark:text-slate-500 truncate max-w-full">
+			<span class="text-sm text-slate-500 dark:text-slate-500 truncate max-w-full">
 				{entry.addresses.join(', ')}
 			</span>
-			<span class="text-[11px] text-slate-400 dark:text-slate-600">
+			<span class="text-sm text-slate-400 dark:text-slate-600">
 				{#if entry.pid === null && entry.container}
 					<!-- No process to name: the runtime forwards this port through a
 					     firewall rule rather than a listening socket. -->
@@ -134,7 +134,7 @@
 
 		{#if entry.peerCount > 0}
 			<span
-				class="shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-[11px] font-semibold"
+				class="shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 text-sm font-semibold"
 				title="{entry.peerCount} connection{entry.peerCount === 1 ? '' : 's'} open to this port"
 			>
 				<Icon name="lucide:arrow-right-left" class="w-3 h-3" />

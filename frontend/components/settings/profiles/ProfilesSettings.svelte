@@ -1,9 +1,11 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Input from '$frontend/components/common/form/Input.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import PillPicker from '$frontend/components/settings/common/PillPicker.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import type { EngineType } from '$shared/types/unified';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -135,12 +137,6 @@
 		editorError = null;
 	}
 
-	function toggleItem(type: ProfileItemType, slug: string) {
-		const set = new Set(edSelected[type]);
-		if (set.has(slug)) set.delete(slug); else set.add(slug);
-		edSelected = { ...edSelected, [type]: set };
-	}
-
 	const totalSelected = $derived(TYPE_META.reduce((n, t) => n + edSelected[t.type].size, 0));
 
 	function invFor(type: ProfileItemType): ProfileInventoryEntry[] {
@@ -263,18 +259,7 @@
 		</div>
 	{:else}
 		<div class="flex items-center gap-2">
-			<div class="relative flex-1">
-				<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-					<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-					<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-				</svg>
-				<input
-					type="text"
-					bind:value={listFilter}
-					placeholder="Filter profiles…"
-					class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-				/>
-			</div>
+			<div class="flex-1"><SearchField bind:value={listFilter} placeholder="Filter profiles…" /></div>
 			<Button variant="primary" size="sm" class="gap-1.5 shrink-0" onclick={openCreate}>
 				<Icon name="lucide:plus" class="w-4 h-4" />
 				Create
@@ -291,9 +276,9 @@
 						<div class="flex-1 min-w-0">
 							<div class="flex items-center gap-2 flex-wrap">
 								<span class="font-semibold text-slate-900 dark:text-slate-100">{profile.name}</span>
-								<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{profile.itemCount} item{profile.itemCount === 1 ? '' : 's'}</span>
+								<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{profile.itemCount} item{profile.itemCount === 1 ? '' : 's'}</span>
 								{#if isDefault}
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 font-semibold">project default</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300 font-semibold">project default</span>
 								{/if}
 							</div>
 							{#if profile.description}
@@ -302,7 +287,7 @@
 							<div class="flex items-center gap-3 flex-wrap mt-2">
 								{#each TYPE_META as tm}
 									{#if profile.items[tm.type].length > 0}
-										<span class="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400">
+										<span class="inline-flex items-center gap-1 text-sm text-slate-500 dark:text-slate-400">
 											<Icon name={tm.icon} class="w-3.5 h-3.5" />
 											{profile.items[tm.type].length} {tm.label.toLowerCase()}
 										</span>
@@ -344,41 +329,20 @@
 			<Input label="Description" type="text" placeholder="What this profile is for" bind:value={edDescription} />
 
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Pick the artifacts this profile activates. An item stays active even if globally disabled;
-				a type left empty is not restricted.
+				Pick only what this profile should use. Picked items work even if they are turned off globally,
+				and anything you add later stays out until you pick it. Leave a group empty to use everything
+				that is turned on, including what you add later.
 			</p>
 
-			{#each TYPE_META as tm}
-				{@const entries = invFor(tm.type)}
-				<div class="space-y-1.5">
-					<p class="flex items-center gap-1.5 text-sm font-semibold text-slate-700 dark:text-slate-300">
-						<Icon name={tm.icon} class="w-4 h-4" />
-						{tm.label}
-						{#if edSelected[tm.type].size > 0}
-							<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-600 dark:text-violet-300">{edSelected[tm.type].size}</span>
-						{/if}
-					</p>
-					{#if entries.length === 0}
-						<p class="text-xs text-slate-400 dark:text-slate-500">None available.</p>
-					{:else}
-						<div class="flex flex-wrap gap-1.5">
-							{#each entries as entry (entry.slug)}
-								{@const selected = edSelected[tm.type].has(entry.slug)}
-								<button
-									type="button"
-									onclick={() => toggleItem(tm.type, entry.slug)}
-									class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs border transition-colors {selected
-										? 'bg-violet-600 border-violet-600 text-white'
-										: 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-violet-400'}"
-									title={entry.name}
-								>
-									{#if selected}<Icon name="lucide:check" class="w-3 h-3" />{/if}
-									{entry.name}
-								</button>
-							{/each}
-						</div>
-					{/if}
-				</div>
+			{#each TYPE_META as tm (tm.type)}
+				<PillPicker
+					label={tm.label}
+					icon={tm.icon}
+					options={invFor(tm.type).map(entry => ({ id: entry.slug, label: entry.name }))}
+					selected={[...edSelected[tm.type]]}
+					showCount
+					onChange={(ids) => (edSelected = { ...edSelected, [tm.type]: new Set(ids) })}
+				/>
 			{/each}
 
 			<!-- Permission overlay (optional) -->
@@ -389,7 +353,7 @@
 				</button>
 				{#if showPerms}
 					<p class="text-xs text-slate-500 dark:text-slate-400 mt-2">
-						Extra per-engine allow/deny applied while this profile is active. Deny always adds a
+						Extra per-agent allow/deny applied while this profile is active. Deny always adds a
 						restriction (unioned with global/project rules).
 					</p>
 					<!-- Engine tabs -->
@@ -422,10 +386,10 @@
 								{#if items.length > 0}
 									<div class="flex flex-wrap gap-1.5">
 										{#each items as pattern (pattern)}
-											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold
+											<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-mono font-semibold
 												{isDeny ? 'bg-red-500/10 text-red-600 dark:text-red-400' : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}">
 												{pattern}
-												<button type="button" onclick={() => removePattern(list, pattern)} aria-label="Remove {pattern}" class="hover:opacity-70">
+												<button type="button" onclick={() => removePattern(list, pattern)} title="Remove {pattern}" aria-label="Remove {pattern}" class="hover:opacity-70">
 													<Icon name="lucide:x" class="w-3 h-3" />
 												</button>
 											</span>
@@ -456,7 +420,7 @@
 														class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-violet-500/10 transition-colors group"
 													>
 														<span class="text-xs font-mono text-slate-700 dark:text-slate-200 truncate">{s.value}</span>
-														<span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
+														<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
 													</button>
 												</li>
 											{/each}

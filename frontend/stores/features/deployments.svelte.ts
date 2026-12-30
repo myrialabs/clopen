@@ -8,7 +8,7 @@
  * whole point is "what is live right now".
  *
  * The project is part of that state and NOT read from the workspace. This
- * surface lives in More Tools, which is global: watching another project's
+ * surface lives in Tools, which is global: watching another project's
  * build must not require abandoning the session you are in. Every request
  * carries the project explicitly, and the workspace only moves when an action
  * genuinely relocates you — opening a build in the preview browser.
@@ -402,7 +402,7 @@ export const deploymentsStore = {
 			if (chunk.done) {
 				state.isStreaming = false;
 				state.streamId = null;
-				if (chunk.error) showError('Build log', chunk.error);
+				if (chunk.error) showError('Could not follow the build log', chunk.error);
 				// The build ended while we were watching it, so what the list says
 				// about it is now wrong.
 				void deploymentsStore.refresh({ quiet: true });
@@ -592,7 +592,7 @@ export const deploymentsStore = {
 			state.nextCursor = page.nextCursor;
 			state.rateLimit = page.rateLimit;
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not load more deployments', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.isLoadingMore = false;
 		}
@@ -637,7 +637,7 @@ export const deploymentsStore = {
 			if (state.selectedId === deploymentId) state.detail = detail;
 		} catch (error) {
 			if (!options.quiet) {
-				showError('Deployments', error instanceof Error ? error.message : String(error));
+				showError('Could not load the deployment', error instanceof Error ? error.message : String(error));
 			}
 		} finally {
 			state.isLoadingDetail = false;
@@ -657,7 +657,7 @@ export const deploymentsStore = {
 				deploymentId: state.selectedId
 			});
 		} catch (error) {
-			showError('Build log', error instanceof Error ? error.message : String(error));
+			showError('Could not load the build log', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.isLoadingLogs = false;
 		}
@@ -680,7 +680,7 @@ export const deploymentsStore = {
 			state.isStreaming = true;
 			state.streamPhase = null;
 		} catch (error) {
-			showError('Build log', error instanceof Error ? error.message : String(error));
+			showError('Could not follow the build log', error instanceof Error ? error.message : String(error));
 		}
 	},
 
@@ -718,12 +718,12 @@ export const deploymentsStore = {
 			});
 
 			if (result.status === 'pending') {
-				showInfo('Deployments', result.message);
+				showInfo(result.message);
 				// Not awaited: the dialog should close now, and the outcome arrives
 				// when the provider gets there.
 				void this.followAliasRequest();
 			} else {
-				showSuccess('Deployments', result.message);
+				showSuccess(result.message);
 			}
 
 			// A deleted deployment cannot be shown, and a redeploy produces a new
@@ -734,7 +734,7 @@ export const deploymentsStore = {
 			await this.refresh({ quiet: true });
 			if (result.deploymentId) await this.select(result.deploymentId);
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not finish the action', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.busyAction = null;
 		}
@@ -767,7 +767,7 @@ export const deploymentsStore = {
 			showPanel('chat');
 			await chatService.sendMessage(prompt);
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not send the logs to the chat', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.isSendingLogs = false;
 		}
@@ -804,7 +804,7 @@ export const deploymentsStore = {
 			state.deployInfo = info;
 			state.deployInfoKey = key;
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not refresh the deploy settings', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.isLoadingDeployInfo = false;
 		}
@@ -829,7 +829,7 @@ export const deploymentsStore = {
 				{ projectId: state.projectId, accountId: source.accountId, ref, production },
 				SLOW_CALL_TIMEOUT_MS
 			);
-			showSuccess('Deployments', result.message);
+			showSuccess(result.message);
 
 			await this.refresh({ quiet: true });
 			if (result.deploymentId) await this.select(result.deploymentId);
@@ -854,7 +854,7 @@ export const deploymentsStore = {
 			{ projectId: state.projectId, accountId: source.accountId, gitRepo, gitProvider },
 			SLOW_CALL_TIMEOUT_MS
 		);
-		showSuccess('Deployments', `${gitRepo} connected. Pushes to it will deploy from now on.`);
+		showSuccess('Repository connected', `Pushes to ${gitRepo} deploy from now on.`);
 		await this.loadDeployInfo({ force: true });
 	},
 
@@ -906,7 +906,7 @@ export const deploymentsStore = {
 			},
 			SLOW_CALL_TIMEOUT_MS
 		);
-		showSuccess('Deployments', `${target.name} created and linked to this project.`);
+		showSuccess('Deploy project created', `${target.name} is linked to this project.`);
 		state.targets = [];
 		state.deployInfoKey = null;
 		await this.loadSources();
@@ -953,11 +953,11 @@ export const deploymentsStore = {
 
 			if (request.status === 'succeeded') {
 				showSuccess(
-					'Deployments',
-					request.type === 'rollback' ? 'Rollback complete — production has moved.' : 'Promotion complete.'
+					request.type === 'rollback' ? 'Rolled back' : 'Promoted',
+					'Production now runs that deployment.'
 				);
 			} else {
-				showError('Deployments', `The ${request.type} did not complete (${request.status}).`);
+				showError(request.type === 'rollback' ? 'Could not roll back' : 'Could not promote', `The provider answered: ${request.status}`);
 			}
 			await this.refresh({ quiet: true });
 			return;
@@ -977,7 +977,7 @@ export const deploymentsStore = {
 				SLOW_CALL_TIMEOUT_MS
 			);
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not load the deploy projects', error instanceof Error ? error.message : String(error));
 		} finally {
 			state.isLoadingTargets = false;
 		}
@@ -996,7 +996,7 @@ export const deploymentsStore = {
 			});
 			await this.loadSources();
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not link the deploy project', error instanceof Error ? error.message : String(error));
 		}
 	},
 
@@ -1012,7 +1012,7 @@ export const deploymentsStore = {
 			});
 			await this.loadSources();
 		} catch (error) {
-			showError('Deployments', error instanceof Error ? error.message : String(error));
+			showError('Could not save the setting', error instanceof Error ? error.message : String(error));
 		}
 	}
 };

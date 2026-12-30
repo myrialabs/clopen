@@ -26,6 +26,7 @@ export interface AIEngine {
   generateStructured?<T>(options: StructuredGenerationOptions): Promise<T>;
   readBackgroundOutput?(owner: AbortController, taskId: string): Promise<BackgroundTaskOutput | null>;
   stopBackgroundTask?(owner: AbortController, taskId: string): Promise<boolean>;
+  moveToBackground?(owner: AbortController, toolUseId: string): Promise<boolean>;
 }
 ```
 
@@ -98,7 +99,7 @@ running, and a fresh instance would have nothing to cancel and no pending
 question. Reach for it whenever "not there" is a real answer.
 
 A load failure is **not** caught here. It reaches the user through the single
-readiness surface (`checkEngineSetup` → chat error carrying an **Open Stack**
+readiness surface (`checkEngineSetup` → chat error carrying an **Open Install**
 button); a second handler would let a broken engine look like a working one.
 
 Cleanup:
@@ -141,7 +142,7 @@ type EngineOutput =
 | `system_init`  | emit MCP-failure notification if any                    |
 | `rate_limit`   | rate-limit snapshot per account + `rate_limit` stream event |
 | `notification` | toast (`notification` stream event)                     |
-| `background_work` | the run's background tasks, via presence (list above the composer, badge on the tool) |
+| `background_work` | the run's background tasks, via presence (list opened from the composer, badge on the tool) |
 | `engine_status` | the turn's retry status, via presence (§2.3a)          |
 | `prompt_accepted` | save the message sent mid-turn where it was taken in, split the checkpoint (§2.3b) |
 
@@ -150,7 +151,9 @@ task missing from it has ended. Build it with `BackgroundTaskTracker`
 (`adapters/background-tasks.ts`) rather than by hand — it keeps start times,
 links each task to the tool call that started it, and reports how tasks
 ended. Mark a task `canReadOutput` / `canStop` only when the adapter
-implements `readBackgroundOutput` / `stopBackgroundTask` for it.
+implements `readBackgroundOutput` / `stopBackgroundTask` for it. An adapter
+that implements `moveToBackground` gets a "Move to background" button on every
+command and agent the turn waits on.
 
 > **Strict rule:** do not invent new types. If an SDK has an event that
 > needs to be propagated, **extend** the union in

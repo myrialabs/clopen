@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { settings } from '$frontend/stores/features/settings.svelte';
@@ -21,7 +20,7 @@
 		type GitOpFlags
 	} from '$frontend/stores/features/git-workspace.svelte';
 	import ws from '$frontend/utils/ws';
-	import { resolveGenerationModel, GENERATION_TIMEOUT_MS } from '$frontend/utils/model-override';
+	import { resolveJobModel, GENERATION_TIMEOUT_MS } from '$frontend/stores/features/model-jobs.svelte';
 	import GitMoreMenu, { type GitMoreAction } from '$frontend/components/git/GitMoreMenu.svelte';
 
 	interface Props {
@@ -172,22 +171,10 @@
 		}
 	}
 	let showGenerateDropdown = $state(false);
-	let generateBtnEl = $state<HTMLButtonElement | null>(null);
-	let generateMenuStyle = $state('');
-
-	function openGenerateMenu() {
-		if (!generateBtnEl) return;
-		const rect = generateBtnEl.getBoundingClientRect();
-		const menuHeight = 120;
-		generateMenuStyle = window.innerHeight - rect.bottom < menuHeight && rect.top > menuHeight
-			? `right: ${window.innerWidth - rect.right}px; bottom: ${window.innerHeight - rect.top + 6}px;`
-			: `right: ${window.innerWidth - rect.right}px; top: ${rect.bottom + 6}px;`;
-		showGenerateDropdown = true;
-	}
 
 	function handleGenerateClick() {
 		if (!onCreateBranch) { generateCommitMessage(); return; }
-		showGenerateDropdown ? (showGenerateDropdown = false) : openGenerateMenu();
+		showGenerateDropdown = !showGenerateDropdown;
 	}
 
 	function generateBoth() {
@@ -292,7 +279,7 @@
 		try {
 			const { format } = settings.commitGenerator;
 			const { engine: resolvedEngine, providerSlug: resolvedProvider, modelId: resolvedModel } =
-				resolveGenerationModel(settings.commitGenerator);
+				await resolveJobModel('commits');
 			const extra = buildCommitExtra();
 			const result = await ws.http('git:generate-commit-message', {
 				projectId,
@@ -314,7 +301,7 @@
 			await tick();
 			autoResize();
 		} catch (err) {
-			showError('Generate Failed', err instanceof Error ? err.message : 'Failed to generate commit message');
+			showError('Could not write a commit message', err instanceof Error ? err.message : undefined);
 		} finally {
 			setGitOp(scope, 'isGenerating', false, repoPath);
 		}
@@ -329,7 +316,7 @@
 		try {
 			const { branchSeparator, branchConfig } = settings.commitGenerator;
 			const { engine: resolvedEngine, providerSlug: resolvedProvider, modelId: resolvedModel } =
-				resolveGenerationModel(settings.commitGenerator);
+				await resolveJobModel('commits');
 			const extra = buildBranchExtra();
 			const result = await ws.http('git:generate-branch-name', {
 				projectId,
@@ -344,7 +331,7 @@
 			updateBranchDraft(result.branchName);
 			updateBranchDraftVisible(true);
 		} catch (err) {
-			showError('Generate Branch Failed', err instanceof Error ? err.message : 'Failed to generate branch name');
+			showError('Could not suggest a branch name', err instanceof Error ? err.message : undefined);
 		} finally {
 			setGitOp(scope, 'isGeneratingBranch', false, repoPath);
 		}
@@ -383,7 +370,7 @@
 			bind:this={textareaEl}
 			value={repoPath ? localCommitMessage : gitDraft.commitMessage}
 			placeholder="Commit message..."
-			class="w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-600 resize-none outline-none focus:ring-1 focus:ring-violet-500 transition-colors"
+			class="field resize-none"
 			rows="1"
 			style="overflow-y: hidden;"
 			onkeydown={handleKeydown}
@@ -432,6 +419,7 @@
 					class="flex items-center justify-center w-8 h-7 border-l border-slate-200 dark:border-slate-700 text-slate-400 hover:text-slate-600 hover:bg-slate-50 dark:hover:text-slate-300 dark:hover:bg-slate-700/50 transition-colors shrink-0"
 					onclick={() => { updateBranchDraftVisible(false); }}
 					disabled={isCreatingBranch}
+					title="Cancel generated branch"
 					aria-label="Cancel generated branch"
 				>
 					<Icon name="lucide:x" class="w-3.5 h-3.5" />
@@ -459,7 +447,6 @@
 			</button>
 			<div class="relative h-7 flex-shrink-0" use:clickOutside={() => showGenerateDropdown = false}>
 				<button
-					bind:this={generateBtnEl}
 					type="button"
 					class="flex items-center justify-center w-8 h-7 rounded-md bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white dark:disabled:hover:bg-slate-800/80 disabled:hover:text-slate-500 flex-shrink-0
 						{showGenerateDropdown ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400' : ''}"
@@ -476,12 +463,7 @@
 					{/if}
 				</button>
 				{#if showGenerateDropdown && onCreateBranch}
-					<div
-						class="fixed w-52 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-50 py-1.5"
-						style={generateMenuStyle}
-						role="menu"
-						transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-					>
+					<MenuSurface width="w-52" class="py-1.5" label="AI generation options" onClose={() => (showGenerateDropdown = false)}>
 						<button
 							type="button"
 							role="menuitem"
@@ -516,7 +498,7 @@
 							<Icon name="lucide:zap" class="w-3.5 h-3.5 flex-shrink-0" />
 							<span class="flex-1 text-xs font-medium truncate">Generate both</span>
 						</button>
-					</div>
+					</MenuSurface>
 				{/if}
 			</div>
 

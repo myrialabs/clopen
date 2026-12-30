@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Git Accounts → Services.
+	 * Settings → Git → Services.
 	 *
 	 * Every GitHub, GitLab, Gitea and Bitbucket sign-in, how it signs in, and a
 	 * way to sign in again. Global only: what belongs to one repository opens
@@ -99,7 +99,7 @@
 						</span>
 						<div class="flex-1 min-w-0">
 							<p class="m-0 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{account.label}</p>
-							<p class="m-0 text-[11px] text-slate-500 truncate">
+							<p class="m-0 text-sm text-slate-500 truncate">
 								{account.hosting?.login ? `@${account.hosting.login} · ` : ''}{account.hosting?.host ?? ''} · {method(account)}
 								{#if account.statusDetail && account.status !== 'ok'}
 									· <span class={statusTone(account)}>{account.statusDetail}</span>

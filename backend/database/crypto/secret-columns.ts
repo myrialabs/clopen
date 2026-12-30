@@ -41,7 +41,10 @@ export const SECRET_COLUMNS: Record<string, readonly string[]> = {
 	// copy-to-GitHub without opening the envelope.
 	git_identities: ['ssh_private_key', 'ssh_passphrase', 'https_token'],
 	// The shared key store. Public key and fingerprints stay readable for display.
-	ssh_keys: ['private_key', 'passphrase']
+	ssh_keys: ['private_key', 'passphrase'],
+	// The key an authenticator app makes sign-in codes from. Backup codes in the
+	// same row are hashes, not secrets.
+	auth_security: ['totp_secret']
 } as const;
 
 /** Column names of one table, or an empty list when the table holds no secrets. */
@@ -98,11 +101,14 @@ export function sealFor(table: string, column: string, value: string | null | un
 export interface SecretColumnAudit {
 	table: string;
 	column: string;
-	/** Rows holding a non-empty value that is NOT sealed. */
+	/** Rows holding a secret that is NOT sealed. */
 	unsealed: number;
 	/** Rows holding a sealed value. */
 	sealed: number;
 }
+
+/** What a JSON column holds before anything is stored in it: the schema's default, not a secret. */
+const EMPTY_JSON = new Set(['{}', '[]', 'null']);
 
 /**
  * Report any declared secret column still holding plaintext.
@@ -131,7 +137,7 @@ export function auditSecretColumns(db: DatabaseConnection): SecretColumnAudit[] 
 				let unsealed = 0;
 				let sealed = 0;
 				for (const { value } of rows) {
-					if (typeof value !== 'string') continue;
+					if (typeof value !== 'string' || EMPTY_JSON.has(value.trim())) continue;
 					if (isSealed(value)) sealed += 1;
 					else unsealed += 1;
 				}

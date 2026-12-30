@@ -42,7 +42,9 @@ export interface WireAttachment {
   size?: number;
   blob?: string;
   data?: string;
+  context?: ContextSource;
 }
+import type { ContextSource } from '$shared/types/mentions';
 import ws from '$frontend/utils/ws';
 
 /**
@@ -405,7 +407,7 @@ class ChatService {
 
       addNotification({
         type: 'error',
-        title: 'AI Engine Error',
+        title: 'The agent reported an error',
         message: data.error,
         duration: 5000
       });
@@ -496,7 +498,7 @@ class ChatService {
     debug.warn('chat', `${lost.length} message(s) never reached the server; returned to the composer`);
     addNotification({
       type: 'warning',
-      title: 'Message Not Sent',
+      title: 'Message not sent',
       message: 'It never reached the server. Its text is back in the message box.',
       duration: 6000
     });
@@ -564,6 +566,8 @@ class ChatService {
     // Build message content (text + optional file attachments)
     const contentBlocks: any[] = [];
     for (const file of attachedFiles ?? []) {
+      // What the user chose about a mentioned task goes with the message.
+      const choice = file.context?.referenceOnly ? { referenceOnly: true } : {};
       if (file.blob) {
         // Already on the server: the message names it, the server delivers it.
         contentBlocks.push({
@@ -572,6 +576,7 @@ class ChatService {
           title: file.fileName,
           size: file.size ?? 0,
           blob: file.blob,
+          ...choice,
         });
       } else if (file.type === 'image') {
         contentBlocks.push({
@@ -586,6 +591,7 @@ class ChatService {
           mediaType: file.mediaType,
           data: file.data,
           title: file.fileName,
+          ...choice,
         });
       }
     }
@@ -657,7 +663,7 @@ class ChatService {
     if (!projectState.currentProject) {
       addNotification({
         type: 'warning',
-        title: 'No Project Selected',
+        title: 'No project open',
         message: 'Please select a project from the sidebar before sending messages',
         duration: 3000
       });
@@ -677,8 +683,8 @@ class ChatService {
       } else {
         addNotification({
           type: 'error',
-          title: 'Session Creation Failed',
-          message: 'Failed to create chat session. Please try again.',
+          title: 'Could not start the chat',
+          message: 'Please try again.',
           duration: 5000
         });
         return false;
@@ -689,8 +695,8 @@ class ChatService {
     if (!sessionState.currentSession?.id) {
       addNotification({
         type: 'error',
-        title: 'No Valid Session',
-        message: 'No valid chat session available. Please refresh and try again.',
+        title: 'No chat open',
+        message: 'Refresh the page and try again.',
         duration: 5000
       });
       return false;
@@ -1139,7 +1145,7 @@ class ChatService {
     error: Error,
     options: ChatServiceOptions
   ): void {
-    let errorMessage = 'Failed to connect to AI engine';
+    let errorMessage = 'Failed to connect to AI agent';
     if (error.message.includes('Project path')) {
       errorMessage = error.message;
     } else {
@@ -1148,7 +1154,7 @@ class ChatService {
 
     addNotification({
       type: 'error',
-      title: 'Chat Error',
+      title: 'Something went wrong in this chat',
       message: errorMessage,
       duration: 5000
     });

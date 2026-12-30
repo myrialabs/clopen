@@ -422,7 +422,7 @@
 	</div>
 
 	{#if driver === 'sqlite'}
-		<div class="px-4 py-2 text-[11px] text-amber-700 dark:text-amber-400 bg-amber-500/10 border-b border-amber-500/20">
+		<div class="px-4 py-2 text-sm text-amber-700 dark:text-amber-400 bg-amber-500/10 border-b border-amber-500/20">
 			SQLite: <code>MODIFY COLUMN</code> is not supported; <code>DROP COLUMN</code> requires SQLite 3.35+. Edits will only apply rename.
 		</div>
 	{/if}
@@ -510,7 +510,7 @@
 						{#if isMongoDriver}
 							<section>
 								<div class="border border-slate-200 dark:border-slate-800 rounded-lg overflow-auto">
-									<table class="w-full min-w-[560px] text-sm bg-slate-50 dark:bg-slate-800/50">
+									<table class="w-full min-w-172 text-sm bg-slate-50 dark:bg-slate-800/50">
 										<thead class="bg-slate-200 dark:bg-slate-800">
 											<tr>
 												<th class="px-3 py-2 text-left font-semibold">Field</th>
@@ -525,7 +525,7 @@
 													<td class="px-3 py-2">
 														<div class="flex flex-wrap gap-1">
 															{#each field.types as type (type)}
-																<span class="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{type}</span>
+																<span class="px-1.5 py-0.5 rounded text-sm font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{type}</span>
 															{/each}
 														</div>
 													</td>
@@ -553,7 +553,7 @@
 									{/if}
 								</div>
 								<div class="border border-slate-200 dark:border-slate-800 rounded-lg overflow-auto">
-									<table class="w-full min-w-[560px] text-sm bg-slate-50 dark:bg-slate-800/50">
+									<table class="w-full min-w-172 text-sm bg-slate-50 dark:bg-slate-800/50">
 										<thead class="bg-slate-200 dark:bg-slate-800">
 											<tr>
 												<th class="px-3 py-2 text-left font-semibold">Name</th>
@@ -572,7 +572,7 @@
 														<code class="px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs">{col.type}</code>
 													</td>
 													<td class="px-3 py-2">
-														<span class="px-1.5 py-0.5 rounded text-[11px] font-medium {col.nullable ? 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}">{col.nullable ? 'YES' : 'NO'}</span>
+														<span class="px-1.5 py-0.5 rounded text-sm font-medium {col.nullable ? 'bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}">{col.nullable ? 'YES' : 'NO'}</span>
 													</td>
 													<td class="px-3 py-2 text-slate-500 dark:text-slate-400">
 														{#if col.default === null || col.default === ''}
@@ -583,8 +583,8 @@
 													</td>
 													<td class="px-3 py-2">
 														<div class="flex flex-wrap gap-1">
-															{#if col.isPrimary}<span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300">PK</span>{/if}
-															{#if col.isUnique}<span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">UQ</span>{/if}
+															{#if col.isPrimary}<span class="px-1.5 py-0.5 rounded text-sm font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300">PK</span>{/if}
+															{#if col.isUnique}<span class="px-1.5 py-0.5 rounded text-sm font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">UQ</span>{/if}
 															{#if !col.isPrimary && !col.isUnique}<span class="text-slate-400 text-xs">-</span>{/if}
 														</div>
 													</td>
@@ -634,7 +634,7 @@
 								{/if}
 							</div>
 							<div class="border border-slate-200 dark:border-slate-800 rounded-lg overflow-auto">
-								<table class="w-full min-w-[560px] text-sm bg-slate-50 dark:bg-slate-800/50">
+								<table class="w-full min-w-172 text-sm bg-slate-50 dark:bg-slate-800/50">
 									<thead class="bg-slate-200 dark:bg-slate-800">
 										<tr>
 											<th class="px-3 py-2 text-left font-semibold">Name</th>
@@ -650,7 +650,7 @@
 												<td class="px-3 py-2">
 													<div class="flex flex-wrap gap-1">
 														{#each ix.columns as col (col)}
-															<span class="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{col}</span>
+															<span class="px-1.5 py-0.5 rounded text-sm font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{col}</span>
 														{:else}
 															<span class="text-slate-400 text-xs">-</span>
 														{/each}
@@ -658,8 +658,8 @@
 												</td>
 												<td class="px-3 py-2">
 													<div class="flex flex-wrap gap-1">
-														{#if ix.unique}<span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">UNIQUE</span>{/if}
-														{#if ix.type}<span class="px-1.5 py-0.5 rounded text-[11px] font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{ix.type}</span>{/if}
+														{#if ix.unique}<span class="px-1.5 py-0.5 rounded text-sm font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">UNIQUE</span>{/if}
+														{#if ix.type}<span class="px-1.5 py-0.5 rounded text-sm font-medium bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200">{ix.type}</span>{/if}
 														{#if !ix.unique && !ix.type}<span class="text-slate-400 text-xs">-</span>{/if}
 													</div>
 												</td>
@@ -668,6 +668,7 @@
 														type="button"
 														class="text-red-500 hover:bg-red-500/10 rounded p-1"
 														onclick={() => (dropIndex = ix.name)}
+														title="Drop index"
 														aria-label="Drop index"
 													>
 														<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
@@ -687,7 +688,7 @@
 								<h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200">Relations</h3>
 							</div>
 							<div class="border border-slate-200 dark:border-slate-800 rounded-lg overflow-auto">
-								<table class="w-full min-w-[560px] text-sm bg-slate-50 dark:bg-slate-800/50">
+								<table class="w-full min-w-172 text-sm bg-slate-50 dark:bg-slate-800/50">
 									<thead class="bg-slate-200 dark:bg-slate-800">
 										<tr>
 											<th class="px-3 py-2 text-left font-semibold">Column</th>

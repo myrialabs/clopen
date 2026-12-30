@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { runDiff, isDiffAbort } from '$frontend/services/diff/diff-pool';
 	import type { DiffBlockRow } from '$frontend/utils/diff-block';
@@ -6,7 +7,7 @@
 
 	const MAX_LINES = 60;
 	/** Every row is one `leading-5` line: whitespace-pre never wraps. */
-	const ROW_HEIGHT = 20;
+	const ROW_HEIGHT = $derived(rem(1.25));
 	/** Rows rendered beyond each edge of the viewport while scrolling. */
 	const OVERSCAN = 30;
 

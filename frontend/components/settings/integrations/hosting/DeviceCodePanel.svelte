@@ -74,12 +74,12 @@
 			{copied ? 'Copied' : 'Copy'}
 		</button>
 	</div>
-	<div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+	<div class="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
 		<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />
 		<span>Waiting for you to approve · expires in {remaining}</span>
 		<button
 			type="button"
-			class="bg-transparent border-none p-0 text-[11px] underline underline-offset-2 text-slate-500 cursor-pointer hover:text-slate-700 dark:hover:text-slate-300"
+			class="bg-transparent border-none p-0 text-sm underline underline-offset-2 text-slate-500 cursor-pointer hover:text-slate-700 dark:hover:text-slate-300"
 			onclick={onCancel}
 		>
 			Cancel

@@ -13,10 +13,12 @@
 </script>
 
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import DriverIcon from '../shared/DriverIcon.svelte';
 	import { objectsLabel } from '../shared/driver-labels';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
 	import { openRowMenu, rowContextMenu, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
 	import { debug } from '$shared/utils/logger';
@@ -136,6 +138,12 @@
 		else void loadObjects(scopeDb);
 	}
 
+	/** One level up: from a database to the list of them, from there to the connections. */
+	export function back(): void {
+		if (useDatabaseTree && currentDb !== null) backToDatabases();
+		else onBackToConnections();
+	}
+
 	function backToDatabases(): void {
 		dbClientStore.setOpenedDatabase(connectionId, null);
 		dbClientStore.setActiveObject(connectionId, null);
@@ -221,61 +229,68 @@
 	</div>
 {/snippet}
 
-<div class="flex flex-col h-full min-h-0">
-	<!-- Where this is, and the way back up — one level per step, in words. -->
-	<div class="shrink-0 border-b border-slate-200 dark:border-slate-800">
+{#snippet scopeButtons()}
+	{#if showingDatabases && canCreateDatabase}
 		<button
 			type="button"
-			class="flex items-center gap-1 w-full px-3 pt-2 pb-0.5 text-xs text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 bg-transparent border-none cursor-pointer text-left"
-			onclick={() => (useDatabaseTree && currentDb !== null ? backToDatabases() : onBackToConnections())}
+			class={headerButton}
+			onclick={() => {
+				createDbName = '';
+				createDbError = null;
+				createDbOpen = true;
+			}}
+			aria-label="New database"
+			title="New database"
 		>
-			<Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
-			{useDatabaseTree && currentDb !== null ? 'All databases' : 'All connections'}
+			<Icon name="lucide:plus" class="w-4 h-4" />
 		</button>
-		<div class="flex items-center gap-2 pl-3 pr-2 pb-2 pt-1">
-			{#if connection}
-				<DriverIcon driver={connection.driver} class="w-4 h-4 shrink-0" />
-				<div class="min-w-0 flex-1 leading-tight">
-					<div class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate" title={connection.name}>
-						{useDatabaseTree && currentDb !== null ? currentDb : connection.name}
-					</div>
-					{#if useDatabaseTree && currentDb !== null}
-						<div class="text-2xs text-slate-500 truncate">{connection.name}</div>
-					{/if}
-				</div>
-			{/if}
-			{#if showingDatabases && canCreateDatabase}
-				<button
-					type="button"
-					class={headerButton}
-					onclick={() => {
-						createDbName = '';
-						createDbError = null;
-						createDbOpen = true;
-					}}
-					aria-label="New database"
-					title="New database"
-				>
-					<Icon name="lucide:plus" class="w-4 h-4" />
-				</button>
-			{/if}
-			<button type="button" class={headerButton} onclick={refresh} disabled={loading} aria-label="Refresh" title="Refresh">
-				<Icon name={loading ? 'lucide:loader' : 'lucide:refresh-cw'} class="w-3.5 h-3.5 {loading ? 'animate-spin' : ''}" />
+	{/if}
+	<button type="button" class={headerButton} onclick={refresh} disabled={loading} aria-label="Refresh" title="Refresh">
+		<Icon name={loading ? 'lucide:loader' : 'lucide:refresh-cw'} class="w-3.5 h-3.5 {loading ? 'animate-spin' : ''}" />
+	</button>
+	{#if !showingDatabases && scopeActions().length > 0}
+		<button
+			type="button"
+			class={headerButton}
+			onclick={openScopeMenu}
+			aria-label="Database actions"
+			title="Database actions"
+			aria-haspopup="menu"
+		>
+			<Icon name="lucide:ellipsis" class="w-4 h-4" />
+		</button>
+	{/if}
+{/snippet}
+
+<div class="flex flex-col h-full min-h-0">
+	<!-- Where this is, and the way back up — one level per step, in words. On a
+	     phone the header has both, and the buttons sit beside the filter. -->
+	{#if !viewport.isPhone}
+		<div class="shrink-0 border-b border-slate-200 dark:border-slate-800">
+			<button
+				type="button"
+				class="flex items-center gap-1 w-full px-3 pt-2 pb-0.5 text-xs text-slate-500 hover:text-violet-600 dark:hover:text-violet-400 bg-transparent border-none cursor-pointer text-left"
+				onclick={back}
+			>
+				<Icon name="lucide:chevron-left" class="w-3.5 h-3.5" />
+				{useDatabaseTree && currentDb !== null ? 'All databases' : 'All connections'}
 			</button>
-			{#if !showingDatabases && scopeActions().length > 0}
-				<button
-					type="button"
-					class={headerButton}
-					onclick={openScopeMenu}
-					aria-label="Database actions"
-					title="Database actions"
-					aria-haspopup="menu"
-				>
-					<Icon name="lucide:ellipsis" class="w-4 h-4" />
-				</button>
-			{/if}
+			<div class="flex items-center gap-2 pl-3 pr-2 pb-2 pt-1">
+				{#if connection}
+					<DriverIcon driver={connection.driver} class="w-4 h-4 shrink-0" />
+					<div class="min-w-0 flex-1 leading-tight">
+						<div class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate" title={connection.name}>
+							{useDatabaseTree && currentDb !== null ? currentDb : connection.name}
+						</div>
+						{#if useDatabaseTree && currentDb !== null}
+							<div class="text-2xs text-slate-500 truncate">{connection.name}</div>
+						{/if}
+					</div>
+				{/if}
+				{@render scopeButtons()}
+			</div>
 		</div>
-	</div>
+	{/if}
 
 	{#if createDbOpen}
 		<form
@@ -294,7 +309,7 @@
 					bind:value={createDbName}
 					placeholder="database_name"
 					autofocus
-					class="flex-1 min-w-0 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500"
+					class="field flex-1"
 					onkeydown={(e) => {
 						if (e.key === 'Escape') {
 							e.preventDefault();
@@ -324,22 +339,9 @@
 	{/if}
 
 	<!-- One filter for everything listed below, always in reach. -->
-	<div class="px-2 pt-2 pb-1 shrink-0">
-		<div class="flex items-center gap-2 px-2.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md focus-within:ring-1 focus-within:ring-violet-500/50">
-			<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-			<input
-				type="search"
-				bind:value={search}
-				placeholder={showingDatabases ? 'Filter databases…' : `Filter ${tableLabel.toLowerCase()}, views…`}
-				aria-label="Filter the list"
-				class="py-1.5 pointer-coarse:py-2 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-			/>
-			{#if search}
-				<button type="button" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 shrink-0" onclick={() => (search = '')} aria-label="Clear filter">
-					<Icon name="lucide:x" class="w-3.5 h-3.5" />
-				</button>
-			{/if}
-		</div>
+	<div class="flex items-center gap-1 px-2 pt-2 pb-1 shrink-0">
+		<div class="flex-1 min-w-0"><SearchField bind:value={search} placeholder={showingDatabases ? 'Filter databases…' : `Filter ${tableLabel.toLowerCase()}, views…`} /></div>
+		{#if viewport.isPhone}{@render scopeButtons()}{/if}
 	</div>
 
 	<div class="@container flex-1 min-h-0 overflow-y-auto px-1 pb-2">

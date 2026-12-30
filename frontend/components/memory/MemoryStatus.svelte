@@ -15,7 +15,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
-	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openModelsFor } from '$frontend/stores/ui/settings-modal.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -105,14 +105,13 @@
 	}
 
 	function openModelSettings(): void {
-		settingsModalState.isOpen = true;
-		settingsModalState.activeSection = 'memory';
+		openModelsFor('memory');
 	}
 </script>
 
 {#if line}
 	{#if variant === 'bar'}
-		<span class="flex items-center gap-1.5 text-[10px] {TONES[line.tone]}" title={status?.lastError ?? undefined}>
+		<span class="flex items-center gap-1.5 text-xs {TONES[line.tone]}" title={status?.lastError ?? undefined}>
 			<Icon
 				name={line.icon}
 				class="w-3 h-3 shrink-0 {line.tone === 'busy' ? 'animate-spin' : ''}"
@@ -137,7 +136,7 @@
 					class="w-4 h-4 mt-0.5 shrink-0 {TONES[line.tone]} {line.tone === 'busy' ? 'animate-spin' : ''}"
 				/>
 				<div class="min-w-0 flex-1">
-					<p class="text-[13px] font-medium text-slate-800 dark:text-slate-200">{line.text}</p>
+					<p class="text-base font-medium text-slate-800 dark:text-slate-200">{line.text}</p>
 
 					{#if status && (status.pending > 0 || status.failed > 0)}
 						<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -153,7 +152,7 @@
 						exactly the part that tells the user which.
 					-->
 					{#if status?.lastError}
-						<p class="text-[11px] text-slate-400 dark:text-slate-500 mt-1.5 font-mono wrap-anywhere">
+						<p class="text-sm text-slate-400 dark:text-slate-500 mt-1.5 font-mono wrap-anywhere">
 							{status.lastError}
 						</p>
 					{/if}
@@ -162,7 +161,7 @@
 						{#if !status?.modelConfigured}
 							<button
 								type="button"
-								class="text-[11px] font-medium text-amber-700 dark:text-amber-400 hover:underline"
+								class="text-sm font-medium text-amber-700 dark:text-amber-400 hover:underline"
 								onclick={openModelSettings}
 							>
 								Choose a model
@@ -172,7 +171,7 @@
 							<button
 								type="button"
 								disabled={retrying}
-								class="text-[11px] font-medium text-violet-600 dark:text-violet-400 hover:underline disabled:opacity-40"
+								class="text-sm font-medium text-violet-600 dark:text-violet-400 hover:underline disabled:opacity-40"
 								onclick={retry}
 							>
 								{retrying ? 'Retrying…' : 'Try again now'}

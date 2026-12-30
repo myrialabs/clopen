@@ -1,10 +1,26 @@
 <script lang="ts">
-	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import NotesSidebar from './NotesSidebar.svelte';
+	import NotesBoard from './NotesBoard.svelte';
+	import NotesScopeSwitch from './NotesScopeSwitch.svelte';
 	import NoteEditor from './NoteEditor.svelte';
 	import NoteDeleteDialog from './NoteDeleteDialog.svelte';
-	import { flushNoteSave } from '$frontend/stores/features/notes.svelte';
+	import NewCollectionDialog from './NewCollectionDialog.svelte';
+	import {
+		exitSelection,
+		flushNoteSave,
+		notesState,
+		selectNote,
+		setTab,
+		type NotesTab
+	} from '$frontend/stores/features/notes.svelte';
+	import { isClosed } from '$shared/utils/note-tasks';
+	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
 		isOpen: boolean;
@@ -13,112 +29,89 @@
 
 	let { isOpen = $bindable(), onClose }: Props = $props();
 
-	let isMobileMenuOpen = $state(false);
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
+	const onBoard = $derived(notesState.tab === 'tasks');
+	const isOpenNote = $derived(notesState.currentNoteId !== null);
+	/** The list and the note share the window only where there is room for both. */
+	const fullEditor = $derived(isOpenNote && (onBoard || isPhone));
+	const openTasks = $derived(notesState.notes.filter((n) => n.status !== null && !isClosed(n.status)).length);
 
-	let pendingDeleteId = $state<string | null>(null);
-
-	function handleResize(): void {
-		windowWidth = window.innerWidth;
-		if (!isMobile) isMobileMenuOpen = false;
-	}
+	const TABS = $derived<{ id: NotesTab; label: string; icon: IconName; count?: number }[]>([
+		{ id: 'notes', label: 'Notes', icon: 'lucide:sticky-note' },
+		{ id: 'tasks', label: 'Tasks', icon: 'lucide:square-kanban', count: openTasks }
+	]);
 
 	// Closing mid-debounce would drop the last few seconds of typing, which is
 	// the one thing removing the Save button must not cost.
 	function handleClose(): void {
 		void flushNoteSave();
+		exitSelection();
 		onClose();
 	}
-</script>
 
-<svelte:window onresize={handleResize} />
+	/** Escape stops picking before it closes the window. */
+	function handleKeydown(event: KeyboardEvent): void {
+		if (event.key !== 'Escape' || !notesState.selecting) return;
+		event.preventDefault();
+		event.stopPropagation();
+		exitSelection();
+	}
+</script>
 
 <Modal
 	bind:isOpen
 	onClose={handleClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="notes-title"
-	className="flex flex-col w-full max-w-5xl h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	onBack={fullEditor ? () => selectNote(null) : undefined}
+	frame="page"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
-		{#if isMobile}
-			<header class="flex items-center justify-between py-3 px-4 shrink-0 bg-slate-100 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">
-				<button
-					type="button"
-					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-					onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
-					aria-label="Toggle note list"
-				>
-					<Icon name={isMobileMenuOpen ? 'lucide:arrow-left' : 'lucide:menu'} class="w-5 h-5" />
-				</button>
-				<h2 id="notes-title" class="flex items-center gap-2 text-base font-semibold text-slate-900 dark:text-slate-100 m-0">
-					Notes
-				</h2>
-				<button
-					type="button"
-					class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-					onclick={handleClose}
-					aria-label="Close"
-				>
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			</header>
-		{/if}
-
-		<div class="flex flex-1 min-h-0 relative">
-			<aside
-				class="flex flex-col w-72 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800
-					{isMobile
-					? 'absolute left-0 top-0 bottom-0 z-30 w-80 shadow-[4px_0_20px_rgba(0,0,0,0.15)] transition-transform duration-250 ease-out'
-					: ''}
-					{isMobile && !isMobileMenuOpen ? '-translate-x-full' : 'translate-x-0'}"
-			>
-				<!-- The title bar lives inside the sidebar, the way DB Client does it:
-				     a full-width header would cost the editor a row of height and
-				     leave most of that row empty. -->
-				{#if !isMobile}
-					<header class="flex items-center justify-between gap-2 py-1.5 pl-4 pr-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-						<div class="flex items-center gap-2 min-w-0">
-							<Icon name="lucide:sticky-note" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-							<span id="notes-title" class="text-md font-bold text-slate-900 dark:text-slate-100">Notes</span>
-						</div>
-						<button
-							type="button"
-							class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-							onclick={handleClose}
-							aria-label="Close"
-						>
-							<Icon name="lucide:x" class="w-5 h-5" />
-						</button>
-					</header>
-				{/if}
-
-				<NotesSidebar
-					onDeleteNote={(id) => {
-						pendingDeleteId = id;
-						if (isMobile) isMobileMenuOpen = false;
-					}}
-				/>
-			</aside>
-
-			{#if isMobile && isMobileMenuOpen}
-				<button
-					type="button"
-					class="absolute inset-0 z-[25] bg-black/40 border-none p-0 cursor-default"
-					onclick={() => (isMobileMenuOpen = false)}
-					aria-label="Close menu"
-				></button>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="flex flex-col flex-1 min-h-0" onkeydown={handleKeydown}>
+			<!-- An open note is a page of its own on a phone, and on the board. -->
+			{#if fullEditor && isPhone}
+				<ViewHeader title={onBoard ? 'Task' : 'Note'} />
+			{:else}
+				<!-- Across the whole window, not inside the sidebar: the board has no
+				     sidebar, and the tabs must not move when switching to it. -->
+				<ViewHeader title="Notes & Tasks" titleHidden={isPhone} icon="lucide:sticky-note">
+					<Tabs tabs={TABS} active={notesState.tab} onChange={setTab} label="Notes and tasks" />
+					{#if !isPhone}
+						<div class="w-60 min-w-0 ml-auto"><NotesScopeSwitch /></div>
+					{/if}
+				</ViewHeader>
 			{/if}
 
-			<!-- NoteEditor brings its own padding and content card, so this is a
-			     plain surface rather than a second frame around the first. -->
-			<main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-slate-950">
-				<NoteEditor />
-			</main>
+			<!-- Below the tabs on a phone, in the same place in both of them. -->
+			{#if isPhone && !fullEditor}
+				<div class="px-3 py-2 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"><NotesScopeSwitch /></div>
+			{/if}
+
+			{#if fullEditor}
+				{#if !isPhone}
+					<div class="flex items-center px-3 pt-2 shrink-0">
+						<Button variant="ghost" size="sm" class="gap-1.5" onclick={() => selectNote(null)}>
+							<Icon name="lucide:arrow-left" class="w-4 h-4" />
+							Back to board
+						</Button>
+					</div>
+				{/if}
+				<div class="flex-1 min-h-0"><NoteEditor /></div>
+			{:else if onBoard}
+				<div class="flex-1 min-h-0"><NotesBoard /></div>
+			{:else if isPhone}
+				<div class="flex-1 min-h-0"><NotesSidebar /></div>
+			{:else}
+				<div class="flex flex-1 min-h-0">
+					<aside class="w-72 shrink-0 border-r border-slate-200 dark:border-slate-800"><NotesSidebar /></aside>
+					<main class="flex-1 min-w-0 overflow-hidden"><NoteEditor /></main>
+				</div>
+			{/if}
 		</div>
 	{/snippet}
 </Modal>
 
-<NoteDeleteDialog bind:noteId={pendingDeleteId} />
+<NoteDeleteDialog />
+<NewCollectionDialog />

@@ -12,6 +12,7 @@
 	 * provider, installing from the registry and pasting a config by hand are
 	 * three answers to one question.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -65,22 +66,11 @@
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
 			<p class="text-xs text-slate-500 dark:text-slate-400">
-				Connect once; every engine and project can use it.
+				Connect once; every agent and project can use it.
 			</p>
 
 			{#if integrationsStore.providers.length > 4}
-				<div class="relative">
-					<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-						<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-						<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-					</svg>
-					<input
-						type="text"
-						bind:value={search}
-						placeholder="Search integrations…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<SearchField bind:value={search} placeholder="Search integrations…" />
 			{/if}
 
 			{#if available.length === 0}
@@ -101,11 +91,11 @@
 							<div class="flex-1 min-w-0">
 								<div class="flex items-center gap-2">
 									<span class="font-semibold text-slate-900 dark:text-slate-100">{provider.name}</span>
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 shrink-0">
 										{CATEGORY_LABELS[provider.category]}
 									</span>
 									{#if existing > 0}
-										<span class="text-[10px] px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 shrink-0">
+										<span class="text-xs px-1.5 py-0.5 rounded bg-green-500/10 text-green-600 dark:text-green-400 shrink-0">
 											{existing} connected
 										</span>
 									{/if}

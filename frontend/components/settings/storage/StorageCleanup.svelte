@@ -5,8 +5,9 @@
 	 * on top and an "auto" box on each row, so the schedule lives where the
 	 * actions are instead of on a tab of its own.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showInfo } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupActionId, CleanupEstimate, StoragePolicy } from '$shared/types/storage';
 	import {
 		estimateCleanup, formatBytes, runPolicyNow, savePolicy, storageStore
@@ -54,7 +55,7 @@
 		try {
 			await savePolicy(next);
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Auto clean', message: error instanceof Error ? error.message : 'Could not save', duration: 5000 });
+			showError('Could not save auto clean', error instanceof Error ? error.message : undefined);
 		} finally {
 			saving = false;
 		}
@@ -62,7 +63,7 @@
 
 	async function runNow(): Promise<void> {
 		await runPolicyNow();
-		addNotification({ type: 'info', title: 'Auto clean', message: 'Running the ticked cleanups now.', duration: 4000 });
+		showInfo('Cleaning up', 'The ticked clean-ups are running now.');
 	}
 
 	async function removeAll(): Promise<void> {
@@ -91,17 +92,7 @@
 	<!-- Auto clean -->
 	{#if policy}
 		<div class="flex items-center gap-3 flex-wrap px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50">
-			<button
-				type="button"
-				role="switch"
-				aria-checked={policy.enabled}
-				aria-label="Auto clean"
-				disabled={saving}
-				onclick={() => update({ ...policy, enabled: !policy.enabled })}
-				class="relative w-9 h-5 rounded-full transition-colors duration-200 shrink-0 cursor-pointer {policy.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-			>
-				<span class="absolute top-0.5 left-0 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 {policy.enabled ? 'translate-x-4.5' : 'translate-x-0.5'}"></span>
-			</button>
+			<Switch checked={policy.enabled} onchange={() => update({ ...policy, enabled: !policy.enabled })} label="Auto clean" disabled={saving} />
 			<div class="min-w-0 flex-1">
 				<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Auto clean</div>
 				<div class="text-2xs text-slate-500 truncate">Last run {formatRelative(policy.lastRunAt)}</div>
@@ -196,7 +187,7 @@
 			     where an earlier version let someone switch it on. -->
 			<div class="flex items-center gap-3 px-4 py-2 min-w-0">
 				<div class="flex-1 min-w-0">
-					<div class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Old chats</div>
+					<div class="text-base font-semibold text-slate-900 dark:text-slate-100">Old chats</div>
 					<p class="text-xs text-slate-500 dark:text-slate-400 truncate">Removes screenshots, keeps messages</p>
 				</div>
 				{#if sizeOf(oldChats, 'over 90d')}

@@ -1,7 +1,14 @@
 /**
- * Wire format of a chunked request-response reply — shared by the server that
- * cuts it (backend/utils/ws-wire.ts) and the client that reassembles it
- * (shared/utils/ws-client.ts), so the two cannot drift.
+ * Wire format of a message sent in pieces, the same both ways, so the two
+ * sides cannot drift:
+ *
+ * - large replies: cut by backend/utils/ws-wire.ts, put together by
+ *   shared/utils/ws-client.ts;
+ * - large requests (an SQL dump to import, files for the preview's upload
+ *   dialog): cut by the client, put together by shared/utils/ws-server.ts,
+ *   for signed-in connections only. The size of a single frame is limited
+ *   before anyone signs in, so it is kept small; this is what lets a request
+ *   be larger.
  *
  * `\u0001<streamId>\u0002<requestId>\u0002<index>\u0002<count>\u0002<text slice>`
  *
@@ -17,6 +24,12 @@
 export const CHUNK_MARKER = '\u0001';
 export const CHUNK_MARKER_CODE = 1;
 export const CHUNK_SEPARATOR = '\u0002';
+
+/** A request longer than this (in characters) leaves the browser in pieces this long. */
+export const REQUEST_CHUNK_CHARS = 1024 * 1024;
+
+/** Most pieces one request may have: 1 GB of text. */
+export const MAX_REQUEST_CHUNKS = 1024;
 
 export interface Chunk {
 	streamId: string;

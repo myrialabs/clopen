@@ -67,7 +67,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Could not clear site data',
-				message: error instanceof Error ? error.message : 'Unknown error'
+				message: error instanceof Error ? error.message : undefined
 			});
 		} finally {
 			clearing = null;
@@ -89,7 +89,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Could not clear browsing data',
-				message: error instanceof Error ? error.message : 'Unknown error'
+				message: error instanceof Error ? error.message : undefined
 			});
 		} finally {
 			clearing = null;

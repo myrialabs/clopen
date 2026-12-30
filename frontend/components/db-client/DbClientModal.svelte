@@ -2,6 +2,8 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import SideMenuModal from '$frontend/components/common/overlay/SideMenuModal.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import ConnectionList from './sidebar/ConnectionList.svelte';
@@ -9,7 +11,6 @@
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
 	import { DRIVER_LABELS, objectsLabel } from './shared/driver-labels';
 	import ConfirmTyped from './shared/ConfirmTyped.svelte';
-	import Checkbox from './shared/Checkbox.svelte';
 	import QueryEditor from './main/QueryEditor.svelte';
 	import DataGrid from './main/DataGrid.svelte';
 	import StructureManager from './main/StructureManager.svelte';
@@ -25,7 +26,7 @@
 	import { dbClientStore, type DbClientActiveObject, type DbClientView } from '$frontend/stores/features/db-client.svelte';
 	import { dbAccountsStore } from '$frontend/stores/features/db-client-accounts.svelte';
 	import { openRowMenu, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
-	import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { ensureSqlCompletion } from './sql-completion';
 	import { buildQueryTemplate, looksGenerated, templateKinds, type QueryTemplateKind } from './main/query-templates';
@@ -41,10 +42,12 @@
 
 	let { isOpen = $bindable(), onClose }: Props = $props();
 
-	let isMobileMenuOpen = $state(false);
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
+	/** On a phone: the connections and tables, not what was opened from them. */
+	let menuOpen = $state(true);
+	let connectionList = $state<ConnectionList | null>(null);
+	let schemaTree = $state<SchemaTree | null>(null);
 
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
 	const activeConnection = $derived(dbClientStore.activeConnection);
 	const view = $derived(activeConnection ? dbClientStore.getView(activeConnection.id) : null);
 	const activeView = $derived(view?.activeView ?? 'structure');
@@ -210,10 +213,9 @@
 		}
 	});
 
-	// On a phone the sidebar is a drawer, closed by default — with nothing
-	// chosen yet, the drawer IS the next step, so it opens by itself.
+	// Without a connection there is nothing to show but the list of them.
 	$effect(() => {
-		if (isOpen && isMobile && !activeConnection) isMobileMenuOpen = true;
+		if (!activeConnection) menuOpen = true;
 	});
 
 	// A projected connection appears and disappears for reasons this client did
@@ -246,13 +248,18 @@
 		dbClientStore.recordNav(activeConnection.id);
 	});
 
-	function handleResize(): void {
-		windowWidth = window.innerWidth;
-		if (!isMobile) isMobileMenuOpen = false;
+	/** What was picked opens over the list on a phone. */
+	function showPage(): void {
+		menuOpen = false;
 	}
 
-	function closeDrawerOnMobile(): void {
-		if (isMobile) isMobileMenuOpen = false;
+	/** One level up in the list: out of a form, a database, a connection. */
+	function menuBack(): boolean {
+		if (showSchemaTree) {
+			schemaTree?.back();
+			return true;
+		}
+		return connectionList?.back() ?? false;
 	}
 
 	/**
@@ -266,7 +273,6 @@
 		envConnectionId = connectionId;
 		envDatabase = database;
 		envOpen = true;
-		isMobileMenuOpen = false;
 	}
 
 	function backToConnections(): void {
@@ -296,8 +302,8 @@
 	}
 
 	async function copy(text: string, what: string): Promise<void> {
-		if (await copyText(text)) showInfo('Copied', `${what} copied to the clipboard.`, 2500);
-		else showError('Copy failed', 'The clipboard is not available here.');
+		if (await copyText(text)) showCopied(what);
+		else showCopied(what, false);
 	}
 
 	function getFunctionTemplate(): string {
@@ -355,7 +361,7 @@
 				createRoutineOpen = true;
 				break;
 		}
-		closeDrawerOnMobile();
+		showPage();
 	}
 
 	// ── Query shortcuts ──────────────────────────────────────────────────
@@ -393,7 +399,7 @@
 			cursor: template.cursor,
 			title: `${TEMPLATE_META[kind].title} ${target.name}`
 		});
-		closeDrawerOnMobile();
+		showPage();
 	}
 
 	function templateActions(target: ObjectTarget): RowAction[] {
@@ -412,7 +418,7 @@
 	function open(target: ObjectTarget, viewName: DbClientView): void {
 		if (!activeConnection) return;
 		dbClientStore.openTable(activeConnection.id, { name: target.name, type: target.type, database: target.database }, viewName);
-		closeDrawerOnMobile();
+		showPage();
 	}
 
 	function openDatabase(name: string): void {
@@ -851,8 +857,9 @@
 	 * that belongs to. The sidebar button beside it names what the sidebar
 	 * lists at the same level — connections, databases, or tables.
 	 */
-	const mobileHeader = $derived.by(() => {
-		if (!activeConnection) return { title: 'DB Client', parent: null, sidebar: 'Connections' };
+	/** What the phone's header says over what was picked, and what its list holds. */
+	const page = $derived.by(() => {
+		if (!activeConnection) return { title: 'DB Client', parent: undefined, sidebar: 'Connections' };
 		if (atConnectionScope) return { title: activeConnection.name, parent: DRIVER_LABELS[activeConnection.driver], sidebar: 'Databases' };
 		const sidebar = objectsLabel(activeConnection.driver);
 		// A SQLite "database" is a file path; the connection's name says more.
@@ -861,6 +868,13 @@
 		return database
 			? { title: database, parent: activeConnection.name, sidebar }
 			: { title: activeConnection.name, parent: DRIVER_LABELS[activeConnection.driver], sidebar };
+	});
+
+	/** The same for the list: a form, the connections, or the inside of one. */
+	const menuTitle = $derived.by(() => {
+		if (!showSchemaTree || !activeConnection) return { title: connectionList?.formTitle() ?? 'DB Client', parent: undefined };
+		if (atConnectionScope || !useDatabaseTree) return { title: activeConnection.name, parent: DRIVER_LABELS[activeConnection.driver] };
+		return { title: scopeDb ?? activeConnection.name, parent: activeConnection.name };
 	});
 
 	$effect(() => {
@@ -876,8 +890,6 @@
 	const iconButton =
 		'relative flex items-center justify-center w-7 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors shrink-0';
 </script>
-
-<svelte:window onresize={handleResize} />
 
 <!-- One look for every view switch in this panel (Overview, Query, Data, …). -->
 {#snippet viewTab(active: boolean, icon: IconName, label: string, onclick: () => void, provider?: string)}
@@ -900,364 +912,337 @@
 	</button>
 {/snippet}
 
-<Modal
-	bind:isOpen
-	{onClose}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="db-client-title"
-	className="flex flex-col w-full max-w-[90vw] h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
->
-	{#snippet children()}
-		{#if isMobile}
-			<!-- Equal outer columns keep the title in the middle of the screen,
-			     whatever the button on the left is called. -->
-			<header class="grid grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-2 h-12 px-2 bg-slate-100 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800 shrink-0">
-				<button
-					type="button"
-					class="justify-self-start flex items-center gap-1.5 h-9 px-2 rounded-lg text-xs font-medium transition-colors {isMobileMenuOpen
-						? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-						: 'text-slate-600 dark:text-slate-300 hover:bg-violet-500/10'}"
-					onclick={() => (isMobileMenuOpen = !isMobileMenuOpen)}
-					aria-expanded={isMobileMenuOpen}
-				>
-					<Icon name="lucide:panel-left" class="w-4 h-4 shrink-0" />
-					<span>{mobileHeader.sidebar}</span>
-				</button>
-				<div class="min-w-0 text-center leading-tight">
-					<h2 id="db-client-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate m-0">{mobileHeader.title}</h2>
-					{#if mobileHeader.parent}
-						<p class="text-2xs text-slate-500 dark:text-slate-400 truncate m-0">{mobileHeader.parent}</p>
-					{/if}
-				</div>
-				<button
-					type="button"
-					class="justify-self-end flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-					onclick={onClose}
-					aria-label="Close DB Client"
-				>
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			</header>
+{#snippet steps()}
+	<button type="button" class={iconButton} onclick={() => activeConnection && dbClientStore.navBack(activeConnection.id)} disabled={!canNavBack} title="Back to the previous view" aria-label="Back to the previous view">
+		<Icon name="lucide:arrow-left" class="w-4 h-4" />
+	</button>
+	<button type="button" class={iconButton} onclick={() => activeConnection && dbClientStore.navForward(activeConnection.id)} disabled={!canNavForward} title="Forward" aria-label="Forward">
+		<Icon name="lucide:arrow-right" class="w-4 h-4" />
+	</button>
+{/snippet}
+
+<!-- What the whole connection offers. A phone has these above the tables too, where nothing is open yet. -->
+{#snippet views()}
+	{#if activeConnection}
+		{@const id = activeConnection.id}
+		{@const shown = !isPhone || !menuOpen}
+		{@render viewTab(shown && activeView === 'overview', 'lucide:info', 'Overview', () => {
+			showOverview();
+			showPage();
+		})}
+		{@render viewTab(shown && activeView === 'query', 'lucide:code', 'Query Editor', () => {
+			dbClientStore.setQueryView(id);
+			showPage();
+		})}
+		<!-- One entry, not six: the six Supabase tabs live inside the panel. -->
+		{#if supabaseContext}
+			{@render viewTab(shown && activeView === 'supabase', 'lucide:database', 'Supabase', () => {
+				dbClientStore.setView(id, 'supabase');
+				showPage();
+			}, 'supabase')}
 		{/if}
+	{/if}
+{/snippet}
 
-		<div class="flex flex-1 min-h-0 relative">
-			<aside
-				class="flex flex-col w-72 shrink-0 bg-white dark:bg-slate-900/98 border-r border-slate-200 dark:border-slate-800
-					{isMobile
-					? 'absolute left-0 top-0 bottom-0 z-30 w-[min(20rem,88vw)] bg-white dark:bg-slate-900 shadow-[4px_0_20px_rgba(0,0,0,0.15)] dark:shadow-[4px_0_20px_rgba(0,0,0,0.3)] transition-transform duration-250 ease-out'
-					: ''}
-					{isMobile && !isMobileMenuOpen ? '-translate-x-full' : 'translate-x-0'}"
-			>
-				{#if !isMobile}
-					<header class="flex items-center justify-between py-1.5 px-4 pl-5 border-b border-slate-200 dark:border-slate-800 shrink-0">
-						<h2 id="db-client-title" class="text-md font-bold text-slate-900 dark:text-slate-100 m-0">DB Client</h2>
-						<button
-							type="button"
-							class="flex items-center justify-center w-9 h-9 rounded-lg text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-							onclick={onClose}
-							aria-label="Close DB Client"
-						>
-							<Icon name="lucide:x" class="w-5 h-5" />
-						</button>
-					</header>
+{#snippet controls()}
+	{#if activeConnection}
+		<div class="w-px h-5 mr-1 shrink-0 bg-slate-200 dark:bg-slate-800"></div>
+		<div class="flex items-center gap-1 min-w-0 overflow-x-auto no-scrollbar">
+			{@render steps()}
+			{@render views()}
+		</div>
+	{/if}
+{/snippet}
+
+<SideMenuModal
+	{isOpen}
+	{onClose}
+	frame="wide"
+	title="DB Client"
+	icon="lucide:database"
+	bind:menuOpen
+	menuTitle={menuTitle.title}
+	menuSubtitle={menuTitle.parent}
+	pageTitle={page.title}
+	pageSubtitle={page.parent}
+	onMenuBack={menuBack}
+	{controls}
+>
+	{#snippet menu()}
+		<div class="flex flex-col min-h-0 flex-1">
+			{#if showSchemaTree && activeConnection}
+				{#if isPhone}
+					<div class="flex items-center gap-1 px-2 py-1.5 border-b border-slate-200 dark:border-slate-800 shrink-0 overflow-x-auto no-scrollbar">
+						{@render views()}
+					</div>
 				{/if}
-
 				<div class="flex flex-col min-h-0 flex-1">
-					{#if showSchemaTree && activeConnection}
-						<div class="flex flex-col min-h-0 flex-1">
-							<SchemaTree
-								connectionId={activeConnection.id}
-								{actionsFor}
-								{scopeActions}
-								onBackToConnections={backToConnections}
-								onCreate={startCreate}
-								onOpened={closeDrawerOnMobile}
-							/>
-						</div>
-						<div class="flex items-center gap-1 px-2 py-1.5 border-t border-slate-200 dark:border-slate-800 shrink-0">
-							<button
-								type="button"
-								class="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 pointer-coarse:py-2.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
-								onclick={() => (importOpen = true)}
-							>
-								<Icon name="lucide:upload" class="w-4 h-4" />
-								<span>Import</span>
-							</button>
-							<button
-								type="button"
-								class="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 pointer-coarse:py-2.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
-								onclick={() => {
-									exportPreselect = [];
-									exportOpen = true;
-								}}
-							>
-								<Icon name="lucide:download" class="w-4 h-4" />
-								<span>Export</span>
-							</button>
-						</div>
-					{:else}
-						<div class="flex-1 min-h-0">
-							<!-- The drawer stays open on a phone: the tables are the next step. -->
-							<ConnectionList />
-						</div>
-					{/if}
+					<SchemaTree
+						bind:this={schemaTree}
+						connectionId={activeConnection.id}
+						{actionsFor}
+						{scopeActions}
+						onBackToConnections={backToConnections}
+						onCreate={startCreate}
+						onOpened={showPage}
+					/>
 				</div>
-			</aside>
-
-			{#if isMobile && isMobileMenuOpen}
-				<button
-					type="button"
-					class="absolute inset-0 z-[25] bg-black/40 border-none p-0 cursor-default"
-					onclick={() => (isMobileMenuOpen = false)}
-					aria-label="Close the sidebar"
-				></button>
+				<div class="flex items-center gap-1 px-2 py-1.5 border-t border-slate-200 dark:border-slate-800 shrink-0">
+					<button
+						type="button"
+						class="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 pointer-coarse:py-2.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
+						onclick={() => (importOpen = true)}
+					>
+						<Icon name="lucide:upload" class="w-4 h-4" />
+						<span>Import</span>
+					</button>
+					<button
+						type="button"
+						class="flex-1 flex items-center justify-center gap-2 px-3 py-1.5 pointer-coarse:py-2.5 rounded-md text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors"
+						onclick={() => {
+							exportPreselect = [];
+							exportOpen = true;
+						}}
+					>
+						<Icon name="lucide:download" class="w-4 h-4" />
+						<span>Export</span>
+					</button>
+				</div>
+			{:else}
+				<div class="flex-1 min-h-0">
+					<ConnectionList bind:this={connectionList} />
+				</div>
 			{/if}
-
-			<main class="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-50 dark:bg-slate-950">
-				{#if activeConnection}
-					<div class="flex-1 min-h-0 p-2 md:p-3 flex flex-col gap-2">
-						<!-- Navigation and view choice; the open tables share the row on a
-						     wide screen and get one of their own on a narrow one. -->
-						<div class="flex flex-col md:flex-row md:items-center gap-2 shrink-0 min-w-0">
-							<div class="flex items-center gap-1 shrink-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1 min-w-0 overflow-x-auto no-scrollbar">
-								<button type="button" class={iconButton} onclick={() => activeConnection && dbClientStore.navBack(activeConnection.id)} disabled={!canNavBack} title="Back to the previous view" aria-label="Back to the previous view">
-									<Icon name="lucide:arrow-left" class="w-4 h-4" />
-								</button>
-								<button type="button" class={iconButton} onclick={() => activeConnection && dbClientStore.navForward(activeConnection.id)} disabled={!canNavForward} title="Forward" aria-label="Forward">
-									<Icon name="lucide:arrow-right" class="w-4 h-4" />
-								</button>
-								<div class="w-px h-4 bg-slate-200 dark:bg-slate-800 shrink-0 mx-0.5"></div>
-								{@render viewTab(activeView === 'overview', 'lucide:info', 'Overview', showOverview)}
-								{@render viewTab(activeView === 'query', 'lucide:code', 'Query Editor', () => dbClientStore.setQueryView(activeConnection.id))}
-								<!-- One entry, not six. The six Supabase tabs live inside the
-								     panel: this row already shares its width with the open-table
-								     tabs and breaks at dock width if more is added to it. -->
-								{#if supabaseContext}
-									{@render viewTab(activeView === 'supabase', 'lucide:database', 'Supabase', () => dbClientStore.setView(activeConnection.id, 'supabase'), 'supabase')}
-								{/if}
-							</div>
-							{#if view && scopedTables.length > 0}
-								<div class="flex items-center gap-1 flex-1 min-w-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1">
-									<div class="flex-1 flex items-center overflow-x-auto overflow-y-hidden select-none no-scrollbar min-w-0">
-										{#each scopedTables as tab (`${activeConnection.id}::${tab.database ?? ''}::${tab.schema ?? ''}::${tab.name}`)}
-											{@const tabActive = isTableScopedView(activeView) && !!activeObject && activeObject.name === tab.name && (activeObject.database ?? null) === (tab.database ?? null)}
-											<div data-active-tab={tabActive ? 'true' : undefined} class="flex items-center h-7 pointer-coarse:h-9 pl-2.5 pr-1 gap-1 rounded-md shrink-0 transition-colors {tabActive ? 'bg-violet-500/10' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
-												<button
-													type="button"
-													class="flex-1 min-w-0 flex items-center gap-1.5 h-full text-xs font-semibold transition-colors cursor-pointer {tabActive ? 'text-violet-700 dark:text-violet-300' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}"
-													onclick={() => dbClientStore.openTable(activeConnection.id, tab, 'data', { remember: true })}
-												>
-													<Icon name={objectIcon(tab.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-													<span class="truncate max-w-[120px] md:max-w-[160px]">{tab.name}</span>
-												</button>
-												<button
-													type="button"
-													class="relative flex items-center justify-center w-5 h-5 pointer-coarse:w-7 pointer-coarse:h-7 rounded text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
-													onclick={(e) => {
-														e.stopPropagation();
-														const globalIdx = view.openTables.findIndex((t) => t === tab);
-														if (globalIdx !== -1) closeTab(globalIdx);
-													}}
-													title="Close {tab.name}"
-													aria-label="Close {tab.name}"
-												>
-													<Icon name="lucide:x" class="w-3 h-3" />
-												</button>
-											</div>
-										{/each}
-									</div>
-									<div class="w-px h-4 bg-slate-200 dark:bg-slate-800 shrink-0"></div>
-									<button
-										type="button"
-										class="flex items-center gap-1 px-2 h-7 pointer-coarse:h-9 rounded text-2xs text-slate-500 hover:text-red-500 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer font-medium"
-										onclick={closeAllTabs}
-										title="Close all tabs"
-									>
-										<Icon name="lucide:x" class="w-3.5 h-3.5" />
-										<span class="hidden sm:inline">Close all</span>
-									</button>
-								</div>
-							{/if}
-						</div>
-
-						<!-- The open object: how to look at it, a query to start from, and where it lives. -->
-						{#if activeObject}
-							{@const isRoutine = activeObject.type === 'function' || activeObject.type === 'procedure'}
-							<div class="flex items-center justify-between gap-2 p-1 pr-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0 min-w-0">
-								<div class="flex items-center gap-1 min-w-0 md:shrink-0 overflow-x-auto no-scrollbar">
-									{#if !isRoutine}
-										{@render viewTab(activeView === 'data', 'lucide:table', 'Data', () => pickView('data'))}
-									{/if}
-									{@render viewTab(activeView === 'structure', 'lucide:layout-list', isRoutine ? 'Definition' : 'Structure', () => pickView('structure'))}
-									{#if !isRoutine && canErd}
-										{@render viewTab(activeView === 'er', 'lucide:network', 'ERD', () => pickView('er'))}
-									{/if}
-									{#if !isRoutine && templateKinds(activeConnection.driver).length > 0}
-										<div class="w-px h-4 bg-slate-200 dark:bg-slate-800 shrink-0 mx-0.5"></div>
-										<!-- The word is the statement it writes, not another "Query". -->
-										<div class="flex items-center shrink-0 text-xs font-semibold text-violet-700 dark:text-violet-300">
-											<button
-												type="button"
-												class="flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-9 rounded-md hover:bg-violet-500/10 transition-colors"
-												onclick={() => void openTemplate('select', activeObject)}
-												title="Write a query for {activeObject.name}, starting at its condition"
-											>
-												<Icon name="lucide:square-pen" class="w-3.5 h-3.5" />
-												<span>{activeConnection.driver === 'mongodb' ? 'Find' : 'SELECT'}</span>
-											</button>
-											{#if templateActions(activeObject).length > 1}
-												<button
-													type="button"
-													class="flex items-center justify-center w-6 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md hover:bg-violet-500/10 transition-colors"
-													onclick={(e) => openTemplateMenu(e, activeObject)}
-													aria-haspopup="menu"
-													aria-label="UPDATE, DELETE or INSERT for {activeObject.name}"
-													title="UPDATE, DELETE, INSERT"
-												>
-													<Icon name="lucide:chevron-down" class="w-3 h-3" />
-												</button>
-											{/if}
-										</div>
-									{/if}
-								</div>
-								<!-- Not on a phone: its header already says this. -->
-								<nav class="hidden md:flex items-center justify-end gap-1 min-w-0 overflow-hidden text-xs text-slate-500 dark:text-slate-400" aria-label="Location">
-									<button
-										type="button"
-										class="flex items-center gap-1.5 min-w-0 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
-										onclick={showOverview}
-										title="Overview of {activeObject.database || scopeDb || activeConnection.name}"
-									>
-										<Icon name="lucide:database" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-										<span class="truncate max-w-[140px]">{activeObject.database || scopeDb || activeConnection.name}</span>
-									</button>
-									{#if activeObject.schema}
-										<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
-										<span class="truncate max-w-[120px]">{activeObject.schema}</span>
-									{/if}
-									<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
-									<Icon name={objectIcon(activeObject.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-									<span class="truncate max-w-[160px] font-semibold text-slate-700 dark:text-slate-200">{activeObject.name}</span>
-								</nav>
-							</div>
-						{/if}
-
-						<div class="flex-1 min-h-0 flex flex-col bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-							{#if activeView === 'overview'}
-								{#if atConnectionScope}
-									<ConnectionOverview connection={activeConnection} onOpenDatabase={openDatabase} />
-								{:else}
-									<!-- Env vars only inside a DATABASE: a URL built for a server
-									     with none chosen would connect to the wrong place rather
-									     than fail. -->
-									<DatabaseOverview
-										connection={activeConnection}
-										database={scopeDb}
-										onShowEnv={scopeDb ? () => openEnv(activeConnection.id, scopeDb) : undefined}
-									/>
-								{/if}
-							{:else if activeView === 'query'}
-								<QueryEditor
-									connectionId={activeConnection.id}
-									driver={activeConnection.driver}
-									database={scopeDb}
-								/>
-							{:else if activeView === 'data' && activeObject}
-								<DataGrid
-									connectionId={activeConnection.id}
-									driver={activeConnection.driver}
-									objectName={activeObject.name}
-									objectType={activeObject.type}
-									database={activeObject.database}
-									schema={activeObject.schema}
-									filter={activeObject.filter ?? null}
-								/>
-							{:else if activeView === 'structure' && activeObject}
-								<StructureManager
-									connectionId={activeConnection.id}
-									driver={activeConnection.driver}
-									objectName={activeObject.name}
-									database={activeObject.database}
-									schema={activeObject.schema}
-								/>
-							{:else if activeView === 'er' && activeObject}
-								<ErDiagram
-									connectionId={activeConnection.id}
-									database={scopeDb}
-									tableName={activeObject.name}
-								/>
-							{:else if activeView === 'supabase'}
-								<SupabasePanel connectionId={activeConnection.id} />
-							{:else}
-								<div class="flex-1 flex items-center justify-center text-slate-400 dark:text-slate-600">
-									<div class="flex flex-col items-center gap-3 text-center px-6">
-										<Icon name="lucide:table" class="w-10 h-10 opacity-40" />
-										<div class="text-sm font-medium text-slate-500 dark:text-slate-400">Pick a table in the sidebar to see its rows.</div>
-										{#if isMobile}
-											<Button variant="outline" size="sm" onclick={() => (isMobileMenuOpen = true)}>Show {mobileHeader.sidebar.toLowerCase()}</Button>
-										{/if}
-									</div>
-								</div>
-							{/if}
-						</div>
-
-						<!--
-							Whose database this is, and what the third party still allows.
-
-							The same footer the Issues and Deployments surfaces carry, and for
-							the same reason: once a panel is showing data that lives in someone
-							else's service, "which account am I looking through" and "how much
-							budget is left" stop being obvious from anything on screen. It sits
-							on the MODAL rather than inside the Supabase tab, because the
-							question is just as live while browsing a table — which is most of
-							the time — and because a later provider gets it without a panel of
-							its own. A hand-typed connection shows nothing: there is no third
-							party to report.
-						-->
-						{#if thirdPartyFooter}
-							<footer class="flex items-center gap-2 px-3 py-1.5 text-[0.7rem] text-slate-500 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 min-w-0">
-								<span class="flex items-center gap-1.5 shrink-0 min-w-0">
-									<ProviderMark provider={thirdPartyFooter.provider} size="w-3.5 h-3.5" fallback="lucide:database" />
-									{thirdPartyFooter.providerName}
-									{#if thirdPartyFooter.owner}
-										<span class="text-slate-400 dark:text-slate-600 truncate">· {thirdPartyFooter.owner}</span>
-									{/if}
-								</span>
-
-								<span class="flex-1"></span>
-
-								{#if thirdPartyFooter.rateLimit}
-									<span class="flex items-center gap-1.5 min-w-0 truncate">
-										<Icon name="lucide:gauge" class="w-3 h-3 shrink-0" />
-										{thirdPartyFooter.rateLimit.remaining} of {thirdPartyFooter.rateLimit.limit} API requests left
-										{#if thirdPartyFooter.rateLimit.resetAt}
-											<span class="hidden sm:inline">· resets {new Date(thirdPartyFooter.rateLimit.resetAt).toLocaleTimeString()}</span>
-										{/if}
-									</span>
-								{:else if thirdPartyFooter.note}
-									<span class="truncate">{thirdPartyFooter.note}</span>
-								{/if}
-							</footer>
-						{/if}
-					</div>
-				{:else}
-					<div class="flex-1 min-h-0 p-3 flex flex-col">
-						<div class="flex-1 flex items-center justify-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600">
-							<div class="flex flex-col items-center gap-3 text-center px-6">
-								<Icon name="lucide:database" class="w-10 h-10 opacity-40" />
-								<div class="text-sm font-medium text-slate-500 dark:text-slate-400">Pick a connection to begin, or add one.</div>
-								{#if isMobile}
-									<Button variant="outline" size="sm" onclick={() => (isMobileMenuOpen = true)}>Show connections</Button>
-								{/if}
-							</div>
-						</div>
-					</div>
-				{/if}
-			</main>
 		</div>
 	{/snippet}
-</Modal>
+
+	{#if activeConnection}
+		<div class="flex-1 min-h-0 p-2 md:p-3 flex flex-col gap-2">
+			<!-- On a wide screen the choice of view is in the header. -->
+			{#if isPhone}
+				<div class="flex items-center gap-1 shrink-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1 min-w-0 overflow-x-auto no-scrollbar">
+					{@render views()}
+					<div class="flex-1"></div>
+					{@render steps()}
+				</div>
+			{/if}
+			{#if view && scopedTables.length > 0}
+				<div class="flex items-center gap-1 shrink-0 min-w-0 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-1">
+					<div class="flex-1 flex items-center overflow-x-auto overflow-y-hidden select-none no-scrollbar min-w-0">
+						{#each scopedTables as tab (`${activeConnection.id}::${tab.database ?? ''}::${tab.schema ?? ''}::${tab.name}`)}
+							{@const tabActive = isTableScopedView(activeView) && !!activeObject && activeObject.name === tab.name && (activeObject.database ?? null) === (tab.database ?? null)}
+							<div data-active-tab={tabActive ? 'true' : undefined} class="flex items-center h-7 pointer-coarse:h-9 pl-2.5 pr-1 gap-1 rounded-md shrink-0 transition-colors {tabActive ? 'bg-violet-500/10' : 'hover:bg-slate-100 dark:hover:bg-slate-800'}">
+								<button
+									type="button"
+									class="flex-1 min-w-0 flex items-center gap-1.5 h-full text-xs font-semibold transition-colors cursor-pointer {tabActive ? 'text-violet-700 dark:text-violet-300' : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300'}"
+									onclick={() => dbClientStore.openTable(activeConnection.id, tab, 'data', { remember: true })}
+								>
+									<Icon name={objectIcon(tab.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
+									<span class="truncate max-w-37 md:max-w-49">{tab.name}</span>
+								</button>
+								<button
+									type="button"
+									class="relative flex items-center justify-center w-5 h-5 pointer-coarse:w-7 pointer-coarse:h-7 rounded text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+									onclick={(e) => {
+										e.stopPropagation();
+										const globalIdx = view.openTables.findIndex((t) => t === tab);
+										if (globalIdx !== -1) closeTab(globalIdx);
+									}}
+									title="Close {tab.name}"
+									aria-label="Close {tab.name}"
+								>
+									<Icon name="lucide:x" class="w-3 h-3" />
+								</button>
+							</div>
+						{/each}
+					</div>
+					<div class="w-px h-4 bg-slate-200 dark:bg-slate-800 shrink-0"></div>
+					<button
+						type="button"
+						class="flex items-center gap-1 px-2 h-7 pointer-coarse:h-9 rounded text-2xs text-slate-500 hover:text-red-500 hover:bg-red-500/10 transition-colors shrink-0 cursor-pointer font-medium"
+						onclick={closeAllTabs}
+						title="Close all tabs"
+					>
+						<Icon name="lucide:x" class="w-3.5 h-3.5" />
+						<span class="hidden sm:inline">Close all</span>
+					</button>
+				</div>
+			{/if}
+
+			<!-- The open object: how to look at it, a query to start from, and where it lives. -->
+			{#if activeObject}
+				{@const isRoutine = activeObject.type === 'function' || activeObject.type === 'procedure'}
+				<div class="flex items-center justify-between gap-2 p-1 pr-2.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shrink-0 min-w-0">
+					<div class="flex items-center gap-1 min-w-0 md:shrink-0 overflow-x-auto no-scrollbar">
+						{#if !isRoutine}
+							{@render viewTab(activeView === 'data', 'lucide:table', 'Data', () => pickView('data'))}
+						{/if}
+						{@render viewTab(activeView === 'structure', 'lucide:layout-list', isRoutine ? 'Definition' : 'Structure', () => pickView('structure'))}
+						{#if !isRoutine && canErd}
+							{@render viewTab(activeView === 'er', 'lucide:network', 'ERD', () => pickView('er'))}
+						{/if}
+						{#if !isRoutine && templateKinds(activeConnection.driver).length > 0}
+							<div class="w-px h-4 bg-slate-200 dark:bg-slate-800 shrink-0 mx-0.5"></div>
+							<!-- The word is the statement it writes, not another "Query". -->
+							<div class="flex items-center shrink-0 text-xs font-semibold text-violet-700 dark:text-violet-300">
+								<button
+									type="button"
+									class="flex items-center gap-1.5 px-2.5 h-7 pointer-coarse:h-9 rounded-md hover:bg-violet-500/10 transition-colors"
+									onclick={() => void openTemplate('select', activeObject)}
+									title="Write a query for {activeObject.name}, starting at its condition"
+								>
+									<Icon name="lucide:square-pen" class="w-3.5 h-3.5" />
+									<span>{activeConnection.driver === 'mongodb' ? 'Find' : 'SELECT'}</span>
+								</button>
+								{#if templateActions(activeObject).length > 1}
+									<button
+										type="button"
+										class="flex items-center justify-center w-6 h-7 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md hover:bg-violet-500/10 transition-colors"
+										onclick={(e) => openTemplateMenu(e, activeObject)}
+										aria-haspopup="menu"
+										aria-label="UPDATE, DELETE or INSERT for {activeObject.name}"
+										title="UPDATE, DELETE, INSERT"
+									>
+										<Icon name="lucide:chevron-down" class="w-3 h-3" />
+									</button>
+								{/if}
+							</div>
+						{/if}
+					</div>
+					<!-- Not on a phone: its header already says this. -->
+					<nav class="hidden md:flex items-center justify-end gap-1 min-w-0 overflow-hidden text-xs text-slate-500 dark:text-slate-400" aria-label="Location">
+						<button
+							type="button"
+							class="flex items-center gap-1.5 min-w-0 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+							onclick={showOverview}
+							title="Overview of {activeObject.database || scopeDb || activeConnection.name}"
+						>
+							<Icon name="lucide:database" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
+							<span class="truncate max-w-43">{activeObject.database || scopeDb || activeConnection.name}</span>
+						</button>
+						{#if activeObject.schema}
+							<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
+							<span class="truncate max-w-37">{activeObject.schema}</span>
+						{/if}
+						<Icon name="lucide:chevron-right" class="w-3 h-3 text-slate-300 dark:text-slate-600 shrink-0" />
+						<Icon name={objectIcon(activeObject.type)} class="w-3.5 h-3.5 text-slate-400 shrink-0" />
+						<span class="truncate max-w-49 font-semibold text-slate-700 dark:text-slate-200">{activeObject.name}</span>
+					</nav>
+				</div>
+			{/if}
+
+			<div class="flex-1 min-h-0 flex flex-col bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+				{#if activeView === 'overview'}
+					{#if atConnectionScope}
+						<ConnectionOverview connection={activeConnection} onOpenDatabase={openDatabase} />
+					{:else}
+						<!-- Env vars only inside a DATABASE: a URL built for a server
+						     with none chosen would connect to the wrong place rather
+						     than fail. -->
+						<DatabaseOverview
+							connection={activeConnection}
+							database={scopeDb}
+							onShowEnv={scopeDb ? () => openEnv(activeConnection.id, scopeDb) : undefined}
+						/>
+					{/if}
+				{:else if activeView === 'query'}
+					<QueryEditor
+						connectionId={activeConnection.id}
+						driver={activeConnection.driver}
+						database={scopeDb}
+					/>
+				{:else if activeView === 'data' && activeObject}
+					<DataGrid
+						connectionId={activeConnection.id}
+						driver={activeConnection.driver}
+						objectName={activeObject.name}
+						objectType={activeObject.type}
+						database={activeObject.database}
+						schema={activeObject.schema}
+						filter={activeObject.filter ?? null}
+					/>
+				{:else if activeView === 'structure' && activeObject}
+					<StructureManager
+						connectionId={activeConnection.id}
+						driver={activeConnection.driver}
+						objectName={activeObject.name}
+						database={activeObject.database}
+						schema={activeObject.schema}
+					/>
+				{:else if activeView === 'er' && activeObject}
+					<ErDiagram
+						connectionId={activeConnection.id}
+						database={scopeDb}
+						tableName={activeObject.name}
+					/>
+				{:else if activeView === 'supabase'}
+					<SupabasePanel connectionId={activeConnection.id} />
+				{:else}
+					<div class="flex-1 flex items-center justify-center text-slate-400 dark:text-slate-600">
+						<div class="flex flex-col items-center gap-3 text-center px-6">
+							<Icon name="lucide:table" class="w-10 h-10 opacity-40" />
+							<div class="text-sm font-medium text-slate-500 dark:text-slate-400">Pick a table in the sidebar to see its rows.</div>
+							{#if isPhone}
+								<Button variant="outline" size="sm" onclick={() => (menuOpen = true)}>Show {page.sidebar.toLowerCase()}</Button>
+							{/if}
+						</div>
+					</div>
+				{/if}
+			</div>
+
+			<!--
+				Whose database this is, and what the third party still allows.
+
+				The same footer the Issues and Deployments surfaces carry, and for
+				the same reason: once a panel is showing data that lives in someone
+				else's service, "which account am I looking through" and "how much
+				budget is left" stop being obvious from anything on screen. It sits
+				on the MODAL rather than inside the Supabase tab, because the
+				question is just as live while browsing a table — which is most of
+				the time — and because a later provider gets it without a panel of
+				its own. A hand-typed connection shows nothing: there is no third
+				party to report.
+			-->
+			{#if thirdPartyFooter}
+				<footer class="flex items-center gap-2 px-3 py-1.5 text-2xs text-slate-500 dark:text-slate-500 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shrink-0 min-w-0">
+					<span class="flex items-center gap-1.5 shrink-0 min-w-0">
+						<ProviderMark provider={thirdPartyFooter.provider} size="w-3.5 h-3.5" fallback="lucide:database" />
+						{thirdPartyFooter.providerName}
+						{#if thirdPartyFooter.owner}
+							<span class="text-slate-400 dark:text-slate-600 truncate">· {thirdPartyFooter.owner}</span>
+						{/if}
+					</span>
+
+					<span class="flex-1"></span>
+
+					{#if thirdPartyFooter.rateLimit}
+						<span class="flex items-center gap-1.5 min-w-0 truncate">
+							<Icon name="lucide:gauge" class="w-3 h-3 shrink-0" />
+							{thirdPartyFooter.rateLimit.remaining} of {thirdPartyFooter.rateLimit.limit} API requests left
+							{#if thirdPartyFooter.rateLimit.resetAt}
+								<span class="hidden sm:inline">· resets {new Date(thirdPartyFooter.rateLimit.resetAt).toLocaleTimeString()}</span>
+							{/if}
+						</span>
+					{:else if thirdPartyFooter.note}
+						<span class="truncate">{thirdPartyFooter.note}</span>
+					{/if}
+				</footer>
+			{/if}
+		</div>
+	{:else}
+		<div class="flex-1 min-h-0 p-3 flex flex-col">
+			<div class="flex-1 flex items-center justify-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-600">
+				<div class="flex flex-col items-center gap-3 text-center px-6">
+					<Icon name="lucide:database" class="w-10 h-10 opacity-40" />
+					<div class="text-sm font-medium text-slate-500 dark:text-slate-400">Pick a connection to begin, or add one.</div>
+					{#if isPhone}
+						<Button variant="outline" size="sm" onclick={() => (menuOpen = true)}>Show connections</Button>
+					{/if}
+				</div>
+			</div>
+		</div>
+	{/if}
+</SideMenuModal>
 
 <Dialog
 	bind:isOpen={renameOpen}
@@ -1349,12 +1334,12 @@
 					<input
 						id="dup-name"
 						type="text"
-						class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+						class="field mt-1"
 						bind:value={duplicateName}
 					/>
 				</div>
 				<label class="inline-flex items-center gap-1.5 text-sm cursor-pointer">
-					<Checkbox bind:checked={duplicateWithData} ariaLabel="Copy the rows too" /> Copy the rows too
+					<input type="checkbox" bind:checked={duplicateWithData} aria-label="Copy the rows too" /> Copy the rows too
 				</label>
 			</div>
 		{/snippet}
@@ -1401,14 +1386,14 @@
 	size="lg"
 >
 	{#snippet children()}
-		<div class="space-y-3 flex flex-col h-[min(500px,70dvh)]">
+		<div class="space-y-3 flex flex-col h-[min(38.5rem,70dvh)]">
 			<div class="shrink-0">
 				<label for="view-name" class="text-xs font-medium text-slate-700 dark:text-slate-300">View name</label>
 				<input
 					id="view-name"
 					type="text"
 					placeholder="active_users"
-					class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+					class="field mt-1"
 					bind:value={createViewName}
 				/>
 			</div>
@@ -1439,7 +1424,7 @@
 		size="lg"
 	>
 		{#snippet children()}
-			<div class="space-y-3 flex flex-col h-[min(500px,70dvh)]">
+			<div class="space-y-3 flex flex-col h-[min(38.5rem,70dvh)]">
 				<div class="flex-1 flex flex-col min-h-0">
 					<span class="text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">Definition</span>
 					<div class="flex-1 min-h-0 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">

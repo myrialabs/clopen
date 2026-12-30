@@ -3,6 +3,7 @@ import type { ChatSession, Branch, DatabaseMessage } from '$shared/types/databas
 import { loadMessage } from '$shared/utils/message-formatter';
 import { extractMessageText } from '../../snapshot/helpers';
 import { debug } from '$shared/utils/logger';
+import { looseWords, phraseWords } from '$shared/utils/text-search';
 import { removeSessionsFts } from './message-queries';
 import { fileHistoryQueries } from './file-history-queries';
 
@@ -10,6 +11,20 @@ import { fileHistoryQueries } from './file-history-queries';
 export interface SessionSearchResult extends ChatSession {
 	/** Snippet with char(1)/char(2) markers wrapping the matched text. */
 	matchSnippet?: string;
+	/** The message the snippet is from. */
+	matchMessageId?: string;
+}
+
+/** Words between the first and last of a loose match: about a paragraph. */
+const LOOSE_WORDS_WITHIN = 30;
+
+/** The message of a session that best matches a search within its project. */
+export interface SessionContentMatch {
+	sessionId: string;
+	messageId: string;
+	snippet: string;
+	/** What was typed is there as typed, not only its words apart. */
+	exact: boolean;
 }
 
 export const sessionQueries = {
@@ -60,13 +75,34 @@ export const sessionQueries = {
 		return newSession;
 	},
 
-	updateTitle(id: string, title: string): void {
+	/** Name a session by hand. From here on its messages leave the title alone. */
+	rename(id: string, title: string): void {
 		const db = getDatabase();
 		db.prepare(`
-			UPDATE chat_sessions 
-			SET title = ? 
+			UPDATE chat_sessions
+			SET title = ?, title_is_custom = 1
 			WHERE id = ?
 		`).run(title, id);
+	},
+
+	/** Drop the user's name for a session: its messages set the title again. */
+	resetTitle(id: string, title: string | null): void {
+		const db = getDatabase();
+		db.prepare(`
+			UPDATE chat_sessions
+			SET title = ?, title_is_custom = 0
+			WHERE id = ?
+		`).run(title, id);
+	},
+
+	/** Pin or unpin a session. Pinning one that is already pinned keeps its date. */
+	setPinned(id: string, pinned: boolean): void {
+		const db = getDatabase();
+		db.prepare(`
+			UPDATE chat_sessions
+			SET pinned_at = CASE WHEN ? = 1 THEN COALESCE(pinned_at, ?) ELSE NULL END
+			WHERE id = ?
+		`).run(pinned ? 1 : 0, new Date().toISOString(), id);
 	},
 
 	updateSessionId(id: string, sessionId: string): void {
@@ -178,9 +214,10 @@ export const sessionQueries = {
 			params.push(opts.headSummary ?? null);
 		}
 
-		// Auto-set title from first user message
+		// Auto-set title from first user message. "First" also happens again
+		// after a restore to the start, where a name the user chose must stay.
 		if (opts.isFirstUserMessage && opts.title) {
-			sets.push('title = ?');
+			sets.push('title = CASE WHEN title_is_custom = 1 THEN title ELSE ? END');
 			params.push(opts.title);
 		}
 
@@ -260,31 +297,29 @@ export const sessionQueries = {
 	 * showing where the match occurred, ordered by relevance. Backs the
 	 * History/Sessions modal's deep search.
 	 */
-	searchByMessageContent(projectId: string, query: string, limit: number = 20): { sessionId: string; snippet: string }[] {
+	searchByMessageContent(projectId: string, query: string, limit: number = 20): SessionContentMatch[] {
 		const db = getDatabase();
-		const ftsQuery = this.buildFtsQuery(query);
-		if (!ftsQuery) return [];
-
+		// Keep only the best (first, since ordered by rank) match per session.
+		const results = new Map<string, SessionContentMatch>();
 		try {
-			const rows = db.prepare(`
-				SELECT fts.session_id AS session_id,
+			const statement = db.prepare(`
+				SELECT fts.session_id AS session_id, fts.message_id AS message_id,
 				       snippet(messages_fts, 3, char(1), char(2), '…', 12) AS snippet
 				FROM messages_fts fts
 				WHERE fts.project_id = ? AND fts.text MATCH ?
 				ORDER BY rank
 				LIMIT ?
-			`).all(projectId, ftsQuery, limit * 3) as { session_id: string; snippet: string }[];
-
-			// Keep only the best (first, since ordered by rank) match per session.
-			const seen = new Set<string>();
-			const results: { sessionId: string; snippet: string }[] = [];
-			for (const row of rows) {
-				if (seen.has(row.session_id)) continue;
-				seen.add(row.session_id);
-				results.push({ sessionId: row.session_id, snippet: row.snippet });
-				if (results.length >= limit) break;
+			`);
+			for (const { match, exact } of this.buildFtsQueries(query)) {
+				if (results.size > 0) break;
+				const rows = statement.all(projectId, match, limit * 3) as { session_id: string; message_id: string; snippet: string }[];
+				for (const row of rows) {
+					if (results.size >= limit) break;
+					if (results.has(row.session_id)) continue;
+					results.set(row.session_id, { sessionId: row.session_id, messageId: row.message_id, snippet: row.snippet, exact });
+				}
 			}
-			return results;
+			return [...results.values()];
 		} catch (err) {
 			debug.warn('database', 'FTS content search failed for project scope:', err);
 			return [];
@@ -292,18 +327,25 @@ export const sessionQueries = {
 	},
 
 	/**
-	 * Turn free-typed text into a safe FTS5 MATCH query: strip everything but
-	 * letters/digits per word and treat each as a quoted prefix term (implicit
-	 * AND between terms). Avoids FTS5 syntax injection from raw user input and
-	 * gives "type as you go" prefix matching.
+	 * Turn free-typed text into safe FTS5 MATCH queries, best first: the words
+	 * as one phrase, then every word in any order but close together. The second
+	 * is only for when the first finds nothing: next to messages that say what
+	 * was typed, those that happen to have its words are noise. Close together,
+	 * because a long message has most words somewhere.
+	 *
+	 * Text is cut into words the way the index does (`chat.service` is two) and
+	 * always quoted, so raw input is never FTS5 syntax. Only the last word may be
+	 * the start of one, as it is still being typed: a "1" before it is not a "10".
 	 */
-	buildFtsQuery(raw: string): string | null {
-		const terms = raw
-			.split(/\s+/)
-			.map(t => t.replace(/[^\p{L}\p{N}]/gu, ''))
-			.filter(t => t.length > 0);
-		if (terms.length === 0) return null;
-		return terms.map(t => `"${t}"*`).join(' ');
+	buildFtsQueries(raw: string): { match: string; exact: boolean }[] {
+		const phrase = phraseWords(raw);
+		if (phrase.length === 0) return [];
+		const queries = [{ match: `"${phrase.join(' ')}" *`, exact: true }];
+		if (phrase.length > 1) {
+			const words = looseWords(raw).map(({ word, open }) => `"${word}"${open ? ' *' : ''}`);
+			queries.push({ match: `NEAR(${words.join(' ')}, ${LOOSE_WORDS_WITHIN})`, exact: false });
+		}
+		return queries;
 	},
 
 	/**
@@ -326,7 +368,7 @@ export const sessionQueries = {
 			SELECT * FROM chat_sessions cs
 			WHERE cs.project_id IN (SELECT project_id FROM workspace_projects)
 			  AND (cs.title LIKE ? OR cs.head_title LIKE ? OR cs.head_summary LIKE ?)
-			ORDER BY COALESCE(cs.last_message_at, cs.started_at) DESC
+			ORDER BY cs.pinned_at IS NULL, COALESCE(cs.last_message_at, cs.started_at) DESC
 			LIMIT ?
 		`).all(like, like, like, limit) as ChatSession[];
 		for (const row of metaRows) {
@@ -334,31 +376,36 @@ export const sessionQueries = {
 		}
 
 		// Pass 2: message content match via FTS5 — fast index lookup with snippet.
-		const ftsQuery = this.buildFtsQuery(trimmed);
-		if (ftsQuery) {
-			try {
-				const contentRows = db.prepare(`
-					SELECT cs.*, snippet(messages_fts, 3, char(1), char(2), '…', 12) AS match_snippet
-					FROM messages_fts fts
-					INNER JOIN chat_sessions cs ON cs.id = fts.session_id
-					WHERE fts.project_id IN (SELECT project_id FROM workspace_projects)
-					  AND fts.text MATCH ?
-					ORDER BY rank
-					LIMIT ?
-				`).all(ftsQuery, limit * 2) as (ChatSession & { match_snippet: string })[];
-
+		try {
+			const statement = db.prepare(`
+				SELECT cs.*, snippet(messages_fts, 3, char(1), char(2), '…', 12) AS match_snippet,
+				       fts.message_id AS match_message_id
+				FROM messages_fts fts
+				INNER JOIN chat_sessions cs ON cs.id = fts.session_id
+				WHERE fts.project_id IN (SELECT project_id FROM workspace_projects)
+				  AND fts.text MATCH ?
+				ORDER BY rank
+				LIMIT ?
+			`);
+			for (const { match, exact } of this.buildFtsQueries(trimmed)) {
+				if (!exact && results.size > 0) break;
+				const contentRows = statement.all(match, limit * 2) as (ChatSession & { match_snippet: string; match_message_id: string })[];
 				for (const row of contentRows) {
-					if (results.has(row.id)) continue;
-					const { match_snippet, ...session } = row;
-					results.set(row.id, { ...session, matchSnippet: match_snippet });
+					// Ordered by rank: the first row of a session is its best match. A
+					// session found by its title gets the message to open at as well.
+					if (results.get(row.id)?.matchMessageId) continue;
+					const { match_snippet, match_message_id, ...session } = row;
+					results.set(row.id, { ...session, matchSnippet: match_snippet, matchMessageId: match_message_id });
 				}
-			} catch (err) {
-				debug.warn('database', 'FTS content search failed, falling back to metadata-only results:', err);
 			}
+		} catch (err) {
+			debug.warn('database', 'FTS content search failed, falling back to metadata-only results:', err);
 		}
 
 		return Array.from(results.values())
 			.sort((a, b) => {
+				const pinOrder = Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at));
+				if (pinOrder !== 0) return pinOrder;
 				const aTime = a.last_message_at || a.started_at;
 				const bTime = b.last_message_at || b.started_at;
 				return new Date(bTime).getTime() - new Date(aTime).getTime();

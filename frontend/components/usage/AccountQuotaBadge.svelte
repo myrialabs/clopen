@@ -1,5 +1,5 @@
 <!--
-  A small badge on an engine account row (Settings → Engines): what is left
+  A small badge on an engine account row (Settings → Agents): what is left
   on the account at a glance, or, when the provider rejected the credential,
   a button that starts the fix right there (sign in again / update the key).
 -->

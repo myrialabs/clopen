@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { browser } from '$frontend/app-environment';
 
 	// Stores
 	import {
@@ -10,6 +9,8 @@
 	} from '$frontend/stores/ui/workspace.svelte';
 	import { appState, setAppLoading, setAppInitialized, restoreLastView, restoreUnreadSessions } from '$frontend/stores/core/app.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
+	import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
+	import { isNewFileKeyCombo } from '$frontend/utils/platform';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
 
 	// Components
@@ -18,12 +19,12 @@
 	import LoadingScreen from '$frontend/components/common/feedback/LoadingScreen.svelte';
 	import ModalProvider from '$frontend/components/workspace/ModalProvider.svelte';
 	import SettingsModal from '$frontend/components/settings/SettingsModal.svelte';
+	import LibraryModal from '$frontend/components/library/LibraryModal.svelte';
 	import HostConnectModal from '$frontend/components/settings/integrations/hosting/HostConnectModal.svelte';
 	import FilePeekModal from '$frontend/components/files/FilePeekModal.svelte';
 	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
 	import RowMenu from '$frontend/components/common/overlay/RowMenu.svelte';
 	import AiChangesModal from '$frontend/components/ai-changes/AiChangesModal.svelte';
-	import NotificationToast from '$frontend/components/common/feedback/NotificationToast.svelte';
 
 	// Services
 	import { initializeTheme } from '$frontend/utils/theme';
@@ -35,21 +36,27 @@
 	} from '$frontend/stores/ui/project-selection.svelte';
 	import { restoreProjectGroups } from '$frontend/stores/ui/project-groups.svelte';
 	import { initializeSessions } from '$frontend/stores/core/sessions.svelte';
-	import { initializeNotifications, notificationStore } from '$frontend/stores/ui/notification.svelte';
 	import { applyServerSettings, loadSystemSettings } from '$frontend/stores/features/settings.svelte';
 	import { loadUserState } from '$frontend/stores/core/user-state.svelte';
 	import { applyTodoPanelState } from '$frontend/stores/ui/todo-panel.svelte';
 	import { applyCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import { presenceState, initPresence } from '$frontend/stores/core/presence.svelte';
 	import { updateTitleBadge } from '$frontend/services/title.service';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 
 	const { children } = $props();
 
-	// Responsive state
-	let isMobile = $state(false);
-	let windowWidth = $state(0);
+	const isMobile = $derived(viewport.isCompact);
+
+	// Here and not in the Files panel, so it also works while that is closed.
+	function handleNewFileShortcut(event: KeyboardEvent) {
+		if (event.defaultPrevented || !isNewFileKeyCombo(event) || !projectState.currentProject) return;
+		if (document.querySelector('[aria-modal="true"]')) return;
+		event.preventDefault();
+		newUntitledFile();
+	}
 
 	// Loading state
 	let loadingProgress = $state(0);
@@ -61,19 +68,8 @@
 		if (text) loadingText = text;
 	}
 
-	// Responsive handler
-	function handleResize() {
-		if (browser) {
-			windowWidth = window.innerWidth;
-			isMobile = windowWidth < 1024;
-		}
-	}
-
 	// Initialize
 	onMount(async () => {
-		handleResize();
-		window.addEventListener('resize', handleResize);
-
 		setAppLoading(true);
 
 		try {
@@ -81,7 +77,6 @@
 			setProgress(10, 'Initializing core systems...');
 			initializeTheme();
 			initializeStore();
-			initializeNotifications();
 			initializeWorkspace();
 
 			// Step 2: WebSocket is already connected (auth completed before this mounts)
@@ -131,7 +126,7 @@
 				await initializeProjects(serverState?.currentProjectId);
 
 				// Step 6: Load sessions
-				setProgress(70, 'Restoring sessions...');
+				setProgress(70, 'Restoring chats...');
 				await initializeSessions();
 			} finally {
 				if (isRestoringProject) appState.isRestoring = false;
@@ -147,12 +142,6 @@
 			setTimeout(() => {
 				setAppInitialized();
 			}, 100);
-		}
-	});
-
-	onDestroy(() => {
-		if (browser) {
-			window.removeEventListener('resize', handleResize);
 		}
 	});
 
@@ -204,11 +193,14 @@
 	{/if}
 </div>
 
+<svelte:window onkeydown={handleNewFileShortcut} />
+
 <!-- Modal Provider -->
 <ModalProvider />
 
-<!-- Settings Modal -->
+<!-- Settings and Library -->
 <SettingsModal />
+<LibraryModal />
 
 <!-- Git hosting sign-in, openable from the Git panel as well as Settings -->
 <HostConnectModal />
@@ -224,13 +216,3 @@
 
 <!-- AI Changes Modal -->
 <AiChangesModal />
-
-<!-- Toast Notifications. Above Dialog's z-10000, or a dialog hides the very
-     notification that reports what it started. -->
-{#if notificationStore.notifications.length > 0}
-	<div class="fixed top-4 right-4 z-[10200] flex flex-col gap-2">
-		{#each notificationStore.notifications as notification (notification.id)}
-			<NotificationToast {notification} />
-		{/each}
-	</div>
-{/if}

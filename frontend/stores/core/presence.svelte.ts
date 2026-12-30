@@ -10,14 +10,23 @@
 import { projectStatusService, type ProjectStatus } from '$frontend/services/project/status.service';
 import { appState, markSessionUnread, hasUnreadSessionsForProject } from '$frontend/stores/core/app.svelte';
 import { sessionState } from '$frontend/stores/core/sessions.svelte';
+import { nextClockOffset } from '$frontend/utils/chat/background-tasks';
 import type { EngineActivityStatus, TrackedBackgroundTask } from '$shared/types/unified';
 
 // Shared reactive state
 export const presenceState = $state<{
 	statuses: Map<string, ProjectStatus>;
+	/** How far this device's clock is ahead of the server's, in ms (null until the first update). */
+	clockOffset: number | null;
 }>({
-	statuses: new Map()
+	statuses: new Map(),
+	clockOffset: null
 });
+
+/** A moment of this device's clock on the server's, which stamps every start time and retry. */
+export function toServerTime(localMs: number): number {
+	return localMs - (presenceState.clockOffset ?? 0);
+}
 
 let subscribed = false;
 
@@ -28,7 +37,8 @@ export function initPresence() {
 	if (subscribed) return;
 	subscribed = true;
 
-	projectStatusService.onStatusUpdate((statuses) => {
+	projectStatusService.onStatusUpdate((statuses, sentAt) => {
+		presenceState.clockOffset = nextClockOffset(presenceState.clockOffset, Date.now() - sentAt);
 		const currentSessionId = sessionState.currentSession?.id;
 		const statusMap = new Map<string, ProjectStatus>();
 		statuses.forEach((status) => {
@@ -114,6 +124,16 @@ export function getSessionBackgroundTasks(chatSessionId: string, projectId?: str
 	return [];
 }
 
+/** When a chat session's running turn started, on the server's clock. Null when none runs. */
+export function getSessionTurnStart(chatSessionId: string, projectId?: string): number | null {
+	const statuses = projectId ? [presenceState.statuses.get(projectId)] : [...presenceState.statuses.values()];
+	for (const status of statuses) {
+		const stream = status?.streams?.find((s) => s.status === 'active' && s.chatSessionId === chatSessionId);
+		if (stream) return Date.parse(stream.startedAt);
+	}
+	return null;
+}
+
 /**
  * Why a chat session's running turn is stuck — the engine is retrying a failed
  * model request, or nothing has come from it for a while. Null while output
@@ -159,6 +179,19 @@ export function getProjectStatusColor(projectId: string): string {
 	if (hasUnreadSessionsForProject(projectId, currentSessionId)) return 'bg-blue-500';
 
 	return 'bg-slate-500/30';
+}
+
+/** What each colour of {@link getProjectStatusColor} means, most telling first. */
+const PROJECT_STATUSES = [
+	{ color: 'bg-emerald-500', label: 'A chat is running' },
+	{ color: 'bg-amber-500', label: 'A chat is waiting for you' },
+	{ color: 'bg-blue-500', label: 'Unread messages' }
+];
+
+/** One indicator for several projects, e.g. those inside a folded group; null when all are idle. */
+export function getProjectsStatus(projectIds: string[]): { color: string; label: string } | null {
+	const colors = new Set(projectIds.map(getProjectStatusColor));
+	return PROJECT_STATUSES.find((status) => colors.has(status.color)) ?? null;
 }
 
 /**

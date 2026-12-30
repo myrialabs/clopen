@@ -26,7 +26,7 @@
 	import TimelineEvent from './TimelineEvent.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { hostItemsStore, type DetailTab } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
@@ -200,7 +200,7 @@
 		menuOpen = false;
 		if (!detail) return;
 		const ok = await copyText(detail.url);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? detail.url : 'The clipboard refused the request.');
+		showCopied('Link', ok);
 	}
 
 </script>
@@ -261,13 +261,14 @@
 						type="button"
 						class="flex items-center justify-center w-8 h-8 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 						onclick={() => (menuOpen = !menuOpen)}
+						title="More actions"
 						aria-label="More actions"
 					>
 						<Icon name="lucide:ellipsis" class="w-4 h-4" />
 					</button>
 
 					{#if menuOpen}
-						<MenuSurface width="w-48" class="py-1">
+						<MenuSurface width="w-48" class="py-1" onClose={() => (menuOpen = false)} label="More actions">
 							{#if capabilities?.editTitle}
 								<button
 									type="button"
@@ -332,7 +333,7 @@
 					class="flex items-center justify-center gap-1.5 h-7 px-2.5 text-xs font-semibold bg-violet-600 hover:bg-violet-700 border-none rounded-md text-white cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
 					disabled={starting}
 					onclick={() => hostItemsStore.openInWorktree(detail)}
-					title="A new worktree and chat session for this {isPullRequest ? gitHostingStore.prNoun.long : 'issue'}, with the agent briefed on it"
+					title="A new worktree and chat for this {isPullRequest ? gitHostingStore.prNoun.long : 'issue'}, with the agent briefed on it"
 				>
 					{#if starting}
 						<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />

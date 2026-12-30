@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import Dialog from '../../common/overlay/Dialog.svelte';
 	import Icon from '../../common/display/Icon.svelte';
 	import { debug } from '$shared/utils/logger';
@@ -26,12 +26,7 @@
 		} catch (error) {
 			debug.error('settings', 'Error clearing data:', error);
 			isClearing = false;
-			addNotification({
-				type: 'error',
-				title: 'Clear Data Error',
-				message: 'Failed to clear all data',
-				duration: 4000
-			});
+			showError('Could not clear the data');
 		}
 	}
 </script>
@@ -45,9 +40,9 @@
 			<Icon name="lucide:triangle-alert" class="w-4 h-4" />
 		</div>
 		<div class="flex-1 min-w-0">
-			<span class="text-[13px] font-semibold text-slate-900 dark:text-slate-100">Clear all data</span>
+			<span class="text-base font-semibold text-slate-900 dark:text-slate-100">Clear all data</span>
 			<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-				Permanently deletes every project, conversation, memory and setting. Engines must be signed in again. This cannot be undone.
+				Permanently deletes every project, conversation, memory and setting. Agents must be signed in again. This cannot be undone.
 			</p>
 		</div>
 		<button
@@ -82,7 +77,7 @@
 	onClose={() => (clearDialogOpen = false)}
 	title="Clear all data"
 	type="error"
-	message={'Every project, conversation, memory and setting will be permanently deleted, and connected engines will need to be signed in again. There is no undo and no backup.\nType DELETE to confirm.'}
+	message={'Every project, conversation, memory and setting will be permanently deleted, and connected agents will need to be signed in again. There is no undo and no backup.\nType DELETE to confirm.'}
 	inputPlaceholder="DELETE"
 	confirmText="Delete everything"
 	cancelText="Cancel"

@@ -1,17 +1,19 @@
 <script lang="ts">
 	/**
-	 * Settings → Infrastructure → Memory — what memory does, not which model writes it.
+	 * Settings → Memory — what memory does, not which model writes it.
 	 *
 	 * Three switches under one master, a recall budget, and what is actually
 	 * stored. Grouped rather than listed: the earlier flat wall of toggles and
 	 * statistics had all the same information and no shape, so nothing stood out
 	 * as the thing you were looking for.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { memoryGraphStore } from '$frontend/stores/features/memory-graph.svelte';
 	import { memoryReadinessStore } from '$frontend/stores/features/memory-readiness.svelte';
 	import { openMemoryDialog } from '$frontend/stores/ui/quick-panels.svelte';
+	import ModelJobLink from '../model/ModelJobLink.svelte';
 	import { settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { showAlert } from '$frontend/stores/ui/dialog.svelte';
@@ -120,22 +122,14 @@
 <div class="py-1">
 	<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Memory</h3>
 	<p class="text-sm text-slate-600 dark:text-slate-500 mb-5">
-		What this workspace remembers, shared by every engine.
+		What this workspace remembers, shared by every agent.
 	</p>
 
-	<!--
-		Mirrors the card on Settings → Model → Memory. This page and that one answer
-		different questions — what memory does, versus which model writes it — and
-		splitting them was right, but a split with no link between the halves just
-		makes each one harder to find from the other.
-	-->
-	<div class="flex items-start gap-2.5 p-3 mb-4 rounded-xl bg-slate-500/5 dark:bg-slate-400/5 border border-slate-200 dark:border-slate-700/60">
-		<Icon name="lucide:info" class="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+	<div class="mb-4 p-3 rounded-xl bg-slate-500/5 dark:bg-slate-400/5 border border-slate-200 dark:border-slate-700/60 space-y-1.5">
 		<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-			Recording happens on its own after every turn, using a model you pick once under
-			<button type="button" class="text-violet-600 dark:text-violet-400 hover:underline cursor-pointer font-medium" onclick={() => (settingsModalState.activeSection = 'memory')}>Settings → Model → Memory</button>.
-			Recalling costs no model call at all, so it runs on every turn for free.
+			Recording happens on its own after every chat, with the model below. Recalling uses no model, so it is free on every turn.
 		</p>
+		<ModelJobLink job="memory" />
 	</div>
 
 	{#if error}
@@ -162,21 +156,13 @@
 						<Icon name="lucide:brain" class="w-5 h-5 text-violet-600 dark:text-violet-400" />
 					</div>
 					<div class="min-w-0">
-						<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remember across sessions</div>
+						<div class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remember across chats</div>
 						<p class="text-xs text-slate-500 dark:text-slate-400">
 							When off, nothing is recorded and no memory reaches any agent. What is already stored is kept.
 						</p>
 					</div>
 				</div>
-				<div
-					class="relative w-9 h-5 rounded-full transition-colors duration-200 shrink-0
-					{config.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-				>
-					<div
-						class="absolute top-0.5 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200
-						{config.enabled ? 'translate-x-4.5' : 'translate-x-0.5'}"
-					></div>
-				</div>
+				<Switch checked={config.enabled} />
 			</button>
 
 			{#if config.enabled}
@@ -184,23 +170,15 @@
 					{#each behaviours as behaviour (behaviour.key)}
 						<button
 							type="button"
-							class="flex items-center justify-between gap-3 w-full text-left py-3.5 pl-[68px] pr-5"
+							class="flex items-center justify-between gap-3 w-full text-left py-3.5 pl-21 pr-5"
 							disabled={saving}
 							onclick={() => save({ [behaviour.key]: !behaviour.value })}
 						>
 							<div class="min-w-0">
-								<span class="text-[13px] font-medium text-slate-800 dark:text-slate-200">{behaviour.title}</span>
+								<span class="text-base font-medium text-slate-800 dark:text-slate-200">{behaviour.title}</span>
 								<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{behaviour.description}</p>
 							</div>
-							<div
-								class="relative w-8 h-[18px] rounded-full transition-colors duration-200 flex-shrink-0
-								{behaviour.value ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-							>
-								<div
-									class="absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform duration-200
-									{behaviour.value ? 'translate-x-4' : 'translate-x-0.5'}"
-								></div>
-							</div>
+							<Switch checked={behaviour.value} />
 						</button>
 					{/each}
 				</div>
@@ -265,13 +243,13 @@
 									<div class="text-lg font-semibold text-slate-900 dark:text-slate-100 leading-none">
 										{metric.value}
 									</div>
-									<div class="text-[10px] text-slate-500 dark:text-slate-400 mt-1">{metric.label}</div>
+									<div class="text-xs text-slate-500 dark:text-slate-400 mt-1">{metric.label}</div>
 								</div>
 							{/each}
 						</div>
 
 						{#if stats.stale > 0}
-							<p class="text-[11px] text-slate-500 dark:text-slate-400 mb-2.5">
+							<p class="text-sm text-slate-500 dark:text-slate-400 mb-2.5">
 								{stats.stale} describe code that has changed since — still recalled, but ranked below what
 								has not.
 							</p>
@@ -314,12 +292,12 @@
 										nothing said in the meantime is lost.
 									</p>
 									{#if embedding?.error}
-										<p class="mt-1 font-mono text-[10px] break-all opacity-70">{embedding.error}</p>
+										<p class="mt-1 font-mono text-xs break-all opacity-70">{embedding.error}</p>
 									{/if}
 									<button
 										onclick={() => memoryReadinessStore.install()}
 										disabled={memoryReadinessStore.installing}
-										class="mt-2 px-2.5 py-1 text-[11px] font-semibold rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors"
+										class="mt-2 px-2.5 py-1 text-sm font-semibold rounded-lg bg-violet-600 hover:bg-violet-500 disabled:opacity-50 disabled:cursor-not-allowed text-white transition-colors"
 									>
 										{memoryReadinessStore.installing
 											? 'Installing…'

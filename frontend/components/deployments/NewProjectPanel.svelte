@@ -116,12 +116,12 @@
 				<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Name</span>
 				<input
 					type="text"
-					class="w-full h-9 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field"
 					placeholder="my-project"
 					value={name}
 					oninput={(event) => (name = event.currentTarget.value)}
 				/>
-				<span class="text-[11px] text-slate-500 dark:text-slate-500">
+				<span class="text-sm text-slate-500 dark:text-slate-500">
 					Lowercase letters, numbers and hyphens.
 				</span>
 			</label>
@@ -129,8 +129,7 @@
 			{#if gitRepo}
 				<label class="flex items-start gap-2.5 cursor-pointer">
 					<input
-						type="checkbox"
-						class="mt-0.5 w-3.5 h-3.5 accent-violet-600 cursor-pointer"
+						type="checkbox" class="mt-0.5"
 						checked={connectRepo}
 						onchange={(event) => (connectRepo = event.currentTarget.checked)}
 					/>
@@ -138,7 +137,7 @@
 						<span class="text-xs font-medium text-slate-700 dark:text-slate-300">
 							Connect <span class="font-mono">{gitRepo}</span>
 						</span>
-						<span class="text-[11px] text-slate-500 dark:text-slate-500">
+						<span class="text-sm text-slate-500 dark:text-slate-500">
 							Read from this project's git remote. Without a connected repository there is nothing
 							to build from, and deploying has to be done with the provider's CLI.
 						</span>

@@ -46,8 +46,15 @@ if docker logs "$NAME" 2>&1 | grep -q 'Giving /data'; then fail "an empty volume
 step "Runs as uid 1000, owns everything it wrote"
 user=$(docker exec "$NAME" sh -c 'ps -o user= -p "$(pgrep -f "bin/clopen.ts" | head -n 1)"')
 [ "$user" = "bun" ] || fail "runs as '$user', not bun"
-foreign=$(docker exec "$NAME" find /data -xdev ! -user bun -print -quit)
-[ -z "$foreign" ] || fail "not owned by the clopen user: $foreign"
+# Clopen is still installing packages in the background, and a file that vanishes
+# while find is looking reads as an error or a wrong owner. One clean pass is
+# enough: a file that really has the wrong owner is there every time.
+i=0
+until foreign=$(docker exec "$NAME" find /data -xdev ! -user bun -print -quit 2>&1) && [ -z "$foreign" ]; do
+	i=$((i + 1))
+	[ "$i" -lt 60 ] || fail "not owned by the clopen user, or not readable: $foreign"
+	sleep 1
+done
 
 step "docker exec … clopen works"
 docker exec "$NAME" clopen status >/dev/null || fail "clopen status failed"

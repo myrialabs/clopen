@@ -22,6 +22,14 @@ export const backgroundTasksUi = $state<{
 	focusTaskId: null
 });
 
+/**
+ * The clock the status row and the list both read, ticked by the row while
+ * anything runs. One clock, so they agree on what is worth showing: with its
+ * own, the list was still at an older moment when it opened, found nothing to
+ * show and closed again at once.
+ */
+export const taskClock = $state<{ now: number }>({ now: Date.now() });
+
 export function openBackgroundTasks(anchor: HTMLElement, focusTaskId: string | null = null) {
 	backgroundTasksUi.anchor = anchor;
 	backgroundTasksUi.focusTaskId = focusTaskId;
@@ -58,36 +66,36 @@ export async function stopBackgroundTask(chatSessionId: string, taskId: string):
 	}
 }
 
-/**
- * How long a command the turn waits on must run before it is shown. Most
- * finish in a fraction of a second; showing each would flash the indicator
- * from "thinking" to the command and back.
- */
-export const FOREGROUND_SHOW_AFTER_MS = 2_000;
+/** Move a command or agent the turn waits on to the background. */
+export async function moveToBackground(chatSessionId: string, taskId: string): Promise<boolean> {
+	try {
+		const { moved } = await ws.http('chat:background-move', { chatSessionId, taskId });
+		return moved;
+	} catch (error) {
+		debug.warn('chat', 'Moving a task to the background failed:', error);
+		return false;
+	}
+}
 
-/** When this device first saw each foreground task — its own clock, so server skew cannot matter. */
-const firstSeen = new Map<string, number>();
+const SEEN_KEY = 'clopen-seen-failed-tasks';
 
-/**
- * The tasks worth showing: everything, except a command the turn waits on that
- * has not yet run long enough to be worth naming.
- *
- * `now` is the caller's ticking clock — passed so the list is worked out again
- * as it ticks — but both moments are read from the real clock: a clock that
- * was stopped while nothing ran is stale, and taking a first sighting from it
- * made a command count as long-running the moment the clock caught up.
- */
-export function visibleBackgroundTasks<T extends TrackedBackgroundTask>(tasks: T[], now: number): T[] {
-	void now;
-	const current = Date.now();
-	if (firstSeen.size > 500) firstSeen.clear();
-	return tasks.filter((task) => {
-		if (task.origin !== 'foreground') return true;
-		let seen = firstSeen.get(task.id);
-		if (seen === undefined) {
-			seen = current;
-			firstSeen.set(task.id, seen);
-		}
-		return current - seen >= FOREGROUND_SHOW_AFTER_MS;
-	});
+function loadSeen(): string[] {
+	try {
+		const stored: unknown = JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? '[]');
+		return Array.isArray(stored) ? stored.filter((id): id is string => typeof id === 'string') : [];
+	} catch {
+		return [];
+	}
+}
+
+/** Failed tasks the user has looked at on this device; the status row stops pointing at them. */
+export const seenFailures = $state<{ ids: string[] }>({ ids: loadSeen() });
+
+export function markFailuresSeen(ids: string[]) {
+	const fresh = ids.filter((id) => !seenFailures.ids.includes(id));
+	if (fresh.length === 0) return;
+	seenFailures.ids = [...seenFailures.ids, ...fresh].slice(-100);
+	try {
+		sessionStorage.setItem(SEEN_KEY, JSON.stringify(seenFailures.ids));
+	} catch { /* storage unavailable: remembered until reload */ }
 }

@@ -12,7 +12,7 @@
 	import MarkdownComposer from './MarkdownComposer.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { HostComment } from '$shared/types/git-hosting';
 
@@ -73,7 +73,7 @@
 		menuOpen = false;
 		if (!comment.url) return;
 		const ok = await copyText(comment.url);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Link copied.' : 'The clipboard refused the request.');
+		showCopied('Link', ok);
 	}
 
 	/**
@@ -88,7 +88,7 @@
 	async function copyMarkdown() {
 		menuOpen = false;
 		const ok = await copyText(comment.body);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Markdown copied.' : 'The clipboard refused the request.');
+		showCopied('Markdown', ok);
 	}
 </script>
 
@@ -111,12 +111,12 @@
 		</span>
 
 		{#if comment.source === 'review-summary'}
-			<span class="flex items-center gap-1 px-1.5 h-5 text-[0.65rem] rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-400">
+			<span class="flex items-center gap-1 px-1.5 h-5 text-3xs rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-400">
 				<Icon name="lucide:git-pull-request-arrow" class="w-3 h-3" />
 				review
 			</span>
 		{:else if comment.source === 'review'}
-			<span class="flex items-center gap-1 px-1.5 h-5 text-[0.65rem] rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+			<span class="flex items-center gap-1 px-1.5 h-5 text-3xs rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
 				<Icon name="lucide:file-text" class="w-3 h-3" />
 				{comment.path}{comment.line ? `:${comment.line}` : ''}
 			</span>
@@ -129,13 +129,14 @@
 				type="button"
 				class="flex items-center justify-center w-6 h-6 bg-transparent border-none rounded text-slate-500 cursor-pointer hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
 				onclick={() => (menuOpen = !menuOpen)}
+				title="Comment actions"
 				aria-label="Comment actions"
 			>
 				<Icon name="lucide:ellipsis" class="w-3.5 h-3.5" />
 			</button>
 
 			{#if menuOpen}
-				<MenuSurface width="w-48" class="py-1">
+				<MenuSurface width="w-48" class="py-1" onClose={() => (menuOpen = false)} label="Comment actions">
 					<!-- Outside the link check: copying the source needs no URL. -->
 					<button
 						type="button"

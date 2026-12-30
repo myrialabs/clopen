@@ -3,6 +3,7 @@
 	 * One key: fingerprints, public key, where it lives, and what to do with it —
 	 * add it to GitHub/GitLab, install it on a server, export it to ~/.ssh.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -12,7 +13,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { sshKeysStore } from '$frontend/stores/features/ssh-keys.svelte';
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
-	import { closeSettingsModal, openSettingsModal, settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { closeSettingsModal, openGitSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { openSshClientDialog } from '$frontend/stores/ui/quick-panels.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { SshKeyDTO, SshKeyHostAccount, SshKeyHostUsage } from '$shared/types/ssh-keys';
@@ -152,8 +153,7 @@
 	}
 
 	function openGitAccounts(tab: 'services' | 'identities' = 'services') {
-		settingsModalState.gitAccountsTab = tab;
-		openSettingsModal('git-identities');
+		openGitSettings(tab);
 	}
 
 	function openSshClient() {
@@ -179,14 +179,14 @@
 		{#if renaming}
 			<input
 				bind:value={labelDraft}
-				class="flex-1 min-w-0 px-3 py-1.5 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+				class="field flex-1"
 				onkeydown={(event) => event.key === 'Enter' && saveLabel()}
 			/>
 			<Button size="sm" onclick={saveLabel}>Save</Button>
 			<Button size="sm" variant="ghost" onclick={() => (renaming = false)}>Cancel</Button>
 		{:else}
-			<span class="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
-			<span class="text-[11px] text-slate-500 dark:text-slate-400">
+			<span class="text-sm font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
+			<span class="text-sm text-slate-500 dark:text-slate-400">
 				{key.source === 'generated' ? 'Created in Clopen' : 'Imported'}{key.hasPassphrase ? ' · passphrase stored' : ''}
 			</span>
 			<div class="ml-auto flex items-center gap-1">
@@ -215,7 +215,7 @@
 		<div class="flex flex-wrap items-center gap-1.5 -mt-1">
 			<span class="text-xs text-slate-500 dark:text-slate-400">Used by</span>
 			{#each key.usedBy as usage (`${usage.kind}:${usage.id}`)}
-				<span class="text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+				<span class="text-sm px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
 					{usage.label} · {USAGE_LABEL[usage.kind]}
 				</span>
 			{/each}
@@ -251,9 +251,7 @@
 			<span class="block text-sm font-semibold text-slate-800 dark:text-slate-200">Use in terminals and git</span>
 			<span class="block text-xs text-slate-500 dark:text-slate-400">ssh and git inside Clopen can use this key.</span>
 		</span>
-		<span class="relative shrink-0 w-9 h-5 rounded-full transition-colors {key.agentEnabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}">
-			<span class="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform {key.agentEnabled ? 'translate-x-4' : ''}"></span>
-		</span>
+		<Switch checked={key.agentEnabled} />
 	</button>
 
 	<!-- GitHub / GitLab -->
@@ -263,7 +261,7 @@
 				<h4 class="m-0 text-sm font-semibold text-slate-800 dark:text-slate-200">Add to GitHub or GitLab</h4>
 				<p class="m-0 text-xs text-slate-500 dark:text-slate-400">Login: push and pull over SSH. Signing: commits show as Verified.</p>
 			</div>
-			<button type="button" class="shrink-0 p-1 text-slate-500 hover:text-violet-600" aria-label="Check again" onclick={loadAccounts} disabled={accountsLoading}>
+			<button type="button" class="shrink-0 p-1 text-slate-500 hover:text-violet-600" title="Check again" aria-label="Check again" onclick={loadAccounts} disabled={accountsLoading}>
 				<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5 {accountsLoading ? 'animate-spin' : ''}" />
 			</button>
 		</div>
@@ -293,7 +291,7 @@
 						<ProviderMark provider={account.provider} />
 						<div class="flex-1 min-w-0">
 							<p class="m-0 text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">{account.label}</p>
-							<p class="m-0 text-[11px] text-slate-500">{account.host}</p>
+							<p class="m-0 text-sm text-slate-500">{account.host}</p>
 						</div>
 						{#each [{ usage: 'auth', label: 'Login' }, { usage: 'signing', label: 'Signing' }] as option (option.usage)}
 							{@const done = account.registeredAs?.[option.usage as SshKeyHostUsage] ?? false}
@@ -314,7 +312,7 @@
 							{/if}
 						{/each}
 						{#if account.statusError}
-							<p class="basis-full m-0 text-[11px] text-amber-600 dark:text-amber-400">{account.statusError}</p>
+							<p class="basis-full m-0 text-sm text-amber-600 dark:text-amber-400">{account.statusError}</p>
 						{/if}
 					</div>
 				{/each}
@@ -372,7 +370,7 @@
 			<input
 				bind:value={exportName}
 				placeholder="id_ed25519_{key.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}"
-				class="flex-1 min-w-0 px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+				class="field flex-1"
 			/>
 			<Button size="sm" variant="outline" loading={exporting} disabled={exporting} onclick={doExport}>Export</Button>
 		</div>

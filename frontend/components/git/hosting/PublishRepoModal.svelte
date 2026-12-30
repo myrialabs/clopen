@@ -138,7 +138,7 @@
 		}
 	}
 
-	const selectClass = 'w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500';
+	const selectClass = 'field';
 	const inputClass = selectClass;
 </script>
 
@@ -173,7 +173,7 @@
 					<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Name</span>
 					<div>
 						<input class={inputClass} bind:value={name} placeholder="my-project" />
-						{#if name && !nameValid}<p class="m-0 mt-1 text-[11px] text-red-500">Letters, numbers, dots, dashes and underscores only.</p>{/if}
+						{#if name && !nameValid}<p class="m-0 mt-1 text-sm text-red-500">Letters, numbers, dots, dashes and underscores only.</p>{/if}
 					</div>
 
 					<span class="text-xs font-medium text-slate-600 dark:text-slate-300">Description</span>
@@ -232,7 +232,7 @@
 						<input type="checkbox" class="mt-0.5" bind:checked={firstCommit} />
 						<span>
 							This repository has no commits yet. Commit {templates.pendingFiles === 1 ? 'the 1 file' : `all ${templates.pendingFiles} files`} as "Initial commit" so there is something to push.
-							<span class="block text-[11px] text-slate-500">Check the Changes list for anything that should not be published first.</span>
+							<span class="block text-sm text-slate-500">Check the Changes list for anything that should not be published first.</span>
 						</span>
 					</label>
 				{/if}
@@ -246,7 +246,7 @@
 						<span class="text-xs text-slate-600 dark:text-slate-300">Name</span>
 						<div>
 							<input class={inputClass} bind:value={remoteName} />
-							{#if remoteTaken}<p class="m-0 mt-1 text-[11px] text-red-500">A remote with this name already exists.</p>{/if}
+							{#if remoteTaken}<p class="m-0 mt-1 text-sm text-red-500">A remote with this name already exists.</p>{/if}
 						</div>
 						<span class="text-xs text-slate-600 dark:text-slate-300">Protocol</span>
 						<select class={selectClass} bind:value={protocol}>

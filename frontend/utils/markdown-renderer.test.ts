@@ -63,3 +63,19 @@ describe('renderMarkdown images', () => {
 		expect(html).not.toContain('data-md-local-src');
 	});
 });
+
+describe('links that would run code', () => {
+	test('lose their address and keep their text', () => {
+		for (const href of ['javascript:go()', 'JavaScript:go()', 'data:text/html,x', 'vbscript:x']) {
+			const html = renderMarkdown(`[open me](${href})`);
+			expect(html).not.toContain('<a ');
+			expect(html).toContain('open me');
+		}
+	});
+
+	test('ordinary links still open', () => {
+		for (const href of ['https://example.com', 'mailto:a@example.com']) {
+			expect(renderMarkdown(`[x](${href})`)).toContain(`href="${href}"`);
+		}
+	});
+});

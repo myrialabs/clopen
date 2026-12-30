@@ -339,7 +339,7 @@ export const codexAccountsHandler = createRouter()
 		if (!codexCli) {
 			ws.emit.user(userId, 'engine:codex-account-setup-error', {
 				setupId,
-				message: 'Codex CLI not found. Install the engine via Settings → Stack.'
+				message: 'Codex CLI not found. Install the agent via Settings → Agents → Install.'
 			});
 			return;
 		}

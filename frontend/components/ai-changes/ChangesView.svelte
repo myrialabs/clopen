@@ -17,9 +17,12 @@
 	 * version over newer work, so the view says why it is read-only and where
 	 * the newer version is.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MonacoDiffEditor from '$frontend/components/common/editor/MonacoDiffEditor.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import EditorHeader from '$frontend/components/common/editor/EditorHeader.svelte';
 	import { layoutAction, saveAction, secretsAction, type HeaderAction } from '$frontend/components/common/editor/header-actions';
 	import { hasSecrets } from '$frontend/components/files/secret-mask';
@@ -77,8 +80,7 @@
 	 * back. Two columns inside a phone-width dialog left the diff about 150px
 	 * wide, which is not a diff so much as a rumour of one.
 	 */
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
-	const isNarrow = $derived(windowWidth < 768);
+	const isNarrow = $derived(viewport.isPhone);
 	let search = $state('');
 	let uncommittedOnly = $state(false);
 	let expandedTurns = $state(new Set<string>());
@@ -413,6 +415,12 @@
 		resetEditing();
 	}
 
+	/** A phone's way back: from the file to the list, from there out. */
+	export function back() {
+		if (isNarrow && selected) void backToList();
+		else void requestClose();
+	}
+
 	/** Close the dialog, asking first when there are edits to lose. */
 	export async function requestClose() {
 		if (!(await confirmDiscard())) return;
@@ -655,37 +663,19 @@
 	);
 </script>
 
-<svelte:window onresize={() => (windowWidth = window.innerWidth)} />
-
-<!-- Two columns, like Notes: the title, the controls and the totals all live in
-     the sidebar so the diff keeps the dialog's whole height. The sidebar's
-     spacing and type scale are lifted from NotesSidebar on purpose — two review
-     dialogs that look like two different applications is its own kind of bug. -->
+<!-- Two columns, like Notes; on a phone the list, then the file picked from it,
+     whose own header has the way back. The sidebar's spacing and type scale are
+     lifted from NotesSidebar on purpose: two review dialogs that look like two
+     different applications is its own kind of bug. -->
+{#if !(isNarrow && selected)}
+	<ViewHeader title="Changes in this chat" icon="lucide:sparkles" />
+{/if}
 <div class="flex flex-1 min-h-0">
 	<aside
 		class="flex flex-col min-h-0 bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800
 			{isNarrow ? 'w-full border-r-0' : 'w-72 shrink-0 border-r'}
 			{isNarrow && selected ? 'hidden' : ''}"
 	>
-		<header class="flex items-center justify-between gap-2 py-1.5 pl-4 pr-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-			<div class="flex items-center gap-2 min-w-0">
-				<Icon name="lucide:sparkles" class="w-4 h-4 shrink-0 text-violet-500 dark:text-violet-400" />
-				<span id="ai-changes-title" class="text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-					Changes in this chat
-				</span>
-			</div>
-			{#if onClose}
-				<button
-					type="button"
-					class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-					onclick={requestClose}
-					aria-label="Close"
-				>
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			{/if}
-		</header>
-
 		<!-- Two readings of the same list: what one instruction did, or everything
 		     that happened to one file. -->
 		<div class="flex items-center gap-1 p-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
@@ -718,15 +708,7 @@
 		<!-- Search, with the uncommitted filter beside it rather than alone on a
 		     row of its own. -->
 		<div class="flex items-center gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-			<div class="flex-1 flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md min-w-0">
-				<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-				<input
-					type="text"
-					bind:value={search}
-					placeholder="Filter files or prompts…"
-					class="py-1 flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
-				/>
-			</div>
+			<div class="flex-1 min-w-0"><SearchField bind:value={search} placeholder="Filter files or prompts…" /></div>
 			{#if canReadWorkingTree}
 				<button
 					type="button"
@@ -782,7 +764,7 @@
 									<span class="text-xs font-semibold uppercase tracking-wider text-violet-600 dark:text-violet-400">
 										{turnLabel(entry.turn)}
 									</span>
-									<span class="text-[11px] text-slate-400 dark:text-slate-500">
+									<span class="text-sm text-slate-400 dark:text-slate-500">
 										{entry.files.length}
 										{entry.files.length === 1 ? 'file' : 'files'}
 									</span>
@@ -817,15 +799,15 @@
 											{fileNameOf(file.path)}
 										</span>
 										{#if rowHint(file)}
-											<span class="min-w-0 truncate text-[11px] text-slate-400 dark:text-slate-500" dir="rtl">
+											<span class="min-w-0 truncate text-sm text-slate-400 dark:text-slate-500" dir="rtl">
 												<!-- LTR isolate: a bare RTL run turns `.github/x` into `github/x.` -->
 												<bdi dir="ltr">{rowHint(file)}</bdi>
 											</span>
 										{/if}
 									</span>
-									<span class="shrink-0 text-[11px] text-emerald-600 dark:text-emerald-400">+{file.insertions}</span>
-									<span class="shrink-0 text-[11px] text-red-500">-{file.deletions}</span>
-									<span class="shrink-0 w-3 text-center text-[11px] font-bold {statusColor(file.status)}">
+									<span class="shrink-0 text-sm text-emerald-600 dark:text-emerald-400">+{file.insertions}</span>
+									<span class="shrink-0 text-sm text-red-500">-{file.deletions}</span>
+									<span class="shrink-0 w-3 text-center text-sm font-bold {statusColor(file.status)}">
 										{statusLabel(file.status)}
 									</span>
 								</button>
@@ -852,11 +834,11 @@
 								<span class="block text-sm font-medium text-slate-800 dark:text-slate-100 truncate">
 									{fileNameOf(group.path)}
 								</span>
-								<span class="block text-[11px] text-slate-400 dark:text-slate-500 truncate" dir="rtl">
+								<span class="block text-sm text-slate-400 dark:text-slate-500 truncate" dir="rtl">
 									<bdi dir="ltr">{dirOf(group.path)}</bdi>
 								</span>
 							</span>
-							<span class="shrink-0 text-[11px] text-slate-400 dark:text-slate-500">{group.entries.length}×</span>
+							<span class="shrink-0 text-sm text-slate-400 dark:text-slate-500">{group.entries.length}×</span>
 						</button>
 						{#if expandedFiles.has(group.path)}
 							{#each group.entries as entry (turnId(entry.turn))}
@@ -875,8 +857,8 @@
 									<span class="min-w-0 flex-1 text-xs text-slate-500 dark:text-slate-400 truncate">
 										{entry.turn.promptText}
 									</span>
-									<span class="shrink-0 text-[11px] text-emerald-600 dark:text-emerald-400">+{entry.file.insertions}</span>
-									<span class="shrink-0 text-[11px] text-red-500">-{entry.file.deletions}</span>
+									<span class="shrink-0 text-sm text-emerald-600 dark:text-emerald-400">+{entry.file.insertions}</span>
+									<span class="shrink-0 text-sm text-red-500">-{entry.file.deletions}</span>
 								</button>
 							{/each}
 						{/if}
@@ -917,20 +899,8 @@
 				path={selected.file.path}
 				changes={isTextDiff ? { state: changeState, controls: changeControls } : undefined}
 				actions={headerActions}
+				onClose={isNarrow ? backToList : undefined}
 			>
-				{#snippet leading()}
-					{#if isNarrow}
-						<button
-							type="button"
-							onclick={backToList}
-							aria-label="Back to the file list"
-							title="Back to the file list"
-							class={HEADER_BUTTON}
-						>
-							<Icon name="lucide:arrow-left" class={HEADER_ICON} />
-						</button>
-					{/if}
-				{/snippet}
 				{#snippet meta()}
 					<span
 						class="shrink-0 px-1 text-xs text-slate-500 dark:text-slate-400"

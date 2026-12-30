@@ -21,6 +21,7 @@ import {
 	getRemoteAccessSummary
 } from '$backend/auth/auth-service';
 import { auditLogQueries } from '$backend/database/queries';
+import { recordSignIn } from '$backend/auth/sign-in-alerts';
 import { authRateLimiter } from '$backend/auth/rate-limiter';
 import { ws } from '$backend/utils/ws';
 import { clientIpFromConnection } from '$backend/utils/client-ip';
@@ -49,7 +50,7 @@ export const deviceHandler = createRouter()
 		// Another device could not get past No Login (this computer only).
 		assertExposureAllowed();
 		const userId = ws.getUserId(conn);
-		const result = createDeviceCode(userId, data.label);
+		const result = createDeviceCode(userId, data.label, { sessionTokenHash: ws.getSessionTokenHash(conn) });
 
 		auditLogQueries.logEvent({
 			userId,
@@ -84,24 +85,16 @@ export const deviceHandler = createRouter()
 		}
 		const ip = ws.getRemoteAddress(conn);
 
-		const rateLimitError = authRateLimiter.check(ip, 'auth:claim-device-code');
-		if (rateLimitError) {
-			throw new Error(rateLimitError);
-		}
-
-		try {
+		return authRateLimiter.run([ip], 'auth:claim-device-code', () => {
 			const result = claimDeviceCode(data.deviceCode, {
 				userAgent: data.userAgent,
 				ipAddress: clientIpFromConnection(conn)
 			});
 
-			authRateLimiter.recordSuccess(ip, 'auth:claim-device-code');
-
-			auditLogQueries.logEvent({
+			recordSignIn({
 				userId: result.user.id,
-				actorUserId: result.user.id,
-				eventType: 'auth:claim-device-code',
-				eventDetails: result.purpose === 'recovery' ? 'Signed in with a recovery link' : 'A new device signed in',
+				source: result.purpose === 'recovery' ? 'recovery' : 'device-link',
+				userAgent: data.userAgent,
 				ipAddress: clientIpFromConnection(conn)
 			});
 
@@ -117,10 +110,7 @@ export const deviceHandler = createRouter()
 				expiresAt: result.expiresAt,
 				purpose: result.purpose
 			};
-		} catch (err) {
-			authRateLimiter.recordFailure(ip, 'auth:claim-device-code');
-			throw err;
-		}
+		});
 	})
 
 	// Revoke an unclaimed device code (e.g. when regenerating a link)

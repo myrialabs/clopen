@@ -16,7 +16,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -63,7 +63,7 @@
 
 	async function copy(domain: string) {
 		const ok = await copyText(`https://${domain}`);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Domain copied.' : 'The clipboard refused the request.');
+		showCopied('Domain', ok);
 	}
 </script>
 
@@ -91,6 +91,7 @@
 				type="button"
 				class="shrink-0 bg-transparent border-none p-0 text-slate-400 dark:text-slate-600 cursor-pointer hover:text-slate-700 dark:hover:text-slate-200"
 				onclick={() => copy(entry.domain)}
+				title="Copy {entry.domain}"
 				aria-label="Copy {entry.domain}"
 			>
 				<Icon name="lucide:copy" class="w-3.5 h-3.5" />

@@ -6,7 +6,7 @@
 	import ShareLinkCard from '../../common/share/ShareLinkCard.svelte';
 	import { tunnelConfigStore, type RemoteConfigItem, type LocalConfigItem } from '$frontend/stores/features/tunnel-config.svelte';
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied, showError, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import ws from '$frontend/utils/ws';
 	import TunnelStatusDot from '$frontend/components/tunnel/TunnelStatusDot.svelte';
@@ -144,7 +144,7 @@
 			remoteToken = '';
 			showRemoteToken = false;
 			showRemoteAddForm = false;
-			addNotification({ type: 'success', title: 'Added', message: 'Remote tunnel config added' });
+			showSuccess('Tunnel added');
 		} catch {
 			// Error handled by store
 		}
@@ -157,7 +157,7 @@
 		removingRemoteId = id;
 		try {
 			await tunnelConfigStore.removeRemote(id);
-			addNotification({ type: 'success', title: 'Removed', message: 'Remote tunnel config removed' });
+			showSuccess('Tunnel removed');
 		} catch {
 			// Error handled by store
 		}
@@ -168,11 +168,11 @@
 		try {
 			await tunnelStore.startRemoteTunnel(config.id);
 			tunnelConfigStore.setRemoteActive(config.id, true);
-			addNotification({ type: 'success', title: 'Started', message: `Remote tunnel "${config.name}" started` });
+			showSuccess('Tunnel started', config.name);
 		} catch (error) {
 			tunnelConfigStore.setRemoteActive(config.id, false);
 			const msg = error instanceof Error ? error.message : 'Failed to start';
-			addNotification({ type: 'error', title: 'Error', message: msg });
+			showError('Could not start the tunnel', msg);
 		}
 	}
 
@@ -180,10 +180,10 @@
 		try {
 			await tunnelStore.stopRemoteTunnel(config.id);
 			tunnelConfigStore.setRemoteActive(config.id, false);
-			addNotification({ type: 'success', title: 'Stopped', message: `Remote tunnel "${config.name}" stopped` });
+			showSuccess('Tunnel stopped', config.name);
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : 'Failed to stop';
-			addNotification({ type: 'error', title: 'Error', message: msg });
+			showError('Could not stop the tunnel', msg);
 		}
 	}
 
@@ -219,9 +219,9 @@
 			authorizedZone = zoneInput.trim();
 			zoneInput = '';
 			loginStep = 'idle';
-			addNotification({ type: 'success', title: 'Authenticated', message: `Cloudflare login successful for ${authorizedZone}` });
+			showSuccess('Signed in to Cloudflare', authorizedZone);
 		} catch {
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to save zone' });
+			showError('Could not save the domain');
 		}
 	}
 
@@ -231,9 +231,9 @@
 			isAuthenticated = false;
 			authorizedZone = null;
 			loginStep = 'idle';
-			addNotification({ type: 'info', title: 'Logged out', message: 'Cloudflare credentials removed' });
+			showSuccess('Signed out of Cloudflare');
 		} catch {
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to logout' });
+			showError('Could not sign out of Cloudflare');
 		}
 	}
 
@@ -245,7 +245,7 @@
 			await tunnelConfigStore.createLocal(localName.trim());
 			localName = '';
 			showLocalCreateForm = false;
-			addNotification({ type: 'success', title: 'Created', message: 'Local tunnel created' });
+			showSuccess('Tunnel created');
 		} catch {
 			// Error handled by store
 		}
@@ -258,7 +258,7 @@
 		deletingLocalId = id;
 		try {
 			await tunnelConfigStore.deleteLocal(id);
-			addNotification({ type: 'success', title: 'Deleted', message: 'Local tunnel deleted' });
+			showSuccess('Tunnel deleted');
 		} catch {
 			// Error handled by store
 		}
@@ -269,11 +269,11 @@
 		try {
 			await tunnelStore.startLocalTunnel(config.id);
 			tunnelConfigStore.setLocalActive(config.id, true);
-			addNotification({ type: 'success', title: 'Started', message: `Local tunnel "${config.name}" started` });
+			showSuccess('Tunnel started', config.name);
 		} catch (error) {
 			tunnelConfigStore.setLocalActive(config.id, false);
 			const msg = error instanceof Error ? error.message : 'Failed to start';
-			addNotification({ type: 'error', title: 'Error', message: msg });
+			showError('Could not start the tunnel', msg);
 		}
 	}
 
@@ -281,10 +281,10 @@
 		try {
 			await tunnelStore.stopLocalTunnel(config.id);
 			tunnelConfigStore.setLocalActive(config.id, false);
-			addNotification({ type: 'success', title: 'Stopped', message: `Local tunnel "${config.name}" stopped` });
+			showSuccess('Tunnel stopped', config.name);
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : 'Failed to stop';
-			addNotification({ type: 'error', title: 'Error', message: msg });
+			showError('Could not stop the tunnel', msg);
 		}
 	}
 
@@ -298,11 +298,11 @@
 			domainService = '';
 			domainConfigId = null;
 			if (result.dnsRouted) {
-				addNotification({ type: 'success', title: 'Added', message: `Subdomain ${hostname} added and DNS routed` });
+				showSuccess('Subdomain added', hostname);
 			} else if (result.dnsError) {
-				addNotification({ type: 'warning', title: 'Added', message: `Subdomain ${hostname} added, but DNS routing failed: ${result.dnsError}` });
+				showWarning('Subdomain added, but its DNS is not set', `${hostname}: ${result.dnsError}`);
 			} else {
-				addNotification({ type: 'success', title: 'Added', message: `Subdomain ${hostname} added` });
+				showSuccess('Subdomain added', hostname);
 			}
 		} catch {
 			// Error handled by store
@@ -321,10 +321,10 @@
 	// ShareLinkCard performs the copy; this reports the outcome.
 	function notifyCopied(ok: boolean) {
 		if (ok) {
-			addNotification({ type: 'success', title: 'Copied', message: 'URL copied to clipboard' });
+			showCopied('Link');
 		} else {
 			debug.error('tunnel', 'Failed to copy tunnel URL');
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to copy URL' });
+			showCopied('Link', false);
 		}
 	}
 
@@ -501,7 +501,7 @@
 								type="text"
 								bind:value={remoteName}
 								placeholder="e.g. My Dev Tunnel"
-								class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+								class="field"
 							/>
 						</div>
 
@@ -516,7 +516,7 @@
 									type={showRemoteToken ? 'text' : 'password'}
 									bind:value={remoteToken}
 									placeholder="eyJhIjoiNWE3ZjY0Nz..."
-									class="w-full px-3 py-2 pr-10 text-sm font-mono rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field pr-10 font-mono"
 								/>
 								<button
 									type="button"
@@ -667,7 +667,7 @@
 												type="text"
 												bind:value={zoneInput}
 												placeholder="example.com"
-												class="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field flex-1"
 												onkeydown={(e) => { if (e.key === 'Enter') handleSetZone(); }}
 											/>
 											<button
@@ -738,7 +738,7 @@
 									type="text"
 									bind:value={zoneInput}
 									placeholder="example.com"
-									class="flex-1 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field flex-1"
 									onkeydown={(e) => { if (e.key === 'Enter') handleSetZone(); }}
 								/>
 								<button
@@ -860,7 +860,7 @@
 															type="text"
 															bind:value={domainSubdomain}
 															placeholder="dev"
-															class="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-600 rounded-l-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500 focus:z-10"
+															class="field"
 														/>
 														<span class="inline-flex items-center px-3 py-2 text-sm font-mono text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 border border-l-0 border-slate-300 dark:border-slate-600 rounded-r-lg">
 															.{authorizedZone}
@@ -873,7 +873,7 @@
 														type="text"
 														bind:value={domainService}
 														placeholder="http://localhost:3000"
-														class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+														class="field"
 													/>
 												</div>
 												<div class="flex gap-2">
@@ -941,7 +941,7 @@
 									type="text"
 									bind:value={localName}
 									placeholder="e.g. my-dev-tunnel"
-									class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+									class="field"
 								/>
 								<p class="text-2xs text-slate-400 dark:text-slate-500">
 									A unique name for the tunnel (lowercase, no spaces)

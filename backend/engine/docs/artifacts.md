@@ -3,7 +3,7 @@
 ## 8. Artifacts & the extension layer
 
 The adapters stream chat; **artifacts** are the reusable "extensions" the user
-manages in **Settings → Artifacts & Access** that shape what each engine sees and
+manages in the **Library** that shape what each engine sees and
 may do during that stream — Skills, Subagents, Instructions, Permissions,
 Profiles, and Integrations (MCP).
 
@@ -13,7 +13,7 @@ called at stream start by every adapter. This section is the **map + integration
 point** — the per-feature source of truth is the doc-comment atop each module
 (`backend/artifacts/types.ts`, `matrix.ts`, and each feature's `service.ts`).
 
-### 8.1 What lives under "Artifacts & Access"
+### 8.1 What lives in the Library
 
 Six menus, each a canonical source (DB metadata + on-disk store, or a repo file)
 that is **materialized** per engine. Coverage differs by engine because each
@@ -111,7 +111,7 @@ never applied there at all.
 
 ### 8.5 Integrations (MCP + connected accounts)
 
-Integrations sit under Artifacts & Access in the UI but are **not** part of this
+Integrations sit in the Library in the UI but are **not** part of this
 file framework — they have their own subsystem. MCP servers are config objects
 composed per engine and proxied through the `/mcp/ext/<slug>` bridge, so forcing
 them through a file writer/detector would be a mis-fit; the `'mcp'` slot in

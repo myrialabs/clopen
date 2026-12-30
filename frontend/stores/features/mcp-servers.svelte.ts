@@ -1,7 +1,7 @@
 /**
  * External MCP Servers Store
  *
- * Reactive store for Settings → MCP. Manages user-installed (external) MCP
+ * Reactive store for Library → Integrations. Manages user-installed (external) MCP
  * servers and browsing the official MCP registry catalog. Distinct from the
  * internal custom-tool servers, which are defined in code and not listed here.
  */

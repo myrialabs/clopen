@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
@@ -112,7 +114,7 @@
 		if (!ok) {
 			addNotification({
 				type: 'error',
-				title: 'Preview Failed',
+				title: 'Could not play the sound',
 				message: 'Custom sound is not available. Try uploading again.',
 				duration: 3000
 			});
@@ -133,7 +135,7 @@
 		if (!isValidNotificationSoundExt(ext)) {
 			addNotification({
 				type: 'error',
-				title: 'Unsupported Format',
+				title: 'File type not supported',
 				message: `Allowed formats: ${NOTIFICATION_SOUND_ALLOWED_EXTS.join(', ')}`,
 				duration: 4000
 			});
@@ -142,7 +144,7 @@
 		if (file.size > NOTIFICATION_SOUND_MAX_BYTES) {
 			addNotification({
 				type: 'error',
-				title: 'File Too Large',
+				title: 'File too large',
 				message: `Max ${MAX_KB} KB.`,
 				duration: 4000
 			});
@@ -153,7 +155,7 @@
 		if (!token) {
 			addNotification({
 				type: 'error',
-				title: 'Upload Failed',
+				title: 'Could not upload',
 				message: 'Not authenticated.',
 				duration: 3000
 			});
@@ -177,15 +179,15 @@
 			updateSettings({ notificationSound: NOTIFICATION_SOUND_CUSTOM });
 			addNotification({
 				type: 'success',
-				title: 'Sound Uploaded',
+				title: 'Sound saved',
 				message: 'Custom notification sound saved.',
 				duration: 3000
 			});
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Upload Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not upload',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		} finally {
@@ -209,15 +211,15 @@
 			}
 			addNotification({
 				type: 'success',
-				title: 'Sound Removed',
+				title: 'Sound removed',
 				message: 'Custom notification sound deleted.',
 				duration: 3000
 			});
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Remove Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not remove the sound',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		}
@@ -231,7 +233,7 @@
 			if (success) {
 				addNotification({
 					type: 'success',
-					title: 'Sound Test',
+					title: 'Sound works',
 					message: 'Sound notification is working correctly',
 					duration: 3000
 				});
@@ -241,7 +243,7 @@
 		} catch {
 			addNotification({
 				type: 'error',
-				title: 'Sound Test Failed',
+				title: 'Could not play the sound',
 				message: soundNotification.isSupported()
 					? 'Unable to play sound notification'
 					: 'Sound notifications not supported on this browser',
@@ -407,22 +409,13 @@
 	function pushError(message: string) {
 		addNotification({
 			type: 'error',
-			title: 'Push Notifications Unavailable',
+			title: 'Push notifications are not available',
 			message,
 			duration: 6000
 		});
 	}
 
-	async function handlePushToggle(event: Event) {
-		// Read the input before the first await — `currentTarget` is cleared
-		// once the event finishes dispatching.
-		const input = event.currentTarget as HTMLInputElement;
-		// The visible switch renders from settings, so every path that does
-		// not commit the change has to put the hidden input back in sync.
-		const resync = () => {
-			input.checked = settings.pushNotifications;
-		};
-
+	async function handlePushToggle() {
 		// Turning off never needs permission. The device subscription goes
 		// with it, so the server stops pushing to this device immediately.
 		if (settings.pushNotifications) {
@@ -436,7 +429,6 @@
 		const reason = pushNotification.blockReason();
 		if (reason && reason !== 'permission-default') {
 			pushError(blockReasonMessage(reason, RETRY_TOGGLE));
-			resync();
 			return;
 		}
 
@@ -458,7 +450,7 @@
 					if (sync !== 'synced') {
 						addNotification({
 							type: 'warning',
-							title: 'Background Push Off',
+							title: 'Background push is off',
 							message: `Push works while a tab is open, but this device could not register for background delivery. ${backgroundPushHint()}`,
 							duration: 6000
 						});
@@ -472,7 +464,6 @@
 			pushError(
 				blockReasonMessage(pushNotification.blockReason() ?? 'permission-default', RETRY_TOGGLE)
 			);
-			resync();
 		} finally {
 			isTogglingPush = false;
 		}
@@ -501,7 +492,7 @@
 			if (result === 'shown') {
 				addNotification({
 					type: 'success',
-					title: 'Push Notification Test',
+					title: 'Push notifications work',
 					message: 'Background push works — notifications arrive with no Clopen tab open.',
 					duration: 4000
 				});
@@ -510,7 +501,7 @@
 			if (result === 'unconfirmed') {
 				addNotification({
 					type: 'warning',
-					title: 'Push Notification Unconfirmed',
+					title: 'Push notification not confirmed',
 					message: `The server sent it, but this device never confirmed it appeared. ${osNotificationHint()}`,
 					duration: 6000
 				});
@@ -525,7 +516,7 @@
 		if (local.outcome === 'shown') {
 			addNotification({
 				type: 'success',
-				title: 'Push Notification Test',
+				title: 'Push notifications work',
 				message: synced
 					? 'Native push notification is working correctly.'
 					: `Shown by this tab, but background delivery is not registered. ${backgroundPushHint()}`,
@@ -534,7 +525,7 @@
 		} else if (local.outcome === 'unconfirmed') {
 			addNotification({
 				type: 'warning',
-				title: 'Push Notification Unconfirmed',
+				title: 'Push notification not confirmed',
 				message: `The browser sent it, but the system never confirmed it appeared. ${osNotificationHint()}`,
 				duration: 6000
 			});
@@ -573,7 +564,7 @@
 			if (result.outcome === 'shown') {
 				addNotification({
 					type: 'success',
-					title: 'Push Notification Test',
+					title: 'Push notifications work',
 					message: 'Native push notification is working correctly',
 					duration: 3000
 				});
@@ -583,7 +574,7 @@
 				// as the old unconditional success.
 				addNotification({
 					type: 'warning',
-					title: 'Push Notification Unconfirmed',
+					title: 'Push notification not confirmed',
 					message: `The browser sent it, but the system never confirmed it appeared. ${osNotificationHint()}`,
 					duration: 6000
 				});
@@ -624,21 +615,7 @@
 						</div>
 					</div>
 				</div>
-				<label class="relative inline-block w-12 h-6.5 shrink-0">
-					<input
-						type="checkbox"
-						checked={settings.soundNotifications}
-						onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })}
-						class="opacity-0 w-0 h-0"
-					/>
-					<span
-						class="absolute cursor-pointer inset-0 bg-slate-600/40 dark:bg-slate-600/40 rounded-3xl transition-all duration-200
-						before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-						{settings.soundNotifications
-							? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-							: ''}"
-					></span>
-				</label>
+				<Switch checked={settings.soundNotifications} onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })} label="Sound notifications" />
 			</div>
 
 			<!-- Sound picker + volume -->
@@ -686,6 +663,7 @@
 								type="button"
 								onclick={(e) => previewPreset(preset.id, e)}
 								class="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors shrink-0"
+								title="Preview {preset.label}"
 								aria-label="Preview {preset.label}"
 							>
 								<Icon name="lucide:play" class="w-3 h-3" />
@@ -731,6 +709,7 @@
 								type="button"
 								onclick={previewCustom}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors"
+								title="Preview custom sound"
 								aria-label="Preview custom sound"
 							>
 								<Icon name="lucide:play" class="w-3.5 h-3.5" />
@@ -740,6 +719,7 @@
 								onclick={pickCustomFile}
 								disabled={isUploading}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
+								title="Replace custom sound"
 								aria-label="Replace custom sound"
 							>
 								<Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
@@ -748,6 +728,7 @@
 								type="button"
 								onclick={removeCustomSound}
 								class="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-colors"
+								title="Remove custom sound"
 								aria-label="Remove custom sound"
 							>
 								<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
@@ -790,26 +771,14 @@
 					</div>
 					<div class="flex items-center gap-2.5 px-0.5">
 						<Icon name="lucide:volume" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-500 shrink-0" />
-						<div class="relative flex-1 h-1.5">
-							<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
-							<div
-								class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
-								style="width: calc({volumePercent()}% - {(volumePercent() / 100) * 16 - 8}px)"
-							></div>
-							<input
-								type="range"
+						<Slider
 								min="0"
 								max="100"
 								step="1"
 								value={volumePercent()}
 								oninput={handleVolumeChange}
-								class="absolute inset-0 w-full opacity-0 cursor-pointer h-full"
+								class="flex-1"
 							/>
-							<div
-								class="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
-								style="left: calc({volumePercent()}% - {(volumePercent() / 100) * 16}px)"
-							></div>
-						</div>
 						<Icon name="lucide:volume-2" class="w-4 h-4 text-slate-500 dark:text-slate-500 shrink-0" />
 					</div>
 				</div>
@@ -856,22 +825,7 @@
 						</div>
 					</div>
 				</div>
-				<label class="relative inline-block w-12 h-6.5 shrink-0">
-					<input
-						type="checkbox"
-						checked={settings.pushNotifications}
-						disabled={isTogglingPush}
-						onchange={handlePushToggle}
-						class="opacity-0 w-0 h-0"
-					/>
-					<span
-						class="absolute cursor-pointer inset-0 bg-slate-600/40 dark:bg-slate-600/40 rounded-3xl transition-all duration-200
-						before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-						{settings.pushNotifications
-							? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-							: ''}"
-					></span>
-				</label>
+				<Switch checked={settings.pushNotifications} onchange={handlePushToggle} label="Push notifications" disabled={isTogglingPush} />
 			</div>
 			<div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
 				<div>

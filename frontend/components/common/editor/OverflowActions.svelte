@@ -14,7 +14,7 @@
 
 	interface Props {
 		actions: HeaderAction[];
-		/** Pixels the header leaves for the bar; 0 until it has measured. */
+		/** Room the header leaves for the bar, in pixels at the default Font Size; 0 until it has measured. */
 		room: number;
 		class?: string;
 	}
@@ -54,7 +54,7 @@
 				<Icon name="lucide:ellipsis" class={HEADER_ICON} />
 			</button>
 			{#if open}
-				<MenuSurface width="w-64" class="py-0.5">
+				<MenuSurface width="w-64" class="py-0.5" onClose={() => (open = false)} label="More">
 					{#each split.overflow as action (action.id)}
 						{#if action.choices}
 							<ChoiceRows choices={action.choices} heading={action.label} card onPick={() => (open = false)} />

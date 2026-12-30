@@ -1,5 +1,5 @@
 /**
- * Permissions Handlers (Settings → Permissions)
+ * Permissions Handlers (Library → Permissions)
  *
  *   - permissions:list      — stored allow/deny sets (global + optional project)
  *   - permissions:inventory — tool inventory offered as allow/deny targets

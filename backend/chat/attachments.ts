@@ -194,6 +194,10 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 		return { type: 'file', mediaType, title, size, path, index, blob, ...(source && { source }) } satisfies FileBlock;
 	};
 
+	/** Whether a mentioned task is to be worked on is said by the message, not by the snapshot. */
+	const asSent = (source: ContextSource | null, block: object): ContextSource | null =>
+		source?.noteId && (block as { referenceOnly?: unknown }).referenceOnly === true ? { ...source, referenceOnly: true } : source;
+
 	for (const block of content) {
 		if (!isAttachment(block)) {
 			normalized.push(block);
@@ -210,7 +214,7 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 				}
 				// A stored snapshot says what it is in its own header, like one sent as bytes.
 				const source = mediaType === CONTEXT_MEDIA_TYPE && hasBlob(block.blob) ? storedContext(block.blob) : null;
-				normalized.push(source && isReferenceKind(source.kind) ? referenceBlock(root, source, index) : fromStore(block.blob, mediaType, title, source));
+				normalized.push(source && isReferenceKind(source.kind) ? referenceBlock(root, source, index) : fromStore(block.blob, mediaType, title, asSent(source, block)));
 				continue;
 			}
 			if (typeof block.data !== 'string') {
@@ -228,7 +232,7 @@ export async function normalizeAttachments(request: StreamRequest, root: string)
 				continue;
 			}
 			const { blob } = putBlob(Buffer.from(block.data, 'base64'));
-			normalized.push(fromStore(blob, mediaType, title, source));
+			normalized.push(fromStore(blob, mediaType, title, asSent(source, block)));
 		} catch (error) {
 			debug.warn('chat', 'Saving an attachment failed:', error);
 			const reason = error instanceof Error && /disk space/i.test(error.message) ? ` ${error.message}` : '';

@@ -9,7 +9,7 @@
 	import { authStore } from '$frontend/stores/features/auth.svelte';
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied, showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import TunnelStatusDot from '$frontend/components/tunnel/TunnelStatusDot.svelte';
 	import { tunnelStatus } from '$frontend/utils/tunnel-health';
@@ -48,10 +48,10 @@
 			await tunnelStore.stopQuickTunnel(selfTunnel.port);
 			// A tunnel-based link is now dead — clear it so we don't show a stale URL.
 			if (link?.source === 'tunnel') link = null;
-			addNotification({ type: 'success', title: 'Stopped', message: 'Remote access connection stopped' });
+			showSuccess('Remote access stopped');
 		} catch (err) {
 			debug.error('remote-access', 'Failed to stop connection:', err);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to stop connection' });
+			showError('Could not stop remote access');
 		} finally {
 			stopping = false;
 		}
@@ -85,7 +85,7 @@
 	$effect(() => {
 		if (link?.expiresAt && now >= new Date(link.expiresAt).getTime()) {
 			link = null;
-			addNotification({ type: 'info', title: 'Link expired', message: 'The device link expired — generate a new one.' });
+			showInfo('Link expired', 'Make a new one to add a device.');
 		}
 	});
 
@@ -121,7 +121,7 @@
 		const off = ws.on('remote-access:changed', (payload: { kind: string }) => {
 			if (payload?.kind === 'device-claimed' && link) {
 				link = null;
-				addNotification({ type: 'success', title: 'Device connected', message: 'The device signed in — the link is now closed.' });
+				showSuccess('Device connected', 'It is signed in. The link no longer works.');
 			}
 		});
 		return () => off();
@@ -140,7 +140,7 @@
 			link = null;
 		} catch (err) {
 			debug.error('remote-access', 'Failed to cancel link:', err);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to cancel link' });
+			showError('Could not cancel the link');
 		} finally {
 			cancelling = false;
 		}
@@ -150,9 +150,9 @@
 	// this only turns the result into the notification this panel already gave.
 	function notifyCopied(ok: boolean) {
 		if (ok) {
-			addNotification({ type: 'success', title: 'Copied', message: 'Link copied to clipboard' });
+			showCopied('Link');
 		} else {
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to copy link' });
+			showCopied('Link', false);
 		}
 	}
 </script>

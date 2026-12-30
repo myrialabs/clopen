@@ -14,9 +14,11 @@
 	 *   panel is wide enough to make a side dock usable — the same
 	 *   width-driven rule the Files panel uses for its second column.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ConsoleValue from './ConsoleValue.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
 	import type { BrowserConsoleMessage, BrowserConsoleType } from '$frontend/utils/native-ui';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -214,12 +216,7 @@
 
 	async function copyMessage(entry: BrowserConsoleMessage) {
 		const text = entry.stackTrace ? `${entry.text}\n${entry.stackTrace}` : entry.text;
-		try {
-			await navigator.clipboard.writeText(text);
-			addNotification({ type: 'success', title: 'Copied', message: 'Console message copied to clipboard' });
-		} catch {
-			addNotification({ type: 'error', title: 'Copy failed', message: 'Could not access the clipboard' });
-		}
+		showCopied('Message', await copyText(text));
 	}
 
 	// Follow the tail only while the user is already at the bottom — yanking the
@@ -301,7 +298,7 @@
 				{@const tally = level.id === 'all' ? 0 : counts[level.id]}
 				<button
 					type="button"
-					class="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] font-medium transition-colors
+					class="flex items-center gap-1 rounded px-1.5 py-1 text-sm font-medium transition-colors
 						{levelFilter === level.id
 						? 'bg-white text-violet-600 shadow-sm dark:bg-slate-700 dark:text-violet-300'
 						: 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'}"
@@ -313,7 +310,7 @@
 					<Icon name={level.icon} class="h-3.5 w-3.5" />
 					{#if tally > 0}
 						<span
-							class="rounded-full px-1 text-[10px] leading-4
+							class="rounded-full px-1 text-xs leading-4
 								{level.id === 'error'
 								? 'bg-red-500/15 text-red-600 dark:text-red-400'
 								: level.id === 'warn'
@@ -327,18 +324,7 @@
 			{/each}
 		</div>
 
-		<div class="relative min-w-20 flex-1">
-			<Icon
-				name="lucide:search"
-				class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-			/>
-			<input
-				type="text"
-				bind:value={searchTerm}
-				placeholder="Filter"
-				class="w-full rounded-md border border-slate-200 bg-transparent py-1 pl-7 pr-2 text-xs text-slate-700 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:text-slate-200"
-			/>
-		</div>
+		<div class="min-w-20 flex-1"><SearchField bind:value={searchTerm} placeholder="Filter" compact /></div>
 
 		{#if !isMobile}
 			<button
@@ -392,7 +378,7 @@
 	<div
 		bind:this={scrollContainer}
 		onscroll={handleScroll}
-		class="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden font-mono text-[12px] leading-relaxed"
+		class="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden font-mono text-sm leading-relaxed"
 	>
 		{#if visibleLogs.length === 0}
 			<div class="flex flex-col items-center justify-center gap-2 px-6 py-8 text-center">
@@ -416,21 +402,21 @@
 					</span>
 
 					{#if showTimestamps}
-						<span class="shrink-0 pt-0.5 text-[11px] tabular-nums text-slate-400">{formatTime(entry.timestamp)}</span>
+						<span class="shrink-0 pt-0.5 text-sm tabular-nums text-slate-400">{formatTime(entry.timestamp)}</span>
 					{/if}
 
 					<div class="min-w-0 flex-1">
 						<div class="flex flex-wrap items-start gap-x-2 gap-y-0.5">
 							{#if entry.count && entry.count > 1}
 								<span
-									class="shrink-0 rounded-full bg-slate-500/15 px-1.5 text-[10px] leading-4 text-slate-600 dark:text-slate-300"
+									class="shrink-0 rounded-full bg-slate-500/15 px-1.5 text-xs leading-4 text-slate-600 dark:text-slate-300"
 									title="{entry.count} identical messages"
 								>
 									{entry.count > 999 ? '999+' : entry.count}
 								</span>
 							{/if}
 							{#if entry.status}
-								<span class="shrink-0 rounded bg-red-500/15 px-1.5 text-[10px] leading-4 text-red-600 dark:text-red-400">
+								<span class="shrink-0 rounded bg-red-500/15 px-1.5 text-xs leading-4 text-red-600 dark:text-red-400">
 									{entry.status}
 								</span>
 							{/if}
@@ -455,7 +441,7 @@
 
 						{#if entry.location?.url}
 							<span
-								class="mt-0.5 block truncate text-[11px] text-slate-400"
+								class="mt-0.5 block truncate text-sm text-slate-400"
 								title={`${entry.location.url}:${entry.location.lineNumber}`}
 							>
 								{shortSource(entry.location.url, entry.location.lineNumber)}
@@ -463,7 +449,7 @@
 						{/if}
 
 						{#if entry.stackTrace}
-							<pre class="mt-0.5 whitespace-pre-wrap break-all text-[11px] text-slate-500 dark:text-slate-400">{entry.stackTrace}</pre>
+							<pre class="mt-0.5 whitespace-pre-wrap break-all text-sm text-slate-500 dark:text-slate-400">{entry.stackTrace}</pre>
 						{/if}
 					</div>
 
@@ -495,12 +481,12 @@
 				autocomplete="off"
 				autocapitalize="off"
 				spellcheck="false"
-				class="min-w-0 flex-1 resize-none overflow-hidden break-all bg-transparent font-mono text-[12px] leading-relaxed text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 dark:text-slate-200"
+				class="min-w-0 flex-1 resize-none overflow-hidden break-all bg-transparent font-mono text-sm leading-relaxed text-slate-700 outline-none placeholder:font-sans placeholder:text-slate-400 dark:text-slate-200"
 			></textarea>
 			{#if command.trim()}
 				<button
 					type="button"
-					class="mt-0.5 shrink-0 rounded-md bg-violet-500 px-2 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-violet-600"
+					class="mt-0.5 shrink-0 rounded-md bg-violet-500 px-2 py-0.5 text-sm font-medium text-white transition-colors hover:bg-violet-600"
 					onclick={submit}
 				>
 					Run

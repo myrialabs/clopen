@@ -142,7 +142,7 @@ export async function fetchOpenCodeModels(): Promise<EngineModel[]> {
 	if (models.length === 0) {
 		throw new Error(
 			'OpenCode could not load its model list. Check the network connection and the providers in ' +
-			'Settings → Engines → OpenCode, then try again.'
+			'Settings → Agents → OpenCode, then try again.'
 		);
 	}
 	debug.log('engine', `OpenCode offers ${models.length} models`);

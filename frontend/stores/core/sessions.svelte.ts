@@ -272,6 +272,21 @@ export function updateSession(updatedSession: ChatSession) {
 	}
 }
 
+/**
+ * Apply a rename or a pin. Only those fields change, in place: replacing the
+ * whole session would also hand the composer the server's model and account, and
+ * undo a choice made on this device that no message has saved yet.
+ */
+export function applySessionLabel(sessionId: string, label: { title?: string | null; pinnedAt: string | null }) {
+	const listed = sessionState.sessions.find((s) => s.id === sessionId);
+	const current = sessionState.currentSession?.id === sessionId ? sessionState.currentSession : null;
+	for (const session of [listed, current]) {
+		if (!session) continue;
+		session.title = label.title ?? undefined;
+		session.pinned_at = label.pinnedAt;
+	}
+}
+
 export function removeSession(sessionId: string) {
 	// Use splice for granular Svelte 5 reactivity — only the removed element
 	// triggers DOM updates, preventing full-list re-render flicker.
@@ -621,7 +636,7 @@ export async function reloadSessionsForProject(): Promise<string | null> {
 
 /**
  * Setup WebSocket listeners that keep the session list in sync across devices:
- * sessions created or deleted elsewhere, and messages rewritten elsewhere.
+ * sessions created, changed or deleted elsewhere, and messages rewritten elsewhere.
  */
 function setupSyncListeners() {
 	// Re-join chat session room after WebSocket reconnection.
@@ -653,6 +668,11 @@ function setupSyncListeners() {
 		if (session.id !== sessionState.currentSession?.id) {
 			markSessionUnread(session.id, session.project_id);
 		}
+	});
+
+	// Listen for sessions renamed, pinned or unpinned on another device
+	ws.on('sessions:session-updated', (data: { sessionId: string; title: string | null; pinnedAt: string | null }) => {
+		applySessionLabel(data.sessionId, data);
 	});
 
 	// Listen for session deletions made on another device

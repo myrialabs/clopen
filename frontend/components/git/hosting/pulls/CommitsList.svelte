@@ -14,7 +14,7 @@
 	import DiffBrowser from './DiffBrowser.svelte';
 	import { hostItemsStore } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 
 	const commits = $derived(hostItemsStore.commits);
 	const selected = $derived(hostItemsStore.selectedCommit);
@@ -32,7 +32,7 @@
 
 	async function copyHash(hash: string) {
 		const ok = await copyText(hash);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? hash : 'The clipboard refused the request.');
+		showCopied('Commit hash', ok);
 	}
 </script>
 
@@ -46,7 +46,7 @@
 	     diff a sliver. Below 64rem the list becomes a picker. -->
 	<div class="@container flex h-full min-h-0">
 		<aside class="hidden @5xl:flex flex-col w-64 shrink-0 border-r border-slate-200 dark:border-slate-800">
-			<div class="px-3 py-1.5 shrink-0 text-[0.7rem] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+			<div class="px-3 py-1.5 shrink-0 text-2xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
 				{commits.length} commit{commits.length === 1 ? '' : 's'}
 			</div>
 			<ul class="flex flex-col list-none flex-1 min-h-0 overflow-y-auto m-0 p-0">
@@ -69,7 +69,7 @@
 										: ''}
 								</span>
 							</span>
-							<span class="shrink-0 px-1.5 h-5 flex items-center font-mono text-[0.65rem] rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+							<span class="shrink-0 px-1.5 h-5 flex items-center font-mono text-3xs rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
 								{commit.hash}
 							</span>
 						</button>
@@ -83,7 +83,7 @@
 			<div class="flex @5xl:hidden items-center gap-2 px-3 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
 				<Icon name="lucide:git-commit-horizontal" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
 				<select
-					class="flex-1 min-w-0 h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field flex-1"
 					value={selected ?? ''}
 					onchange={(event) => hostItemsStore.openCommit(event.currentTarget.value)}
 					aria-label="Pick a commit"

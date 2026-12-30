@@ -109,7 +109,7 @@
 			addNotification({ type: 'success', title: 'Extracted', message: `Extracted "${archive.name}" to "${name}".` });
 		} catch (error) {
 			debug.error('file', 'Failed to extract archive:', error);
-			addNotification({ type: 'error', title: 'Extract Failed', message: error instanceof Error ? error.message : 'Extract failed' });
+			addNotification({ type: 'error', title: 'Could not extract', message: error instanceof Error ? error.message : undefined });
 		}
 	}
 
@@ -148,7 +148,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="file-peek-title"
-	className="flex flex-col w-full max-w-5xl h-[85dvh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden shadow-2xl"
+	frame="page"
 >
 	{#snippet children()}
 		<!-- Body: the clicked file, viewable + editable. FileViewer's own header is

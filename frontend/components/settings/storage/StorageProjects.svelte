@@ -4,6 +4,7 @@
 	 * and the cleanups that can be narrowed to it. The folder is the user's and is
 	 * only ever measured here; nothing on this page deletes inside it.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import type { StorageProjectEntry } from '$shared/types/storage';
 	import { formatBytes, storageStore } from '$frontend/stores/features/storage.svelte';
@@ -66,16 +67,7 @@
 
 <div class="flex flex-col gap-2">
 	<div class="flex items-center gap-2">
-		<div class="relative flex-1 min-w-0">
-			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-			<input
-				type="text"
-				bind:value={search}
-				placeholder="Search projects..."
-				aria-label="Search projects"
-				class="w-full pl-9 pr-3 py-1.5 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-			/>
-		</div>
+		<div class="flex-1 min-w-0"><SearchField bind:value={search} placeholder="Search projects..." /></div>
 		<select
 			bind:value={sortKey}
 			aria-label="Sort projects"

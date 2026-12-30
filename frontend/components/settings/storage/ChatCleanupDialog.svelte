@@ -14,7 +14,7 @@
 	 * the space after. Deleting every chat asks for DELETE to be typed.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupActionId, CleanupEstimate, CleanupRequest, StorageChatEntry } from '$shared/types/storage';
 	import { estimateCleanup, formatBytes, runCleanup, storageStore } from '$frontend/stores/features/storage.svelte';
 	import CleanupConfirm from './CleanupConfirm.svelte';
@@ -86,13 +86,13 @@
 			isOpen = false;
 			onDone?.();
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Chats', message: error instanceof Error ? error.message : 'Cleanup failed', duration: 6000 });
+			showError('Could not clean up the chats', error instanceof Error ? error.message : undefined);
 		} finally {
 			running = false;
 		}
 	}
 
-	const selectClass = 'w-full px-2 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer disabled:opacity-60';
+	const selectClass = 'field font-semibold cursor-pointer';
 </script>
 
 <CleanupConfirm
@@ -130,7 +130,7 @@
 			</div>
 		{/if}
 		<label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
-			<input type="checkbox" bind:checked={remove} class="w-4 h-4 accent-red-600 cursor-pointer" />
+			<input type="checkbox" data-danger bind:checked={remove} />
 			Delete completely instead
 		</label>
 	{/snippet}
@@ -141,9 +141,9 @@
 					<Icon name="lucide:loader-circle" class="w-3.5 h-3.5 animate-spin" />
 					Counting…
 				{:else if count === 0}
-					No chats match.
+					No chats match.{needsTyping ? '' : ' Pinned chats are kept.'}
 				{:else}
-					{count} chat{count === 1 ? '' : 's'}{estimate && estimate.bytes > 0 ? ` · about ${formatBytes(estimate.bytes)}` : ''}
+					{count} chat{count === 1 ? '' : 's'}{estimate && estimate.bytes > 0 ? ` · about ${formatBytes(estimate.bytes)}` : ''}{needsTyping ? '' : ' · pinned chats are kept'}
 				{/if}
 			</div>
 		{:else if chat.slimmed && !remove}
@@ -151,7 +151,7 @@
 		{/if}
 		{#if needsTyping && count > 0}
 			<label class="flex flex-col gap-1.5 text-sm text-red-600 dark:text-red-400">
-				Type DELETE to delete every chat, open ones too.
+				Type DELETE to delete every chat, open and pinned ones too.
 				<input
 					type="text"
 					bind:value={typed}

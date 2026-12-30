@@ -2,7 +2,6 @@
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import type { DbDriver } from '$shared/types/db-client';
 
 	interface ColumnInput {
@@ -150,7 +149,7 @@
 					id="td-name"
 					type="text"
 					placeholder={driver === 'mongodb' ? 'my_collection' : 'my_table'}
-					class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-violet-500 dark:focus:border-violet-500 disabled:opacity-60"
+					class="field"
 					bind:value={name}
 					disabled={isAddColumn}
 				/>
@@ -176,6 +175,7 @@
 											type="button"
 											class="shrink-0 flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors"
 											onclick={() => removeColumn(i)}
+											title="Remove column"
 											aria-label="Remove column"
 										>
 											<Icon name="lucide:trash-2" class="w-3.5 h-3.5" />
@@ -189,7 +189,7 @@
 											id="td-col-name-{i}"
 											type="text"
 											placeholder="column_name"
-											class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+											class="field mt-1"
 											bind:value={col.name}
 										/>
 									</div>
@@ -200,7 +200,7 @@
 											type="text"
 											list="type-presets-{i}"
 											placeholder="type"
-											class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+											class="field mt-1"
 											bind:value={col.type}
 										/>
 										<datalist id="type-presets-{i}">
@@ -216,23 +216,23 @@
 										id="td-col-default-{i}"
 										type="text"
 										placeholder="e.g. NULL, 0, 'text'"
-										class="w-full mt-1 px-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded focus:outline-none focus:border-violet-500"
+										class="field mt-1"
 										bind:value={col.default}
 									/>
 								</div>
 								<div class="flex flex-wrap gap-3 text-sm">
 									<label class="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 cursor-pointer select-none">
-										<Checkbox bind:checked={col.nullable} ariaLabel="Nullable" /> Nullable
+										<input type="checkbox" bind:checked={col.nullable} aria-label="Nullable" /> Nullable
 									</label>
 									<label class="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 cursor-pointer select-none">
-										<Checkbox bind:checked={col.primary} ariaLabel="Primary key" /> Primary key
+										<input type="checkbox" bind:checked={col.primary} aria-label="Primary key" /> Primary key
 									</label>
 									<label class="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 cursor-pointer select-none">
-										<Checkbox bind:checked={col.unique} ariaLabel="Unique" /> Unique
+										<input type="checkbox" bind:checked={col.unique} aria-label="Unique" /> Unique
 									</label>
 									{#if driver === 'mysql' || driver === 'sqlite' || driver === 'postgres'}
 										<label class="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400 cursor-pointer select-none">
-											<Checkbox bind:checked={col.autoIncrement} ariaLabel="Auto-increment" /> Auto-increment
+											<input type="checkbox" bind:checked={col.autoIncrement} aria-label="Auto-increment" /> Auto-increment
 										</label>
 									{/if}
 								</div>

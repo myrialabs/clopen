@@ -33,7 +33,7 @@
 			No volume matches that search.
 		</p>
 	{:else}
-		<p class="m-0 px-1 pb-1 text-[11px] text-slate-400 dark:text-slate-600">
+		<p class="m-0 px-1 pb-1 text-sm text-slate-400 dark:text-slate-600">
 			{volumes.length} shown · {unused} used by nothing on this host
 		</p>
 	{/if}
@@ -62,7 +62,7 @@
 					</span>
 					{#if anonymous}
 						<span
-							class="shrink-0 px-1 py-px rounded text-[9px] font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+							class="shrink-0 px-1 py-px rounded text-2xs font-semibold uppercase tracking-wide bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
 							title="Created by the runtime rather than named by anyone"
 						>
 							anonymous
@@ -80,7 +80,7 @@
 				</span>
 			</div>
 
-			<span class="hidden lg:block shrink-0 max-w-64 truncate font-mono text-[11px] text-slate-400 dark:text-slate-600">
+			<span class="hidden lg:block shrink-0 max-w-64 truncate font-mono text-sm text-slate-400 dark:text-slate-600">
 				{volume.mountpoint ?? volume.driver}
 			</span>
 

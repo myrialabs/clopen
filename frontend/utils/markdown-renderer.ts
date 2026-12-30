@@ -70,6 +70,16 @@ function isExternalUrl(href: string): boolean {
 	return PROTOCOL_RE.test(href) || href.startsWith('//') || href.startsWith('mailto:');
 }
 
+// The schemes a link in rendered text may open. `javascript:` and `data:` would run on Clopen's
+// own page, with the session at hand, for whoever wrote the message, README or issue.
+const SAFE_LINK_RE = /^(?:https?|mailto|tel|vscode|cursor):/i;
+
+function isSafeLink(href: string): boolean {
+	// Browsers drop control characters and whitespace while reading a scheme.
+	const plain = href.replace(/[\u0000-\u0020\u007f-\u009f]/g, '');
+	return /^[a-z]:[\\/]/i.test(plain) || plain.startsWith('//') || SAFE_LINK_RE.test(plain) || !PROTOCOL_RE.test(plain);
+}
+
 // Recognize an absolute filesystem path (as it appears in a URL pathname or bare in markdown).
 // Returns the file path if matched, otherwise null.
 function matchAbsoluteFilePath(path: string): string | null {
@@ -205,6 +215,7 @@ export function renderMarkdown(content: string, options: RenderMarkdownOptions =
 		if (localPath) {
 			return `<a href="${escapeHtml(href)}" data-md-file="${escapeHtml(localPath)}"${titleAttr}>${text}</a>`;
 		}
+		if (!isSafeLink(href)) return text;
 		if (!isExternalUrl(href)) {
 			const safeHref = escapeHtml(href);
 			return `<a href="${safeHref}" data-md-file="${safeHref}"${titleAttr}>${text}</a>`;

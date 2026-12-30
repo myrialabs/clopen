@@ -145,7 +145,7 @@
 					{/if}
 					{#if nullable}
 						<label class="flex items-center gap-1.5 text-xs text-slate-500 cursor-pointer select-none">
-							<input type="checkbox" bind:checked={draftIsNull} class="accent-violet-600" />
+							<input type="checkbox" bind:checked={draftIsNull} />
 							<span class="italic">Set NULL</span>
 						</label>
 					{/if}

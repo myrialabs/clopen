@@ -247,7 +247,7 @@ download runs are usually the ones that establish a project; the indexer
 backfills their vectors when the artifact lands, so nothing is lost.
 
 **Nothing waits on a settings page.** The extraction model is chosen
-automatically (`model.ts`) using the same rule as Settings → Model → Assistant —
+automatically (`model.ts`) using the same rule as Settings → Models → Chat —
 the most capable model the default engine offers. It is picked at bootstrap and
 again before the first extraction, because the engine catalog is often not loaded
 at startup but certainly is by the time a turn has finished. An explicit choice
@@ -255,8 +255,8 @@ is never overwritten.
 
 Failures retry with backoff (15s → 45s → 2m → 6m → 15m). A checksum mismatch or
 an unpublished release stop instead, because waiting cannot turn the wrong bytes
-into the right ones. `MemorySetupBanner.svelte` reports what is missing and
-Settings → Infrastructure → Memory has a manual install.
+into the right ones. `AppBanner.svelte` reports what is missing and
+Settings → Memory has a manual install.
 
 ---
 
@@ -293,9 +293,9 @@ every future turn as user-stated — a human's authority for a model's edit.
 
 Split across two settings screens on purpose:
 
-- **Settings → Model → Memory** — which model writes memories. The only place
+- **Settings → Models → Memory** — which model writes memories. The only place
   memory uses a model at all.
-- **Settings → Infrastructure → Memory** — what memory does: master switch,
+- **Settings → Memory** — what memory does: master switch,
   record memories, auto-recall.
 
 Stored in the `settings` table via `config.ts`. Mutations are admin-only

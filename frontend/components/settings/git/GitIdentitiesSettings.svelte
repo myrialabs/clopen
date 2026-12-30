@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * Settings → Git Accounts.
+	 * Settings → Git.
 	 *
 	 * One list of reusable identities, and an editor. The editor is deliberately
 	 * shaped around what a user is trying to do — "commit as me, push to this
@@ -10,7 +10,7 @@
 	 * Secrets are write-only. A stored token comes back from the server as a
 	 * boolean, so the form leaves the field empty; submitting an empty field
 	 * keeps what is stored rather than clearing it. SSH keys are picked from
-	 * Settings → SSH Keys rather than pasted here.
+	 * Settings → Git → SSH Keys rather than pasted here.
 	 */
 	import { onMount } from 'svelte';
 	import SshKeyPicker from '$frontend/components/settings/ssh-keys/SshKeyPicker.svelte';
@@ -24,11 +24,6 @@
 	import { debug } from '$shared/utils/logger';
 	import { GIT_HOST_KINDS } from '$shared/types/git-hosting';
 	import type { GitIdentityAuthMethod, GitIdentityDTO } from '$shared/types/git-identity';
-
-	interface Props {
-		showHeader?: boolean;
-	}
-	const { showHeader = true }: Props = $props();
 
 	const identities = $derived(gitIdentityStore.identities);
 	const currentProjectId = $derived(projectState.currentProject?.id ?? null);
@@ -194,15 +189,6 @@
 </script>
 
 <div class="space-y-4">
-	{#if showHeader}
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100">Git Accounts</h3>
-			<p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-				Commit identity and push credentials.
-			</p>
-		</div>
-	{/if}
-
 	<!-- Same shape as the Services tab: one line of purpose, the action beside it. -->
 	<div class="flex items-center justify-between gap-3">
 		<p class="m-0 text-xs text-slate-500 dark:text-slate-400">Who your commits are authored as. Starred is the global default.</p>
@@ -227,17 +213,17 @@
 						<div class="flex items-center gap-1.5 min-w-0">
 							<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{identity.label}</span>
 							{#if identity.isDefault}
-								<span class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Default</span>
+								<span class="shrink-0 text-xs font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Default</span>
 							{/if}
 							{#if identity.authMethod !== 'none'}
-								<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{methodLabel(identity.authMethod)}</span>
+								<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{methodLabel(identity.authMethod)}</span>
 							{/if}
 						</div>
-						<p class="m-0 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+						<p class="m-0 text-sm text-slate-500 dark:text-slate-400 truncate">
 							{identity.name} &lt;{identity.email}&gt;{identity.hosts.length > 0 ? ` · ${identity.hosts.join(', ')}` : ''}
 						</p>
 						{#if identity.hosts.length === 0 && identity.authMethod !== 'none'}
-							<p class="m-0 text-[11px] text-amber-600 dark:text-amber-400">No host listed, so this credential is never used for a push.</p>
+							<p class="m-0 text-sm text-amber-600 dark:text-amber-400">No host listed, so this credential is never used for a push.</p>
 						{/if}
 					</div>
 					<div class="flex items-center gap-0.5 shrink-0">
@@ -375,7 +361,7 @@
 					</span>
 					<select
 						bind:value={draft.integrationAccountId}
-						class="block w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100"
+						class="field"
 					>
 						<option value="">Choose an account…</option>
 						{#each githubAccounts as account (account.id)}

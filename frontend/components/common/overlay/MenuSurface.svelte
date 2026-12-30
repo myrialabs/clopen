@@ -18,13 +18,15 @@
 	 * the menu's owner, so `use:clickOutside` on the trigger's wrapper still
 	 * treats a click inside the menu as inside.
 	 *
-	 * With `sheetOnTouch` (and an `onClose`), a touchscreen gets a bottom sheet
-	 * instead: a small popover under a fingertip is covered by that finger, and
+	 * A phone gets a bottom sheet instead: a small popover under a fingertip is covered by that finger, and
 	 * a sheet has full-width rows where the thumb already is.
 	 */
-	import { fade, fly, scale } from 'svelte/transition';
+	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal, portalOwner } from '$frontend/utils/portal';
+	import { clearsSearch, isBehindOverlay } from '$frontend/utils/overlay-layers';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 
 	interface Props {
 		/** Side to prefer when there is room for either. */
@@ -33,11 +35,13 @@
 		width?: string;
 		class?: string;
 		/** Escape (and a tap on the sheet's backdrop) closes the menu through this. */
-		onClose?: () => void;
-		/** Present as a bottom sheet on a touchscreen. Needs `onClose`. */
-		sheetOnTouch?: boolean;
+		onClose: () => void;
+		/** Open at this point instead of beside the parent, for a right-click. */
+		at?: { x: number; y: number } | null;
 		/** Accessible name of the surface. */
 		label?: string;
+		/** Shown above the sheet: what the menu acts on, which the sheet may cover. */
+		heading?: string;
 		children: import('svelte').Snippet;
 	}
 
@@ -46,8 +50,9 @@
 		width = 'w-48',
 		class: extra = '',
 		onClose,
-		sheetOnTouch = false,
+		at = null,
 		label,
+		heading,
 		children
 	}: Props = $props();
 
@@ -56,9 +61,7 @@
 	/** Space between the menu and the control that opened it. */
 	const OFFSET = 4;
 
-	const isTouch =
-		typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-	const asSheet = $derived(sheetOnTouch && isTouch && !!onClose);
+	const asSheet = $derived(viewport.isPhone);
 
 	interface Placement {
 		left: number;
@@ -84,7 +87,7 @@
 		const anchor = node ? (portalOwner(node) ?? node.parentElement) : null;
 		if (!node || !anchor || !anchor.isConnected) return;
 
-		const trigger = anchor.getBoundingClientRect();
+		const trigger = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect();
 		const width = node.offsetWidth;
 		// `scrollHeight` too: a placement that capped the menu would otherwise be
 		// re-measured at its capped size and could never grow back when the room
@@ -137,12 +140,19 @@
 		const onMove = () => place();
 		const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onMove) : null;
 		if (element) resizeObserver?.observe(element);
+		// Focus usually stays on the button that opened the menu, so Escape is
+		// taken from the window — before an enclosing modal reads it as its own.
+		const onEscape = (event: KeyboardEvent) => {
+			if (event.key === 'Escape' && element && !isBehindOverlay(element) && !clearsSearch(event)) handleKeydown(event);
+		};
+		window.addEventListener('keydown', onEscape, true);
 		window.addEventListener('scroll', onMove, true);
 		window.addEventListener('resize', onMove);
 		window.visualViewport?.addEventListener('resize', onMove);
 		window.visualViewport?.addEventListener('scroll', onMove);
 		return () => {
 			resizeObserver?.disconnect();
+			window.removeEventListener('keydown', onEscape, true);
 			window.removeEventListener('scroll', onMove, true);
 			window.removeEventListener('resize', onMove);
 			window.visualViewport?.removeEventListener('resize', onMove);
@@ -157,33 +167,19 @@
 		if (event.key !== 'Escape') return;
 		event.preventDefault();
 		event.stopPropagation();
-		onClose?.();
+		onClose();
 	}
 </script>
 
 {#if asSheet}
-	<!-- |global: the surface sits one block below the caller's {#if}, and a
-	     local transition would never play. -->
-	<div use:portal class="fixed inset-0 z-[200]" role="presentation" onkeydown={handleKeydown}>
-		<button
-			type="button"
-			class="absolute inset-0 w-full h-full bg-black/40 border-none cursor-default"
-			aria-label="Close"
-			tabindex="-1"
-			onclick={() => onClose?.()}
-			transition:fade|global={{ duration: 180, easing: cubicOut }}
-		></button>
-		<div
-			bind:this={element}
-			class="absolute inset-x-0 bottom-0 max-h-[75dvh] overflow-y-auto overflow-x-hidden rounded-t-2xl bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 shadow-2xl pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] {extra}"
-			role="dialog"
-			aria-label={label}
-			transition:fly|global={{ y: 320, duration: 240, easing: cubicOut, opacity: 1 }}
-		>
-			<div class="mx-auto mb-1 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden="true"></div>
+	<OverlaySurface mode="sheet" level="menu" onClose={() => onClose()} onPanelKeydown={handleKeydown} onKeydown={handleKeydown} {label}>
+		{#if heading}
+			<div class="px-4 pb-2 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate shrink-0" data-sheet-handle>{heading}</div>
+		{/if}
+		<div class="overflow-y-auto overflow-x-hidden overscroll-contain pb-2 sheet-menu {extra} max-h-none!">
 			{@render children()}
 		</div>
-	</div>
+	</OverlaySurface>
 {:else}
 	<div
 		bind:this={element}

@@ -56,9 +56,12 @@
 		tool: ToolId;
 		title: string;
 		description: string;
+		/** Unfolded from the start: the card is here because the tool is missing. */
+		startOpen?: boolean;
+		onInstalled?: () => void;
 	}
 
-	const { tool, title, description }: Props = $props();
+	const { tool, title, description, startOpen = false, onInstalled }: Props = $props();
 
 	// Brand icon for this tool, resolved from the shared SSOT (engine icons reuse
 	// the ENGINES registry; Git/Chrome come from tool-icons.ts).
@@ -77,7 +80,8 @@
 
 	// Collapsed by default so the Stack list stays compact with many tools;
 	// expands to reveal version, actions, and live install output.
-	let expanded = $state(false);
+	// svelte-ignore state_referenced_locally
+	let expanded = $state(startOpen);
 
 	let sessionId = $state<string | null>(null);
 	let sessionStatus = $state<SessionStatus | null>(null);
@@ -217,6 +221,7 @@
 				if (payload.status === 'success') {
 					dismissSession();
 					refresh();
+					onInstalled?.();
 				}
 			})
 		);
@@ -378,7 +383,7 @@
 				{#if status.needsUpdate && status.requiredVersion}
 					<div class="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
 						<Icon name="lucide:circle-alert" class="w-3.5 h-3.5 shrink-0" />
-						<span>Update to <span class="font-mono font-medium">{status.requiredVersion}</span> required before this engine can be used.</span>
+						<span>Update to <span class="font-mono font-medium">{status.requiredVersion}</span> required before this agent can be used.</span>
 					</div>
 				{/if}
 				{#if status.source}
@@ -599,6 +604,7 @@
 									type="button"
 									class="absolute top-1.5 right-1.5 flex items-center p-1 rounded-md transition-colors {commandCopied ? 'bg-violet-600/80 text-white' : 'bg-slate-300/80 dark:bg-slate-700/80 text-slate-600 dark:text-slate-300 hover:bg-slate-400/80 dark:hover:bg-slate-600'}"
 									onclick={() => copyToClipboard(instr.command)}
+									title="Copy command"
 									aria-label="Copy command"
 								>
 									<Icon name={commandCopied ? 'lucide:check' : 'lucide:copy'} class="w-3 h-3" />

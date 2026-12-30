@@ -106,7 +106,7 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Transfer failed',
+				title: 'Could not move the changes',
 				message: error instanceof Error ? error.message : String(error),
 				duration: 5000
 			});

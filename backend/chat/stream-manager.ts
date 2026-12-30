@@ -60,6 +60,7 @@ import { debug } from '$shared/utils/logger';
 import { moduleSkewMessage } from '$shared/utils/module-skew';
 import { attachSubmittedAnswers } from '$shared/utils/ask-user-question';
 import { ENGINE_SILENCE_MS, readableProviderError } from '$shared/utils/engine-status';
+import { automaticSessionTitle } from '$shared/utils/session-title';
 import { DEFAULT_MODEL_ID, DEFAULT_MODEL_NAME } from '$shared/constants/engines';
 import { usageService } from '$backend/usage/service';
 
@@ -795,6 +796,7 @@ class StreamManager extends EventEmitter {
 			...(kind === 'shell' && { command: shown }),
 			toolUseId: block.id,
 			startedAt: new Date().toISOString(),
+			canMoveToBackground: typeof streamState.engineInstance?.moveToBackground === 'function',
 			status: 'running'
 		});
 		this.announceBackground(streamState);
@@ -982,7 +984,7 @@ class StreamManager extends EventEmitter {
 					};
 					debug.log(
 						'chat',
-						`Expanded /${expanded.slug} into the engine prompt` +
+						`Expanded /${expanded.slug} into the agent prompt` +
 						(expanded.used.length ? ` (requires: ${expanded.used.join(', ')})` : '')
 					);
 				}
@@ -1200,7 +1202,10 @@ class StreamManager extends EventEmitter {
 			);
 			userMessageId = savedMessage?.id;
 			streamState.turnMessageId = userMessageId;
-			if (savedMessage) this.emit('session:turn-started', chatSessionId);
+			if (savedMessage) {
+				this.emit('session:message-sent', { chatSessionId, content: userMessage.content });
+				this.emit('session:turn-started', chatSessionId);
+			}
 
 			streamState.messages.push({
 				processId: streamState.processId,
@@ -1276,7 +1281,7 @@ class StreamManager extends EventEmitter {
 					const { turns, clearedToolResults, savedAttachments, droppedAttachments, estimatedTokens } = handoff.stats;
 					debug.log(
 						'chat',
-						`Engine handoff ${previousEngine ?? requestEngine.type} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
+						`Agent handoff ${previousEngine ?? requestEngine.type} → ${requestEngine.type}: ${turns} turn(s), ~${estimatedTokens} tokens` +
 						(clearedToolResults ? `, ${clearedToolResults} tool result(s) cleared` : '') +
 						(savedAttachments ? `, ${savedAttachments} attachment(s) handed over as files` : '') +
 						(droppedAttachments ? `, ${droppedAttachments} attachment(s) omitted (could not be saved)` : '')
@@ -1483,7 +1488,7 @@ class StreamManager extends EventEmitter {
 						const initEvent = output as SystemInitEvent;
 						// Suppress the toast for "soft" statuses: `pending` (still
 						// connecting) and `needs-auth` (server expects OAuth/credentials
-						// configured in Settings → MCP). These are not errors — a scary
+						// configured in Library → Integrations). These are not errors — a scary
 						// toast for them is confusing. `pending` is the common case since
 						// claude-agent-sdk 0.3.282 connects MCP servers in the background.
 						const SOFT_STATUSES = new Set<McpServerStatus['status']>(['pending', 'needs-auth']);
@@ -2110,7 +2115,10 @@ class StreamManager extends EventEmitter {
 			const timestamp = new Date().toISOString();
 			const placed: UserMessage = { ...message, createdAt: timestamp };
 			const saved = await this.saveMessage(placed, chatSessionId, timestamp, message.messageId);
-			if (saved) streamState.turnMessageId = saved.id;
+			if (saved) {
+				streamState.turnMessageId = saved.id;
+				this.emit('session:message-sent', { chatSessionId, content: placed.content });
+			}
 			const entry = {
 				processId: streamState.processId,
 				message: placed,
@@ -2192,6 +2200,20 @@ class StreamManager extends EventEmitter {
 		if (!found?.task.canStop || !found.engine.stopBackgroundTask) return false;
 		debug.log('chat', `Stopping background task ${taskId} of session ${chatSessionId}`);
 		return found.engine.stopBackgroundTask(found.owner, taskId);
+	}
+
+	/**
+	 * Move a command or agent a session's turn waits on to the background. The
+	 * engine then answers the call and lists the work, which updates every device.
+	 */
+	async moveToBackground(chatSessionId: string, projectId: string | undefined, taskId: string): Promise<boolean> {
+		const streamState = this.getSessionStream(chatSessionId, projectId);
+		if (streamState?.status !== 'active' || !streamState.abortController) return false;
+		const task = [...streamState.runningTools?.values() ?? []].find((t) => t.id === taskId);
+		const engine = streamState.engineInstance;
+		if (!task?.toolUseId || !engine?.moveToBackground) return false;
+		debug.log('chat', `Moving ${task.toolUseId} of session ${chatSessionId} to the background`);
+		return engine.moveToBackground(streamState.abortController, task.toolUseId);
 	}
 
 	/**
@@ -2453,7 +2475,7 @@ class StreamManager extends EventEmitter {
 				};
 
 				if (message.type === 'user' && text.trim()) {
-					updateOpts.headTitle = text.slice(0, 80) + (text.length > 80 ? '...' : '');
+					updateOpts.headTitle = automaticSessionTitle(text);
 					// Auto-set title if this is the first user message
 					if (!currentHead) {
 						updateOpts.isFirstUserMessage = true;

@@ -144,8 +144,8 @@
 			debug.error('snapshot', 'Error loading timeline:', error);
 			addNotification({
 				type: 'error',
-				title: 'Timeline Error',
-				message: error instanceof Error ? error.message : 'Failed to load checkpoint timeline',
+				title: 'Could not load the checkpoints',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
@@ -276,8 +276,8 @@
 			debug.error('snapshot', 'Restore error:', error);
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not restore',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
@@ -326,6 +326,7 @@
 				type="button"
 				class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
 				onclick={onClose}
+				title="Close modal"
 				aria-label="Close modal"
 			>
 				<svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">

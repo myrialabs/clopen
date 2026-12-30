@@ -190,6 +190,12 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 		attachedFiles = attachedFiles.map((attachment) => (attachment.id === id ? { ...attachment, ...change } : attachment));
 	}
 
+	/** Whether a mentioned task is only referred to, rather than sent to be worked on. */
+	function setReferenceOnly(id: string, referenceOnly: boolean) {
+		const context = attachedFiles.find((attachment) => attachment.id === id)?.context;
+		if (context) update(id, { context: { ...context, referenceOnly: referenceOnly || undefined } });
+	}
+
 	function cancelTransfer(id: string) {
 		for (const abort of transfers.get(id) ?? []) abort();
 		transfers.delete(id);
@@ -347,7 +353,7 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 					debug.error('chat', 'Error processing file:', error);
 					addNotification({
 						type: 'error',
-						title: 'File Processing Error',
+						title: 'Could not attach the file',
 						message: `Failed to process ${item.name}`,
 						duration: 3000
 					});
@@ -359,7 +365,7 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 			if (duplicates.length > 0) {
 				addNotification({
 					type: 'info',
-					title: 'Already Attached',
+					title: 'Already attached',
 					message: `${listNames(duplicates)} ${duplicates.length === 1 ? 'is' : 'are'} already attached`,
 					duration: 3000
 				});
@@ -494,6 +500,7 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 		processFiles,
 		retryUpload,
 		removeAttachment,
+		setReferenceOnly,
 		replaceAttachments,
 		clearAllAttachments,
 		takeAttachments,

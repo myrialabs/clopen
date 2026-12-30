@@ -62,6 +62,34 @@ const devDependencyImportGuard = {
 	}
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Sizes follow Settings → Font Size
+//
+// The setting changes the root font size, so only `rem` — which is what every
+// Tailwind size is — reacts to it. `text-[11px]` stays 11px while the text
+// around it grows, and there were four hundred of them. Shadows, blurs and
+// borders are not sizes of content and may keep pixels.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PIXEL_SIZE =
+	'/(^|[\\s:!"\'`])-?(text|leading|size|basis|w|h|min-w|max-w|min-h|max-h|p[xytrbl]?|m[xytrbl]?|gap(-[xy])?|space-[xy]|top|right|bottom|left|inset(-[xy])?)-\\[[^\\]]*\\dpx/';
+
+const pixelSizeGuard = {
+	files: ['frontend/**/*.{svelte,ts}'],
+	ignores: ['**/*.test.ts'],
+	rules: {
+		'no-restricted-syntax': [
+			'error',
+			...['SvelteLiteral[value=%]', 'Literal[value=%]', 'TemplateElement[value.raw=%]'].map((selector) => ({
+				selector: selector.replace('%', () => PIXEL_SIZE),
+				message:
+					'Pixel sizes ignore Settings → Font Size. Use the Tailwind scale; at the default size 1rem is 15px, ' +
+					'so 13px is text-sm, 11px is text-xs, and one spacing step is 3.75px. For a size computed in code, see $frontend/utils/rem.'
+			}))
+		]
+	}
+};
+
 /** @type {import('eslint').Linter.Config[]} */
 export default [
 	js.configs.recommended,
@@ -97,6 +125,7 @@ export default [
 	},
 
 	devDependencyImportGuard,
+	pixelSizeGuard,
 
 	// Svelte 5 specific rules
 	{

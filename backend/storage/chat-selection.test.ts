@@ -1,6 +1,7 @@
 /**
  * Which chats the chat cleanups pick: empty ones only when nothing could still
- * want them, "all" without the running ones, named ones exactly.
+ * want them, old ones unless pinned, "all" without the running ones, named ones
+ * exactly.
  *
  * Runs against the test data dir (`~/.clopen-test`) and deletes only the rows
  * it created.
@@ -10,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 import { closeDatabase, getDatabase, initializeDatabase } from '$backend/database';
 import { messageQueries, projectQueries, sessionQueries } from '$backend/database/queries';
 import type { UnifiedMessage } from '$shared/types/unified';
-import { selectAllChats, selectEmptyChats, selectNamedChats } from './chats';
+import { selectAllChats, selectEmptyChats, selectNamedChats, selectOldChats } from './chats';
 
 const DAY = 24 * 60 * 60_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -74,6 +75,22 @@ describe('selectEmptyChats', () => {
 	it('keeps a running chat', () => {
 		const ids = selectEmptyChats({ active: new Set([oldEmpty]), pendingInput: new Set(), projectId }).map(chat => chat.id);
 		expect(ids).not.toContain(oldEmpty);
+	});
+});
+
+describe('selectOldChats', () => {
+	it('leaves a pinned chat alone, for deleting and for slimming, until it is unpinned', () => {
+		const pick = (excludeSlimmed: boolean) =>
+			selectOldChats({ olderThanDays: 1, projectId, excludeSlimmed, active: new Set() }).map(chat => chat.id);
+		expect(pick(false)).toContain(oldEmpty);
+
+		sessionQueries.setPinned(oldEmpty, true);
+		expect(pick(false)).not.toContain(oldEmpty);
+		expect(pick(true)).not.toContain(oldEmpty);
+		expect(pick(false)).toContain(withDraft);
+
+		sessionQueries.setPinned(oldEmpty, false);
+		expect(pick(false)).toContain(oldEmpty);
 	});
 });
 

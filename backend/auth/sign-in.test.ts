@@ -10,15 +10,19 @@ import {
 	claimDeviceCode,
 	createOwner,
 	createRecoveryCode,
-	loginWithPassword,
+	checkOwnerPassword,
+	issueSession,
 	loginWithToken,
 	ownerHasPassword,
 	setPassword,
 	touchSession
 } from './auth-service';
 import { isSetupCodeValid, getSetupCode, clearSetupCode } from './setup-code';
+import { hashToken } from './tokens';
 import { authQueries } from '../database/queries';
 import { initializeDatabase, getDatabase } from '../database';
+
+const loginWithPassword = async (password: string) => issueSession(await checkOwnerPassword(password), 'password');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -62,12 +66,29 @@ describe('password', () => {
 		await loginWithPassword('battery staple');
 	});
 
+	test('a confirmed owner who forgot it needs no current one', async () => {
+		const owner = await createOwner('correct horse');
+		await setPassword(owner.user.id, 'battery staple', { confirmed: true });
+		await loginWithPassword('battery staple');
+	});
+
 	test('an install without a password can set one without a current one', async () => {
 		const owner = await createOwner('correct horse');
 		authQueries.updateUser(owner.user.id, { password_hash: '' });
 		expect(ownerHasPassword()).toBe(false);
 		await setPassword(owner.user.id, 'battery staple', {});
 		expect(ownerHasPassword()).toBe(true);
+	});
+});
+
+describe('access tokens from before passwords', () => {
+	test('sign in only while there is no password', async () => {
+		const owner = await createOwner('correct horse');
+		const token = `clp_pat_${'a'.repeat(48)}`;
+		authQueries.updateUser(owner.user.id, { personal_access_token_hash: hashToken(token), password_hash: '' });
+		expect(loginWithToken(token).user.id).toBe(owner.user.id);
+		await setPassword(owner.user.id, 'battery staple', {});
+		expect(() => loginWithToken(token)).toThrow(/Sign in with your password/);
 	});
 });
 

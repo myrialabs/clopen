@@ -1,169 +1,74 @@
-import type { ToastNotification } from '$shared/types/ui/notifications';
+/**
+ * Toasts: short messages about something that just happened.
+ *
+ * Wording, so they read alike everywhere:
+ * - done: what happened, "Branch created";
+ * - failed: "Could not …", with the reason as the message;
+ * - copied: `showCopied('Link')`, a single line.
+ *
+ * Only a few are shown at once and the others wait their turn (`toast-queue.ts`),
+ * so no error is pushed off the screen before it was seen.
+ */
 
-// Notification store using Svelte 5 runes
+import type { ToastNotification } from '$shared/types/ui/notifications';
+import { toastDuration } from './toast-queue';
+
 export const notificationStore = $state({
-	notifications: [] as ToastNotification[],
-	maxNotifications: 5
+	notifications: [] as ToastNotification[]
 });
 
-// Monotonic counter for unique notification IDs
-let _notificationCounter = 0;
+export type NewNotification = Omit<ToastNotification, 'id' | 'count' | 'duration'> & { duration?: number };
 
-// Derived values as functions (cannot export derived state from modules)
-export function hasNotifications() {
-	return notificationStore.notifications.length > 0;
-}
+let counter = 0;
 
-export function notificationCount() {
-	return notificationStore.notifications.length;
-}
-
-// Notification management functions
-export function addNotification(notification: Omit<ToastNotification, 'id'>) {
-	const newNotification: ToastNotification = {
-		id: `${Date.now()}-${++_notificationCounter}`,
-		...notification,
-		duration: notification.duration ?? 5000 // Default 5 seconds; 0 stays until dismissed
-	};
-
-	notificationStore.notifications.push(newNotification);
-
-	// Remove oldest notification if we exceed max
-	if (notificationStore.notifications.length > notificationStore.maxNotifications) {
-		notificationStore.notifications.shift();
+/** Show a toast. The same one again counts up on the one that is still there. */
+export function addNotification(notification: NewNotification): ToastNotification {
+	const duration = toastDuration(notification);
+	const same = notificationStore.notifications.find(
+		(shown) => shown.type === notification.type && shown.title === notification.title && shown.message === notification.message
+	);
+	if (same) {
+		same.count += 1;
+		same.duration = duration;
+		same.actions = notification.actions;
+		return same;
 	}
-
-	return newNotification;
+	const added: ToastNotification = { ...notification, id: `toast-${++counter}`, count: 1, duration };
+	notificationStore.notifications.push(added);
+	return added;
 }
 
 export function removeNotification(id: string) {
 	notificationStore.notifications = notificationStore.notifications.filter((n) => n.id !== id);
 }
 
-export function clearNotifications() {
-	notificationStore.notifications = [];
+export function showSuccess(title: string, message?: string, duration?: number) {
+	return addNotification({ type: 'success', title, message, duration });
 }
 
-export function updateNotification(id: string, updates: Partial<ToastNotification>) {
-	const index = notificationStore.notifications.findIndex((n) => n.id === id);
-	if (index !== -1) {
-		notificationStore.notifications[index] = {
-			...notificationStore.notifications[index],
-			...updates
-		};
-	}
+export function showError(title: string, message?: string, duration?: number) {
+	return addNotification({ type: 'error', title, message, duration });
 }
 
-// Convenience functions for different notification types
-export function showSuccess(title: string, message: string, duration?: number) {
-	return addNotification({
-		type: 'success',
-		title,
-		message,
-		duration
-	});
+export function showWarning(title: string, message?: string, duration?: number) {
+	return addNotification({ type: 'warning', title, message, duration });
 }
 
-export function showError(title: string, message: string, duration?: number) {
-	return addNotification({
-		type: 'error',
-		title,
-		message,
-		duration: duration || 8000 // Errors should stay longer
-	});
+export function showInfo(title: string, message?: string, duration?: number) {
+	return addNotification({ type: 'info', title, message, duration });
 }
 
-export function showWarning(title: string, message: string, duration?: number) {
-	return addNotification({
-		type: 'warning',
-		title,
-		message,
-		duration: duration || 6000
-	});
+/** Say that something was copied, or that the browser did not allow it. */
+export function showCopied(what: string, ok = true) {
+	return ok ? showSuccess(`${what} copied`) : showError('Could not copy', 'The browser did not allow it. Select the text and copy it yourself.');
 }
 
-export function showInfo(title: string, message: string, duration?: number) {
-	return addNotification({
-		type: 'info',
-		title,
-		message,
-		duration
-	});
-}
-
-// Show notification with actions
 export function showNotificationWithActions(
 	type: ToastNotification['type'],
 	title: string,
 	message: string,
-	actions: Array<{ label: string; action: () => void }>,
+	actions: NonNullable<ToastNotification['actions']>,
 	duration?: number
 ) {
-	return addNotification({
-		type,
-		title,
-		message,
-		actions,
-		duration: duration || 10000 // Notifications with actions should stay longer
-	});
-}
-
-// Show progress notification
-export function showProgressNotification(title: string, message: string) {
-	return addNotification({
-		type: 'info',
-		title,
-		message,
-		duration: 0 // Don't auto-dismiss progress notifications
-	});
-}
-
-// Auto-dismiss notification after delay
-export function autoRemoveNotification(id: string, delay: number) {
-	setTimeout(() => {
-		removeNotification(id);
-	}, delay);
-}
-
-// Initialize notifications
-export function initializeNotifications() {
-	// Clear any existing notifications on initialization
-	clearNotifications();
-}
-
-// Handle global error notifications
-export function showGlobalError(error: Error | string) {
-	const message = typeof error === 'string' ? error : error.message;
-	return showError('Error', message);
-}
-
-// Handle API error notifications
-export function showApiError(error: any) {
-	const message =
-		error?.response?.data?.message || error?.message || 'An unexpected error occurred';
-	return showError('API Error', message);
-}
-
-// Handle network error notifications
-export function showNetworkError() {
-	return showError('Network Error', 'Please check your internet connection and try again');
-}
-
-// Handle validation error notifications
-export function showValidationError(message: string) {
-	return showWarning('Validation Error', message);
-}
-
-// Handle success operations
-export function showOperationSuccess(operation: string) {
-	return showSuccess('Success', `${operation} completed successfully`);
-}
-
-// Handle file operation notifications
-export function showFileOperationSuccess(operation: string, fileName: string) {
-	return showSuccess('File Operation', `${operation} "${fileName}" successfully`);
-}
-
-export function showFileOperationError(operation: string, fileName: string, error: string) {
-	return showError('File Operation Failed', `Failed to ${operation} "${fileName}": ${error}`);
+	return addNotification({ type, title, message, actions, duration });
 }

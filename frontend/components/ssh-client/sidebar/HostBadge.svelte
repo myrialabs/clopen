@@ -66,6 +66,6 @@
 				</span>
 			{/if}
 		</div>
-		<div class="text-[11px] text-slate-500 dark:text-slate-400 truncate">{subtitle}</div>
+		<div class="text-sm text-slate-500 dark:text-slate-400 truncate">{subtitle}</div>
 	</div>
 </button>

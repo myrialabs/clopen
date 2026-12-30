@@ -96,7 +96,7 @@
 				<span class="block text-xs font-medium text-slate-600 dark:text-slate-400">Method</span>
 				<select
 					bind:value={method}
-					class="w-full px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+					class="field"
 				>
 					<option value="deflate">Deflate — universal</option>
 					<option value="zstd">Zstd — denser, less compatible</option>
@@ -110,7 +110,7 @@
 			<select
 				bind:value={compression}
 				disabled={isZip && method === 'store'}
-				class="w-full px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 disabled:opacity-50"
+				class="field"
 			>
 				<option value="default">Default</option>
 				<option value="fastest">Fastest</option>
@@ -126,7 +126,7 @@
 					bind:value={password}
 					autocomplete="new-password"
 					placeholder="Leave empty for no encryption"
-					class="w-full px-2 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200"
+					class="field"
 				/>
 			</label>
 		{/if}

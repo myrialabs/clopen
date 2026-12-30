@@ -93,7 +93,7 @@
 			<span class="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
 				{entry.name}
 			</span>
-			<span class="truncate text-[11px] text-slate-400 dark:text-slate-600">
+			<span class="truncate text-sm text-slate-400 dark:text-slate-600">
 				a shell inside the container · {entry.image}
 			</span>
 		</div>

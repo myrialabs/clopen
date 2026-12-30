@@ -138,7 +138,7 @@
 
 		<!-- Detail popover -->
 		{#if showPopover}
-			<MenuSurface width="w-max min-w-60" class="p-3.5" label="Context window" sheetOnTouch onClose={() => (showPopover = false)}>
+			<MenuSurface width="w-max min-w-60" class="p-3.5" label="Context window" onClose={() => (showPopover = false)}>
 				<div class="flex items-center gap-2 mb-3">
 					<Icon name="lucide:brain" class="w-4 h-4 text-violet-500" />
 					<span class="text-xs font-semibold text-slate-900 dark:text-slate-100">Context Window</span>

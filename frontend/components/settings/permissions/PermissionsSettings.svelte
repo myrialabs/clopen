@@ -139,7 +139,7 @@
 	{#if showHeader}
 		<div>
 			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Permissions</h3>
-			<p class="text-sm text-slate-600 dark:text-slate-500">Allow or deny tools per engine.</p>
+			<p class="text-sm text-slate-600 dark:text-slate-500">Allow or deny tools per agent.</p>
 		</div>
 	{/if}
 
@@ -150,7 +150,7 @@
 			{#if projectId}
 				<p><strong class="text-slate-600 dark:text-slate-300">This project only.</strong> Denies add to the global list; an allowlist here replaces the global one.</p>
 			{:else}
-				<p><strong class="text-slate-600 dark:text-slate-300">Deny wins.</strong> A non-empty allowlist blocks everything else. Use <code class="text-[11px]">*</code> as a trailing wildcard.</p>
+				<p><strong class="text-slate-600 dark:text-slate-300">Deny wins.</strong> A non-empty allowlist blocks everything else. Use <code class="text-sm">*</code> as a trailing wildcard.</p>
 			{/if}
 		</div>
 	</div>
@@ -212,18 +212,18 @@
 	<div class="space-y-2">
 		<div>
 			<p class="text-sm font-semibold text-slate-700 dark:text-slate-300">{label}</p>
-			<p class="text-[11px] text-slate-400">{hint}</p>
+			<p class="text-sm text-slate-400">{hint}</p>
 		</div>
 
 		{#if items.length > 0}
 			<div class="flex flex-wrap gap-1.5">
 				{#each items as pattern (pattern)}
-					<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold
+					<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-mono font-semibold
 						{isDeny
 							? 'bg-red-500/10 text-red-600 dark:text-red-400'
 							: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'}">
 						{pattern}
-						<button type="button" onclick={() => removePattern(list, pattern)} aria-label="Remove {pattern}" class="hover:opacity-70">
+						<button type="button" onclick={() => removePattern(list, pattern)} title="Remove {pattern}" aria-label="Remove {pattern}" class="hover:opacity-70">
 							<Icon name="lucide:x" class="w-3 h-3" />
 						</button>
 					</span>
@@ -258,7 +258,7 @@
 										class="w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left hover:bg-violet-500/10 transition-colors group"
 									>
 										<span class="text-xs font-mono text-slate-700 dark:text-slate-200 truncate">{s.value}</span>
-										<span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
+										<span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-slate-400 group-hover:text-violet-500">{s.category}</span>
 									</button>
 								</li>
 							{/each}

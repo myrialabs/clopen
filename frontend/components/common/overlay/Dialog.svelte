@@ -1,9 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import Icon from '../display/Icon.svelte';
-	import { portal } from '$frontend/utils/portal';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -60,7 +58,18 @@
 	}: Props = $props();
 
 	let inputElement = $state<HTMLInputElement>();
-	let dialogElement = $state<HTMLDivElement>();
+	const uid = $props.id();
+
+	/** Buttons share the width of a phone, one thumb-sized row. */
+	const isSheet = $derived(viewport.isPhone);
+	const buttonClass = $derived(isSheet ? 'flex-1 min-h-11 px-3 py-2.5' : 'px-6 py-2.5');
+
+	let panelElement = $state<HTMLDivElement>();
+	let cancelButton = $state<HTMLButtonElement>();
+	let confirmButton = $state<HTMLButtonElement>();
+
+	/** Something may be lost, so Enter must not go through with it unread. */
+	const isRisky = $derived(type === 'error' || type === 'warning');
 
 	function getIcon(type: string): IconName | null {
 		switch (type) {
@@ -122,23 +131,31 @@
 	const colors = $derived(getColorClasses(type));
 	const icon = $derived(getIcon(type));
 
+	/** Keys nothing inside handled: focus is on the backdrop or nowhere. */
 	function handleKeydown(event: KeyboardEvent) {
-		// Guard: only handle keyboard events when this dialog is open.
-		// Without this, <svelte:window on:keydown> captures events globally,
-		// causing ALL Dialog instances (e.g. per-message restore dialogs)
-		// to fire handleConfirm on any Enter keypress — even from chat input.
-		if (!isOpen) return;
+		if (event.defaultPrevented || event.isComposing) return;
 		if (event.key === 'Escape' && closable) {
+			event.preventDefault();
 			handleCancel();
-		} else if (event.key === 'Enter' && !confirmDisabled) {
+		} else if (event.key === 'Enter' && !event.repeat && !isRisky && !confirmDisabled && confirmButton) {
+			event.preventDefault();
 			handleConfirm();
 		}
 	}
 
-	function handleBackdropClick(event: MouseEvent) {
-		if (event.target === event.currentTarget && closable) {
-			handleCancel();
-		}
+	function handlePanelKeydown(event: KeyboardEvent) {
+		// Kept from the window: the workspace behind has shortcuts of its own.
+		event.stopPropagation();
+		if (event.key === 'Escape') handleKeydown(event);
+		// Enter still held from the menu item that opened this dialog would
+		// press whichever button just received focus.
+		else if (event.key === 'Enter' && event.repeat && event.target instanceof HTMLButtonElement) event.preventDefault();
+	}
+
+	function handleInputKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Enter' || event.repeat || event.isComposing || confirmDisabled) return;
+		event.preventDefault();
+		handleConfirm();
 	}
 
 	function handleConfirm() {
@@ -159,66 +176,32 @@
 		onClose();
 	}
 
-	// Auto-focus management
-	onMount(() => {
-		if (isOpen) {
-			if (inputValue !== undefined && inputElement) {
-				inputElement.focus();
-				inputElement.select();
-			} else {
-				const focusableElement = dialogElement?.querySelector(
-					'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-				) as HTMLElement;
-				focusableElement?.focus();
-			}
+	function initialFocus(): HTMLElement | undefined {
+		if (inputElement) {
+			inputElement.select();
+			return inputElement;
 		}
-	});
+		if (showCancel && cancelButton && (isRisky || confirmDisabled)) return cancelButton;
+		return confirmButton ?? panelElement;
+	}
 
-	// Watch for isOpen changes
-	$effect(() => {
-		if (isOpen) {
-			// Prevent body scroll when dialog is open
-			document.body.style.overflow = 'hidden';
-			
-			// Focus management
-			setTimeout(() => {
-				if (inputValue !== undefined && inputElement) {
-					inputElement.focus();
-					inputElement.select();
-				}
-			}, 50);
-		} else {
-			// Restore body scroll when dialog is closed
-			document.body.style.overflow = '';
-		}
-	});
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
 {#if isOpen}
-	<div
-		bind:this={dialogElement}
-		use:portal
-		class="fixed inset-0 z-[10000] bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="dialog-title"
-		aria-describedby="dialog-message"
-		tabindex="-1"
-		onclick={handleBackdropClick}
-		onkeydown={handleKeydown}
-		in:fade={{ duration: 200, easing: cubicOut }}
-		out:fade={{ duration: 150, easing: cubicOut }}
+	<OverlaySurface
+		mode={isSheet ? 'sheet' : 'dialog'}
+		level="dialog"
+		onClose={handleCancel}
+		{closable}
+		onKeydown={handleKeydown}
+		onPanelKeydown={handlePanelKeydown}
+		{initialFocus}
+		labelledby="dialog-title-{uid}"
+		describedby="dialog-message-{uid}"
+		dialogClass="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl {maxWidth} w-full shadow-xl max-h-full overflow-y-auto wrap-anywhere"
+		bind:panel={panelElement}
 	>
-		<div
-			class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl {maxWidth} w-full p-6 space-y-4 shadow-xl max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere"
-			role="document"
-			onclick={(e) => e.stopPropagation()}
-			onkeydown={(e) => e.stopPropagation()}
-			in:scale={{ duration: 200, easing: cubicOut, start: 0.95 }}
-			out:scale={{ duration: 150, easing: cubicOut, start: 0.95 }}
-		>
+		<div class="space-y-4 {isSheet ? 'px-4 pt-1 pb-4 overflow-y-auto overscroll-contain' : 'p-6'}">
 			{#if children}
 				{@render children()}
 			{:else}
@@ -230,11 +213,11 @@
 					{/if}
 					
 					<div class="flex-1 space-y-1">
-						<h3 id="dialog-title" class="text-lg font-semibold {colors.text}">
+						<h3 id="dialog-title-{uid}" class="text-lg font-semibold {colors.text}">
 							{title}
 						</h3>
 						{#if message}
-							<div id="dialog-message" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed space-y-2">
+							<div id="dialog-message-{uid}" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed space-y-2">
 								<!-- Each line is a paragraph and space-y-2 already separates them, so
 								     a blank line (a "\n\n" in the message) would add a second, empty
 								     paragraph of gap. Blank lines are dropped instead. -->
@@ -255,7 +238,7 @@
 									type="password"
 									autocomplete="off"
 									placeholder={inputPlaceholder}
-									onkeydown={handleKeydown}
+									onkeydown={handleInputKeydown}
 									class="w-full px-4 py-2.5 mt-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 {colors.input}"
 								/>
 							{:else}
@@ -264,7 +247,7 @@
 									bind:value={inputValue}
 									type="text"
 									placeholder={inputPlaceholder}
-									onkeydown={handleKeydown}
+									onkeydown={handleInputKeydown}
 									class="w-full px-4 py-2.5 mt-3 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 {colors.input}"
 								/>
 							{/if}
@@ -277,8 +260,9 @@
 				<div class="flex justify-end gap-3 pt-2">
 					{#if showCancel}
 						<button
+							bind:this={cancelButton}
 							onclick={handleCancel}
-							class="px-6 py-2.5 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-200 font-semibold"
+							class="focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 {buttonClass} bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-all duration-200 font-semibold"
 						>
 							{cancelText}
 						</button>
@@ -286,20 +270,21 @@
 					{#if extraText && onExtra}
 						<button
 							onclick={handleExtra}
-							class="px-6 py-2.5 bg-violet-600 dark:bg-violet-600 hover:bg-violet-700 dark:hover:bg-violet-700 text-white rounded-lg transition-all duration-200 font-semibold"
+							class="{buttonClass} bg-violet-600 dark:bg-violet-600 hover:bg-violet-700 dark:hover:bg-violet-700 text-white rounded-lg transition-all duration-200 font-semibold"
 						>
 							{extraText}
 						</button>
 					{/if}
 					<button
+						bind:this={confirmButton}
 						onclick={handleConfirm}
 						disabled={confirmDisabled}
-						class="px-6 py-2.5 {colors.button} rounded-lg transition-all duration-200 font-semibold focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-current"
+						class="focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-slate-400 dark:focus-visible:ring-offset-slate-900 {buttonClass} {colors.button} rounded-lg transition-all duration-200 font-semibold focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-current"
 					>
 						{confirmText}
 					</button>
 				</div>
 			{/if}
 		</div>
-	</div>
+	</OverlaySurface>
 {/if}

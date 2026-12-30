@@ -1,6 +1,6 @@
 /**
  * Sessions: where am I, what is running, list, search, open, start, stop,
- * the queue, and delete.
+ * the queue, rename, pin, and delete.
  */
 
 import { t } from 'elysia';
@@ -116,13 +116,13 @@ export const listSessions = defineAction({
 		const { project, session: current } = resolveTarget(ctx.target);
 		const sessions = sessionQueries
 			.getByProjectId(project.id)
-			.sort((a, b) => (b.last_message_at ?? b.started_at).localeCompare(a.last_message_at ?? a.started_at));
+			.sort((a, b) => Number(Boolean(b.pinned_at)) - Number(Boolean(a.pinned_at)) || (b.last_message_at ?? b.started_at).localeCompare(a.last_message_at ?? a.started_at));
 		if (sessions.length === 0) return { text: `No sessions in **${escapeMd(projectLabel(project))}** yet. Just type to start one.` };
 		const { choices, range } = paged(
 			sessions,
 			args.page,
 			(session) => ({
-				label: `${isSessionBusy(session) ? '⏳ ' : ''}${sessionTitle(session)}`,
+				label: `${session.pinned_at ? '📌 ' : ''}${isSessionBusy(session) ? '⏳ ' : ''}${sessionTitle(session)}`,
 				detail: session.last_message_at ? new Date(session.last_message_at).toLocaleString() : undefined,
 				current: session.id === current?.id,
 				action: 'sessions.open',
@@ -281,6 +281,37 @@ export const dropQueued = defineAction({
 		if (item.userId !== ctx.user.id) throw new Error(`Only ${item.userName} can drop that message.`);
 		await ctx.call('chat:queue-remove', { chatSessionId: found.session.id, id: args.id }, { projectId: found.project.id });
 		return { text: '🗑️ Dropped from the queue.' };
+	}
+});
+
+export const renameSession = defineAction({
+	id: 'sessions.rename',
+	group: 'sessions',
+	title: 'Rename session',
+	description: 'Give this session your own name',
+	args: t.Object({ name: t.String({ minLength: 1 }) }),
+	command: { name: 'rename', argument: { keys: ['name'], hint: '<name>' } },
+	async run(ctx, args) {
+		const found = accessibleSession(ctx.target.sessionId);
+		if (!found) throw new Error('There is no session to rename yet.');
+		const updated = await ctx.call<{ title?: string }>('sessions:update', { id: found.session.id, title: args.name }, { projectId: found.project.id });
+		return { text: `✏️ This session is now **${escapeMd(updated.title ?? '')}**.` };
+	}
+});
+
+export const pinSession = defineAction({
+	id: 'sessions.pin',
+	group: 'sessions',
+	title: 'Pin session',
+	description: 'Keep this session on top, or unpin it',
+	args: t.Object({}),
+	command: { name: 'pin' },
+	async run(ctx) {
+		const found = accessibleSession(ctx.target.sessionId);
+		if (!found) throw new Error('There is no session to pin yet.');
+		const pinned = !found.session.pinned_at;
+		await ctx.call('sessions:update', { id: found.session.id, pinned }, { projectId: found.project.id });
+		return { text: pinned ? '📌 Pinned. It stays on top of /sessions. /pin again unpins it.' : 'Unpinned.' };
 	}
 });
 

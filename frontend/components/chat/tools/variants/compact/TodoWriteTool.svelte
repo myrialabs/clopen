@@ -13,18 +13,18 @@
 
 <div class="min-w-0">
 	<!-- Header row — matches ToolRow layout -->
-	<div class="flex items-start gap-2 py-[2px] min-w-0">
+	<div class="flex items-start gap-2 py-0.5 min-w-0">
 		<RailIcon icon="lucide:list-todo" />
 		<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 flex-1 min-w-0">
-			<span class="text-[12px] text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">Todo</span>
-			<span class="text-[12px] text-slate-700 dark:text-slate-200">{completed}/{total} done</span>
+			<span class="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">Todo</span>
+			<span class="text-sm text-slate-700 dark:text-slate-200">{completed}/{total} done</span>
 			{#if inProgress}
-				<span class="text-[10px] text-slate-400 dark:text-slate-500 min-w-0 break-words">{inProgress.activeForm || inProgress.content}</span>
+				<span class="text-xs text-slate-400 dark:text-slate-500 min-w-0 break-words">{inProgress.activeForm || inProgress.content}</span>
 			{/if}
 		</div>
 	</div>
 	<!-- Todo list — aligned under the label -->
-	<div class="space-y-0.5 pl-[22px]">
+	<div class="space-y-0.5 pl-6.75">
 		{#each todos as todo}
 			<div class="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
 				<span class="shrink-0 w-3 text-center text-xs">

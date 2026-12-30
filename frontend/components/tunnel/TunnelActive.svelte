@@ -2,7 +2,7 @@
 	import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ShareLinkCard from '$frontend/components/common/share/ShareLinkCard.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied, showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import TunnelStatusDot from './TunnelStatusDot.svelte';
 	import { tunnelStatus, TONE_TEXT, type TunnelHealthInfo } from '$frontend/utils/tunnel-health';
@@ -78,28 +78,20 @@
 	// fallback); this only reports the outcome the way this panel always has.
 	function notifyCopied(ok: boolean) {
 		if (ok) {
-			addNotification({ type: 'success', title: 'Success', message: 'URL copied to clipboard' });
+			showCopied('Link');
 		} else {
 			debug.error('tunnel', 'Failed to copy tunnel URL');
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to copy URL' });
+			showCopied('Link', false);
 		}
 	}
 
 	async function handleStopTunnel() {
 		try {
 			await tunnelStore.stopQuickTunnel(port);
-			addNotification({
-				type: 'success',
-				title: 'Success',
-				message: `Tunnel on port ${port} stopped`
-			});
+			showSuccess('Tunnel stopped', `Port ${port} is no longer public.`);
 		} catch (error) {
 			debug.error('tunnel', 'Failed to stop tunnel:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to stop tunnel'
-			});
+			showError('Could not stop the tunnel');
 		}
 	}
 

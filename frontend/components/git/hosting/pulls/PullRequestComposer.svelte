@@ -346,7 +346,7 @@
 					<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Title</span>
 					<input
 						type="text"
-						class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500 disabled:opacity-60"
+						class="field"
 						value={title}
 						disabled={isBusy}
 						oninput={(event) => (title = event.currentTarget.value)}
@@ -368,7 +368,6 @@
 				<label class="flex items-center gap-2 cursor-pointer">
 					<input
 						type="checkbox"
-						class="w-4 h-4 accent-violet-600 cursor-pointer"
 						checked={asDraft}
 						disabled={isBusy}
 						onchange={(event) => (asDraft = event.currentTarget.checked)}

@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import type { IconName } from '$shared/types/ui/icons';
@@ -221,18 +220,9 @@
 	);
 
 	let isOpen = $state(false);
-	let buttonEl: HTMLButtonElement | undefined = $state(undefined);
-	let menuStyle = $state('');
 
 	function toggle() {
 		if (disabled) return;
-		if (!isOpen && buttonEl) {
-			const rect = buttonEl.getBoundingClientRect();
-			const menuHeight = 320;
-			menuStyle = window.innerHeight - rect.bottom < menuHeight && rect.top > menuHeight
-				? `right: ${window.innerWidth - rect.right}px; bottom: ${window.innerHeight - rect.top + 6}px;`
-				: `right: ${window.innerWidth - rect.right}px; top: ${rect.bottom + 6}px;`;
-		}
 		isOpen = !isOpen;
 	}
 
@@ -311,7 +301,6 @@
 
 <div class="relative flex-shrink-0" use:clickOutside={close}>
 	<button
-		bind:this={buttonEl}
 		type="button"
 		class="flex items-center justify-center w-8 h-7 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-50 disabled:cursor-not-allowed flex-shrink-0
 			{isOpen ? 'bg-violet-500/10 text-violet-600 dark:text-violet-400' : ''}"
@@ -329,12 +318,7 @@
 	</button>
 
 	{#if isOpen}
-		<div
-			class="fixed w-64 max-h-[60vh] overflow-y-auto bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-50 py-1.5"
-			style={menuStyle}
-			role="menu"
-			transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-		>
+		<MenuSurface width="w-64" class="py-1.5" label="More git actions" onClose={close}>
 			{#each visibleSections as section, sectionIndex (section.label)}
 				{#if sectionIndex > 0}
 					<div class="my-1 mx-2 border-t border-slate-200 dark:border-slate-700/70"></div>
@@ -369,6 +353,6 @@
 					</button>
 				{/each}
 			{/each}
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

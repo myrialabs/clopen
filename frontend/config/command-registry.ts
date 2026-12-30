@@ -6,8 +6,11 @@
  * the palette.
  */
 
+import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 import type { IconName } from '$shared/types/ui/icons';
+import { setTab, type NotesTab } from '$frontend/stores/features/notes.svelte';
 import { projectState } from '$frontend/stores/core/projects.svelte';
+import { newUntitledFile } from '$frontend/stores/ui/file-peek.svelte';
 import { startNewChat } from '$frontend/services/project/project-actions';
 import {
 	workspaceState,
@@ -24,7 +27,8 @@ import {
 } from '$frontend/stores/ui/workspace.svelte';
 import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
-import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
+import { openGitSettings, openInstallSettings, openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
 import {
 	openNewProjectDialog,
@@ -38,6 +42,8 @@ import {
 	openNotesDialog,
 	openDeploymentsDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
+import { openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
+import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 import { authStore } from '$frontend/stores/features/auth.svelte';
@@ -103,7 +109,7 @@ export type CommandAction = CommandBase &
 // slider can't drift out of sync. Default matches AppSettings.fontSize.
 const FONT_SIZE_MIN = 8;
 const FONT_SIZE_MAX = 24;
-const FONT_SIZE_DEFAULT = 13;
+const FONT_SIZE_DEFAULT = DEFAULT_FONT_SIZE;
 
 /** Set the base font size (clamped) and persist it — mirrors AppearanceSettings. */
 function setFontSize(size: number): void {
@@ -180,6 +186,12 @@ function panelActions(): CommandAction[] {
  * they will do ("Hide Terminal Panel"), with keywords covering both states so
  * either word finds them.
  */
+/** The Notes & Tasks window, on the tab that was asked for. */
+function openNotes(tab: NotesTab): void {
+	setTab(tab);
+	openNotesDialog();
+}
+
 export function getCommandActions(): CommandAction[] {
 	const actions: CommandAction[] = [];
 	const project = projectState.currentProject;
@@ -198,11 +210,34 @@ export function getCommandActions(): CommandAction[] {
 	if (project) {
 		actions.push({
 			id: 'new-chat-session',
-			label: 'New Chat Session',
-			description: `Start a fresh session in ${project.name}`,
+			label: 'New Chat',
+			description: `Start a new chat in ${project.name}`,
 			icon: 'lucide:message-square-plus',
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: () => startNewChat(project.id)
+		});
+
+		if (sessionState.currentSession && (sessionState.messages.length > 0 || sessionState.hasMessageHistory)) {
+			actions.push({
+				id: 'search-chat',
+				label: 'Search in This Chat',
+				description: 'Find a message in the chat that is open',
+				icon: 'lucide:search',
+				keywords: ['find', 'search', 'message', 'chat', 'conversation', 'text', 'look up'],
+				run: () => {
+					showPanel('chat');
+					openChatSearch();
+				}
+			});
+		}
+
+		actions.push({
+			id: 'new-untitled-file',
+			label: 'New Untitled File',
+			description: 'Start typing now, choose where to save it later',
+			icon: 'lucide:file-plus',
+			keywords: ['new file', 'create', 'untitled', 'scratch', 'blank', 'empty', 'editor', 'draft', 'temporary'],
+			run: newUntitledFile
 		});
 
 		const changes = aiChangesState.net;
@@ -367,7 +402,7 @@ export function getCommandActions(): CommandAction[] {
 		run: () => updateSettings({ diffChangesOnly: !changesOnly })
 	});
 
-	// ── Tools (mirrors the More Tools menu) ─────────────────────────────────
+	// ── Tools (mirrors the Tools menu) ─────────────────────────────────
 	actions.push({
 		id: 'remote-access',
 		label: 'Remote Access',
@@ -434,10 +469,19 @@ export function getCommandActions(): CommandAction[] {
 	actions.push({
 		id: 'notes',
 		label: 'Notes',
-		description: 'Project notes with images',
+		description: 'Project and global notes with images',
 		icon: 'lucide:sticky-note',
-		keywords: ['note', 'notes', 'memo', 'scratchpad', 'jot', 'sticky', 'todo', 'write'],
-		run: openNotesDialog
+		keywords: ['note', 'notes', 'memo', 'scratchpad', 'jot', 'sticky', 'write', 'checklist'],
+		run: () => openNotes('notes')
+	});
+
+	actions.push({
+		id: 'tasks',
+		label: 'Tasks',
+		description: 'Plan and follow work on a board',
+		icon: 'lucide:square-kanban',
+		keywords: ['task', 'tasks', 'todo', 'to do', 'board', 'kanban', 'plan', 'notes'],
+		run: () => openNotes('tasks')
 	});
 
 	actions.push({
@@ -494,12 +538,39 @@ export function getCommandActions(): CommandAction[] {
 
 	// ── App ─────────────────────────────────────────────────────────────────
 	actions.push({
+		id: 'open-library',
+		label: 'Open Library',
+		description: 'Skills, subagents, instructions, integrations, permissions, and profiles',
+		icon: 'lucide:library',
+		keywords: ['library', 'artifacts', 'skills', 'mcp', 'integrations', 'extensions'],
+		run: () => openLibrary()
+	});
+
+	actions.push({
 		id: 'open-settings',
 		label: 'Open Settings',
-		description: 'Assistant, engines, appearance, and more',
+		description: 'Models, agents, appearance, and more',
 		icon: 'lucide:settings',
 		keywords: ['settings', 'preferences', 'config', 'configuration', 'options'],
 		run: () => openSettingsModal()
+	});
+
+	actions.push({
+		id: 'ssh-keys',
+		label: 'SSH Keys',
+		description: 'Create or import keys for GitHub and servers',
+		icon: 'lucide:key-round',
+		keywords: ['ssh', 'ssh key', 'ssh-keygen', 'public key', 'id_ed25519', 'id_rsa', 'deploy key'],
+		run: () => openGitSettings('ssh-keys')
+	});
+
+	actions.push({
+		id: 'install-tools',
+		label: 'Install Agents and Tools',
+		description: 'Agents, Git, Chrome and the preview pack',
+		icon: 'lucide:download',
+		keywords: ['install', 'stack', 'agent', 'engine', 'runtime', 'chrome', 'chromium', 'git', 'preview pack'],
+		run: () => openInstallSettings()
 	});
 
 	actions.push({

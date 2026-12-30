@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MediaPreview from '$frontend/components/common/media/MediaPreview.svelte';
 	import type { editor } from 'monaco-editor';
@@ -41,11 +42,15 @@
 		 * history, where putting lines back on disk would not undo it.
 		 */
 		section?: string;
+		/** The bar at the top of a compact screen names the file, so the header does not. */
+		titleShown?: boolean;
 	}
 
-	const { diff, diffs = [], isLoading, onSelectFile, selectedFileIndex = 0, inlinePreview = false, scrollTop = 0, onScroll, section }: Props = $props();
+	const { diff, diffs = [], isLoading, onSelectFile, selectedFileIndex = 0, inlinePreview = false, scrollTop = 0, onScroll, section, titleShown = false }: Props = $props();
 
-	const renderSideBySide = $derived(settings.gitDiffSideBySide);
+	// Two columns do not fit a phone; the choice is kept for wider screens, as in the chat's changes.
+	const canSplit = $derived(!viewport.isPhone);
+	const renderSideBySide = $derived(canSplit && settings.gitDiffSideBySide);
 
 	let diffEditorRef = $state<MonacoDiffEditor | null>(null);
 	let changeState = $state<ChangeState>(NO_CHANGES);
@@ -132,7 +137,7 @@
 	const headerActions = $derived.by<HeaderAction[]>(() => {
 		const list: HeaderAction[] = [];
 		if (activeDiff && !activeDiff.isBinary && !inlinePreview) {
-			list.push(layoutAction({ sideBySide: renderSideBySide, onToggle: toggleRenderSideBySide }));
+			if (canSplit) list.push(layoutAction({ sideBySide: renderSideBySide, onToggle: toggleRenderSideBySide }));
 			if (hasSecrets(activePath, originalContent, modifiedContent)) {
 				list.push(secretsAction({ hidden: hideSecrets, onToggle: () => (hideSecrets = !hideSecrets) }));
 			}
@@ -295,6 +300,7 @@
 			icon={getFileIcon(getFileName(activePath)) as IconName}
 			title={getFileName(activePath)}
 			path={activePath}
+			{titleShown}
 			changes={!activeDiff.isBinary && !inlinePreview ? { state: headerState, controls: changeControls } : undefined}
 			actions={headerActions}
 		>

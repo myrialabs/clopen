@@ -26,27 +26,24 @@
   <img src="https://clopen.myrialabs.dev/images/workspace.webp" alt="Clopen workspace overview" />
 </p>
 
-All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, and Grok Build. Chat, terminal, git, browser preview, database client, and remote access from any device — plus Skills, Subagents, Commands, and MCP connectors to extend every engine.
+Clopen is a workspace for AI coding agents that runs on your own computer or server and opens in any browser. Chat with Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, or Grok Build, next to the files, terminal, git, live browser, databases, and servers your project needs. Start on your laptop, carry on from your phone.
+
+```bash
+bun add -g @myrialabs/clopen
+clopen --open
+```
+
+[Features](#features) · [Quick start](#quick-start) · [Run it anywhere](#run-it-anywhere) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
 ---
 
 ## Screenshots
 
-![AI chat interface](https://clopen.myrialabs.dev/images/chat-panel.webp)
-
-![Engines and accounts](https://clopen.myrialabs.dev/images/engines-setting.webp)
-
-![Database client](https://clopen.myrialabs.dev/images/db-client.webp)
-
-![Browser preview panel](https://clopen.myrialabs.dev/images/preview-panel.webp)
-
-![Integrations settings](https://clopen.myrialabs.dev/images/connectors-setting.webp)
-
-![Public tunnel](https://clopen.myrialabs.dev/images/public-tunnel.webp)
-
-![Checkpoint restore](https://clopen.myrialabs.dev/images/restore-checkpoint.webp)
-
-### Works on Any Device
+| <img src="https://clopen.myrialabs.dev/images/chat-panel.webp" alt="AI chat" /><br />Chat | <img src="https://clopen.myrialabs.dev/images/engines-setting.webp" alt="Agents and accounts" /><br />Agents and accounts |
+| :---: | :---: |
+| <img src="https://clopen.myrialabs.dev/images/preview-panel.webp" alt="Live browser preview" /><br />Live browser preview | <img src="https://clopen.myrialabs.dev/images/db-client.webp" alt="Database client" /><br />Database client |
+| <img src="https://clopen.myrialabs.dev/images/usage-limits.webp" alt="Usage limits of an account" /><br />Usage limits | <img src="https://clopen.myrialabs.dev/images/connectors-setting.webp" alt="Library with integrations" /><br />Library |
+| <img src="https://clopen.myrialabs.dev/images/public-tunnel.webp" alt="Public tunnel" /><br />Public links | <img src="https://clopen.myrialabs.dev/images/restore-checkpoint.webp" alt="Checkpoint history" /><br />Checkpoints |
 
 <img src="https://clopen.myrialabs.dev/images/chat-panel-mobile.jpg" width="140" alt="AI Chat on mobile" /> <img src="https://clopen.myrialabs.dev/images/files-panel-mobile.jpg" width="140" alt="File Explorer on mobile" /> <img src="https://clopen.myrialabs.dev/images/git-panel-mobile.jpg" width="140" alt="Git on mobile" /> <img src="https://clopen.myrialabs.dev/images/terminal-panel-mobile.jpg" width="140" alt="Terminal on mobile" /> <img src="https://clopen.myrialabs.dev/images/preview-panel-mobile.jpg" width="140" alt="Browser Preview on mobile" /> <img src="https://clopen.myrialabs.dev/images/db-client-mobile.jpg" width="140" alt="Database Client on mobile" />
 
@@ -54,60 +51,69 @@ All-in-one workspace for AI coding agents — Claude Code, OpenCode, Codex, Copi
 
 ## Features
 
-A complete development environment designed around AI-assisted workflows, built to disappear into the background and just work.
+### Chat with any agent
 
-- **Multi-Engine Support** — Switch between Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Grok Build as your AI engine, per session
-- **Multi-Account Per Engine** — Manage multiple accounts per engine (personal, work, or team) and switch between them instantly per chat session
-- **Reasoning Effort Control** — Dial a model's thinking level right from the chat input, using that engine's own levels. Set a default per model in Settings, and the choice is remembered and synced across your devices
-- **Integrated Terminal** — Multi-tab xterm.js terminal with full keyboard control and complete ANSI/VT support, right inside your workspace
-- **Full Git Management** — Stage, commit, branch, push, pull, stash, log, and resolve conflicts, all from a clean UI
-- **Real Browser Preview** — A live browser preview streams directly into your workspace. Interact with your app manually, or let the AI drive: clicking, typing, and scrolling for autonomous visual testing
-- **Database Client** — Connect to PostgreSQL, MySQL, SQLite, MongoDB, and Redis. Browse schemas, run queries, and inspect data, with optional SSH tunneling for databases behind a bastion
-- **Git-Like Checkpoints** — Multi-branch undo/redo with full file snapshots. Roll back to any point in your AI conversation without touching your actual git history
-- **Remote Access** — Add your phone, tablet, or another computer with a one-time link or QR code. Every device stays in sync live: chats, terminals, and the browser preview
-- **Monaco File Editor** — VS Code's editor right in the browser. Full syntax highlighting, autocomplete, and live file watching, beside your AI chat
-- **Cloudflare Tunnel** — One-click public HTTPS URL for your local dev server. Built-in QR code for instant mobile access. Share your work without deploying
-- **Integrations** — Connect a third-party account once and every engine and project can use it. Credentials are sealed at rest with AES-256-GCM. Includes the full MCP surface: browse the official Model Context Protocol registry, connect with OAuth or custom env/headers, control tool exposure per engine, and sync every connector across all your AI engines
-- **Skills, Commands & Subagents** — Build reusable Skills, slash Commands, delegated Subagents, shared Instructions, and tool Permissions or Profiles once, synced automatically across every engine
-- **Flexible Sign-in** — Password or passkey, No Login for this computer only, one-time device pairing links, rate-limited sign-in, and one-time recovery links
-- **Stack** — Install AI engines, Git, Chrome, and Cloudflared (for Public Tunnel) from a one-click panel. Engines install on demand into a clopen-managed directory (`~/.clopen/stack/engines`) — isolated from your global setup, no PATH pollution
-- **Background Processing** — Chat, terminal, and other processes continue running even when you close the browser — come back later and pick up where you left off
-- **Works on Any Device** — Fully responsive across desktop, laptop, tablet, and mobile. Open your workspace from any device and continue exactly where you left off
+- **Eight AI agents** — Claude Code, OpenCode, Codex, GitHub Copilot, Qwen Code, Pi, Cline, and Grok Build. Switch agents in the middle of a chat, or start with OpenCode's free models, no account needed
+- **Accounts, models, and effort** — Several accounts per agent, and a model and reasoning effort for each chat
+- **Keep typing while it works** — Add to a running task, line up the next message, and see or stop what runs in the background
+- **Attach and mention anything** — Files of any size and whole folders, or `@` for files, terminals, git, the preview, databases, notes, and other chats
+- **Checkpoints and review** — Go back to any point of a chat with its files restored, and see every file a chat changed, line by line. Your git history stays untouched
+- **Find it again** — Search inside a chat, pin and rename chats, or use Quick Search for any project, file, chat, setting, or action
+- **Projects your way** — Group, pin, and archive projects, or chat from **Home** without one
+
+### Build
+
+- **Files** — VS Code's Monaco editor with tabs, search and replace, and git blame. Previews for documents, spreadsheets, slides, notebooks, media, and archives, and an image editor
+- **Git** — Stage, commit, branch, stash, sync, and resolve conflicts, with commit messages written for you
+- **Issues and pull requests** — GitHub, GitLab, Gitea, and Bitbucket: review, comment, follow checks, and merge
+- **Worktrees** — Run chats on separate copies of a project, each with its own Neon database branch if you like, then bring the work back
+- **Terminal** — Multiple tabs that keep running when you close the browser
+- **Live browser preview** — A real browser streamed into your workspace, with device models, a console, and screenshots. Use it yourself or let the AI click, type, and test
+
+### Tools
+
+- **Database client** — PostgreSQL, MySQL, SQL Server, SQLite, MongoDB, and Redis: browse, edit, query, import, and export, also through SSH
+- **SSH** — Shell, file transfer, and port forwarding on your servers, plus key management
+- **Containers and ports** — See what Docker or Podman runs and what is listening, here or on a server, and stop it
+- **Deployments** — Vercel builds, logs, and what is live
+- **Notes and tasks** — Notes with images and a task board
+- **Usage** — Tokens, cost, provider limits, and budgets for every agent
+- **Memory** — Carries decisions and preferences across chats, projects, and agents. Recall runs on your machine
+
+### Set up once, for every agent
+
+- **Skills, subagents, and instructions** — For all projects or just one
+- **Integrations** — Connect a service or any MCP server, with OAuth or your own keys, and choose which tools each agent sees
+- **Permissions and profiles** — Allow or block tools per agent, and bundle them into sets you pick per chat
+
+### Anywhere, and yours
+
+- **Every device in sync** — Desktop, tablet, and phone, with push notifications. Add a device with a one-time link or QR code
+- **Telegram** — Follow and steer your chats from a bot
+- **Public links** — Put a local port online through Cloudflare, or share a single file
+- **Secure sign-in** — Password or passkey, two-step codes, allowed IP addresses, and alerts on new sign-ins. Saved credentials are encrypted
+- **Looks after itself** — One-click installs and updates, health checks, and storage clean-up
 
 ---
 
 ## Quick Start
 
-### Prerequisites
-
-- [Bun.js](https://bun.sh/) v1.2.12+
-- At least one supported AI engine — [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), or [Grok Build](https://docs.grok.com/build). All install on demand from **Settings → Stack** after first launch (nothing is bundled into the clopen install), then sign in from **Settings → Engines**
-
-### Installation
+You need [Bun](https://bun.sh/) v1.2.12 or newer. Node.js and Deno are not supported.
 
 ```bash
 bun add -g @myrialabs/clopen
-```
-
-### Update
-
-```bash
-clopen update
-```
-
-It installs the latest version and restarts a running Clopen onto it. You can also update from **Settings → Updates** in the web UI.
-
-### Usage
-
-```bash
 clopen
 ```
 
-Starts the server on `http://localhost:9141`. Run it again while it runs and it tells you where it is.
+Clopen starts on `http://localhost:9141`, and a short setup asks three things:
+
+1. **Access** — **Just this computer** opens without a password, on this computer only. **My other devices too** asks for a password you choose. Setting up from another device also asks for the setup code Clopen prints when it starts
+2. **AI** — OpenCode installs itself and is free to use. Add other agents and sign in to them right there, or later in **Settings → Agents**
+3. **Preferences** — Dark mode, font size, message layout, and sound
 
 | Command | What it does |
 | --- | --- |
-| `clopen` | Start Clopen (`--open` to open the browser, `--port`, `--host`, `--data-dir`, `--tunnel`, `--debug`) |
+| `clopen` | Start Clopen, or show where it already runs (`--open`, `--port`, `--host`, `--data-dir`, `--tunnel`, `--debug`) |
 | `clopen status` | Is it running, and where (`--json` for scripts) |
 | `clopen open` | Open it in the browser |
 | `clopen logs` | Show the server log (`-f` to follow) |
@@ -117,32 +123,18 @@ Starts the server on `http://localhost:9141`. Run it again while it runs and it 
 | `clopen recover` | Can't sign in? Get a one-time sign-in link |
 | `clopen reset` | Delete all of Clopen's data (`--yes` to skip the question) |
 
-### First-Time Setup
+### Other devices and signing in
 
-On first launch, a setup wizard guides you through:
+- **Add a device** — Open **Remote Access → Add a device** and scan the link, valid for 5 minutes
+- **https** — From another device Clopen needs an https address. No domain yet? `clopen --tunnel` gives you a free one
+- **Sign-in** — Change the password, add a passkey, or turn on two-step sign-in and allowed addresses in **Settings → Sign-in & Devices**
+- **Forgot your password?** — On a device that is still signed in, choose **Forgot it?** when changing it. Otherwise `clopen recover` signs every device out and prints a one-time link to choose a new password. It also turns off two-step sign-in and allowed addresses. No access to the command line? Set `CLOPEN_RECOVERY=1`, restart, and find the link in the logs
 
-1. **Sign-in** — **No Login** opens straight to the app on the computer Clopen runs on, and nowhere else. **With Login** asks for a password you choose, and is what lets you use Clopen from your phone or another computer. Opening Clopen from another device the first time? It asks for the setup code Clopen printed when it started
-2. **Stack** — Install Git, Chrome, Cloudflared, and any AI engine you don't have yet — straight from the wizard, no terminal needed
-3. **AI Engines** — Check installation status for every engine and sign in to the ones you'll use. An engine that isn't installed yet links straight back to the Stack step
-4. **Preferences** — Set dark mode, font size, sound notifications, and message layout (Classic cards or Compact lines)
+---
 
-You can turn sign-in on or off anytime in **Settings → Sign-in & Devices**, and add a passkey there to sign in with Face ID, Touch ID or Windows Hello.
+## Run It Anywhere
 
-To sign in another of your devices, open **Remote Access → Add a device** and scan the one-time link (valid for 5 minutes).
-
-Clopen opens over **https**, or on the computer it runs on at `http://localhost`. On a server without a domain yet, `clopen --tunnel` gives you a free https address right away.
-
-Forgot your password?
-
-```bash
-clopen recover
-```
-
-This signs every device out and prints a one-time link that lets you choose a new password. Can't run commands on your server (Docker, a hosting panel)? Set `CLOPEN_RECOVERY=1` in its environment and restart — the link appears in the logs.
-
-### Run It Anywhere
-
-On a Linux server, one command installs Clopen, keeps it running and gives you an https link to set it up:
+On a Linux server, one command installs Clopen, keeps it running, and gives you an https link:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/myrialabs/clopen/main/install.sh | sudo bash
@@ -154,89 +146,35 @@ With Docker (also Dokploy, Coolify, Portainer):
 docker run -d --name clopen -p 9141:9141 -v clopen_data:/data ghcr.io/myrialabs/clopen
 ```
 
-Domains, hosting platforms, Kubernetes and your own proxy: **[docs/deploy.md](docs/deploy.md)**.
-
----
-
-## Contributing
-
-Clopen is open source and contributions are welcome! Whether it's a bug fix, new feature, or improvement to docs — feel free to open an issue or submit a pull request.
-
-```bash
-git clone https://github.com/myrialabs/clopen.git
-cd clopen
-bun install
-bun run dev     # Start development server
-bun run check   # Type checking
-```
-
-When running in development mode, Clopen uses `~/.clopen-dev` instead of `~/.clopen`, keeping dev data separate from any production instance.
-
-Each AI engine's config/state (credentials, sessions, logs) is isolated under `~/.clopen/engine/<engine>/user/` rather than the engine's global location (`~/.codex`, `~/.copilot`, `~/.qwen`, the OpenCode XDG dirs), so Clopen never mixes with — or disturbs — your own standalone CLI usage.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [DECISIONS.md](DECISIONS.md) for architectural decisions.
-
----
-
-## Architecture
-
-| Layer | Technology |
-|-------|-----------|
-| Runtime | Bun.js |
-| Frontend | Svelte 5 (runes) + Vite |
-| Backend | Elysia + WebSocket |
-| Styling | Tailwind CSS v4 |
-| Database | SQLite with migrations |
-| Terminal | PtyKit (bun-pty) |
-| AI Engines | Claude Code, OpenCode, Codex, Copilot, Qwen Code, Pi, Cline, Grok Build |
-| DB Client | Postgres, MySQL, SQLite, MongoDB, Redis (+ SSH tunnel) |
+Domains, hosting platforms, Kubernetes, and your own proxy: **[docs/deploy.md](docs/deploy.md)**.
 
 ---
 
 ## Troubleshooting
 
-```bash
-clopen doctor
-```
+`clopen doctor` checks the port, https, proxy, disk, memory, and Chrome, and says what to fix. The same check is in **Settings → Machine → Health**.
 
-Checks the setup — port, https, proxy, disk, memory, Chrome — and says what to fix for each. Also at **Settings → Machine → Health**.
-
-### Port 9141 Already in Use
-
-```bash
-clopen --port 9145
-```
-
-Or kill the existing process:
-```bash
-# Unix/Linux/macOS
-lsof -ti:9141 | xargs kill -9
-
-# Windows
-netstat -ano | findstr :9141
-taskkill /PID <PID> /F
-```
+Port 9141 already in use? Start on another one with `clopen --port 9145`.
 
 ---
 
-## License
+## Contributing
 
-MIT License - see [LICENSE](LICENSE) for details.
+Bug fixes, features, and better docs are all welcome.
 
----
+```bash
+git clone https://github.com/myrialabs/clopen.git
+cd clopen
+bun install
+bun run dev     # Development server, with its data in ~/.clopen-dev
+bun run check   # Type checking
+bun run lint    # Linting
+bun run test    # Tests
+```
 
-## Acknowledgments
+Clopen is built with Bun, Elysia, and WebSockets on the server, Svelte 5, Vite, and Tailwind CSS v4 in the browser, and SQLite for its data. Agents are installed in `~/.clopen/stack/engines` and keep their sign-ins and settings in `~/.clopen/engine`, apart from the ones you use in your own terminal.
 
-- [Claude Code](https://github.com/anthropics/claude-code) by Anthropic
-- [OpenCode](https://opencode.ai) by Anomaly
-- [Codex](https://github.com/openai/codex) by OpenAI
-- [GitHub Copilot CLI](https://github.com/github/copilot-cli) by GitHub
-- [Qwen Code](https://github.com/QwenLM/qwen-code) by Alibaba Qwen
-- [Pi](https://github.com/earendil-works/pi) by Earendil Works
-- [Cline](https://github.com/cline/cline) by Cline Bot Inc.
-- [Grok Build](https://docs.grok.com/build) (formerly Cursor)
-- [Bun](https://bun.sh/) runtime
-- [Svelte](https://svelte.dev/) framework
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines and [DECISIONS.md](DECISIONS.md) for architectural decisions.
 
 ---
 
@@ -252,6 +190,16 @@ If Clopen is useful to you, consider supporting its development:
 | USDT (TRC-20) | `TLH49i3EoVKhFyLb6u2JUXZWScK7uzksdC` |
 | USDC (BNB Smart Chain, BEP-20) | `0x61D826e5b666AA5345302EEEd485Acca39b1AFCF` |
 | Saweria (Indonesia) | [saweria.co/myrialabs](https://saweria.co/myrialabs) |
+
+---
+
+## Acknowledgments
+
+Clopen works with [Claude Code](https://github.com/anthropics/claude-code), [OpenCode](https://opencode.ai), [Codex](https://github.com/openai/codex), [GitHub Copilot CLI](https://github.com/github/copilot-cli), [Qwen Code](https://github.com/QwenLM/qwen-code), [Pi](https://github.com/earendil-works/pi), [Cline](https://github.com/cline/cline), and [Grok Build](https://docs.grok.com/build), and is built on [Bun](https://bun.sh/) and [Svelte](https://svelte.dev/).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
 
 ---
 

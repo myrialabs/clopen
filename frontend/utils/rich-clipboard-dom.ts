@@ -75,7 +75,9 @@ function renderList(list: HTMLElement, ordered: boolean, ctx: MarkdownContext): 
 		const content = renderChildren(child, { listDepth: ctx.listDepth + 1 })
 			.replace(/\n{2,}/g, '\n')
 			.trim();
-		lines.push(`${indent}${ordered ? `${number++}. ` : '- '}${content}`);
+		const checked = child.getAttribute('data-checked');
+		const box = checked === null ? '' : checked === 'true' ? '[x] ' : '[ ] ';
+		lines.push(`${indent}${ordered ? `${number++}. ` : '- '}${box}${content}`);
 	}
 	return lines.join('\n');
 }

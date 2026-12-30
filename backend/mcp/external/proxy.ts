@@ -188,7 +188,7 @@ export async function createExternalProxyServer(slug: string, engine?: EngineTyp
 		throw new Error(`External MCP server is disabled: ${slug}`);
 	}
 
-	// Global tool-permission policy for this engine (Settings → Permissions). MCP
+	// Global tool-permission policy for this engine (Library → Permissions). MCP
 	// tools carry no permission hook on some engines (e.g. OpenCode only gates
 	// edit/bash/webfetch), so the bridge is the single reliable enforcement point
 	// for MCP deny/allow across every engine. Global scope only: this bridge has
@@ -249,11 +249,11 @@ async function buildProxyServer(
 		// refuse the call outright in case the engine cached an older tool list.
 		if (!isToolExposed(overrides, req.params.name, engine)) {
 			return {
-				content: [{ type: 'text' as const, text: `Tool ${req.params.name} is disabled for this engine.` }],
+				content: [{ type: 'text' as const, text: `Tool ${req.params.name} is disabled for this agent.` }],
 				isError: true
 			};
 		}
-		// Same guard for a permission-denied tool (Settings → Permissions).
+		// Same guard for a permission-denied tool (Library → Permissions).
 		if (!permitted(req.params.name)) {
 			return {
 				content: [{ type: 'text' as const, text: `Tool ${req.params.name} is blocked by Clopen permission policy.` }],

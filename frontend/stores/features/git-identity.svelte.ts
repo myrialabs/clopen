@@ -1,7 +1,7 @@
 /**
  * Git Identity Store
  *
- * Reactive state for Settings → Git Accounts and the Git panel's "committing
+ * Reactive state for Settings → Git and the Git panel's "committing
  * as" line. Identities are per user, so this store holds the signed-in user's
  * own accounts; the server resolves the owner from the connection and this
  * never sends a user id.

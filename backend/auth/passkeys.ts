@@ -23,9 +23,11 @@ import {
 } from './webauthn';
 
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
-const challenges = new Map<string, { purpose: 'register' | 'login'; userId?: string; expiresAt: number }>();
+/** `confirm`: a signed-in owner proving who they are, never a way to sign in. */
+type ChallengePurpose = 'register' | 'login' | 'confirm';
+const challenges = new Map<string, { purpose: ChallengePurpose; userId?: string; expiresAt: number }>();
 
-function issueChallenge(purpose: 'register' | 'login', userId?: string): string {
+function issueChallenge(purpose: ChallengePurpose, userId?: string): string {
 	const now = Date.now();
 	for (const [key, entry] of challenges) if (entry.expiresAt < now) challenges.delete(key);
 	const challenge = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
@@ -34,7 +36,7 @@ function issueChallenge(purpose: 'register' | 'login', userId?: string): string 
 }
 
 /** A one-shot check for verify*(): true once for a live challenge of this purpose (and user). */
-function consumer(purpose: 'register' | 'login', userId?: string): (challenge: string) => boolean {
+function consumer(purpose: ChallengePurpose, userId?: string): (challenge: string) => boolean {
 	return (challenge) => {
 		const entry = challenges.get(challenge);
 		challenges.delete(challenge);
@@ -116,20 +118,46 @@ export function loginOptions(rpId: string) {
 	};
 }
 
-/** Verify a passkey sign-in; resolves with the user it belongs to. */
-export async function verifyPasskeyLogin(response: AuthenticationResponse): Promise<string> {
+/** Verify a passkey sign-in; resolves with the user it belongs to and whether it counts as two factors on its own. */
+export function verifyPasskeyLogin(response: AuthenticationResponse): Promise<{ userId: string; userVerified: boolean }> {
+	return verifyAssertion(response, consumer('login'));
+}
+
+/** Options to confirm it is the owner. Unlike signing in, a fingerprint, face or PIN is a must. */
+export function confirmOptions(userId: string, rpId: string) {
+	return {
+		challenge: issueChallenge('confirm', userId),
+		rpId: checkRpId(rpId),
+		timeout: CHALLENGE_TTL_MS,
+		userVerification: 'required' as const
+	};
+}
+
+/**
+ * Accept a passkey in place of the current password. One that was only touched
+ * is refused: whoever sits at an open browser could do that.
+ */
+export async function confirmWithPasskey(userId: string, response: AuthenticationResponse): Promise<void> {
+	const verified = await verifyAssertion(response, consumer('confirm', userId));
+	if (verified.userId !== userId) throw new Error('This passkey is not registered with this Clopen');
+	if (!verified.userVerified) throw new Error('This passkey did not check your fingerprint, face or PIN, so it cannot be used here');
+}
+
+async function verifyAssertion(
+	response: AuthenticationResponse,
+	isChallengeValid: (challenge: string) => boolean
+): Promise<{ userId: string; userVerified: boolean }> {
 	const row = authQueries.getPasskeyByCredentialId(response.credentialId);
 	if (!row) {
-		consumer('login')(''); // nothing to verify against; keep timing uninformative
 		throw new Error('This passkey is not registered with this Clopen');
 	}
-	const { signCount } = await verifyAuthentication(
+	const { signCount, userVerified } = await verifyAuthentication(
 		response,
 		{ jwk: JSON.parse(row.public_key) as JsonWebKey, algorithm: row.algorithm, rpId: row.rp_id, signCount: row.sign_count },
-		consumer('login')
+		isChallengeValid
 	);
 	authQueries.markPasskeyUsed(row.id, signCount);
-	return row.user_id;
+	return { userId: row.user_id, userVerified };
 }
 
 export function deletePasskey(userId: string, passkeyId: string): boolean {

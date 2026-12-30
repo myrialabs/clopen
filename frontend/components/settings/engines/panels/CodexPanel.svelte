@@ -6,7 +6,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
-	import { setActiveSection, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { codexAccountsStore, type CodexAccountItem } from '$frontend/stores/features/codex-accounts.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -328,7 +328,7 @@
 	}
 
 	function openStackSection() {
-		setActiveSection('stack');
+		openInstallSettings();
 	}
 	// "Sign in again" / "Update key" from a usage card or badge: open this
 	// account's edit form with the fix already started.
@@ -369,13 +369,13 @@
 				<Icon name="lucide:loader" class="w-6 h-6 animate-spin text-slate-400" />
 			</div>
 		{:else if codexStatus && !codexStatus.installed}
-			<!-- Redirect to Stack -->
+			<!-- Redirect to Install -->
 			<div class="flex items-start gap-3 p-4 rounded-lg bg-violet-50 dark:bg-violet-900/10 border border-violet-200 dark:border-violet-800/50">
 				<Icon name="lucide:hammer" class="w-5 h-5 shrink-0 mt-0.5 text-violet-600 dark:text-violet-400" />
 				<div class="flex-1 space-y-2">
 					<div>
 						<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Codex CLI is not installed</p>
-						<p class="text-xs text-slate-600 dark:text-slate-400">Install it from the Stack section. You can return here once it's installed to connect accounts.</p>
+						<p class="text-xs text-slate-600 dark:text-slate-400">Install it from Agents → Install. You can return here once it's installed to connect accounts.</p>
 					</div>
 					<button
 						type="button"
@@ -383,7 +383,7 @@
 						onclick={openStackSection}
 					>
 						<Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
-						Open Stack
+						Open Install
 					</button>
 				</div>
 			</div>
@@ -478,7 +478,7 @@
 												type="text"
 												bind:value={codexAddName}
 												placeholder="Account name (e.g. Personal, Work)"
-												class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+												class="field"
 											/>
 
 											<RadioCardGroup
@@ -531,7 +531,7 @@
 											type="text"
 											bind:value={codexAddApiKey}
 											placeholder="sk-…"
-											class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500"
+											class="field"
 										/>
 										<div class="flex gap-2">
 											<button type="button" class="flex-1 flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-violet-600 text-white hover:bg-violet-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" onclick={submitCodexApiKey} disabled={!codexAddName.trim() || !codexAddApiKey.trim()}>

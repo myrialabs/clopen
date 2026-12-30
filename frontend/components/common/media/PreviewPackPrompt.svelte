@@ -1,6 +1,6 @@
 <!--
   A preview that needs the preview pack, before it is installed: one line and
-  a button to Settings → Stack, where the pack is installed and managed.
+  a button to Settings → Agents → Install, where the pack is installed and managed.
   While it installs, the download's progress shows here too.
 -->
 <script lang="ts">
@@ -8,7 +8,7 @@
 	import { getAttachmentIcon } from '$frontend/utils/file-icon-mappings';
 	import { formatFileSize } from '$frontend/utils/format';
 	import { previewPackState } from '$frontend/stores/features/preview-pack.svelte';
-	import { openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings } from '$frontend/stores/ui/settings-modal.svelte';
 
 	interface Props {
 		fileName: string;
@@ -45,7 +45,7 @@
 		<button
 			type="button"
 			class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-violet-600 hover:bg-violet-700 text-white text-xs font-medium transition-colors"
-			onclick={() => openStackEntry('preview-pack')}
+			onclick={() => openInstallSettings('preview-pack')}
 		>
 			<Icon name="lucide:package-open" class="w-3.5 h-3.5" />
 			Open in Stack

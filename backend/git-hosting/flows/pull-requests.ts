@@ -201,7 +201,7 @@ export async function pushPullRequestHead(
 /**
  * Draft a title and body from the branch's diff.
  *
- * Reuses the git generator's model override (Settings → Models → Git) rather
+ * Reuses the git generator's model override (Settings → Models → Commit messages) rather
  * than adding a fourth "which model writes this" setting: writing a PR
  * description is the same kind of work as writing a commit message, and a user
  * who tuned one has already answered for the other.
@@ -223,7 +223,7 @@ export async function draftPullRequestDescription(input: {
 
 	const engine = await initializeEngine(input.engine);
 	if (!engine.generateStructured) {
-		throw new Error(`Engine "${input.engine}" does not support structured generation`);
+		throw new Error(`Agent "${input.engine}" does not support structured generation`);
 	}
 
 	const link = itemLinkQueries.getByBranch(input.projectId, input.head);

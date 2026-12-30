@@ -20,7 +20,7 @@
 	import RefreshButton from '$frontend/components/common/display/RefreshButton.svelte';
 	import { hostItemsStore } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import type { CheckRun } from '$shared/types/git-hosting';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -100,7 +100,7 @@
 	async function copyLogs() {
 		if (!logs) return;
 		const ok = await copyText(logs.text);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Logs copied.' : 'The clipboard refused the request.');
+		showCopied('Log', ok);
 	}
 </script>
 
@@ -159,7 +159,7 @@
 				<div class="flex md:hidden items-center gap-2 px-3 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
 					<Icon name="lucide:circle-check" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
 					<select
-						class="flex-1 min-w-0 h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+						class="field flex-1"
 						value={active?.id ?? ''}
 						onchange={(event) => (selectedId = event.currentTarget.value)}
 						aria-label="Pick a run"
@@ -204,7 +204,7 @@
 							<div class="flex items-center gap-1.5 flex-wrap">
 								<button
 									type="button"
-									class="flex items-center gap-1 h-7 px-2 text-[0.7rem] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
+									class="flex items-center gap-1 h-7 px-2 text-2xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
 									disabled={sendingRunId !== null}
 									onclick={() => hostItemsStore.sendCheckToChat(active)}
 								>
@@ -218,7 +218,7 @@
 								</button>
 								<button
 									type="button"
-									class="flex items-center gap-1 h-7 px-2 text-[0.7rem] font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
+									class="flex items-center gap-1 h-7 px-2 text-2xs font-medium rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400 disabled:opacity-60"
 									disabled={!logs?.text}
 									onclick={copyLogs}
 								>

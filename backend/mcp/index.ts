@@ -73,7 +73,7 @@ export {
 	slugifyRegistryName
 } from './shared/constants';
 
-// External catalog + types (used by the WS layer and Settings → MCP)
+// External catalog + types (used by the WS layer and Library → Integrations)
 export { listRegistryServers, mapRegistryServer } from './external/registry-client';
 export { getEnabledExternalServers, resolveServerRow, remoteNeedsOAuth, getEngineConfigsForServer, getOpenCodeProjectMcpConfig } from './external/config';
 export { listExternalServerTools, callExternalServerTool, listProjectServerTools, callProjectServerTool } from './external/proxy';

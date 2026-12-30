@@ -188,7 +188,7 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 	const usage = await currentTranscriptUsage({ signal, onProgress: (done, total) => setPhase('Indexing chats', done / total) });
 	const index = readSessionIndex();
 
-	setPhase('Reading engine transcripts');
+	setPhase('Reading agent transcripts');
 	const transcripts = await listAllTranscripts(signal);
 	const orphans = selectOrphans(transcripts, usage);
 	setPhase('Finding duplicate transcripts');
@@ -208,7 +208,7 @@ async function buildReport(signal: AbortSignal): Promise<StorageReport> {
 	const profiles = await listProfileDirs(signal);
 	const leftoverProfiles = orphanProfiles(profiles);
 
-	setPhase('Reading engine folders');
+	setPhase('Reading agent folders');
 	const toolCaches = await toolCachePaths();
 	const toolCacheSizes = new Map<string, number>();
 	for (const path of toolCaches) toolCacheSizes.set(path, await measurePaths([path]));

@@ -22,7 +22,6 @@
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
-	import Checkbox from '../shared/Checkbox.svelte';
 	import { dbEnvStore } from '$frontend/stores/features/db-client-env.svelte';
 	import type { DbEnvExistingGroup, DbEnvVar } from '$shared/types/db-client';
 
@@ -295,19 +294,18 @@
 				{/if}
 
 				{#if envState.hasAlternate}
-					<button
-						type="button"
-						class="flex items-center gap-2 w-full px-2.5 py-1.5 border-t border-slate-200 dark:border-slate-800 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-						onclick={() => dbEnvStore.setIncludeAlternate(!dbEnvStore.includeAlternate)}
+					<label
+						class="flex items-center gap-2 w-full px-2.5 py-1.5 border-t border-slate-200 dark:border-slate-800 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer"
 					>
-						<Checkbox
+						<input
+							type="checkbox"
 							checked={dbEnvStore.includeAlternate}
-							ariaLabel="Include the direct endpoint"
+							onchange={(event) => dbEnvStore.setIncludeAlternate(event.currentTarget.checked)}
 						/>
 						<span class="text-xs text-slate-600 dark:text-slate-300">
 							Also add the {envState.alternateLabel} URL — migrations cannot run through a pooler.
 						</span>
-					</button>
+					</label>
 				{/if}
 			</section>
 

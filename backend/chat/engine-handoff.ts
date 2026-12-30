@@ -303,7 +303,7 @@ function renderEntries(entries: Entry[], clearedToolUseIds: Set<string>, route: 
 				// The boundary marker comes first, then the engine's own summary as
 				// a synthetic user message — that ordering is what message-grouper
 				// relies on, so the wording here must match it.
-				lines.push('[the previous engine compacted the conversation here; the summary that follows replaced everything above it]');
+				lines.push('[the previous agent compacted the conversation here; the summary that follows replaced everything above it]');
 				break;
 		}
 	}
@@ -362,7 +362,7 @@ export function renderHandoff(
 	const estimatedTokens = estimateTokens(render.lines);
 
 	const header = previousEngine
-		? `The conversation below happened in this same chat, driven by a different engine (${previousEngine}). You are taking over from it.`
+		? `The conversation below happened in this same chat, driven by a different agent (${previousEngine}). You are taking over from it.`
 		: 'The conversation below happened earlier in this same chat. You are taking over from it.';
 
 	const transcript = [

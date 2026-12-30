@@ -5,7 +5,7 @@
 	 * One button per chat opens the same dialog as the bulk cleanup.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import type { StorageChatEntry } from '$shared/types/storage';
 	import { formatBytes, loadProjectChats, storageStore } from '$frontend/stores/features/storage.svelte';
 	import ChatCleanupDialog from './ChatCleanupDialog.svelte';
@@ -35,7 +35,7 @@
 			const list = await loadProjectChats(projectId, 50);
 			if (mine === seq) chats = list.filter(chat => chat.bytes > 0);
 		} catch (error) {
-			if (mine === seq) addNotification({ type: 'error', title: 'Storage', message: error instanceof Error ? error.message : 'Could not list chats', duration: 5000 });
+			if (mine === seq) showError('Could not list the chats', error instanceof Error ? error.message : undefined);
 		} finally {
 			if (mine === seq) loading = false;
 		}

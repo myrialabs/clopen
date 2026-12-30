@@ -22,8 +22,8 @@ export const CAPABILITY_LABELS: Record<IntegrationCapability, string> = {
 
 /** Where the capability's work actually happens — shown so "connect" ≠ "use". */
 export const CAPABILITY_SURFACES: Record<IntegrationCapability, string> = {
-	'agent-tools': 'Available to every engine as MCP tools',
-	deployments: 'More Tools → Deployments',
+	'agent-tools': 'Available to every agent as MCP tools',
+	deployments: 'Tools → Deployments',
 	database: 'DB Client',
 	'worktree-branching': 'The worktree switcher → Database branching',
 	notifications: 'Notification channels',

@@ -1,5 +1,5 @@
 /**
- * Permissions — public facade. Settings → Permissions manages per-engine tool
+ * Permissions — public facade. Library → Permissions manages per-engine tool
  * allow/deny rules; enforcement is a runtime check each engine adapter performs
  * (see `resolvePermissionsFromDb` + `isToolAllowed`) at whichever surface fires
  * for every tool call — for Claude that is a `PreToolUse` hook, because its

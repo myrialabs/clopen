@@ -6,7 +6,7 @@
 	 */
 	import type { CleanupActionId } from '$shared/types/storage';
 	import { savePolicy, storageStore } from '$frontend/stores/features/storage.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import { ACTION_COPY } from './storage-copy';
 
 	interface Props {
@@ -31,7 +31,7 @@
 		try {
 			await savePolicy({ ...policy, actions: { ...policy.actions, [action]: { ...setting, ...patch } } });
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Auto clean', message: error instanceof Error ? error.message : 'Could not save', duration: 5000 });
+			showError('Could not save auto clean', error instanceof Error ? error.message : undefined);
 		} finally {
 			saving = false;
 		}
@@ -47,7 +47,6 @@
 				disabled={saving || !policy.enabled}
 				aria-label="Auto clean {ACTION_COPY[action].label}"
 				onchange={(event) => update({ enabled: (event.currentTarget as HTMLInputElement).checked })}
-				class="w-3.5 h-3.5 accent-violet-600 cursor-pointer disabled:cursor-not-allowed"
 			/>
 			{label}
 		</label>

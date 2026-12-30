@@ -22,7 +22,7 @@
 		entry: ContainerEntry;
 		onClose: () => void;
 		onAction: (entry: ContainerEntry, action: ContainerAction) => void;
-		/** Rendered as a bottom sheet on small screens rather than a side panel. */
+		/** Shown inside a bottom sheet (which draws its own frame) rather than as a side panel. */
 		sheet?: boolean;
 	}
 
@@ -64,17 +64,12 @@
 <aside
 	class="flex flex-col w-full min-h-0 bg-white dark:bg-slate-900
 		{sheet
-		? 'rounded-t-2xl border-t border-slate-200 dark:border-slate-800'
+		? ''
 		: 'border-l border-slate-200 dark:border-slate-800'}"
 >
-	{#if sheet}
-		<div class="flex justify-center pt-2 pb-1 shrink-0">
-			<span class="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700"></span>
-		</div>
-	{/if}
-
 	<header
 		class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0"
+		data-sheet-handle
 	>
 		<div class="min-w-0">
 			<p class="m-0 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -86,6 +81,7 @@
 			type="button"
 			class="shrink-0 flex items-center justify-center w-7 h-7 rounded-md border-none bg-transparent text-slate-400 cursor-pointer hover:bg-violet-500/10"
 			onclick={onClose}
+			title="Close details"
 			aria-label="Close details"
 		>
 			<Icon name="lucide:x" class="w-4 h-4" />
@@ -166,7 +162,7 @@
 
 	<div class="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
 		<section class="flex flex-col gap-1.5">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Container</h4>
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">Container</h4>
 			<dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
 				<dt class="text-slate-500 dark:text-slate-500">Image</dt>
 				<dd class="m-0 text-slate-700 dark:text-slate-300 break-all">{entry.image}</dd>
@@ -207,7 +203,7 @@
 
 			{#if entry.command}
 				<p
-					class="m-0 mt-1 p-2 rounded-md bg-slate-100 dark:bg-slate-950 font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all"
+					class="m-0 mt-1 p-2 rounded-md bg-slate-100 dark:bg-slate-950 font-mono text-sm text-slate-600 dark:text-slate-400 break-all"
 				>
 					{entry.command}
 				</p>
@@ -215,7 +211,7 @@
 		</section>
 
 		<section class="flex flex-col gap-1.5">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Ports</h4>
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">Ports</h4>
 			{#if entry.ports.length === 0}
 				<p class="m-0 text-xs text-slate-500 dark:text-slate-500">
 					This container publishes nothing to the host.
@@ -223,7 +219,7 @@
 			{:else}
 				<ul class="m-0 p-0 list-none flex flex-col gap-1">
 					{#each entry.ports as port, index (`${port.protocol}:${port.hostPort}:${port.containerPort}:${index}`)}
-						<li class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+						<li class="font-mono text-sm text-slate-600 dark:text-slate-400 break-all">
 							{#if port.hostPort === null}
 								<!-- Exposed but not published: reachable from the container
 								     network and nowhere else, which is worth saying. And with
@@ -251,12 +247,12 @@
 		{#if isUp}
 			<section class="flex flex-col gap-1.5">
 				<div class="flex items-center justify-between gap-2">
-					<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+					<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 						Resource use
 					</h4>
 					<button
 						type="button"
-						class="flex items-center gap-1 text-[11px] text-violet-600 dark:text-violet-400 bg-transparent border-none cursor-pointer p-0 disabled:opacity-40"
+						class="flex items-center gap-1 text-sm text-violet-600 dark:text-violet-400 bg-transparent border-none cursor-pointer p-0 disabled:opacity-40"
 						onclick={() => void containersStore.loadStats(entry.id)}
 						disabled={statsLoading}
 					>
@@ -299,12 +295,12 @@
 		{#if detail}
 			{#if detail.networks.length > 0}
 				<section class="flex flex-col gap-1.5">
-					<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+					<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 						Networks
 					</h4>
 					<ul class="m-0 p-0 list-none flex flex-col gap-1">
 						{#each detail.networks as network (network.name)}
-							<li class="text-[11px] text-slate-600 dark:text-slate-400 break-all">
+							<li class="text-sm text-slate-600 dark:text-slate-400 break-all">
 								{network.name}
 								<span class="font-mono text-slate-400 dark:text-slate-600">
 									{network.ipAddress ?? 'no address'}
@@ -317,16 +313,16 @@
 
 			{#if detail.mounts.length > 0}
 				<section class="flex flex-col gap-1.5">
-					<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+					<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 						Mounts
 					</h4>
 					<ul class="m-0 p-0 list-none flex flex-col gap-1.5">
 						{#each detail.mounts as mount (mount.destination)}
 							<li class="flex flex-col">
-								<span class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+								<span class="font-mono text-sm text-slate-600 dark:text-slate-400 break-all">
 									{mount.destination}{mount.readOnly ? ' (read-only)' : ''}
 								</span>
-								<span class="font-mono text-[11px] text-slate-400 dark:text-slate-600 break-all">
+								<span class="font-mono text-sm text-slate-400 dark:text-slate-600 break-all">
 									{mount.kind} · {mount.source}
 								</span>
 							</li>
@@ -338,12 +334,12 @@
 			{#if detail.env.length > 0}
 				<section class="flex flex-col gap-1.5">
 					<div class="flex items-center justify-between gap-2">
-						<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+						<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 							Environment ({detail.env.length})
 						</h4>
 						<button
 							type="button"
-							class="text-[11px] text-violet-600 dark:text-violet-400 bg-transparent border-none cursor-pointer p-0"
+							class="text-sm text-violet-600 dark:text-violet-400 bg-transparent border-none cursor-pointer p-0"
 							onclick={() => (showEnv = !showEnv)}
 						>
 							{showEnv ? 'Hide values' : 'Show values'}
@@ -354,7 +350,7 @@
 							{@const split = line.indexOf('=')}
 							{@const key = split > 0 ? line.slice(0, split) : line}
 							{@const value = split > 0 ? line.slice(split + 1) : ''}
-							<li class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+							<li class="font-mono text-sm text-slate-600 dark:text-slate-400 break-all">
 								{key}<span class="text-slate-400 dark:text-slate-600">
 									= {showEnv && value ? value : value ? '••••••' : ''}
 								</span>

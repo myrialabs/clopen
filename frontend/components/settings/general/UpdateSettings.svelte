@@ -7,6 +7,7 @@
 	 * accordion. Installing itself is shown on the update page every tab moves
 	 * to (backend/update/page.ts).
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import { systemSettings, updateSystemSettings } from '$frontend/stores/features/settings.svelte';
 	import {
@@ -206,20 +207,7 @@
 					<div class="text-sm font-medium text-slate-900 dark:text-slate-100">Update automatically</div>
 					<div class="text-xs text-slate-600 dark:text-slate-400">Installs new versions and restarts once no chat is working, after a 30-second notice. Running terminals are stopped.</div>
 				</div>
-				<button
-					type="button"
-					role="switch"
-					aria-checked={systemSettings.autoUpdate}
-					aria-label="Update automatically"
-					onclick={() => updateSystemSettings({ autoUpdate: !systemSettings.autoUpdate })}
-					class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-violet-500/30
-						{systemSettings.autoUpdate ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-600'}"
-				>
-					<span
-						class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out
-							{systemSettings.autoUpdate ? 'translate-x-5' : 'translate-x-0'}"
-					></span>
-				</button>
+				<Switch checked={systemSettings.autoUpdate} onchange={() => updateSystemSettings({ autoUpdate: !systemSettings.autoUpdate })} label="Update automatically" />
 			</div>
 		</div>
 

@@ -10,11 +10,12 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import DiffViewer from '$frontend/components/git/DiffViewer.svelte';
 	import { fileHistoryState, closeFileHistory } from '$frontend/stores/ui/file-history.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
-	import { showError, showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { relativeTime } from '$frontend/utils/relative-time';
 	import type { GitFileDiff, GitPathCommit } from '$shared/types/git';
@@ -87,7 +88,7 @@
 		} catch (err) {
 			if (token !== listToken) return;
 			debug.error('git', 'Failed to load path history:', err);
-			showError('History Unavailable', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not load the history', err instanceof Error ? err.message : undefined);
 		} finally {
 			if (token === listToken) isLoadingList = false;
 		}
@@ -124,7 +125,7 @@
 			if (token !== diffToken) return;
 			diffs = [];
 			debug.error('git', 'Failed to load history diff:', err);
-			showError('Diff Unavailable', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not load the changes', err instanceof Error ? err.message : undefined);
 		} finally {
 			if (token === diffToken) isLoadingDiff = false;
 		}
@@ -142,7 +143,7 @@
 	}
 
 	async function copyHash(hash: string) {
-		if (await copyText(hash)) showInfo('Copied', `Commit ${hash.slice(0, 7)} copied to clipboard`);
+		if (await copyText(hash)) showCopied('Commit hash');
 	}
 
 	function formatDate(iso: string): string {
@@ -155,34 +156,11 @@
 	isOpen={!!path}
 	onClose={closeFileHistory}
 	bare
-	closable
 	mobileFullscreen
-	className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-[95vw] md:max-w-[1200px] h-[85vh] flex flex-col overflow-hidden"
+	onBack={showDiffOnPhone ? () => (showDiffOnPhone = false) : undefined}
+	frame="page"
 >
-	<div class="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 md:px-4 dark:border-slate-800 shrink-0">
-		{#if showDiffOnPhone}
-			<button
-				type="button"
-				class="md:hidden flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (showDiffOnPhone = false)}
-				aria-label="Back to the commit list"
-			>
-				<Icon name="lucide:chevron-left" class="w-4 h-4" />
-			</button>
-		{/if}
-		<div class="min-w-0 flex-1">
-			<h2 class="truncate text-sm font-bold text-slate-900 md:text-base dark:text-slate-100">History of {name}</h2>
-			<p class="truncate text-3xs text-slate-500 dark:text-slate-400" title={path}>{path}</p>
-		</div>
-		<button
-			type="button"
-			class="flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-			onclick={closeFileHistory}
-			aria-label="Close"
-		>
-			<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
-		</button>
-	</div>
+	<ViewHeader title="History of {name}" subtitle={path && path !== name ? path : undefined} icon="lucide:history" />
 
 	<div class="flex min-h-0 flex-1">
 		<!-- Commit list -->

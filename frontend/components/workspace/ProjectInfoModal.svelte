@@ -304,7 +304,7 @@
 							{#each data.ports as entry (entry.protocol + entry.port)}
 								<div class="flex items-center gap-2 px-2.5 py-1.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
 									<span class="font-mono text-xs font-semibold text-slate-900 dark:text-slate-100">:{entry.port}</span>
-									<span class="text-2xs text-slate-500 dark:text-slate-400 truncate max-w-[160px]" title={entry.label}>{entry.label}</span>
+									<span class="text-2xs text-slate-500 dark:text-slate-400 truncate max-w-49" title={entry.label}>{entry.label}</span>
 									{#if entry.publicUrl}
 										<a
 											href={entry.publicUrl}
@@ -345,7 +345,7 @@
 										{#each data.resources.processes as proc (proc.pid)}
 											<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
 												<td class="px-3 py-1.5 font-mono text-slate-600 dark:text-slate-400">{proc.pid}</td>
-												<td class="px-3 py-1.5 max-w-[180px] truncate text-slate-900 dark:text-slate-100" title={proc.command || proc.name}>{proc.name}</td>
+												<td class="px-3 py-1.5 max-w-55 truncate text-slate-900 dark:text-slate-100" title={proc.command || proc.name}>{proc.name}</td>
 												<td class="px-3 py-1.5 text-right font-mono text-slate-600 dark:text-slate-400">{formatPercent(proc.cpuPercent)}</td>
 												<td class="px-3 py-1.5 text-right font-mono text-slate-600 dark:text-slate-400">{formatBytes(proc.memRssBytes)}</td>
 											</tr>

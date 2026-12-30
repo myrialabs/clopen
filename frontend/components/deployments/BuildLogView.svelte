@@ -25,7 +25,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { processAnsiCodes } from '$frontend/utils/terminal-formatter';
 
 	interface Props {
@@ -62,13 +62,13 @@
 
 	async function copy() {
 		const ok = await copyText(trimmed);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Build log copied.' : 'The clipboard refused the request.');
+		showCopied('Build log', ok);
 	}
 </script>
 
 <div class="flex flex-col min-h-0 flex-1">
 	<div class="flex items-center gap-2 px-4 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
-		<span class="text-[11px] uppercase tracking-wide text-slate-400 dark:text-slate-600">Build log</span>
+		<span class="text-sm uppercase tracking-wide text-slate-400 dark:text-slate-600">Build log</span>
 
 		{#if isStreaming}
 			<!--
@@ -76,13 +76,13 @@
 				printing nothing — uploading, provisioning, assigning domains — and
 				during those a bare dot cannot be told apart from a stall.
 			-->
-			<span class="inline-flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-400">
+			<span class="inline-flex items-center gap-1.5 text-sm text-amber-600 dark:text-amber-400">
 				<span class="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse"></span>
 				{phase ?? 'live'}
 			</span>
 		{/if}
 		{#if truncated}
-			<span class="text-[11px] text-slate-400 dark:text-slate-600" title="Earlier output was dropped to fit">
+			<span class="text-sm text-slate-400 dark:text-slate-600" title="Earlier output was dropped to fit">
 				tail only
 			</span>
 		{/if}

@@ -21,6 +21,47 @@
 	let active = $state<Record<string, boolean>>({});
 	let block = $state('');
 
+	/** The checklist an element is an item of — the innermost list decides. */
+	function checklistAt(element: HTMLElement | null | undefined): HTMLElement | null {
+		const list = element?.closest<HTMLElement>('ul, ol');
+		return list && editor?.contains(list) && list.hasAttribute('data-checklist') ? list : null;
+	}
+
+	function caretElement(): HTMLElement | null {
+		const anchor = window.getSelection()?.anchorNode;
+		if (!anchor || !editor?.contains(anchor)) return null;
+		return anchor instanceof HTMLElement ? anchor : anchor.parentElement;
+	}
+
+	/** Turn the lines into a checklist, a bullet list into one, or one back into lines. */
+	function toggleChecklist(): void {
+		if (!editor) return;
+		editor.focus();
+		if (checklistAt(caretElement())) {
+			exec('insertUnorderedList');
+			return;
+		}
+		if (caretElement()?.closest('ul, ol')?.tagName !== 'UL') exec('insertUnorderedList');
+		const list = caretElement()?.closest('ul');
+		if (!list || !editor.contains(list)) return;
+		list.setAttribute('data-checklist', '');
+		// An attribute is not an edit the browser reports, so the note would not save.
+		editor.dispatchEvent(new Event('input', { bubbles: true }));
+		refreshState();
+	}
+
+	/** Bullets from a checklist keep the lines and drop the boxes. */
+	function toggleList(command: string): void {
+		const checklist = checklistAt(caretElement());
+		if (command === 'insertUnorderedList' && checklist && editor) {
+			checklist.removeAttribute('data-checklist');
+			editor.dispatchEvent(new Event('input', { bubbles: true }));
+			refreshState();
+			return;
+		}
+		exec(command);
+	}
+
 	function refreshState(): void {
 		if (!editor) return;
 		const selection = window.getSelection();
@@ -49,6 +90,9 @@
 		// to be detected by walking up from the caret.
 		const element = anchor.nodeType === Node.TEXT_NODE ? anchor.parentElement : (anchor as HTMLElement);
 		next.code = !!element?.closest('code');
+		// A checklist is a bullet list to the browser; only one of the two is lit.
+		next.checklist = !!checklistAt(element);
+		if (next.checklist) next.insertUnorderedList = false;
 		active = next;
 
 		try {
@@ -268,11 +312,21 @@
 			title={button.label}
 			aria-label={button.label}
 			aria-pressed={active[button.command] ?? false}
-			onclick={() => exec(button.command)}
+			onclick={() => toggleList(button.command)}
 		>
 			<Icon name={button.icon} class="w-4 h-4" />
 		</button>
 	{/each}
+	<button
+		type="button"
+		class="{BTN} {active.checklist ? BTN_ON : ''}"
+		title="Checklist"
+		aria-label="Checklist"
+		aria-pressed={active.checklist ?? false}
+		onclick={toggleChecklist}
+	>
+		<Icon name="lucide:list-checks" class="w-4 h-4" />
+	</button>
 	<button type="button" class={BTN} title="Link" aria-label="Link" onclick={openLinkDialog}>
 		<Icon name="lucide:link" class="w-4 h-4" />
 	</button>

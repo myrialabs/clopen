@@ -5,6 +5,7 @@
 	 * Still exactly as possible as it was — it just stops being the front door.
 	 * The hub's own list and catalogue come first; this is reached from a button.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -134,18 +135,7 @@
 	{#snippet children()}
 		<div class="space-y-4 text-sm">
 			<form class="flex gap-2" onsubmit={(e) => { e.preventDefault(); runSearch(); }}>
-				<div class="relative flex-1">
-					<svg viewBox="0 0 24 24" fill="none" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true">
-						<circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" />
-						<path d="M21 21l-4.35-4.35" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-					</svg>
-					<input
-						type="text"
-						bind:value={searchInput}
-						placeholder="Search the MCP registry (e.g. filesystem, github)…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1"><SearchField bind:value={searchInput} placeholder="Search the MCP registry (e.g. filesystem, github)…" /></div>
 				{#if mcpServersStore.catalogLoading}
 					<Button variant="outline" size="sm" onclick={() => mcpServersStore.cancelSearch()}>Cancel</Button>
 				{:else}
@@ -186,16 +176,16 @@
 							<div class="flex-1 min-w-0">
 								<span class="font-semibold text-slate-900 dark:text-slate-100">{server.title}</span>
 								<div class="flex items-center gap-1.5 flex-wrap mt-1">
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{server.slug}</span>
-									<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{server.slug}</span>
+									<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
 									{#if server.version}
-										<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">v{server.version}</span>
+										<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">v{server.version}</span>
 									{/if}
 								</div>
 								{#if server.description}
 									<p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5 line-clamp-2">{server.description}</p>
 								{/if}
-								<p class="text-[11px] text-slate-400 mt-1 truncate">{server.packageHint ?? commandLine(server)}</p>
+								<p class="text-sm text-slate-400 mt-1 truncate">{server.packageHint ?? commandLine(server)}</p>
 							</div>
 							<div class="shrink-0">
 								{#if alreadyInstalled}

@@ -360,7 +360,7 @@
 				{#each tabs as item (item.id)}
 					{@const active = item.id === tab.id}
 					<div
-						class="group flex items-center h-8 pointer-coarse:h-10 pl-2.5 pr-1 gap-1 rounded-t-md border border-b-0 shrink-0 max-w-[200px] transition-colors {active
+						class="group flex items-center h-8 pointer-coarse:h-10 pl-2.5 pr-1 gap-1 rounded-t-md border border-b-0 shrink-0 max-w-62 transition-colors {active
 							? 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-violet-700 dark:text-violet-300'
 							: 'bg-transparent border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
 						role="presentation"
@@ -452,6 +452,7 @@
 					class="{plainTool} rounded-l-none px-1"
 					onclick={openSaveMenu}
 					disabled={!queryText.trim()}
+					title="More ways to save"
 					aria-label="More ways to save"
 					aria-haspopup="menu"
 				>
@@ -475,7 +476,7 @@
 		</div>
 
 		<div bind:this={containerEl} class="flex-1 min-h-0 flex flex-col {isDragging ? 'select-none cursor-row-resize' : ''}">
-			<div class="min-h-[80px] overflow-hidden flex flex-col" style="flex: {editorRatio} 1 0;">
+			<div class="min-h-24.5 overflow-hidden flex flex-col" style="flex: {editorRatio} 1 0;">
 				{#key tab.id}
 					<MonacoCodeEditor
 						bind:this={editorComponent}
@@ -501,7 +502,7 @@
 			>
 				<div class="h-0.5 w-12 rounded transition-all duration-150 {isDragging ? 'bg-violet-600 scale-110' : 'bg-violet-500/30'}"></div>
 			</button>
-			<div class="min-h-[80px] overflow-hidden flex flex-col" style="flex: {1 - editorRatio} 1 0;">
+			<div class="min-h-24.5 overflow-hidden flex flex-col" style="flex: {1 - editorRatio} 1 0;">
 				<ResultPanel
 					result={tab.result}
 					error={tab.error}

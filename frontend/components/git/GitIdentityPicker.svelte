@@ -11,9 +11,11 @@
 	 * override is how a project goes back to following the default, and it has to
 	 * be reachable after an override has been set.
 	 */
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { clickOutside } from '$frontend/utils/click-outside';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { gitIdentityStore } from '$frontend/stores/features/git-identity.svelte';
-	import { openSettingsModal, settingsModalState } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openGitSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { debug } from '$shared/utils/logger';
 	import type { ResolvedGitIdentity } from '$shared/types/git-identity';
 
@@ -25,7 +27,6 @@
 
 	let open = $state(false);
 	let busy = $state(false);
-	let anchorEl = $state<HTMLElement | null>(null);
 
 	const identities = $derived(gitIdentityStore.identities);
 	const defaultIdentity = $derived(gitIdentityStore.defaultIdentity);
@@ -51,28 +52,12 @@
 		open = !open;
 	}
 
-	/** Close on an outside click, the way the other panel menus behave. */
-	$effect(() => {
-		if (!open) return;
-		const onPointerDown = (event: PointerEvent) => {
-			if (anchorEl && !anchorEl.contains(event.target as Node)) open = false;
-		};
-		const onKeydown = (event: KeyboardEvent) => {
-			if (event.key === 'Escape') open = false;
-		};
-		document.addEventListener('pointerdown', onPointerDown, true);
-		document.addEventListener('keydown', onKeydown);
-		return () => {
-			document.removeEventListener('pointerdown', onPointerDown, true);
-			document.removeEventListener('keydown', onKeydown);
-		};
-	});
 </script>
 
-<div class="relative min-w-0" bind:this={anchorEl}>
+<div class="relative min-w-0" use:clickOutside={() => (open = false)}>
 	<button
 		type="button"
-		class="flex items-center gap-1.5 px-0.5 text-[11px] text-slate-500 dark:text-slate-400 min-w-0 max-w-full hover:text-violet-600 dark:hover:text-violet-400 transition-colors text-left"
+		class="flex items-center gap-1.5 px-0.5 text-sm text-slate-500 dark:text-slate-400 min-w-0 max-w-full hover:text-violet-600 dark:hover:text-violet-400 transition-colors text-left"
 		title="Git account used for this project"
 		onclick={toggle}
 	>
@@ -97,10 +82,8 @@
 	</button>
 
 	{#if open}
-		<div
-			class="absolute top-full left-0 mt-1 z-50 w-64 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg py-1"
-		>
-			<p class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+		<MenuSurface prefer="start" width="w-64" class="py-1" label="Account for this project" onClose={() => (open = false)}>
+			<p class="px-3 py-1.5 text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500">
 				Account for this project
 			</p>
 
@@ -118,7 +101,7 @@
 					<span class="block text-xs font-semibold text-slate-900 dark:text-slate-100">
 						Use default
 					</span>
-					<span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+					<span class="block text-sm text-slate-500 dark:text-slate-400 truncate">
 						{defaultIdentity ? defaultIdentity.label : 'None set'}
 					</span>
 				</span>
@@ -141,7 +124,7 @@
 						<span class="block text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
 							{identity.label}
 						</span>
-						<span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">
+						<span class="block text-sm text-slate-500 dark:text-slate-400 truncate">
 							{identity.email}
 						</span>
 					</span>
@@ -151,16 +134,15 @@
 			<div class="border-t border-slate-200 dark:border-slate-700 mt-1 pt-1">
 				<button
 					type="button"
-					class="w-full text-left px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
+					class="w-full text-left px-3 py-1.5 text-sm text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400"
 					onclick={() => {
 						open = false;
-						settingsModalState.gitAccountsTab = 'identities';
-						openSettingsModal('git-identities');
+						openGitSettings('identities');
 					}}
 				>
 					Manage accounts…
 				</button>
 			</div>
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

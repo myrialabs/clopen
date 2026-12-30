@@ -1,5 +1,5 @@
 /**
- * SSH Keys — the shared key store (Settings → SSH Keys).
+ * SSH Keys — the shared key store (Settings → Git → SSH Keys).
  *
  * A key is generated or imported once and then used by git accounts, SSH
  * hosts and the Clopen agent. The private half and its passphrase never cross

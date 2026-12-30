@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import OverlaySurface from '../overlay/OverlaySurface.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import Icon from '../display/Icon.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -72,55 +72,48 @@
 
 	const colors = $derived(getColorClasses(type));
 
+	const uid = $props.id();
+	const isSheet = $derived(viewport.isPhone);
+
+	let okButton = $state<HTMLButtonElement>();
+
 	function handleKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && closable) {
-			onClose();
-		}
-		if (event.key === 'Enter') {
-			onClose();
-		}
+		if (event.repeat || (event.key !== 'Enter' && !(event.key === 'Escape' && closable))) return;
+		event.preventDefault();
+		onClose();
 	}
 
-	function handleBackdropClick(event: MouseEvent) {
-		if (event.target === event.currentTarget && closable) {
-			onClose();
-		}
-	}
 </script>
 
-<svelte:window on:keydown={handleKeydown} />
-
 {#if isOpen}
-	<div
-		class="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4"
+	<!-- On Dialog's level: it reports on what a modal or a dialog just did. -->
+	<OverlaySurface
+		mode={isSheet ? 'sheet' : 'dialog'}
+		level="dialog"
 		role="alertdialog"
-		aria-modal="true"
-		aria-labelledby="alert-title"
-		aria-describedby="alert-message"
-		tabindex="-1"
-		onclick={handleBackdropClick}
-		onkeydown={(e) => e.key === 'Escape' && closable && onClose()}
-		in:fade={{ duration: 200, easing: cubicOut }}
-		out:fade={{ duration: 150, easing: cubicOut }}
+		{onClose}
+		{closable}
+		onKeydown={handleKeydown}
+		onPanelKeydown={(event) => {
+			event.stopPropagation();
+			handleKeydown(event);
+		}}
+		initialFocus={() => okButton}
+		labelledby="alert-title-{uid}"
+		describedby="alert-message-{uid}"
+		dialogClass="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-md w-full shadow-xl max-h-full overflow-y-auto wrap-anywhere"
 	>
-		<div
-			class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl max-w-md w-full p-6 space-y-4 shadow-xl"
-			role="document"
-			onclick={(e) => e.stopPropagation()}
-			onkeydown={(e) => e.stopPropagation()}
-			in:scale={{ duration: 200, easing: cubicOut, start: 0.95 }}
-			out:scale={{ duration: 150, easing: cubicOut, start: 0.95 }}
-		>
+		<div class="space-y-4 {isSheet ? 'px-4 pt-1 pb-4 overflow-y-auto overscroll-contain' : 'p-6'}">
 			<div class="flex items-start space-x-4">
 				<div class="{colors.bg} {colors.border} rounded-xl p-3 border">
 					<Icon name={getIcon(type)} class="w-6 h-6 {colors.icon}" />
 				</div>
 				
 				<div class="flex-1 space-y-2">
-					<h3 id="alert-title" class="text-lg font-semibold {colors.text}">
+					<h3 id="alert-title-{uid}" class="text-lg font-semibold {colors.text}">
 						{title}
 					</h3>
-					<p id="alert-message" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+					<p id="alert-message-{uid}" class="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
 						{message}
 					</p>
 				</div>
@@ -128,12 +121,13 @@
 			
 			<div class="flex justify-end pt-2">
 				<button
+					bind:this={okButton}
 					onclick={onClose}
-					class="px-6 py-2.5 bg-violet-600 dark:bg-violet-600 text-white rounded-lg hover:bg-violet-700 dark:hover:bg-violet-700 transition-all duration-200 font-semibold focus:outline-none"
+					class="{isSheet ? 'flex-1 min-h-11' : 'px-6'} py-2.5 bg-violet-600 dark:bg-violet-600 text-white rounded-lg hover:bg-violet-700 dark:hover:bg-violet-700 transition-all duration-200 font-semibold focus:outline-none"
 				>
 					OK
 				</button>
 			</div>
 		</div>
-	</div>
+	</OverlaySurface>
 {/if}

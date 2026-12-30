@@ -34,11 +34,18 @@ describe('BackgroundTaskTracker', () => {
 
 	test('names the tool call and its command once linked, asking to send the list again', () => {
 		const tracker = new BackgroundTaskTracker();
-		tracker.noteCommand('tool-1', 'npm run dev');
+		tracker.noteCall('tool-1', 'npm run dev');
 		tracker.replace('s', [shell('a')]);
 		expect(tracker.linkToolUse('a', 'tool-1')).toBe(true);
 		expect(tracker.linkToolUse('a', 'tool-1')).toBe(false);
 		expect(tracker.snapshot('s').tasks[0]).toMatchObject({ toolUseId: 'tool-1', command: 'npm run dev' });
+	});
+
+	test('work moved to the background while running started with its call', () => {
+		const tracker = new BackgroundTaskTracker();
+		tracker.noteCall('tool-1', 'bun test', '2026-01-01T00:00:00.000Z');
+		tracker.linkToolUse('a', 'tool-1');
+		expect(tracker.replace('s', [shell('a')]).tasks[0].startedAt).toBe('2026-01-01T00:00:00.000Z');
 	});
 
 	test('a link for a task not listed yet is kept for when it joins', () => {

@@ -4,7 +4,7 @@
 	import ChatMessage from './ChatMessage.svelte';
 	import DateSeparator from './DateSeparator.svelte';
 	import ChatNavigationRail, { type NavItem } from './ChatNavigationRail.svelte';
-	import { onMount, tick } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 
 	// Import utilities
 	import { shouldFilterMessage } from '$frontend/utils/chat/message-processor';
@@ -14,6 +14,8 @@
 	import { createVirtualScroll, VS_CONFIG_CLASSIC, VS_CONFIG_COMPACT } from '$frontend/utils/chat/virtual-scroll.svelte';
 	import { settings } from '$frontend/stores/features/settings.svelte';
 	import { getChatScroll, setChatScroll } from '$frontend/stores/features/chat-workspace.svelte';
+	import { chatSearch, currentChatMatch } from '$frontend/stores/ui/chat-search.svelte';
+	import { clearMatches, findTextRanges, paintMatches, revealInside } from '$frontend/utils/chat/search-highlight';
 	import { flushWorkspaceSave } from '$frontend/stores/ui/project-workspace.svelte';
 
 	interface Props {
@@ -1050,39 +1052,125 @@
 	let navJumpToken = 0;
 
 	async function handleNavJump(item: NavItem) {
-		const el = getScrollEl();
-		if (!el) return;
-		const token = ++navJumpToken;
+		const jump = jumpToMessage(item.messageId);
+		const token = navJumpToken;
 		navPendingId = item.messageId;
 		try {
-			// The prompt may be on a page that is not loaded yet.
-			if (!isMessageLoaded(item.messageId) && !(await ensureMessageLoaded(item.messageId))) return;
-			if (token !== navJumpToken) return;
-			const index = indexOfMessage(item.messageId);
-			if (index < 0) return;
-
-			if (vs.isActive && (index < vs.windowStart || index >= vs.windowEnd)) {
-				vs.ensureVisible(index);
-				await tick();
-				if (token !== navJumpToken) return;
-			}
-
-			const target = el.querySelector<HTMLElement>(`[data-message-id="${item.messageId}"]`);
-			if (!target) return;
-			// Lock scroll detection so the jump doesn't flip isUserAtBottom.
-			scrollLockUntil = Date.now() + 400;
-			pinIntentUntil = 0;
-			keptPinned = false;
-			isUserAtBottom = false;
-			el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - NAV_JUMP_OFFSET;
-			// Messages around the target are still settling (markdown, code,
-			// images) and the window may reveal more above it: hold it in place
-			// until it is stable or the user takes over.
-			holdPosition(el, { anchorId: item.messageId, offset: NAV_JUMP_OFFSET });
+			await jump;
 		} finally {
 			if (token === navJumpToken) navPendingId = null;
 		}
 	}
+
+	/**
+	 * Scroll to a message, loading back to it when needed, and hold it there.
+	 * True once it is in place; false when it can't be, or a later jump took over.
+	 */
+	async function jumpToMessage(messageId: string): Promise<boolean> {
+		const el = getScrollEl();
+		if (!el) return false;
+		const token = ++navJumpToken;
+		navPendingId = null;
+		// The message may be on a page that is not loaded yet.
+		if (!isMessageLoaded(messageId) && !(await ensureMessageLoaded(messageId))) return false;
+		if (token !== navJumpToken) return false;
+		const index = indexOfMessage(messageId);
+		if (index < 0) return false;
+
+		if (vs.isActive && (index < vs.windowStart || index >= vs.windowEnd)) {
+			vs.ensureVisible(index);
+			await tick();
+			if (token !== navJumpToken) return false;
+		}
+
+		const target = el.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+		if (!target) return false;
+		// Lock scroll detection so the jump doesn't flip isUserAtBottom.
+		scrollLockUntil = Date.now() + 400;
+		pinIntentUntil = 0;
+		keptPinned = false;
+		isUserAtBottom = false;
+		el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - NAV_JUMP_OFFSET;
+		// Messages around the target are still settling (markdown, code,
+		// images) and the window may reveal more above it: hold it in place
+		// until it is stable or the user takes over.
+		holdPosition(el, { anchorId: messageId, offset: NAV_JUMP_OFFSET });
+		return true;
+	}
+
+	// ========================================
+	// SEARCH: SCROLL TO AND MARK MATCHES
+	// ========================================
+
+	/** When to look for the place again: a thought opens, then code gets its colours. */
+	const SEARCH_SETTLE_MS = [30, 150, 500];
+
+	/**
+	 * Go to the message first and to the words in it second. The message has to
+	 * be held before anything is awaited: until then the chat still counts as
+	 * being at its end, and pulls itself back there.
+	 */
+	async function jumpToMatch(messageId: string) {
+		if (!(await jumpToMessage(messageId))) return;
+		const token = navJumpToken;
+		for (const pause of SEARCH_SETTLE_MS) {
+			await new Promise<void>((resolve) => setTimeout(resolve, pause));
+			// Another jump, or the reader scrolled on.
+			if (token !== navJumpToken || !releaseHold || !heldTarget || heldTarget === 'bottom') return;
+			const el = getScrollEl();
+			const target = el?.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`);
+			if (!el || !target) return;
+			const place = findTextRanges(target, chatSearch).best;
+			if (!place) continue;
+			// A thought and a wide code block scroll inside their own boxes.
+			revealInside(place, target);
+			// In a long message its top can be screens away from the words.
+			const inside = place.getBoundingClientRect().top - target.getBoundingClientRect().top;
+			const offset = Math.min(NAV_JUMP_OFFSET, el.clientHeight * 0.3 - inside);
+			scrollLockUntil = Date.now() + 400;
+			el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - offset;
+			holdPosition(el, { anchorId: messageId, offset });
+		}
+	}
+
+	/** The search jump already made, so a re-render does not repeat it. */
+	let seenSearchJump = 0;
+	$effect(() => {
+		const jump = chatSearch.jump;
+		const messageId = currentChatMatch();
+		if (!messageId || jump === seenSearchJump) return;
+		// The chat may still be opening: this runs again once it is on screen.
+		if (!isContentReady || sessionState.messagesSessionId !== chatSearch.sessionId) return;
+		seenSearchJump = jump;
+		untrack(() => void jumpToMatch(messageId));
+	});
+
+	$effect(() => {
+		const list = listEl;
+		if (!list || !chatSearch.isOpen || chatSearch.messageIds.length === 0) return;
+		const pattern = { query: chatSearch.query, mode: chatSearch.mode };
+		const matching = new Set(chatSearch.messageIds);
+		const currentId = currentChatMatch();
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const paint = () => {
+			timer = undefined;
+			const elements = Array.from(list.querySelectorAll<HTMLElement>('[data-message-id]')).filter((element) =>
+				matching.has(element.dataset.messageId ?? '')
+			);
+			paintMatches(elements, elements.find((element) => element.dataset.messageId === currentId) ?? null, pattern);
+		};
+		paint();
+		// Messages come and go with scrolling, and markdown replaces its text.
+		const observer = new MutationObserver(() => {
+			timer ??= setTimeout(paint, 100);
+		});
+		observer.observe(list, { childList: true, subtree: true, characterData: true });
+		return () => {
+			observer.disconnect();
+			clearTimeout(timer);
+			clearMatches();
+		};
+	});
 
 	function handleNavJumpToBottom() {
 		const el = getScrollEl();
@@ -1183,7 +1271,7 @@
 	<!-- Messages container -->
 	<div
 		bind:this={messagesScrollEl}
-		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-14 lg:pb-16 px-4 lg:px-5 {isContentReady ? '' : 'invisible'}"
+		class="chat-scroll flex-1 overflow-y-auto pt-3 pb-6 lg:pb-8 px-4 lg:px-5 {isContentReady ? '' : 'invisible'}"
 		style="{!isContentReady ? 'scroll-behavior: auto' : ''}">
 
 		<!-- One render path for every state. Rendering through two branches (no
@@ -1203,7 +1291,7 @@
 					<!-- data-msg-index: the message's place in the whole list, so the nav
 					     rail can tell which prompt's section is on screen even when that
 					     prompt itself is outside the rendered window. -->
-					<div class={isCompact ? 'mb-2' : 'mb-2 lg:mb-4'} data-message-id={messageId} data-msg-index={windowBase + (item.position ?? 0)} data-vs-item>
+					<div class="{isCompact ? 'mb-2' : 'mb-2 lg:mb-4'} {messageId && messageId === currentChatMatch() ? 'rounded-lg outline outline-1 outline-offset-4 outline-violet-400/60' : ''}" data-message-id={messageId} data-msg-index={windowBase + (item.position ?? 0)} data-vs-item>
 						<ChatMessage message={item.data} isLastUserMessage={isLastUser} railConnectUp={rail?.up ?? false} railConnectDown={rail?.down ?? false} />
 					</div>
 				{/if}
