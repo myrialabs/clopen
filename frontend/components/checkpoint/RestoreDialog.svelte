@@ -40,6 +40,7 @@
 	};
 
 	const request = $derived(restoreDialog.request);
+	const undoing = $derived(request?.kind === 'undo');
 	const preview = $derived(request?.preview ?? null);
 	const items = $derived(preview?.items ?? []);
 	const tooMany = $derived(preview?.tooMany ?? false);
@@ -316,7 +317,7 @@
 
 <Modal
 	isOpen={!!request}
-	title="Restore to this point?"
+	title={undoing ? 'Undo this message?' : 'Restore to this point?'}
 	size="md"
 	mobileFullscreen={hasList}
 	onClose={cancel}
@@ -404,7 +405,11 @@
 			</div>
 		{:else}
 			<p class="text-sm text-slate-600 dark:text-slate-400">
-				The chat and the AI's file changes go back to this message.
+				{#if undoing}
+					This message and everything after it will be removed, and the AI's file changes undone.
+				{:else}
+					The chat and the AI's file changes go back to this message.
+				{/if}
 			</p>
 			{#if request?.quote}
 				<p class="mt-3 px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 border-l-2 border-violet-400 text-sm text-slate-700 dark:text-slate-300 line-clamp-2 break-words">
@@ -474,7 +479,7 @@
 			onclick={confirm}
 			class="flex-1 md:flex-none px-5 min-h-11 md:min-h-10 rounded-lg bg-violet-600 hover:bg-violet-700 text-sm font-semibold text-white"
 		>
-			Restore
+			{undoing ? 'Undo' : 'Restore'}
 		</button>
 	{/snippet}
 </Modal>

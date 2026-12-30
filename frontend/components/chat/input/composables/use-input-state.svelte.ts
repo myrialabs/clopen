@@ -134,7 +134,7 @@ export function useInputState(params: InputStateParams) {
 	let boundSessionId: string | null = null;
 	// Nothing is saved until the bound session's draft has been restored —
 	// otherwise the empty box of a fresh mount would overwrite the stored draft.
-	let restored = false;
+	let restored = $state(false);
 	// The user typed (or attached, or sent) after the restore was requested.
 	// Their input wins over the response that is still on its way.
 	let editedSinceRestore = false;
@@ -318,6 +318,10 @@ export function useInputState(params: InputStateParams) {
 	});
 
 	return {
+		/** The session's draft is in the box, so what the box holds can be judged. */
+		get isRestored() {
+			return restored;
+		},
 		saveText,
 		saveAttachments,
 		clearDraft

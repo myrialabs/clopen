@@ -20,21 +20,19 @@
 	const {
 		message,
 		messageTimestamp,
-		isLastUserMessage = false,
 		roleConfig,
 		roleCategory,
 		agentStatus,
 		agentDurationMs,
 		formatTime,
 		onCopy,
-		onRestore,
+		onUndo,
 		onEdit,
 		onShowDebug,
 		onMention
 	}: {
 		message: FrontendMessage;
 		messageTimestamp: string;
-		isLastUserMessage?: boolean;
 		roleConfig: { gradient: string; icon: IconName; name: string };
 		roleCategory: 'user' | 'assistant' | 'agent' | string;
 		agentStatus: ToolStatus | null;
@@ -42,7 +40,7 @@
 		agentDurationMs?: number;
 		formatTime: (timestamp?: string) => string;
 		onCopy: () => void;
-		onRestore: () => void;
+		onUndo: () => void;
 		onEdit: () => void;
 		onShowDebug: () => void;
 		/** Attach this message to the message being written, as `@N`. */
@@ -134,18 +132,16 @@
 
 		<!-- Undo and Edit buttons for user messages (disabled saat streaming) -->
 		{#if roleCategory === 'user'}
-			<!-- Undo button (not shown for last user message) -->
-			{#if !isLastUserMessage}
-				<button
-					onclick={onRestore}
-					disabled={historyActionsDisabled}
-					class="inline-flex p-1.5 rounded-md transition-colors {historyActionsDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-slate-200 dark:hover:bg-slate-600'}"
-					aria-label="Undo to this checkpoint"
-					title={unconfirmed ? 'Sending…' : 'Undo to this checkpoint'}
-				>
-					<Icon name="lucide:undo-2" class="w-3.5 h-3.5" />
-				</button>
-			{/if}
+			<!-- Undo button: takes back this message and everything after it -->
+			<button
+				onclick={onUndo}
+				disabled={historyActionsDisabled}
+				class="inline-flex p-1.5 rounded-md transition-colors {historyActionsDisabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-slate-200 dark:hover:bg-slate-600'}"
+				aria-label="Undo this message"
+				title={unconfirmed ? 'Sending…' : 'Undo this message'}
+			>
+				<Icon name="lucide:undo-2" class="w-3.5 h-3.5" />
+			</button>
 
 			<!-- Edit button for user messages -->
 			<button

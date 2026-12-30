@@ -20,21 +20,19 @@
 	const {
 		message,
 		messageTimestamp,
-		isLastUserMessage = false,
 		roleConfig,
 		roleCategory,
 		agentStatus,
 		agentDurationMs,
 		formatTime,
 		onCopy,
-		onRestore,
+		onUndo,
 		onEdit,
 		onShowDebug,
 		onMention
 	}: {
 		message: FrontendMessage;
 		messageTimestamp: string;
-		isLastUserMessage?: boolean;
 		roleConfig: { gradient: string; icon: IconName; name: string };
 		roleCategory: 'user' | 'assistant' | 'agent' | string;
 		agentStatus: ToolStatus | null;
@@ -42,7 +40,7 @@
 		agentDurationMs?: number;
 		formatTime: (timestamp?: string) => string;
 		onCopy: () => void;
-		onRestore: () => void;
+		onUndo: () => void;
 		onEdit: () => void;
 		onShowDebug: () => void;
 		onMention?: () => void;
@@ -95,14 +93,13 @@
 		<MessageHeader
 			{message}
 			{messageTimestamp}
-			{isLastUserMessage}
 			{roleConfig}
 			{roleCategory}
 			{agentStatus}
 			{agentDurationMs}
 			{formatTime}
 			{onCopy}
-			{onRestore}
+			{onUndo}
 			{onEdit}
 			{onShowDebug}
 			{onMention}

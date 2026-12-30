@@ -18,8 +18,8 @@
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
 	import { isUnconfirmedMessage } from '$frontend/utils/unconfirmed-messages';
-	import { setInputText } from '$frontend/stores/ui/chat-input.svelte';
-	import { startEdit, shouldDimMessage, type EditAttachment } from '$frontend/stores/ui/edit-mode.svelte';
+	import { returnUndone, setInputText } from '$frontend/stores/ui/chat-input.svelte';
+	import { cancelEdit, editModeState, startEdit, shouldDimMessage, type EditAttachment } from '$frontend/stores/ui/edit-mode.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { rewriteMentions } from '$shared/utils/attachment-mentions';
 	import { CONTEXT_MEDIA_TYPE, isReferenceKind, referenceDocument, textToBase64 } from '$shared/utils/context-document';
@@ -38,19 +38,17 @@
 
 	const {
 		message,
-		isLastUserMessage = false,
 		railConnectUp = false,
 		railConnectDown = false
 	}: {
 		message: FrontendMessage;
-		isLastUserMessage?: boolean;
 		railConnectUp?: boolean;
 		railConnectDown?: boolean;
 	} = $props();
 
 	// Modal states
 	let showDebugPopup = $state(false);
-	let processingRestore = $state(false);
+	let processingUndo = $state(false);
 
 	// Format timestamp
 	const formatTime = (timestamp?: string) => {
@@ -269,40 +267,39 @@
 		showDebugPopup = false;
 	}
 
-	// Restore: ask (the dialog lists anything changed outside the chat), then go.
-	async function handleRestore() {
-		// Not saved yet as far as this client knows — there is no checkpoint.
-		if (isUnconfirmedMessage(message) || appState.isLoading || processingRestore) return;
-		if (!messageId) {
-			addNotification({
-				type: 'error',
-				title: 'Could not restore',
-				message: 'Message ID not found',
-				duration: 3000
-			});
-			return;
-		}
-
+	// Undo: take back this message and everything after it. Goes to the same
+	// place an edit rewinds to — before the message — and hands its text back.
+	async function handleUndo() {
+		// Not saved yet as far as this client knows — there is nothing to undo.
+		if (isUnconfirmedMessage(message) || appState.isLoading || processingUndo) return;
 		const sessionId = sessionState.currentSession?.id;
-		if (!sessionId) return;
+		if (!sessionId || !messageId) return;
 
-		processingRestore = true;
+		processingUndo = true;
 		try {
-			const choice = await reviewRestore(sessionId, messageId, { alwaysAsk: true, quote: message.type === 'user' ? getMessagePreview() : undefined });
+			const { targetId } = await ws.http('chat:edit-target', { chatSessionId: sessionId, messageId });
+			if (!targetId) throw new Error('The message is no longer in this chat.');
+			const choice = await reviewRestore(sessionId, targetId, { alwaysAsk: true, quote: getMessagePreview(), kind: 'undo' });
 			if (!choice) return;
-			const result = await snapshotService.restore(messageId, sessionId, choice);
-			announceRestore(sessionId, result);
-			await loadMessagesForSession(sessionId);
+			// Read before the files go back: an attachment may be one of them.
+			const content = await readContentBack("won't be back in the message box");
+			const result = await snapshotService.restore(targetId, sessionId, choice);
+			// An edit of a message that is gone has nothing left to replace; its
+			// text stays in the box.
+			if (editModeState.chatSessionId === sessionId) cancelEdit();
+			returnUndone(sessionId, content);
+			announceRestore(sessionId, result, 'undo');
+			if (sessionState.currentSession?.id === sessionId) await loadMessagesForSession(sessionId);
 		} catch (error) {
-			debug.error('chat', 'Restore error:', error);
+			debug.error('chat', 'Undo error:', error);
 			addNotification({
 				type: 'error',
-				title: 'Could not restore',
+				title: 'Could not undo the message',
 				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
-			processingRestore = false;
+			processingUndo = false;
 		}
 	}
 
@@ -313,20 +310,12 @@
 		if (messageId) void captureToChat('chat-message', { messageId });
 	}
 
-	// Handle edit button click
-	async function handleEdit() {
-		// Not saved yet as far as this client knows — nothing to rewind to.
-		if (isUnconfirmedMessage(message) || appState.isLoading) return;
-		if (!messageId) {
-			addNotification({
-				type: 'error',
-				title: 'Could not edit the message',
-				message: 'Message ID not found',
-				duration: 3000
-			});
-			return;
-		}
-
+	/**
+	 * The message as the message box takes it: its text, and its attachments
+	 * under the numbers the text uses. `lostNote` ends the warning about files
+	 * that are gone.
+	 */
+	async function readContentBack(lostNote: string): Promise<{ text: string; attachments: EditAttachment[] }> {
 		// Extract message text and attachments, each under the number its text uses
 		const textParts: string[] = [];
 		const found: Array<Promise<EditAttachment | null>> = [];
@@ -406,10 +395,29 @@
 			addNotification({
 				type: 'warning',
 				title: 'Some files are gone',
-				message: `${lost} attached ${lost === 1 ? 'file is' : 'files are'} no longer on disk and won't be in the edit.`,
+				message: `${lost} attached ${lost === 1 ? 'file is' : 'files are'} no longer on disk and ${lostNote}.`,
 				duration: 4000
 			});
 		}
+
+		return { text: messageText, attachments: messageAttachments };
+	}
+
+	// Handle edit button click
+	async function handleEdit() {
+		// Not saved yet as far as this client knows — nothing to rewind to.
+		if (isUnconfirmedMessage(message) || appState.isLoading) return;
+		if (!messageId) {
+			addNotification({
+				type: 'error',
+				title: 'Could not edit the message',
+				message: 'Message ID not found',
+				duration: 3000
+			});
+			return;
+		}
+
+		const { text: messageText, attachments: messageAttachments } = await readContentBack("won't be in the edit");
 
 		// Enter edit mode; where it rewinds to is resolved by the server on submit
 		if (!startEdit(messageId, messageText, messageTimestamp, messageAttachments)) return;
@@ -418,7 +426,7 @@
 		setInputText(messageText, true);
 	}
 
-	// The restored message, quoted in the restore dialog
+	// The message being undone, quoted in the dialog
 	function getMessagePreview(): string {
 		if (message.type === 'user' && 'content' in message) {
 			const textParts: string[] = [];
@@ -451,13 +459,12 @@
 		<MessageBubbleCompact
 			{message}
 			{messageTimestamp}
-			{isLastUserMessage}
 			{roleConfig}
 			{roleCategory}
 			{agentStatus}
 			{formatTime}
 			onCopy={copyToClipboard}
-			onRestore={handleRestore}
+			onUndo={handleUndo}
 			onEdit={handleEdit}
 			onMention={canMention ? handleMention : undefined}
 		/>
@@ -485,14 +492,13 @@
 				<MessageBubbleClassic
 					{message}
 					{messageTimestamp}
-					{isLastUserMessage}
 					{roleConfig}
 					{roleCategory}
 					{agentStatus}
 					{agentDurationMs}
 					{formatTime}
 					onCopy={copyToClipboard}
-					onRestore={handleRestore}
+					onUndo={handleUndo}
 					onEdit={handleEdit}
 					onShowDebug={openDebugInfoModal}
 					onMention={canMention ? handleMention : undefined}
