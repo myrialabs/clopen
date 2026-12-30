@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import ConnectionBadge from './ConnectionBadge.svelte';
@@ -8,6 +9,7 @@
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
 	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
 	import { dbAccountsStore } from '$frontend/stores/features/db-client-accounts.svelte';
 	import type { DbAccountLinkInfo, DbClientConnection } from '$shared/types/db-client';
@@ -84,6 +86,18 @@
 
 	function startEdit(connection: DbClientConnection): void {
 		mode = { kind: 'edit', connection };
+	}
+
+	/** The open form's name, for the phone's header; undefined on the list. */
+	export function formTitle(): string | undefined {
+		return mode.kind === 'list' ? undefined : mode.kind === 'create' ? 'New connection' : 'Edit connection';
+	}
+
+	/** Out of the form, for the phone's own way back; false when already on the list. */
+	export function back(): boolean {
+		if (mode.kind === 'list') return false;
+		backToList();
+		return true;
 	}
 
 	function backToList(): void {
@@ -170,17 +184,7 @@
 			class="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
 		>
 			{#if connections.length > 0}
-				<div
-					class="flex-1 flex items-center gap-2 px-2.5 py-1 bg-slate-100/80 dark:bg-slate-800/60 rounded-md"
-				>
-					<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400" />
-					<input
-						type="text"
-						bind:value={searchQuery}
-						placeholder="Search connections…"
-						class="py-1 flex-1 bg-transparent border-none outline-none text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 min-w-0"
-					/>
-				</div>
+				<div class="flex-1 min-w-0"><SearchField bind:value={searchQuery} placeholder="Search connections…" /></div>
 			{:else}
 				<span
 					class="flex-1 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
@@ -190,7 +194,7 @@
 			{/if}
 			<button
 				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors shrink-0"
+				class="flex items-center justify-center w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors shrink-0"
 				onclick={startCreate}
 				aria-label="New connection"
 				title="New connection"
@@ -279,24 +283,26 @@
 		</div>
 	{:else}
 		<!-- Form replaces list -->
-		<div
-			class="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-				onclick={backToList}
-				aria-label="Back to connections"
-				title="Back"
+		{#if !viewport.isPhone}
+			<div
+				class="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
 			>
-				<Icon name="lucide:arrow-left" class="w-4 h-4" />
-			</button>
-			<span
-				class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-			>
-				{mode.kind === 'create' ? 'New Connection' : 'Edit Connection'}
-			</span>
-		</div>
+				<button
+					type="button"
+					class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+					onclick={backToList}
+					aria-label="Back to connections"
+					title="Back"
+				>
+					<Icon name="lucide:arrow-left" class="w-4 h-4" />
+				</button>
+				<span
+					class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+				>
+					{mode.kind === 'create' ? 'New Connection' : 'Edit Connection'}
+				</span>
+			</div>
+		{/if}
 		<div class="flex-1 min-h-0 overflow-y-auto p-3">
 			{#if mode.kind === 'create'}
 				<ConnectionForm connection={null} onSaved={backToList} onCancel={backToList} />

@@ -65,6 +65,8 @@
 	isOpen={settingsModalState.isOpen}
 	onClose={closeSettingsModal}
 	title="Settings"
+	icon="lucide:settings"
+	bind:menuOpen={settingsModalState.menuOpen}
 	{groups}
 	active={settingsModalState.activeSection}
 	onSelect={setActiveSection}

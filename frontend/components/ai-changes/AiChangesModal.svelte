@@ -6,9 +6,7 @@
 	 * from the summary row of the composer AND from the violet marker in Files
 	 * and Git, and those panels can be on screen with the chat hidden.
 	 *
-	 * A bare shell, like Notes: the title and the totals live in the sidebar, so
-	 * the diff gets the dialog's full height instead of paying a row for a header
-	 * that is mostly empty space.
+	 * A bare shell: the view inside brings the header every full view has.
 	 */
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import ChangesView from './ChangesView.svelte';
@@ -32,7 +30,7 @@
 	onClose={handleClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="ai-changes-title"
+	onBack={() => view?.back()}
 	frame="wide"
 	className="bg-slate-50! dark:bg-slate-950!"
 >

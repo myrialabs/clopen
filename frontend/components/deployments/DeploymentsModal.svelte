@@ -18,6 +18,9 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
@@ -44,9 +47,8 @@
 	let deployOpen = $state(false);
 	let deployTab = $state<'build' | 'new-project'>('build');
 	let branchInput = $state('');
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
 
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
 	const sources = $derived(deploymentsStore.sources);
 	const source = $derived(deploymentsStore.source);
 	const project = $derived(deploymentsStore.project);
@@ -90,11 +92,7 @@
 
 	// Detail is a column on desktop and a layer on mobile — at 360px a
 	// side-by-side list and build view are both unusable.
-	const showDetailLayer = $derived(isMobile && deploymentsStore.selectedId !== null);
-
-	function handleResize() {
-		windowWidth = window.innerWidth;
-	}
+	const showDetailLayer = $derived(isPhone && deploymentsStore.selectedId !== null);
 
 	function onListScroll(event: Event) {
 		const el = event.currentTarget as HTMLElement;
@@ -113,120 +111,106 @@
 	}
 </script>
 
-<svelte:window on:resize={handleResize} />
+{#snippet target()}
+	<!--
+		Project and deploy target share one shrinkable group, so a long
+		project name gives width back instead of pushing the actions off the
+		right edge.
+	-->
+	<div class="flex items-center gap-2 flex-1 min-w-0">
+		<div class="relative min-w-0" use:clickOutside={() => (projectMenuOpen = false)}>
+			<button
+				type="button"
+				class="flex items-center gap-1.5 h-8 w-full max-w-[14rem] px-2 text-xs font-medium bg-transparent border border-transparent rounded-md text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-violet-500/10 hover:border-violet-500/30"
+				onclick={() => (projectMenuOpen = !projectMenuOpen)}
+				title="Look at another project"
+			>
+				<Icon name="lucide:folder-git-2" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
+				<span class="truncate">{project?.name ?? 'Pick a project'}</span>
+				<Icon name="lucide:chevron-down" class="w-3 h-3 shrink-0 text-slate-400" />
+			</button>
+
+			{#if projectMenuOpen}
+				<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (projectMenuOpen = false)} label="Project">
+					<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
+						<SearchField bind:value={projectFilter} placeholder="Filter projects…" />
+					</div>
+					<div class="flex flex-col min-h-0 overflow-y-auto py-1">
+						{#each visibleProjects as entry (entry.id)}
+							<button
+								type="button"
+								class="flex items-center gap-2 w-full shrink-0 px-3 h-8 bg-transparent border-none text-left text-xs cursor-pointer hover:bg-violet-500/10
+									{entry.id === deploymentsStore.projectId
+									? 'text-slate-900 dark:text-slate-100 font-medium'
+									: 'text-slate-600 dark:text-slate-400'}"
+								onclick={() => {
+									projectMenuOpen = false;
+									deploymentsStore.selectProject(entry.id);
+								}}
+							>
+								<Icon
+									name={entry.id === deploymentsStore.projectId ? 'lucide:check' : 'lucide:folder'}
+									class="w-3.5 h-3.5 shrink-0 {entry.id === deploymentsStore.projectId ? 'text-violet-500' : 'text-slate-400'}"
+								/>
+								<span class="truncate">{entry.name}</span>
+							</button>
+						{/each}
+						{#if visibleProjects.length === 0}
+							<p class="px-3 py-3 m-0 text-xs text-slate-500 dark:text-slate-500 text-center">
+								No project matches.
+							</p>
+						{/if}
+					</div>
+				</MenuSurface>
+			{/if}
+		</div>
+
+		{#if sources.length > 0}
+			<div class="-ml-2 min-w-0">
+				<DeployBindingBar />
+			</div>
+		{/if}
+	</div>
+{/snippet}
 
 <Modal
 	bind:isOpen
 	{onClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="deployments-title"
+	onBack={showDetailLayer ? () => deploymentsStore.select(null) : undefined}
 	frame="page"
 	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
-		<header class="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 shrink-0">
-			<h2 id="deployments-title" class="flex items-center gap-2 shrink-0 text-sm font-semibold text-slate-900 dark:text-slate-100 m-0">
-				<Icon name="lucide:rocket" class="w-4 h-4 text-violet-500" />
-				<!-- The glyph carries the identity when the row runs out of room. -->
-				<span class="hidden sm:inline">Deployments</span>
-			</h2>
-
-			<!--
-				Project and deploy target share one shrinkable group, so a long
-				project name gives width back instead of pushing the actions off the
-				right edge.
-			-->
-			<div class="flex items-center gap-2 flex-1 min-w-0">
-				<div class="relative min-w-0" use:clickOutside={() => (projectMenuOpen = false)}>
-					<button
-						type="button"
-						class="flex items-center gap-1.5 h-8 w-full max-w-[14rem] px-2 text-xs font-medium bg-transparent border border-transparent rounded-md text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-violet-500/10 hover:border-violet-500/30"
-						onclick={() => (projectMenuOpen = !projectMenuOpen)}
-						title="Look at another project"
+		<ViewHeader title={showDetailLayer ? 'Deployment' : 'Deployments'} icon="lucide:rocket" children={isPhone ? undefined : target}>
+			{#snippet actions()}
+				{#if (canDeploy || canCreateProject) && !showDetailLayer}
+					<!--
+						ONE button. It used to be two — "Deploy" and a bare "+" — which
+						made the user choose between two dialogs about deploying before
+						knowing what either did.
+					-->
+					<Button
+						variant="outline"
+						size="sm"
+						class="gap-1.5"
+						onclick={() => {
+							deployTab = canDeploy ? 'build' : 'new-project';
+							deployOpen = true;
+						}}
 					>
-						<Icon name="lucide:folder-git-2" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
-						<span class="truncate">{project?.name ?? 'Pick a project'}</span>
-						<Icon name="lucide:chevron-down" class="w-3 h-3 shrink-0 text-slate-400" />
-					</button>
-
-					{#if projectMenuOpen}
-						<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (projectMenuOpen = false)} label="Project">
-							<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
-								<input
-									type="search"
-									class="field"
-									placeholder="Filter projects…"
-									value={projectFilter}
-									oninput={(event) => (projectFilter = event.currentTarget.value)}
-								/>
-							</div>
-							<div class="flex flex-col min-h-0 overflow-y-auto py-1">
-								{#each visibleProjects as entry (entry.id)}
-									<button
-										type="button"
-										class="flex items-center gap-2 w-full shrink-0 px-3 h-8 bg-transparent border-none text-left text-xs cursor-pointer hover:bg-violet-500/10
-											{entry.id === deploymentsStore.projectId
-											? 'text-slate-900 dark:text-slate-100 font-medium'
-											: 'text-slate-600 dark:text-slate-400'}"
-										onclick={() => {
-											projectMenuOpen = false;
-											deploymentsStore.selectProject(entry.id);
-										}}
-									>
-										<Icon
-											name={entry.id === deploymentsStore.projectId ? 'lucide:check' : 'lucide:folder'}
-											class="w-3.5 h-3.5 shrink-0 {entry.id === deploymentsStore.projectId ? 'text-violet-500' : 'text-slate-400'}"
-										/>
-										<span class="truncate">{entry.name}</span>
-									</button>
-								{/each}
-								{#if visibleProjects.length === 0}
-									<p class="px-3 py-3 m-0 text-xs text-slate-500 dark:text-slate-500 text-center">
-										No project matches.
-									</p>
-								{/if}
-							</div>
-						</MenuSurface>
-					{/if}
-				</div>
-
-				{#if sources.length > 0}
-					<div class="-ml-2 min-w-0">
-						<DeployBindingBar />
-					</div>
+						<Icon name="lucide:rocket" class="w-3.5 h-3.5" />
+						Deploy
+					</Button>
 				{/if}
+			{/snippet}
+		</ViewHeader>
+		{#if isPhone && !showDetailLayer}
+			<div class="flex items-center px-2 py-1.5 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
+				{@render target()}
 			</div>
-
-			{#if canDeploy || canCreateProject}
-				<!--
-					ONE button. It used to be two — "Deploy" and a bare "+" — which
-					made the user choose between two dialogs about deploying before
-					knowing what either did.
-				-->
-				<button
-					type="button"
-					class="flex items-center gap-1.5 h-8 shrink-0 px-2 text-xs font-medium bg-transparent border border-slate-300 dark:border-slate-600 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer transition-colors duration-150 hover:border-violet-500/50 hover:text-violet-600 dark:hover:text-violet-400"
-					onclick={() => {
-						deployTab = canDeploy ? 'build' : 'new-project';
-						deployOpen = true;
-					}}
-				>
-					<Icon name="lucide:rocket" class="w-3.5 h-3.5" />
-					{isMobile ? '' : 'Deploy'}
-				</button>
-			{/if}
-
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 shrink-0 bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-colors duration-150 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-				onclick={onClose}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-4.5 h-4.5" />
-			</button>
-		</header>
+		{/if}
 
 		{#if deploymentsStore.isLoadingSources && sources.length === 0}
 			<div class="flex items-center justify-center flex-1">
@@ -314,11 +298,12 @@
 				</div>
 			{/if}
 
+			<!-- A phone shows one of the two: the list, or the build picked from it. -->
 			<div class="flex min-h-0 flex-1">
 				<!-- List -->
 				<div
 					class="flex flex-col min-h-0 shrink-0 border-r border-slate-200 dark:border-slate-800
-						{isMobile ? 'w-full border-r-0' : 'w-[17rem]'}"
+						{isPhone ? 'w-full border-r-0' : 'w-[17rem]'} {showDetailLayer ? 'hidden' : ''}"
 				>
 					<div class="flex items-center gap-1 px-2 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
 						{#each FILTERS as filter (filter.id)}
@@ -425,27 +410,12 @@
 				</div>
 
 				<!-- Detail -->
-				{#if !isMobile}
-					<div class="flex flex-col min-h-0 flex-1">
+				{#if !isPhone || showDetailLayer}
+					<div class="flex flex-col min-w-0 min-h-0 flex-1">
 						<DeploymentDetailPane />
 					</div>
 				{/if}
 			</div>
-
-			{#if showDetailLayer}
-				<!-- On mobile the build takes the whole surface, with a way back. -->
-				<div class="absolute inset-0 flex flex-col bg-slate-50 dark:bg-slate-950 z-10">
-					<button
-						type="button"
-						class="flex items-center gap-1.5 h-9 px-3 shrink-0 bg-transparent border-none border-b border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400 cursor-pointer"
-						onclick={() => deploymentsStore.select(null)}
-					>
-						<Icon name="lucide:chevron-left" class="w-4 h-4" />
-						All deployments
-					</button>
-					<DeploymentDetailPane />
-				</div>
-			{/if}
 
 			<footer class="flex items-center gap-2 px-3 py-1.5 shrink-0 bg-white dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-800 text-2xs text-slate-500 dark:text-slate-500">
 				<!--

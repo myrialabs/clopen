@@ -12,6 +12,7 @@
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import PortTable from './main/PortTable.svelte';
 	import PortDetailLayer from './PortDetailLayer.svelte';
 	import PortKillDialog from './PortKillDialog.svelte';
@@ -47,31 +48,11 @@
 	{onClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="ports-title"
 	frame="page"
 	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between gap-3 px-4 py-2.5 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-		>
-			<div class="flex items-center gap-2.5 min-w-0">
-				<Icon name="lucide:cable" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-				<span id="ports-title" class="text-base font-bold text-slate-900 dark:text-slate-100">Ports</span>
-				<span class="hidden sm:block text-xs text-slate-500 dark:text-slate-500 truncate">
-					on this machine
-				</span>
-			</div>
-			<button
-				type="button"
-				class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-				onclick={onClose}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
+		<ViewHeader title="Ports" subtitle="On this machine" icon="lucide:cable" />
 
 		<div class="flex items-center gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
 			<div class="flex-1 min-w-0"><SearchField bind:value={portsStore.search} placeholder="Search port, process, command, directory…" /></div>

@@ -3,10 +3,14 @@
 	import { firstFocusable } from '$frontend/utils/overlay-layers';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import OverlaySurface, { type OverlayMode } from './OverlaySurface.svelte';
+	import ViewHeader from './ViewHeader.svelte';
+	import { setViewNav } from './view-nav';
 
 	interface Props {
 		isOpen: boolean;
 		onClose: () => void;
+		/** One step back inside the view, for a phone's header and back button; closes when left out. */
+		onBack?: () => void;
 		/**
 		 * Called once the opening transition has finished.
 		 *
@@ -45,6 +49,7 @@
 	let {
 		isOpen = $bindable(),
 		onClose,
+		onBack,
 		onOpened,
 		title,
 		size = 'md',
@@ -62,6 +67,15 @@
 
 	const uid = $props.id();
 	const titleId = `modal-${uid}`;
+
+	setViewNav({
+		titleId,
+		get closable() {
+			return closable;
+		},
+		close: () => onClose(),
+		back: () => (onBack ?? onClose)()
+	});
 
 	const mode = $derived<OverlayMode>(
 		!viewport.isPhone ? 'dialog' : mobileFullscreen || size === 'xl' || size === 'full' ? 'fullscreen' : 'sheet'
@@ -110,12 +124,13 @@
 	<OverlaySurface
 		{mode}
 		{onClose}
+		{onBack}
 		{closable}
 		{onOpened}
 		onKeydown={handleKeydown}
 		onPanelKeydown={handlePanelKeydown}
 		initialFocus={() => (viewport.isTouch ? panel : firstFocusable(panel))}
-		labelledby={ariaLabelledBy ?? (title ? titleId : undefined)}
+		labelledby={ariaLabelledBy ?? (title || bare ? titleId : undefined)}
 		dialogClass={bare
 			? bareClass
 			: `${surfaceClass} rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full ${sizeClasses[size]} max-h-full overflow-hidden flex flex-col wrap-anywhere ${className}`}
@@ -125,13 +140,15 @@
 		{#if bare}
 			{@render children?.()}
 		{:else}
-			{#if header || title || closable}
+			{#if mode === 'fullscreen' && title && !header}
+				<ViewHeader {title} />
+			{:else if header || title || closable}
 				<!-- Pulling a sheet by its header works like pulling its handle. -->
 				<div class="border-b border-slate-200 dark:border-slate-800 flex-shrink-0" data-sheet-handle>
 					{#if header}
 						{@render header()}
 					{:else}
-						<div class="flex items-center justify-between gap-2 {mode === 'dialog' ? 'px-6 py-4' : mode === 'sheet' ? 'pl-4 pr-2 pb-2' : 'pl-4 pr-2 py-2'}">
+						<div class="flex items-center justify-between gap-2 {mode === 'dialog' ? 'px-6 py-4' : 'pl-4 pr-2 pb-2'}">
 							{#if title}
 								<h2 id={titleId} class="min-w-0 text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">{title}</h2>
 							{/if}

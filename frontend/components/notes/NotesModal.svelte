@@ -1,6 +1,10 @@
 <script lang="ts">
-	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import NotesSidebar from './NotesSidebar.svelte';
 	import NotesBoard from './NotesBoard.svelte';
 	import NotesScopeSwitch from './NotesScopeSwitch.svelte';
@@ -25,25 +29,17 @@
 
 	let { isOpen = $bindable(), onClose }: Props = $props();
 
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
 	const onBoard = $derived(notesState.tab === 'tasks');
 	const isOpenNote = $derived(notesState.currentNoteId !== null);
 	/** The list and the note share the window only where there is room for both. */
-	const fullEditor = $derived(isOpenNote && (onBoard || isMobile));
+	const fullEditor = $derived(isOpenNote && (onBoard || isPhone));
 	const openTasks = $derived(notesState.notes.filter((n) => n.status !== null && !isClosed(n.status)).length);
 
-	const TABS: { id: NotesTab; label: string; icon: IconName }[] = [
+	const TABS = $derived<{ id: NotesTab; label: string; icon: IconName; count?: number }[]>([
 		{ id: 'notes', label: 'Notes', icon: 'lucide:sticky-note' },
-		{ id: 'tasks', label: 'Tasks', icon: 'lucide:square-kanban' }
-	];
-
-	const HEADER_BUTTON =
-		'flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10';
-
-	function handleResize(): void {
-		windowWidth = window.innerWidth;
-	}
+		{ id: 'tasks', label: 'Tasks', icon: 'lucide:square-kanban', count: openTasks }
+	]);
 
 	// Closing mid-debounce would drop the last few seconds of typing, which is
 	// the one thing removing the Save button must not cost.
@@ -62,72 +58,50 @@
 	}
 </script>
 
-<svelte:window onresize={handleResize} />
-
 <Modal
 	bind:isOpen
 	onClose={handleClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="notes-title"
+	onBack={fullEditor ? () => selectNote(null) : undefined}
 	frame="page"
 	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div class="flex flex-col flex-1 min-h-0" onkeydown={handleKeydown}>
-			<!-- Across the whole window, not inside the sidebar: the board has no
-			     sidebar, and the tabs must not move when switching to it. -->
-			<header class="flex items-center gap-2 py-1.5 pl-2 pr-2 md:pl-4 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
-				<h2 id="notes-title" class="sr-only">Notes &amp; Tasks</h2>
-				<div class="flex items-center gap-1" role="tablist" aria-label="Notes and tasks">
-					{#each TABS as tab (tab.id)}
-						<button
-							type="button"
-							role="tab"
-							aria-selected={notesState.tab === tab.id}
-							onclick={() => setTab(tab.id)}
-							class="flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm font-semibold transition-colors {notesState.tab === tab.id
-								? 'bg-violet-500/10 text-violet-700 dark:text-violet-300'
-								: 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800/60'}"
-						>
-							<Icon name={tab.icon} class="w-4 h-4" />
-							{tab.label}
-							{#if tab.id === 'tasks' && openTasks > 0}
-								<span class="text-sm font-medium opacity-70" title="{openTasks} not done yet">{openTasks}</span>
-							{/if}
-						</button>
-					{/each}
-				</div>
-				<span class="flex-1"></span>
-				{#if !isMobile}
-					<div class="w-60 shrink-0"><NotesScopeSwitch /></div>
-				{/if}
-				<button type="button" class={HEADER_BUTTON} onclick={handleClose} title="Close" aria-label="Close">
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			</header>
+			<!-- An open note is a page of its own on a phone, and on the board. -->
+			{#if fullEditor && isPhone}
+				<ViewHeader title={onBoard ? 'Task' : 'Note'} />
+			{:else}
+				<!-- Across the whole window, not inside the sidebar: the board has no
+				     sidebar, and the tabs must not move when switching to it. -->
+				<ViewHeader title="Notes & Tasks" titleHidden={isPhone} icon="lucide:sticky-note">
+					<Tabs tabs={TABS} active={notesState.tab} onChange={setTab} label="Notes and tasks" />
+					{#if !isPhone}
+						<div class="w-60 min-w-0 ml-auto"><NotesScopeSwitch /></div>
+					{/if}
+				</ViewHeader>
+			{/if}
 
 			<!-- Below the tabs on a phone, in the same place in both of them. -->
-			{#if isMobile}
+			{#if isPhone && !fullEditor}
 				<div class="px-3 py-2 shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800"><NotesScopeSwitch /></div>
 			{/if}
 
 			{#if fullEditor}
-				<div class="flex items-center px-3 pt-2 shrink-0">
-					<button
-						type="button"
-						onclick={() => selectNote(null)}
-						class="flex items-center gap-1.5 h-8 px-2 -ml-1 rounded-md text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-violet-500/10 hover:text-violet-600 transition-colors"
-					>
-						<Icon name="lucide:arrow-left" class="w-4 h-4" />
-						{onBoard ? 'Back to board' : 'Back to notes'}
-					</button>
-				</div>
+				{#if !isPhone}
+					<div class="flex items-center px-3 pt-2 shrink-0">
+						<Button variant="ghost" size="sm" class="gap-1.5" onclick={() => selectNote(null)}>
+							<Icon name="lucide:arrow-left" class="w-4 h-4" />
+							Back to board
+						</Button>
+					</div>
+				{/if}
 				<div class="flex-1 min-h-0"><NoteEditor /></div>
 			{:else if onBoard}
 				<div class="flex-1 min-h-0"><NotesBoard /></div>
-			{:else if isMobile}
+			{:else if isPhone}
 				<div class="flex-1 min-h-0"><NotesSidebar /></div>
 			{:else}
 				<div class="flex flex-1 min-h-0">

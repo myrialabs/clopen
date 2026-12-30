@@ -12,6 +12,7 @@
 	 * why the display name is cached on the binding in the first place.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import ProviderMark from '$frontend/components/common/display/ProviderMark.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
@@ -69,13 +70,7 @@
 		{#if menuOpen}
 			<MenuSurface prefer="start" width="w-72" class="flex flex-col max-h-80" onClose={() => (menuOpen = false)} label="Deploy target">
 				<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
-					<input
-						type="search"
-						class="field"
-						placeholder="Filter projects…"
-						value={filter}
-						oninput={(event) => (filter = event.currentTarget.value)}
-					/>
+					<SearchField bind:value={filter} placeholder="Filter projects…" />
 				</div>
 
 				{#if binding?.detected}

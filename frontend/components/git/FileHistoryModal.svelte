@@ -10,6 +10,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import DiffViewer from '$frontend/components/git/DiffViewer.svelte';
 	import { fileHistoryState, closeFileHistory } from '$frontend/stores/ui/file-history.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -155,36 +156,11 @@
 	isOpen={!!path}
 	onClose={closeFileHistory}
 	bare
-	closable
 	mobileFullscreen
+	onBack={showDiffOnPhone ? () => (showDiffOnPhone = false) : undefined}
 	frame="page"
 >
-	<div class="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 md:px-4 dark:border-slate-800 shrink-0">
-		{#if showDiffOnPhone}
-			<button
-				type="button"
-				class="md:hidden flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (showDiffOnPhone = false)}
-				title="Back to the commit list"
-				aria-label="Back to the commit list"
-			>
-				<Icon name="lucide:chevron-left" class="w-4 h-4" />
-			</button>
-		{/if}
-		<div class="min-w-0 flex-1">
-			<h2 class="truncate text-sm font-bold text-slate-900 md:text-base dark:text-slate-100">History of {name}</h2>
-			<p class="truncate text-3xs text-slate-500 dark:text-slate-400" title={path}>{path}</p>
-		</div>
-		<button
-			type="button"
-			class="flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-			onclick={closeFileHistory}
-			title="Close"
-			aria-label="Close"
-		>
-			<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
-		</button>
-	</div>
+	<ViewHeader title="History of {name}" subtitle={path && path !== name ? path : undefined} icon="lucide:history" />
 
 	<div class="flex min-h-0 flex-1">
 		<!-- Commit list -->

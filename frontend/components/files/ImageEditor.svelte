@@ -5,6 +5,7 @@
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 	import { formatFileSize } from '$frontend/utils/format';
@@ -1109,32 +1110,23 @@
 	onClose={requestClose}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="image-editor-title"
 	frame="wide"
 >
 	{#snippet children()}
-		<!-- Header -->
-		<div class="flex-shrink-0 flex items-center justify-between gap-2 px-3 sm:px-4 py-2.5 border-b border-slate-200 dark:border-slate-700">
-			<div class="flex items-center gap-2 min-w-0">
-				<Icon name="lucide:image" class="w-5 h-5 text-violet-500 dark:text-violet-400 shrink-0" />
-				<span id="image-editor-title" class="text-sm font-semibold truncate">{file.name}</span>
-			</div>
-			<div class="flex items-center gap-1 shrink-0">
-				<button onclick={undo} disabled={!canUndo} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Undo" aria-label="Undo">
+		<ViewHeader title={file.name} icon="lucide:image">
+			{#snippet actions()}
+				<button onclick={undo} disabled={!canUndo} class="flex p-2.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Undo" aria-label="Undo">
 					<Icon name="lucide:undo-2" class="w-4 h-4" />
 				</button>
-				<button onclick={redo} disabled={!canRedo} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Redo" aria-label="Redo">
+				<button onclick={redo} disabled={!canRedo} class="flex p-2.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent" title="Redo" aria-label="Redo">
 					<Icon name="lucide:redo-2" class="w-4 h-4" />
 				</button>
 				<div class="w-px h-5 bg-slate-200 dark:bg-slate-700 mx-0.5"></div>
-				<button onclick={resetAll} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" title="Reset all changes" aria-label="Reset all changes">
+				<button onclick={resetAll} class="flex p-2.5 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" title="Reset all changes" aria-label="Reset all changes">
 					<Icon name="lucide:rotate-ccw" class="w-4 h-4" />
 				</button>
-				<button onclick={requestClose} class="flex p-2 rounded-lg text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700/70 transition-colors" title="Close editor" aria-label="Close editor">
-					<Icon name="lucide:x" class="w-5 h-5" />
-				</button>
-			</div>
-		</div>
+			{/snippet}
+		</ViewHeader>
 
 		<div class="flex-1 flex flex-col lg:flex-row min-h-0">
 			<!-- Stage -->
