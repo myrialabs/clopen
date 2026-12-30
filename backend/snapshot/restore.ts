@@ -283,7 +283,7 @@ export async function restoreSessionTo(
 export async function undoSessionRestore(sessionId: string): Promise<{ filesRestored: number }> {
 	const session = refuseWhileGenerating(sessionId);
 	const record = snapshotService.peekUndo(sessionId);
-	if (!record) throw new Error('This restore can no longer be undone — the chat has moved on since.');
+	if (!record) throw new Error('The chat has moved on since, so this can no longer be taken back.');
 
 	moveHead(session, record.previousHead ?? INITIAL_NODE_ID);
 	let filesRestored = 0;

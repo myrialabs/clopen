@@ -21,7 +21,7 @@
 	import { editModeState } from '$frontend/stores/ui/edit-mode.svelte';
 	import { claudeAccountsStore } from '$frontend/stores/features/claude-accounts.svelte';
 	import { takeQueued, type QueuedMessage } from '$frontend/stores/ui/message-queue.svelte';
-	import { chatInputState, takeComposerAdditions } from '$frontend/stores/ui/chat-input.svelte';
+	import { chatInputState, takeComposerAdditions, takeUndone } from '$frontend/stores/ui/chat-input.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import ws, { onWsReconnect } from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
@@ -975,6 +975,26 @@
 		if (!chatSessionId || !chatInputState.pending.some((m) => m.chatSessionId === chatSessionId)) return;
 		untrack(() => {
 			for (const message of takeComposerAdditions(chatSessionId)) appendToComposer(message.text, message.attachments, message.mention);
+		});
+	});
+
+	// An undone message comes back to be fixed and sent again. Waits for the
+	// session's draft: undoing the first message remounts this box, and one
+	// not filled yet would pass for empty.
+	$effect(() => {
+		const chatSessionId = sessionState.currentSession?.id;
+		if (!chatSessionId || !inputState.isRestored || !chatInputState.undone.some((m) => m.chatSessionId === chatSessionId)) return;
+		untrack(() => {
+			const content = takeUndone(chatSessionId, { text: messageText, files: fileHandling.attachedFiles.length });
+			if (!content) return;
+			setMessageText(content.text);
+			fileHandling.replaceAttachments(
+				content.attachments.map((a) => attachmentFromSource(a)).filter((a): a is FileAttachment => a !== null)
+			);
+			inputState.saveAttachments(fileHandling.attachedFiles);
+			inputState.saveText();
+			focusTextarea();
+			setTimeout(() => adjustTextareaHeight(), 0);
 		});
 	});
 

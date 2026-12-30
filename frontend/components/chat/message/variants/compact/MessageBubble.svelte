@@ -26,22 +26,20 @@
 		message,
 		roleCategory,
 		messageTimestamp,
-		isLastUserMessage = false,
 		formatTime,
 		onCopy,
-		onRestore,
+		onUndo,
 		onEdit,
 		onMention,
 	}: {
 		message: FrontendMessage;
 		messageTimestamp: string;
-		isLastUserMessage?: boolean;
 		roleConfig: { gradient: string; icon: IconName; name: string };
 		roleCategory: 'user' | 'assistant' | 'agent' | string;
 		agentStatus: ToolStatus | null;
 		formatTime: (timestamp?: string) => string;
 		onCopy: () => void;
-		onRestore: () => void;
+		onUndo: () => void;
 		onEdit: () => void;
 		/** Attach this message to the message being written, as `@N`. */
 		onMention?: () => void;
@@ -207,17 +205,15 @@
 						<Icon name="lucide:at-sign" class="w-3.5 h-3.5" />
 					</button>
 				{/if}
-				{#if !isLastUserMessage}
-					<button
-						type="button"
-						onclick={(e) => { e.stopPropagation(); onRestore(); }}
-						disabled={historyActionsDisabled}
-						class="flex p-0.5 rounded transition-colors {historyActionsDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-200 dark:hover:bg-slate-700'}"
-						title={unconfirmed ? 'Sending…' : 'Undo to checkpoint'}
-					>
-						<Icon name="lucide:undo-2" class="w-3.5 h-3.5" />
-					</button>
-				{/if}
+				<button
+					type="button"
+					onclick={(e) => { e.stopPropagation(); onUndo(); }}
+					disabled={historyActionsDisabled}
+					class="flex p-0.5 rounded transition-colors {historyActionsDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:bg-slate-200 dark:hover:bg-slate-700'}"
+					title={unconfirmed ? 'Sending…' : 'Undo this message'}
+				>
+					<Icon name="lucide:undo-2" class="w-3.5 h-3.5" />
+				</button>
 				<button
 					type="button"
 					onclick={(e) => { e.stopPropagation(); onEdit(); }}

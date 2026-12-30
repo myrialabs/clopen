@@ -120,17 +120,6 @@
 		return map;
 	});
 
-	// Get last user message ID for undo button logic. Excludes synthetic
-	// (engine-generated) user messages — e.g. Codex inline error notices —
-	// which are never something the human actually typed and shouldn't count
-	// as "the last turn" for undo purposes.
-	const lastUserMessageId = $derived.by(() => {
-		const userMessages = filteredMessages.filter(m => m.type === 'user' && !(m as any).synthetic);
-		if (userMessages.length === 0) return undefined;
-		const lastUserMsg = userMessages[userMessages.length - 1];
-		return 'messageId' in lastUserMsg ? lastUserMsg.messageId : undefined;
-	});
-
 	// Extract first text snippet from a user message (for nav preview)
 	function extractUserText(message: any): string {
 		const content = message?.content;
@@ -1286,13 +1275,12 @@
 					<DateSeparator date={item.data} />
 				{:else if item.type === 'message'}
 					{@const messageId = 'messageId' in item.data ? item.data.messageId : undefined}
-					{@const isLastUser = messageId === lastUserMessageId}
 					{@const rail = railFlagsByKey.get(item.key)}
 					<!-- data-msg-index: the message's place in the whole list, so the nav
 					     rail can tell which prompt's section is on screen even when that
 					     prompt itself is outside the rendered window. -->
 					<div class="{isCompact ? 'mb-2' : 'mb-2 lg:mb-4'} {messageId && messageId === currentChatMatch() ? 'rounded-lg outline outline-1 outline-offset-4 outline-violet-400/60' : ''}" data-message-id={messageId} data-msg-index={windowBase + (item.position ?? 0)} data-vs-item>
-						<ChatMessage message={item.data} isLastUserMessage={isLastUser} railConnectUp={rail?.up ?? false} railConnectDown={rail?.down ?? false} />
+						<ChatMessage message={item.data} railConnectUp={rail?.up ?? false} railConnectDown={rail?.down ?? false} />
 					</div>
 				{/if}
 			</div>

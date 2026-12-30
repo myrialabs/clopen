@@ -707,9 +707,9 @@ export const composerHandler = createRouter()
 		}
 	})
 
-	// Where submitting an edit rewinds to: the edited message's parent. Resolved
-	// here from the database, never carried by the client — a client that lost
-	// it (refresh, another device) used to fall back to the very beginning of
+	// Where submitting an edit, or undoing a message, rewinds to: the message's
+	// parent. Resolved here from the database, never carried by the client — a
+	// client that lost it (refresh, another device) used to fall back to the very beginning of
 	// the session and revert every change the chat had made.
 	// Null when the message is gone (another device rewound past it): the edit
 	// has nothing left to replace, which the client resolves by ending it.
