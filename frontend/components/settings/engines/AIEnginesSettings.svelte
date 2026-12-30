@@ -33,11 +33,6 @@
 		GrokBuildStatus,
 	} from './panels/panel-types';
 
-	interface Props {
-		compact?: boolean;
-	}
-	const { compact = false }: Props = $props();
-
 	// Opens on the DEFAULT engine, not a hardcoded one. It is the engine a fresh
 	// install actually gets, the first card in `ENGINES`, and the one every other
 	// default points at — landing on a different panel made Clopen look like it
@@ -213,7 +208,7 @@
 	});
 </script>
 
-<div class={compact ? '' : 'space-y-6'}>
+<div class="space-y-6">
 	<!-- Engine selector grid -->
 	<div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mb-6">
 		{#each ENGINES as eng (eng.type)}
@@ -227,7 +222,7 @@
 				eng.type === 'pi' ? { installed: piStatus?.installed ?? null, count: piAccounts.length } :
 				eng.type === 'cline' ? { installed: clineStatus?.installed ?? null, count: clineAccounts.length } :
 				{ installed: grokBuildStatus?.installed ?? null, count: grokBuildAccounts.length }}
-			{@const countLabel = `${stat.count} account${stat.count === 1 ? '' : 's'}`}
+			{@const countLabel = eng.type === 'opencode' && stat.count === 0 ? 'Free' : `${stat.count} account${stat.count === 1 ? '' : 's'}`}
 			<button
 				type="button"
 				class="flex items-center gap-2.5 p-3 overflow-hidden border-2 rounded-xl text-left cursor-pointer transition-all duration-200
@@ -242,17 +237,15 @@
 				</div>
 				<div class="flex-1 min-w-0">
 					<div class="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{eng.name}</div>
-					{#if !compact}
-						<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-							{#if stat.installed === false}
-								Not installed
-							{:else if stat.installed === null}
-								—
-							{:else}
-								{countLabel}
-							{/if}
-						</div>
-					{/if}
+					<div class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+						{#if stat.installed === false}
+							Not installed
+						{:else if stat.installed === null}
+							—
+						{:else}
+							{countLabel}
+						{/if}
+					</div>
 				</div>
 			</button>
 		{/each}

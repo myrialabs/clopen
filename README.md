@@ -147,10 +147,9 @@ Starts the server on `http://localhost:9141`. Run it again while it runs and it 
 
 On first launch, a setup wizard guides you through:
 
-1. **Sign-in** — **No Login** opens straight to the app on the computer Clopen runs on, and nowhere else. **With Login** asks for a password you choose, and is what lets you use Clopen from your phone or another computer. Opening Clopen from another device the first time? It asks for the setup code Clopen printed when it started
-2. **Install** — Install Git, Chrome, Cloudflared, and any AI agent you don't have yet — straight from the wizard, no terminal needed
-3. **Agents** — Sign in to the agents you'll use. One that isn't installed yet can be installed right there
-4. **Preferences** — Set dark mode, font size, sound notifications, and message layout (Classic cards or Compact lines)
+1. **Access** — **Just this computer** opens straight to the app on the computer Clopen runs on, and nowhere else. **My other devices too** asks for a password you choose, and is what lets you use Clopen from your phone or another computer. Opening Clopen from another device the first time? It asks for the setup code Clopen printed when it started
+2. **AI** — OpenCode is free and works without an account. Install any other agent and sign in to it right there, no terminal needed. If Git or Chrome is missing, you can install it here too
+3. **Preferences** — Set dark mode, font size, message layout (Classic cards or Compact lines) and sound
 
 You can turn sign-in on or off anytime in **Settings → Sign-in & Devices**, and add a passkey there to sign in with Face ID, Touch ID or Windows Hello. **Two-step sign-in** there adds a code from an authenticator app (Google Authenticator, Authy, 1Password) after your password, and **Allowed addresses** limits Clopen to the IP addresses you list.
 
