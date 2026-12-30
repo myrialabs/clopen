@@ -457,6 +457,7 @@
 	let nestedBranchSelectionModes = $state<Record<string, boolean>>({});
 	let nestedSelectedBranchNames = $state<Record<string, string[]>>({});
 	let nestedSelectedRemoteBranches = $state<Record<string, { remote: string; branch: string }[]>>({});
+	let nestedSelectAllBranchElements = $state<Record<string, HTMLInputElement | undefined>>({});
 	let nestedReposHeight = $state(300);
 	let nestedReposHeights = $state<Record<string, number>>({});
 	let isNestedRepoResizing = $state<Record<string, boolean>>({});
@@ -967,6 +968,74 @@
 		const q = nestedRemoteSearchQuery(nested.relPath);
 		return nested.info.remote.filter(b => !q || b.name.toLowerCase().includes(q.toLowerCase()));
 	}
+	function nestedRemoteBranchSelectionTargets(nested: GitNestedRepoInfo): { remote: string; branch: string }[] {
+		const remotes = nestedRemotesList[nested.relPath] ?? [];
+		return filteredNestedRemoteBranches(nested).flatMap(branch => {
+			const remote = remotes.reduce<GitRemote | null>((match, candidate) => {
+				if (!branch.name.startsWith(`${candidate.name}/`)) return match;
+				return !match || candidate.name.length > match.name.length ? candidate : match;
+			}, null);
+			return remote ? [{ remote: remote.name, branch: branch.name.slice(remote.name.length + 1) }] : [];
+		});
+	}
+	function nestedBranchSelectionSummary(nested: GitNestedRepoInfo) {
+		const relPath = nested.relPath;
+		const localBranchNames = filteredNestedLocalBranches(nested).filter(branch => !branch.isCurrent).map(branch => branch.name);
+		const remoteBranchTargets = nestedRemoteBranchSelectionTargets(nested);
+		const selectedLocalNames = new Set(nestedSelectedLocalBranches(relPath));
+		const visibleRemoteKeys = new Set(remoteBranchTargets.map(target => `${target.remote}\0${target.branch}`));
+		const isLocal = nestedBranchesSubTab(relPath) === 'local';
+		const total = isLocal ? localBranchNames.length : remoteBranchTargets.length;
+		const count = isLocal
+			? localBranchNames.filter(name => selectedLocalNames.has(name)).length
+			: nestedSelectedRemoteBranchTargets(relPath).filter(target => visibleRemoteKeys.has(`${target.remote}\0${target.branch}`)).length;
+		return {
+			total,
+			count,
+			allSelected: total > 0 && count === total,
+			localBranchNames,
+			remoteBranchTargets
+		};
+	}
+	function toggleAllVisibleNestedBranches(nested: GitNestedRepoInfo) {
+		const summary = nestedBranchSelectionSummary(nested);
+		if (nestedBranchesSubTab(nested.relPath) === 'local') {
+			nestedSelectedBranchNames = {
+				...nestedSelectedBranchNames,
+				[nested.relPath]: summary.allSelected ? [] : summary.localBranchNames
+			};
+			return;
+		}
+		nestedSelectedRemoteBranches = {
+			...nestedSelectedRemoteBranches,
+			[nested.relPath]: summary.allSelected ? [] : summary.remoteBranchTargets
+		};
+	}
+	$effect(() => {
+		for (const nested of branchInfo?.nested ?? []) {
+			const relPath = nested.relPath;
+			const checkbox = nestedSelectAllBranchElements[relPath];
+			const summary = nestedBranchSelectionSummary(nested);
+			if (checkbox) checkbox.indeterminate = summary.count > 0 && !summary.allSelected;
+			if (!nestedBranchSelectionMode(relPath)) continue;
+
+			if (nestedBranchesSubTab(relPath) === 'local') {
+				const visible = new Set(summary.localBranchNames);
+				const selected = nestedSelectedLocalBranches(relPath);
+				const retained = selected.filter(name => visible.has(name));
+				if (retained.length !== selected.length) {
+					nestedSelectedBranchNames = { ...nestedSelectedBranchNames, [relPath]: retained };
+				}
+				continue;
+			}
+			const visible = new Set(summary.remoteBranchTargets.map(target => `${target.remote}\0${target.branch}`));
+			const selected = nestedSelectedRemoteBranchTargets(relPath);
+			const retained = selected.filter(target => visible.has(`${target.remote}\0${target.branch}`));
+			if (retained.length !== selected.length) {
+				nestedSelectedRemoteBranches = { ...nestedSelectedRemoteBranches, [relPath]: retained };
+			}
+		}
+	});
 	function nestedRemoteNames(nested: GitNestedRepoInfo): string[] {
 		const names = new Set<string>();
 		for (const b of nested.info.remote) {
@@ -6253,7 +6322,7 @@
 	{@const nestedRemotes = nestedRemotesList[nested.relPath] ?? []}
 	{@const selectedNestedLocalBranches = nestedSelectedLocalBranches(nested.relPath)}
 	{@const selectedNestedRemoteBranches = nestedSelectedRemoteBranchTargets(nested.relPath)}
-	{@const selectedNestedBranchCount = nestedSubTab === 'local' ? selectedNestedLocalBranches.length : selectedNestedRemoteBranches.length}
+	{@const nestedSelection = nestedBranchSelectionSummary(nested)}
 	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
 		? nestedReposCollapsed[nested.relPath]
 		: true}
@@ -6307,22 +6376,22 @@
 					<button type="button" class="shrink-0 whitespace-nowrap px-2.5 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer border-none {nestedSubTab === 'remote' ? 'bg-violet-500/10 text-violet-600' : 'bg-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'}" onclick={() => setNestedBranchesSubTab(nested.relPath, 'remote')}>Remote ({remoteBranches.length})</button>
 				</div>
 				{#if nestedSubTab === 'local'}
-					<div class="pb-2 space-y-2">
+					<div class="pb-2">
 						<div class="flex items-center gap-2">
 							<div class="min-w-0 flex-1"><SearchField bind:value={() => nestedQ, (value) => setNestedSearchQuery(nested.relPath, value)} placeholder="Search branches..." /></div>
-							{#if !nestedSelectionMode && localBranches.some(branch => !branch.isCurrent)}
+							{#if nestedSelectionMode}
+								<div class="flex h-9 pointer-coarse:h-10 shrink-0 items-center gap-x-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-2">
+									<input type="checkbox" bind:this={nestedSelectAllBranchElements[nested.relPath]} checked={nestedSelection.allSelected} onchange={() => toggleAllVisibleNestedBranches(nested)} disabled={nestedSelection.total === 0} aria-label="Select all local branches" title="Select all / clear all visible branches" />
+									<span class="shrink-0 px-1 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums" aria-live="polite" title="{nestedSelection.count} of {nestedSelection.total} selected">{nestedSelection.count}/{nestedSelection.total}</span>
+									<div class="ml-auto flex shrink-0 items-center gap-0.5">
+										<button type="button" class="flex h-7 w-7 items-center justify-center rounded-md border-none bg-transparent text-slate-400 transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 disabled:pointer-events-none disabled:opacity-40 cursor-pointer" onclick={() => deleteBranchesWithUpstream(selectedNestedLocalBranches, nested.path)} disabled={nestedSelection.count === 0 || !!busyReason('isBranching', nested.path)} aria-label="Delete selected local branches" title="Delete selected local branches"><Icon name="lucide:trash-2" class="w-4 h-4" /></button>
+										<button type="button" class="flex h-7 w-7 items-center justify-center rounded-md border-none bg-transparent text-slate-400 transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)} aria-label="Close branch selection" title="Close branch selection"><Icon name="lucide:x" class="w-4 h-4" /></button>
+									</div>
+								</div>
+							{:else if nestedSelection.total > 0}
 								<button type="button" aria-label="Select branches" title="Select branches" class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/30 transition-colors cursor-pointer" onclick={() => startNestedBranchSelection(nested.relPath)}><Icon name="lucide:list-checks" class="w-3.5 h-3.5" /></button>
 							{/if}
 						</div>
-						{#if nestedSelectionMode}
-							<div class="flex flex-wrap items-center justify-end gap-2">
-								<span class="mr-auto inline-flex h-9 pointer-coarse:h-10 items-center rounded-lg border border-violet-500/20 bg-violet-500/10 px-2.5 text-xs font-medium text-violet-700 dark:text-violet-300 whitespace-nowrap">{selectedNestedBranchCount} selected</span>
-								<button type="button" class="shrink-0 inline-flex h-9 pointer-coarse:h-10 items-center justify-center px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
-								{#if selectedNestedBranchCount > 0}
-									<button type="button" aria-label="Delete selected local branches" title="Delete selected local branches" class="shrink-0 inline-flex h-9 pointer-coarse:h-10 items-center justify-center gap-1 px-3 text-xs font-semibold rounded-lg border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => deleteBranchesWithUpstream(selectedNestedLocalBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
-								{/if}
-							</div>
-						{/if}
 					</div>
 					<div>
 						{#if nestedShowCreateForm[nested.relPath]}
@@ -6339,22 +6408,22 @@
 					</div>
 				{:else}
 					<div>
-						<div class="pb-2 space-y-2">
+						<div class="pb-2">
 							<div class="flex items-center gap-2">
 								<div class="min-w-0 flex-1"><SearchField bind:value={() => nestedRemoteQ, (value) => setNestedRemoteSearchQuery(nested.relPath, value)} placeholder="Search branches..." /></div>
-								{#if !nestedSelectionMode && remoteBranches.length > 0}
+								{#if nestedSelectionMode}
+									<div class="flex h-9 pointer-coarse:h-10 shrink-0 items-center gap-x-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-2">
+										<input type="checkbox" bind:this={nestedSelectAllBranchElements[nested.relPath]} checked={nestedSelection.allSelected} onchange={() => toggleAllVisibleNestedBranches(nested)} disabled={nestedSelection.total === 0} aria-label="Select all remote branches" title="Select all / clear all visible branches" />
+										<span class="shrink-0 px-1 text-xs font-semibold text-slate-600 dark:text-slate-300 tabular-nums" aria-live="polite" title="{nestedSelection.count} of {nestedSelection.total} selected">{nestedSelection.count}/{nestedSelection.total}</span>
+										<div class="ml-auto flex shrink-0 items-center gap-0.5">
+											<button type="button" class="flex h-7 w-7 items-center justify-center rounded-md border-none bg-transparent text-slate-400 transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 disabled:pointer-events-none disabled:opacity-40 cursor-pointer" onclick={() => confirmDeleteRemoteBranches(selectedNestedRemoteBranches, nested.path)} disabled={nestedSelection.count === 0 || !!busyReason('isBranching', nested.path)} aria-label="Delete selected remote branches" title="Delete selected remote branches"><Icon name="lucide:trash-2" class="w-4 h-4" /></button>
+											<button type="button" class="flex h-7 w-7 items-center justify-center rounded-md border-none bg-transparent text-slate-400 transition-all duration-150 hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)} aria-label="Close branch selection" title="Close branch selection"><Icon name="lucide:x" class="w-4 h-4" /></button>
+										</div>
+									</div>
+								{:else if nestedSelection.total > 0}
 									<button type="button" aria-label="Select branches" title="Select branches" class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500/30 transition-colors cursor-pointer" onclick={() => startNestedBranchSelection(nested.relPath)}><Icon name="lucide:list-checks" class="w-3.5 h-3.5" /></button>
 								{/if}
 							</div>
-							{#if nestedSelectionMode}
-								<div class="flex flex-wrap items-center justify-end gap-2">
-										<span class="mr-auto inline-flex h-9 pointer-coarse:h-10 items-center rounded-lg border border-violet-500/20 bg-violet-500/10 px-2.5 text-xs font-medium text-violet-700 dark:text-violet-300 whitespace-nowrap">{selectedNestedBranchCount} selected</span>
-										<button type="button" class="shrink-0 inline-flex h-9 pointer-coarse:h-10 items-center justify-center px-3 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 bg-transparent hover:bg-slate-200/70 dark:hover:bg-slate-700/70 cursor-pointer" onclick={() => cancelNestedBranchSelection(nested.relPath)}>Cancel</button>
-									{#if selectedNestedBranchCount > 0}
-										<button type="button" aria-label="Delete selected remote branches" title="Delete selected remote branches" class="shrink-0 inline-flex h-9 pointer-coarse:h-10 items-center justify-center gap-1 px-3 text-xs font-semibold rounded-lg border-none text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap" disabled={!!busyReason('isBranching', nested.path)} onclick={() => confirmDeleteRemoteBranches(selectedNestedRemoteBranches, nested.path)}><Icon name="lucide:trash-2" class="w-3 h-3" />Delete</button>
-									{/if}
-								</div>
-							{/if}
 						</div>
 					</div>
 				{/if}
