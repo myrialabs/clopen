@@ -4,7 +4,7 @@
 	import ShareLinkCard from '$frontend/components/common/share/ShareLinkCard.svelte';
 	import type { FileNode } from '$shared/types/filesystem';
 	import { debug } from '$shared/utils/logger';
-	import { showSuccess, showError } from '$frontend/stores/ui/notification.svelte';
+	import { showSuccess, showError, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import {
 		fileSharesStore,
@@ -160,11 +160,11 @@
 	async function copyLink() {
 		if (!shareUrl || isLinkDead) return;
 		if (!(await copyText(shareUrl))) {
-			showError('Copy Failed', 'Could not copy the link.');
+			showCopied('Link', false);
 			return;
 		}
 		copied = true;
-		showSuccess('Copied', 'Share link copied to clipboard.');
+		showCopied('Link');
 		setTimeout(() => { copied = false; }, 2000);
 	}
 
@@ -175,11 +175,11 @@
 		isRevoking = true;
 		try {
 			await fileSharesStore.revoke(shareId);
-			showSuccess('Link Revoked', 'This link no longer opens the file.');
+			showSuccess('Link revoked', 'This link no longer opens the file.');
 			onClose();
 		} catch (err) {
 			debug.error('file', 'Failed to revoke share link:', err);
-			showError('Revoke Failed', err instanceof Error ? err.message : 'Could not revoke the link.');
+			showError('Could not revoke the link', err instanceof Error ? err.message : undefined);
 			isRevoking = false;
 		}
 	}
@@ -252,7 +252,7 @@
 			<ShareLinkCard
 				url={shareUrl}
 				qr="always"
-				onCopied={(ok) => !ok && showError('Copy Failed', 'Could not copy the link.')}
+				onCopied={(ok) => !ok && showCopied('Link', false)}
 			>
 				{#snippet meta()}
 					<Icon name="lucide:timer" class="w-3 h-3 shrink-0" />

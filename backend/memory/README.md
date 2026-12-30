@@ -255,7 +255,7 @@ is never overwritten.
 
 Failures retry with backoff (15s → 45s → 2m → 6m → 15m). A checksum mismatch or
 an unpublished release stop instead, because waiting cannot turn the wrong bytes
-into the right ones. `MemorySetupBanner.svelte` reports what is missing and
+into the right ones. `AppBanner.svelte` reports what is missing and
 Settings → Memory has a manual install.
 
 ---

@@ -22,7 +22,7 @@
 	import ConfirmActionDialog from './ConfirmActionDialog.svelte';
 	import { deploymentsStore } from '$frontend/stores/features/deployments.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { relativeTime } from '$frontend/utils/relative-time';
 	import type { DeployAction } from '$shared/types/deployments';
 	import type { IconName } from '$shared/types/ui/icons';
@@ -69,7 +69,7 @@
 
 	async function copyValue(value: string, what: string) {
 		const ok = await copyText(value);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? `${what} copied.` : 'The clipboard refused the request.');
+		showCopied(what, ok);
 	}
 
 	const logText = $derived(

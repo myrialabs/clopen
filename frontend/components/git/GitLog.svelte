@@ -2,7 +2,7 @@
 	import { rem } from '$frontend/utils/rem';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { GitCommit } from '$shared/types/git';
@@ -379,9 +379,9 @@
 	async function copyCommitHash(hash: string, e?: MouseEvent) {
 		e?.stopPropagation();
 		if (await copyText(hash)) {
-			addNotification({ type: 'success', title: 'Copied', message: `Commit ${hash.substring(0, 7)} copied to clipboard`, duration: 2000 });
+			showCopied('Commit hash');
 		} else {
-			addNotification({ type: 'error', title: 'Failed', message: 'Could not copy to clipboard', duration: 3000 });
+			showCopied('Commit hash', false);
 		}
 	}
 

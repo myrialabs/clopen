@@ -844,7 +844,7 @@
 		void uploadPending(pending.id, noteId).catch((error) => {
 			debug.error('notes', 'Image upload failed:', error);
 			const reason = error instanceof Error && error.message ? `: ${error.message}` : '';
-			addNotification({ type: 'error', title: 'Upload Failed', message: `Failed to upload ${pending.name}${reason}`, duration: 4000 });
+			addNotification({ type: 'error', title: 'Could not upload', message: `${pending.name}${reason}`, duration: 4000 });
 		});
 	}
 
@@ -853,11 +853,11 @@
 		const targetNoteId = selectedNote?.id ?? null;
 		for (const file of arr) {
 			if (file.size > MAX_IMAGE_SIZE) {
-				addNotification({ type: 'error', title: 'File Too Large', message: `${file.name} exceeds 10MB`, duration: 3000 });
+				addNotification({ type: 'error', title: 'File too large', message: `${file.name} exceeds 10MB`, duration: 3000 });
 				continue;
 			}
 			if (!ALLOWED_TYPES.has(file.type)) {
-				addNotification({ type: 'error', title: 'Unsupported Type', message: `${file.name} is not supported (jpg/png/gif/webp only)`, duration: 3000 });
+				addNotification({ type: 'error', title: 'File type not supported', message: `${file.name} is not supported (jpg/png/gif/webp only)`, duration: 3000 });
 				continue;
 			}
 			const pending = addPending(file);
@@ -1010,7 +1010,7 @@
 				scheduleSave();
 			}
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Failed', message: String(error), duration: 3000 });
+			addNotification({ type: 'error', title: 'Could not delete the image', message: String(error), duration: 3000 });
 		}
 	}
 

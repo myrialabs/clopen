@@ -61,15 +61,15 @@
 		if (outcome.ok) {
 			const what =
 				target.action === 'restart'
-					? 'is coming back up'
+					? 'Container restarting'
 					: target.action === 'remove' || target.action === 'force-remove'
-						? 'has been removed'
-						: 'has been stopped';
-			showSuccess('Done', `${target.entry.name} ${what}.`);
+						? 'Container removed'
+						: 'Container stopped';
+			showSuccess(what, target.entry.name);
 			return;
 		}
 		debug.warn('containers', `could not ${target.action} ${target.entry.name}:`, outcome.error);
-		showError('Could not do that', outcome.error ?? 'The host refused.');
+		showError('Could not change the container', outcome.error ?? 'The host refused.');
 	}
 </script>
 

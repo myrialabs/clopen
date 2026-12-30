@@ -11,7 +11,7 @@ import { debug } from '$shared/utils/logger';
 import type { Project } from '$shared/types/database/schema';
 import { isHomeProject } from '$shared/utils/home-project';
 import { menuPoint, openRowMenu, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
-import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
+import { showSuccess, showCopied } from '$frontend/stores/ui/notification.svelte';
 import { openLocateProject, openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 import { openProjectGroupPicker } from '$frontend/stores/ui/project-groups.svelte';
 import {
@@ -46,8 +46,8 @@ async function readRepository(project: Project): Promise<RepositoryAddress | nul
 }
 
 async function copy(text: string): Promise<void> {
-	if (await copyText(text)) showInfo('Copied', `"${text}" copied to clipboard`);
-	else showError('Copy Failed', 'The browser did not allow copying to the clipboard');
+	if (await copyText(text)) showCopied('Path');
+	else showCopied('Path', false);
 }
 
 function archive(project: Project): void {

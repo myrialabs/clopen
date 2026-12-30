@@ -14,7 +14,7 @@
 	 * the space after. Deleting every chat asks for DELETE to be typed.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupActionId, CleanupEstimate, CleanupRequest, StorageChatEntry } from '$shared/types/storage';
 	import { estimateCleanup, formatBytes, runCleanup, storageStore } from '$frontend/stores/features/storage.svelte';
 	import CleanupConfirm from './CleanupConfirm.svelte';
@@ -86,7 +86,7 @@
 			isOpen = false;
 			onDone?.();
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Chats', message: error instanceof Error ? error.message : 'Cleanup failed', duration: 6000 });
+			showError('Could not clean up the chats', error instanceof Error ? error.message : undefined);
 		} finally {
 			running = false;
 		}

@@ -7,7 +7,7 @@
 	 * deleted, changes and all, after a confirmation that names what goes.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showError } from '$frontend/stores/ui/notification.svelte';
 	import type { StorageWorktreeEntry } from '$shared/types/storage';
 	import {
 		deleteWorktreeFromStorage, formatBytes, loadProjectWorktrees, storageStore
@@ -81,7 +81,7 @@
 			addNotification({ type: 'success', title: 'Worktree deleted', message: `Freed ${formatBytes(freedBytes)}`, duration: 5000 });
 			await load();
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Worktree', message: error instanceof Error ? error.message : 'Could not delete the worktree', duration: 6000 });
+			showError('Could not delete the worktree', error instanceof Error ? error.message : undefined);
 		} finally {
 			deleting = null;
 			confirm = null;

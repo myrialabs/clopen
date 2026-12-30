@@ -16,7 +16,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
@@ -63,7 +63,7 @@
 
 	async function copy(domain: string) {
 		const ok = await copyText(`https://${domain}`);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Domain copied.' : 'The clipboard refused the request.');
+		showCopied('Domain', ok);
 	}
 </script>
 

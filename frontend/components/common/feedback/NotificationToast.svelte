@@ -1,154 +1,181 @@
-<script lang="ts">
-	import { onMount } from 'svelte';
-	import { removeNotification } from '$frontend/stores/ui/notification.svelte';
-	import type { ToastNotification } from '$shared/types/ui/notifications';
-	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import type { IconName } from '$shared/types/ui/icons';
-
-	const { notification }: { notification: ToastNotification } = $props();
-
-	let isVisible = $state(false);
-
-	onMount(() => {
-		// Animate in
-		requestAnimationFrame(() => {
-			isVisible = true;
-		});
-
-		// Auto-dismiss after duration
-		if (notification.duration && notification.duration > 0) {
-			setTimeout(() => {
-				handleDismiss();
-			}, notification.duration);
-		}
-	});
-
-	// A sideways swipe throws it away, as a phone's own notifications do.
-	let swipeStart = $state<{ x: number; y: number } | null>(null);
-	let swipe = $state(0);
-
-	function handleTouchMove(event: TouchEvent) {
-		if (!swipeStart) return;
-		const dx = event.touches[0].clientX - swipeStart.x;
-		const dy = event.touches[0].clientY - swipeStart.y;
-		if (swipe !== 0 || Math.abs(dx) > Math.abs(dy) + 6) swipe = dx;
-	}
-
-	function handleTouchEnd() {
-		swipeStart = null;
-		if (Math.abs(swipe) > 80) handleDismiss();
-		else swipe = 0;
-	}
-
-	function handleDismiss() {
-		isVisible = false;
-		setTimeout(() => {
-			removeNotification(notification.id);
-		}, 300); // Wait for animation to complete
-	}
-
-	function getIcon(type: string): IconName {
-		switch (type) {
-			case 'success':
-				return 'lucide:circle-check';
-			case 'error':
-				return 'lucide:circle-x';
-			case 'warning':
-				return 'lucide:triangle-alert';
-			case 'info':
-				return 'lucide:info';
-			default:
-				return 'lucide:info';
-		}
-	}
-
-	function getColorClasses(type: string) {
-		switch (type) {
-			case 'success':
-				return 'bg-green-50 border-green-300 text-green-900 dark:bg-green-950 dark:border-green-700 dark:text-green-100';
-			case 'error':
-				return 'bg-red-50 border-red-300 text-red-900 dark:bg-red-950 dark:border-red-700 dark:text-red-100';
-			case 'warning':
-				return 'bg-amber-50 border-amber-300 text-amber-900 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-100';
-			case 'info':
-				return 'bg-blue-50 border-blue-300 text-blue-900 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100';
-			default:
-				return 'bg-slate-50 border-slate-300 text-slate-900 dark:bg-slate-800 dark:border-slate-600 dark:text-slate-100';
-		}
-	}
-
-	function getIconColorClass(type: string) {
-		switch (type) {
-			case 'success':
-				return 'text-green-600 dark:text-green-400';
-			case 'error':
-				return 'text-red-600 dark:text-red-400';
-			case 'warning':
-				return 'text-amber-600 dark:text-amber-400';
-			case 'info':
-				return 'text-blue-600 dark:text-blue-400';
-			default:
-				return 'text-slate-600 dark:text-slate-400';
-		}
-	}
+<!-- One toast. It waits while it is being read: under the pointer, touched, or unfolded. -->
+<script lang="ts" module>
+	export type SwipeDirection = 'left' | 'right' | 'up';
 </script>
 
+<script lang="ts">
+	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { timeOnScreen } from '$frontend/stores/ui/toast-queue';
+	import { copyText } from '$frontend/utils/clipboard';
+	import { rem } from '$frontend/utils/rem';
+	import type { ToastNotification } from '$shared/types/ui/notifications';
+	import type { IconName } from '$shared/types/ui/icons';
+
+	interface Props {
+		notification: ToastNotification;
+		/** Others are waiting for their turn. */
+		waiting: boolean;
+		onDismiss: (direction?: SwipeDirection) => void;
+	}
+
+	const { notification, waiting, onDismiss }: Props = $props();
+
+	const LOOK: Record<ToastNotification['type'], { icon: IconName; color: string }> = {
+		success: { icon: 'lucide:circle-check', color: 'text-green-600 dark:text-green-400' },
+		error: { icon: 'lucide:circle-x', color: 'text-red-600 dark:text-red-400' },
+		warning: { icon: 'lucide:triangle-alert', color: 'text-amber-600 dark:text-amber-400' },
+		info: { icon: 'lucide:info', color: 'text-blue-600 dark:text-blue-400' }
+	};
+	const look = $derived(LOOK[notification.type]);
+
+	// ── Time ──
+	let hovered = $state(false);
+	let focused = $state(false);
+	let touched = $state(false);
+	let expanded = $state(false);
+	let hidden = $state(document.hidden);
+	const paused = $derived(hovered || focused || touched || expanded || hidden);
+
+	/** How long it has been readable so far, in ms, and for which report of it. */
+	let seen = 0;
+	let counted = 0;
+
+	$effect(() => {
+		// Reported again: it starts over.
+		if (notification.count !== counted) {
+			counted = notification.count;
+			seen = 0;
+		}
+		if (paused || notification.duration === 0) return;
+		const started = performance.now();
+		const timer = setTimeout(() => onDismiss(), Math.max(0, timeOnScreen(notification, waiting) - seen));
+		return () => {
+			clearTimeout(timer);
+			seen += performance.now() - started;
+		};
+	});
+
+	// ── Long messages ──
+	let text = $state<HTMLParagraphElement>();
+	let cut = $state(false);
+	let copied = $state(false);
+
+	$effect(() => {
+		void notification.message;
+		if (text && !expanded) cut = text.scrollHeight > text.clientHeight + 1;
+	});
+
+	async function copy() {
+		copied = await copyText([notification.title, notification.message].filter(Boolean).join('\n'));
+	}
+
+	// ── Throwing it away ──
+	let start: { x: number; y: number; id: number } | null = null;
+	let axis = $state<'x' | 'y' | null>(null);
+	let offset = $state(0);
+
+	function handlePointerDown(event: PointerEvent) {
+		if (event.pointerType === 'mouse') return;
+		start = { x: event.clientX, y: event.clientY, id: event.pointerId };
+		touched = true;
+	}
+
+	function handlePointerMove(event: PointerEvent) {
+		if (!start || event.pointerId !== start.id) return;
+		const x = event.clientX - start.x;
+		const y = event.clientY - start.y;
+		if (!axis) {
+			if (Math.hypot(x, y) < 8) return;
+			axis = Math.abs(x) > Math.abs(y) || expanded ? 'x' : 'y';
+			(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+		}
+		if (axis === 'x') offset = x;
+		// Up is where it came from; downwards it only gives a little.
+		else offset = y < 0 ? y : y / 6;
+	}
+
+	function handlePointerEnd(event: PointerEvent) {
+		if (!start || event.pointerId !== start.id) return;
+		const far = axis === 'y' ? offset < -rem(1.75) : Math.abs(offset) > rem(4.5);
+		if (axis && far && event.type === 'pointerup') {
+			onDismiss(axis === 'y' ? 'up' : offset > 0 ? 'right' : 'left');
+		} else {
+			offset = 0;
+		}
+		start = null;
+		axis = null;
+		touched = false;
+	}
+
+	const linkButton =
+		'p-0 bg-transparent border-none text-xs font-semibold text-violet-600 dark:text-violet-400 cursor-pointer hover:underline';
+</script>
+
+<svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
+
 <div
-	class="touch-pan-y will-change-transform md:max-w-sm {swipeStart ? '' : 'transition-all duration-300 ease-out'} {isVisible
-		? 'translate-x-0 opacity-100 scale-100'
-		: 'translate-x-full opacity-0 scale-95'}"
-	style:transform={swipe ? `translateX(${swipe}px)` : undefined}
-	ontouchstart={(event) => (swipeStart = { x: event.touches[0].clientX, y: event.touches[0].clientY })}
-	ontouchmove={handleTouchMove}
-	ontouchend={handleTouchEnd}
-	ontouchcancel={() => {
-		swipeStart = null;
-		swipe = 0;
-	}}
-	role="alert"
-	aria-live="polite"
+	class="flex items-start gap-3 min-w-0 pointer-events-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-lg shadow-slate-900/10 dark:shadow-black/40
+		{notification.message ? 'w-full py-3 pl-3.5 pr-2' : 'py-2 pl-3 pr-1.5 items-center!'}
+		{expanded ? 'touch-pan-y' : 'touch-none'} {axis ? '' : 'transition-transform duration-200 motion-reduce:transition-none'}"
+	style:transform={offset ? (axis === 'y' ? `translateY(${offset}px)` : `translateX(${offset}px)`) : undefined}
+	role={notification.type === 'error' ? 'alert' : undefined}
+	onpointerenter={(event) => (hovered = event.pointerType === 'mouse')}
+	onpointerleave={() => (hovered = false)}
+	onfocusin={() => (focused = true)}
+	onfocusout={() => (focused = false)}
+	onpointerdown={handlePointerDown}
+	onpointermove={handlePointerMove}
+	onpointerup={handlePointerEnd}
+	onpointercancel={handlePointerEnd}
 >
-	<div class="border rounded-lg p-4 shadow-lg {getColorClasses(notification.type)}">
-		<div class="flex items-start space-x-3">
-			<div class="flex-shrink-0 {getIconColorClass(notification.type)}">
-				<Icon name={getIcon(notification.type)} class="w-5 h-5" />
-			</div>
+	<Icon name={look.icon} class="w-5 h-5 shrink-0 {look.color}" />
 
-			<div class="flex-1 min-w-0">
-				<div class="flex items-center justify-between">
-					<h4 class="font-semibold text-sm">
-						{notification.title}
-					</h4>
+	<div class="flex-1 min-w-0">
+		<p class="m-0 text-sm font-semibold text-slate-900 dark:text-slate-100 wrap-anywhere">
+			{notification.title}
+			{#if notification.count > 1}
+				<span class="ml-1 px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 tabular-nums">×{notification.count}</span>
+			{/if}
+		</p>
+
+		{#if notification.message}
+			<p
+				bind:this={text}
+				class="m-0 mt-0.5 text-sm text-slate-600 dark:text-slate-400 whitespace-pre-line wrap-anywhere {expanded ? 'max-h-60 overflow-y-auto overscroll-contain' : 'line-clamp-3'}"
+			>{notification.message}</p>
+		{/if}
+
+		{#if cut || notification.actions?.length}
+			<div class="flex flex-wrap items-center gap-x-4 gap-y-2 mt-2">
+				{#each notification.actions ?? [] as action (action.label)}
 					<button
-						onclick={handleDismiss}
-						class="flex flex-shrink-0 ml-2 p-1 rounded opacity-60 hover:opacity-100 transition-opacity"
-						title="Dismiss notification"
-						aria-label="Dismiss notification"
+						type="button"
+						class="h-7 pointer-coarse:h-9 px-3 bg-violet-500/10 border-none rounded-md text-xs font-semibold text-violet-700 dark:text-violet-300 cursor-pointer transition-colors hover:bg-violet-500/20"
+						onclick={() => {
+							onDismiss();
+							action.action();
+						}}
 					>
-						<Icon name="lucide:x" class="w-4 h-4" />
+						{action.label}
 					</button>
-				</div>
-
-				<p class="text-sm opacity-80 mt-1">
-					{notification.message}
-				</p>
-
-				{#if notification.actions && notification.actions.length > 0}
-					<div class="flex space-x-2 mt-3">
-						{#each notification.actions as action (action.label)}
-							<button
-								onclick={() => {
-									action.action();
-									handleDismiss();
-								}}
-								class="text-xs font-medium px-3 py-1 bg-black/10 hover:bg-black/20 dark:bg-white/10 dark:hover:bg-white/20 rounded-md transition-colors"
-							>
-								{action.label}
-							</button>
-						{/each}
-					</div>
+				{/each}
+				{#if cut}
+					<button type="button" class="{linkButton} pointer-coarse:py-2" onclick={() => (expanded = !expanded)} aria-expanded={expanded}>
+						{expanded ? 'Show less' : 'Show more'}
+					</button>
+					<button type="button" class="{linkButton} pointer-coarse:py-2" onclick={copy}>{copied ? 'Copied' : 'Copy'}</button>
 				{/if}
 			</div>
-		</div>
+		{/if}
 	</div>
+
+	<button
+		type="button"
+		class="flex items-center justify-center w-7 h-7 pointer-coarse:w-9 pointer-coarse:h-9 -my-1 shrink-0 bg-transparent border-none rounded-lg text-slate-400 cursor-pointer transition-colors hover:bg-violet-500/10 hover:text-slate-700 dark:hover:text-slate-200"
+		onclick={() => onDismiss()}
+		title="Dismiss"
+		aria-label="Dismiss"
+	>
+		<Icon name="lucide:x" class="w-4 h-4" />
+	</button>
 </div>

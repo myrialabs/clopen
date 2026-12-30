@@ -2,10 +2,8 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
 	import WorkspaceLayout from '$frontend/components/workspace/WorkspaceLayout.svelte';
-	import ConnectionBanner from '$frontend/components/common/feedback/ConnectionBanner.svelte';
-	import UpdateBanner from '$frontend/components/common/feedback/UpdateBanner.svelte';
-	import MemorySetupBanner from '$frontend/components/common/feedback/MemorySetupBanner.svelte';
-	import LowDiskBanner from '$frontend/components/common/feedback/LowDiskBanner.svelte';
+	import AppBanner from '$frontend/components/common/feedback/AppBanner.svelte';
+	import ToastStack from '$frontend/components/common/feedback/ToastStack.svelte';
 	import WhatsNewDialog from '$frontend/components/common/feedback/WhatsNewDialog.svelte';
 	import LoadingScreen from '$frontend/components/common/feedback/LoadingScreen.svelte';
 	import SetupPage from '$frontend/components/auth/SetupPage.svelte';
@@ -129,10 +127,7 @@
 {:else}
 	<!-- authState === 'ready' -->
 	<div class="flex flex-col h-dvh w-screen overflow-hidden p-safe bg-white dark:bg-slate-900">
-		<ConnectionBanner />
-		<UpdateBanner />
-		<MemorySetupBanner />
-		<LowDiskBanner />
+		<AppBanner />
 
 		<div class="flex-1 min-h-0">
 			<WorkspaceLayout>
@@ -145,6 +140,9 @@
 
 	<WhatsNewDialog />
 {/if}
+
+<!-- On every screen: signing in and the setup have things to say too. -->
+<ToastStack />
 
 {#snippet failed(error)}
 	<div class="flex flex-col items-center justify-center gap-3 h-dvh w-screen p-6 text-center bg-slate-50 dark:bg-slate-900">

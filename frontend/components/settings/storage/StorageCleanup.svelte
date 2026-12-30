@@ -7,7 +7,7 @@
 	 */
 	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showInfo } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupActionId, CleanupEstimate, StoragePolicy } from '$shared/types/storage';
 	import {
 		estimateCleanup, formatBytes, runPolicyNow, savePolicy, storageStore
@@ -55,7 +55,7 @@
 		try {
 			await savePolicy(next);
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Auto clean', message: error instanceof Error ? error.message : 'Could not save', duration: 5000 });
+			showError('Could not save auto clean', error instanceof Error ? error.message : undefined);
 		} finally {
 			saving = false;
 		}
@@ -63,7 +63,7 @@
 
 	async function runNow(): Promise<void> {
 		await runPolicyNow();
-		addNotification({ type: 'info', title: 'Auto clean', message: 'Running the ticked cleanups now.', duration: 4000 });
+		showInfo('Cleaning up', 'The ticked clean-ups are running now.');
 	}
 
 	async function removeAll(): Promise<void> {

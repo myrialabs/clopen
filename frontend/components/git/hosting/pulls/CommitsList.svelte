@@ -14,7 +14,7 @@
 	import DiffBrowser from './DiffBrowser.svelte';
 	import { hostItemsStore } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 
 	const commits = $derived(hostItemsStore.commits);
 	const selected = $derived(hostItemsStore.selectedCommit);
@@ -32,7 +32,7 @@
 
 	async function copyHash(hash: string) {
 		const ok = await copyText(hash);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? hash : 'The clipboard refused the request.');
+		showCopied('Commit hash', ok);
 	}
 </script>
 

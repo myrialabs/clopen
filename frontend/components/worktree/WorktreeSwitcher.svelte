@@ -116,7 +116,7 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Rename failed',
+				title: 'Could not rename the worktree',
 				message: error instanceof Error ? error.message : String(error),
 				duration: 4000
 			});
@@ -152,7 +152,7 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Delete failed',
+				title: 'Could not delete the worktree',
 				message: error instanceof Error ? error.message : String(error),
 				duration: 4000
 			});

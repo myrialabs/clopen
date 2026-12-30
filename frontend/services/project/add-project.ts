@@ -37,6 +37,6 @@ export async function addProjectFromFolder(path: string): Promise<void> {
 		await setCurrentProject(project);
 	} catch (error) {
 		debug.error('workspace', 'Failed to create project:', error);
-		showError('Error', 'Failed to create project');
+		showError('Could not create the project');
 	}
 }

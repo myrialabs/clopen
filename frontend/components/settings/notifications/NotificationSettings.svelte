@@ -114,7 +114,7 @@
 		if (!ok) {
 			addNotification({
 				type: 'error',
-				title: 'Preview Failed',
+				title: 'Could not play the sound',
 				message: 'Custom sound is not available. Try uploading again.',
 				duration: 3000
 			});
@@ -135,7 +135,7 @@
 		if (!isValidNotificationSoundExt(ext)) {
 			addNotification({
 				type: 'error',
-				title: 'Unsupported Format',
+				title: 'File type not supported',
 				message: `Allowed formats: ${NOTIFICATION_SOUND_ALLOWED_EXTS.join(', ')}`,
 				duration: 4000
 			});
@@ -144,7 +144,7 @@
 		if (file.size > NOTIFICATION_SOUND_MAX_BYTES) {
 			addNotification({
 				type: 'error',
-				title: 'File Too Large',
+				title: 'File too large',
 				message: `Max ${MAX_KB} KB.`,
 				duration: 4000
 			});
@@ -155,7 +155,7 @@
 		if (!token) {
 			addNotification({
 				type: 'error',
-				title: 'Upload Failed',
+				title: 'Could not upload',
 				message: 'Not authenticated.',
 				duration: 3000
 			});
@@ -179,15 +179,15 @@
 			updateSettings({ notificationSound: NOTIFICATION_SOUND_CUSTOM });
 			addNotification({
 				type: 'success',
-				title: 'Sound Uploaded',
+				title: 'Sound saved',
 				message: 'Custom notification sound saved.',
 				duration: 3000
 			});
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Upload Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not upload',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		} finally {
@@ -211,15 +211,15 @@
 			}
 			addNotification({
 				type: 'success',
-				title: 'Sound Removed',
+				title: 'Sound removed',
 				message: 'Custom notification sound deleted.',
 				duration: 3000
 			});
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Remove Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not remove the sound',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		}
@@ -233,7 +233,7 @@
 			if (success) {
 				addNotification({
 					type: 'success',
-					title: 'Sound Test',
+					title: 'Sound works',
 					message: 'Sound notification is working correctly',
 					duration: 3000
 				});
@@ -243,7 +243,7 @@
 		} catch {
 			addNotification({
 				type: 'error',
-				title: 'Sound Test Failed',
+				title: 'Could not play the sound',
 				message: soundNotification.isSupported()
 					? 'Unable to play sound notification'
 					: 'Sound notifications not supported on this browser',
@@ -409,7 +409,7 @@
 	function pushError(message: string) {
 		addNotification({
 			type: 'error',
-			title: 'Push Notifications Unavailable',
+			title: 'Push notifications are not available',
 			message,
 			duration: 6000
 		});
@@ -450,7 +450,7 @@
 					if (sync !== 'synced') {
 						addNotification({
 							type: 'warning',
-							title: 'Background Push Off',
+							title: 'Background push is off',
 							message: `Push works while a tab is open, but this device could not register for background delivery. ${backgroundPushHint()}`,
 							duration: 6000
 						});
@@ -492,7 +492,7 @@
 			if (result === 'shown') {
 				addNotification({
 					type: 'success',
-					title: 'Push Notification Test',
+					title: 'Push notifications work',
 					message: 'Background push works — notifications arrive with no Clopen tab open.',
 					duration: 4000
 				});
@@ -501,7 +501,7 @@
 			if (result === 'unconfirmed') {
 				addNotification({
 					type: 'warning',
-					title: 'Push Notification Unconfirmed',
+					title: 'Push notification not confirmed',
 					message: `The server sent it, but this device never confirmed it appeared. ${osNotificationHint()}`,
 					duration: 6000
 				});
@@ -516,7 +516,7 @@
 		if (local.outcome === 'shown') {
 			addNotification({
 				type: 'success',
-				title: 'Push Notification Test',
+				title: 'Push notifications work',
 				message: synced
 					? 'Native push notification is working correctly.'
 					: `Shown by this tab, but background delivery is not registered. ${backgroundPushHint()}`,
@@ -525,7 +525,7 @@
 		} else if (local.outcome === 'unconfirmed') {
 			addNotification({
 				type: 'warning',
-				title: 'Push Notification Unconfirmed',
+				title: 'Push notification not confirmed',
 				message: `The browser sent it, but the system never confirmed it appeared. ${osNotificationHint()}`,
 				duration: 6000
 			});
@@ -564,7 +564,7 @@
 			if (result.outcome === 'shown') {
 				addNotification({
 					type: 'success',
-					title: 'Push Notification Test',
+					title: 'Push notifications work',
 					message: 'Native push notification is working correctly',
 					duration: 3000
 				});
@@ -574,7 +574,7 @@
 				// as the old unconditional success.
 				addNotification({
 					type: 'warning',
-					title: 'Push Notification Unconfirmed',
+					title: 'Push notification not confirmed',
 					message: `The browser sent it, but the system never confirmed it appeared. ${osNotificationHint()}`,
 					duration: 6000
 				});

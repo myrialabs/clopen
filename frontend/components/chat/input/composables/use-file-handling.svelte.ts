@@ -353,7 +353,7 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 					debug.error('chat', 'Error processing file:', error);
 					addNotification({
 						type: 'error',
-						title: 'File Processing Error',
+						title: 'Could not attach the file',
 						message: `Failed to process ${item.name}`,
 						duration: 3000
 					});
@@ -365,7 +365,7 @@ export function useFileHandling(options: FileHandlingOptions = {}) {
 			if (duplicates.length > 0) {
 				addNotification({
 					type: 'info',
-					title: 'Already Attached',
+					title: 'Already attached',
 					message: `${listNames(duplicates)} ${duplicates.length === 1 ? 'is' : 'are'} already attached`,
 					duration: 3000
 				});

@@ -60,7 +60,7 @@
 			showTurnOff = false;
 		} catch (error) {
 			showTurnOff = false;
-			addNotification({ type: 'error', title: 'Sign-in is still on', message: error instanceof Error ? error.message : 'Sign-in could not be turned off' });
+			addNotification({ type: 'error', title: 'Sign-in is still on', message: error instanceof Error ? error.message : undefined });
 		} finally {
 			isSwitching = false;
 		}

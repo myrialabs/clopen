@@ -962,7 +962,7 @@
 			addNotification({
 				type: 'error',
 				title: 'Could not edit queued message',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 4000
 			});
 		}

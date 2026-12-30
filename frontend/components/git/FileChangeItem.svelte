@@ -14,7 +14,7 @@
 	import { captureToChat } from '$frontend/services/chat/mentions';
 	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { blameAction, historyAction, ignoreMenuAction } from '$frontend/services/git/path-actions';
 
 	interface Props {
@@ -60,7 +60,7 @@
 	}
 
 	async function copyPath(path: string) {
-		if (await copyText(path)) showInfo('Copied', `"${path}" copied to clipboard`);
+		if (await copyText(path)) showCopied('Path');
 	}
 
 	// One list: the row shows what fits, ⋯ and right-click show all of it.

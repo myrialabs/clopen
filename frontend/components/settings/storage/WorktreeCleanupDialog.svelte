@@ -5,7 +5,7 @@
 	 * here; those with changes are deleted one by one under Projects.
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import type { CleanupEstimate, CleanupRequest } from '$shared/types/storage';
 	import { estimateCleanup, formatBytes, runCleanup, storageStore } from '$frontend/stores/features/storage.svelte';
 	import CleanupConfirm from './CleanupConfirm.svelte';
@@ -66,7 +66,7 @@
 			notifyResult(ACTION_COPY['stale-worktrees'].label, await runCleanup(request));
 			isOpen = false;
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Worktrees', message: error instanceof Error ? error.message : 'Cleanup failed', duration: 6000 });
+			showError('Could not clean up the worktrees', error instanceof Error ? error.message : undefined);
 		} finally {
 			running = false;
 		}

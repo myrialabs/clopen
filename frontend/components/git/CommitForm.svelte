@@ -301,7 +301,7 @@
 			await tick();
 			autoResize();
 		} catch (err) {
-			showError('Generate Failed', err instanceof Error ? err.message : 'Failed to generate commit message');
+			showError('Could not write a commit message', err instanceof Error ? err.message : undefined);
 		} finally {
 			setGitOp(scope, 'isGenerating', false, repoPath);
 		}
@@ -331,7 +331,7 @@
 			updateBranchDraft(result.branchName);
 			updateBranchDraftVisible(true);
 		} catch (err) {
-			showError('Generate Branch Failed', err instanceof Error ? err.message : 'Failed to generate branch name');
+			showError('Could not suggest a branch name', err instanceof Error ? err.message : undefined);
 		} finally {
 			setGitOp(scope, 'isGeneratingBranch', false, repoPath);
 		}

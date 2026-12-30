@@ -42,7 +42,7 @@
 	import type { TurnChanges } from '$frontend/stores/features/ai-changes.svelte';
 	import { gutterModeState, setGutterViewMode } from '$frontend/stores/ui/gutter-mode.svelte';
 	import { saveShortcut } from '$frontend/utils/save-shortcut';
-	import { addNotification, showError } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { canFormatDocument, detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { languageOverride, setLanguageOverride } from '$frontend/components/common/editor/language-override.svelte';
@@ -1925,9 +1925,9 @@
 	async function copyToClipboard() {
 		if (!editableContent) return;
 		if (await copyText(editableContent)) {
-			addNotification({ type: 'success', title: 'Copied', message: 'File content copied to clipboard' });
+			showCopied('File');
 		} else {
-			showError('Copy failed', 'The clipboard is not available here');
+			showCopied('File', false);
 		}
 	}
 

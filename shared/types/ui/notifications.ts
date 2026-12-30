@@ -8,7 +8,11 @@ export interface ToastNotification {
 	id: string;
 	type: NotificationType;
 	title: string;
-	message: string;
-	duration?: number;
+	/** Left out when the title says it all; the toast is then a single line. */
+	message?: string;
+	/** How long it stays, in ms. 0 stays until it is dismissed. */
+	duration: number;
+	/** How often it was reported while on screen. */
+	count: number;
 	actions?: ButtonAction[];
 }

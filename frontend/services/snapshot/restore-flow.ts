@@ -89,6 +89,6 @@ async function undoRestore(sessionId: string): Promise<void> {
 		await snapshotService.undoRestore(sessionId);
 		showSuccess('Restore undone', 'The chat and the files are back to how they were before the restore.');
 	} catch (error) {
-		showError('Could not undo', error instanceof Error ? error.message : 'Unknown error');
+		showError('Could not undo', error instanceof Error ? error.message : undefined);
 	}
 }

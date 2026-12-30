@@ -13,7 +13,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
 	import { rowContextMenu, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
-	import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { formatRelativeTime } from '$frontend/utils/format';
 	import { debug } from '$shared/utils/logger';
@@ -104,8 +104,8 @@
 	});
 
 	async function copy(text: string): Promise<void> {
-		if (await copyText(text)) showInfo('Copied', 'The query is on the clipboard.', 2500);
-		else showError('Copy failed', 'The clipboard is not available here.');
+		if (await copyText(text)) showCopied('Query');
+		else showCopied('Query', false);
 	}
 
 	function firstLine(query: string): string {

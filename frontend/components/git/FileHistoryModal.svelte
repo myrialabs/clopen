@@ -15,7 +15,7 @@
 	import { fileHistoryState, closeFileHistory } from '$frontend/stores/ui/file-history.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { gitStatusState } from '$frontend/stores/features/git-status.svelte';
-	import { showError, showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { relativeTime } from '$frontend/utils/relative-time';
 	import type { GitFileDiff, GitPathCommit } from '$shared/types/git';
@@ -88,7 +88,7 @@
 		} catch (err) {
 			if (token !== listToken) return;
 			debug.error('git', 'Failed to load path history:', err);
-			showError('History Unavailable', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not load the history', err instanceof Error ? err.message : undefined);
 		} finally {
 			if (token === listToken) isLoadingList = false;
 		}
@@ -125,7 +125,7 @@
 			if (token !== diffToken) return;
 			diffs = [];
 			debug.error('git', 'Failed to load history diff:', err);
-			showError('Diff Unavailable', err instanceof Error ? err.message : 'Unknown error');
+			showError('Could not load the changes', err instanceof Error ? err.message : undefined);
 		} finally {
 			if (token === diffToken) isLoadingDiff = false;
 		}
@@ -143,7 +143,7 @@
 	}
 
 	async function copyHash(hash: string) {
-		if (await copyText(hash)) showInfo('Copied', `Commit ${hash.slice(0, 7)} copied to clipboard`);
+		if (await copyText(hash)) showCopied('Commit hash');
 	}
 
 	function formatDate(iso: string): string {

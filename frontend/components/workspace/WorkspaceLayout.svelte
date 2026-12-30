@@ -25,7 +25,6 @@
 	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
 	import RowMenu from '$frontend/components/common/overlay/RowMenu.svelte';
 	import AiChangesModal from '$frontend/components/ai-changes/AiChangesModal.svelte';
-	import NotificationToast from '$frontend/components/common/feedback/NotificationToast.svelte';
 
 	// Services
 	import { initializeTheme } from '$frontend/utils/theme';
@@ -37,7 +36,6 @@
 	} from '$frontend/stores/ui/project-selection.svelte';
 	import { restoreProjectGroups } from '$frontend/stores/ui/project-groups.svelte';
 	import { initializeSessions } from '$frontend/stores/core/sessions.svelte';
-	import { initializeNotifications, notificationStore } from '$frontend/stores/ui/notification.svelte';
 	import { applyServerSettings, loadSystemSettings } from '$frontend/stores/features/settings.svelte';
 	import { loadUserState } from '$frontend/stores/core/user-state.svelte';
 	import { applyTodoPanelState } from '$frontend/stores/ui/todo-panel.svelte';
@@ -79,7 +77,6 @@
 			setProgress(10, 'Initializing core systems...');
 			initializeTheme();
 			initializeStore();
-			initializeNotifications();
 			initializeWorkspace();
 
 			// Step 2: WebSocket is already connected (auth completed before this mounts)
@@ -219,13 +216,3 @@
 
 <!-- AI Changes Modal -->
 <AiChangesModal />
-
-<!-- Toast Notifications. Above Dialog's z-10000, or a dialog hides the very
-     notification that reports what it started. -->
-{#if notificationStore.notifications.length > 0}
-	<div class="fixed top-[calc(env(safe-area-inset-top)+1rem)] right-4 max-md:left-4 z-[10200] flex flex-col gap-2" data-above-overlays>
-		{#each notificationStore.notifications as notification (notification.id)}
-			<NotificationToast {notification} />
-		{/each}
-	</div>
-{/if}

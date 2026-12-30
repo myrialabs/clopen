@@ -4,7 +4,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import ws from '$frontend/utils/ws';
 	import { parseUserAgent, sessionSourceLabel } from '$shared/utils/user-agent';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 
 	interface SessionInfo {
@@ -45,10 +45,10 @@
 		try {
 			await ws.http('auth:revoke-session', { id });
 			sessions = sessions.filter((s) => s.id !== id);
-			addNotification({ type: 'success', title: 'Signed out', message: 'Device session revoked' });
+			showSuccess('Device signed out');
 		} catch (err) {
 			debug.error('remote-access', 'Failed to revoke session:', err);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to revoke session' });
+			showError('Could not sign the device out');
 		} finally {
 			showRevokeConfirm = false;
 			sessionToRevoke = null;

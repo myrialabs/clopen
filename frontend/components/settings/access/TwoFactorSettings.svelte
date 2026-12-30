@@ -7,7 +7,7 @@
 	 */
 	import { onMount } from 'svelte';
 	import ws from '$frontend/utils/ws';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { debug } from '$shared/utils/logger';
 	import Icon from '../../common/display/Icon.svelte';
@@ -75,7 +75,7 @@
 			setup = await ws.http('auth:two-factor-begin', { account: window.location.hostname });
 			go('scan');
 		} catch (err) {
-			addNotification({ type: 'error', title: 'Not turned on', message: err instanceof Error ? err.message : 'That did not work' });
+			addNotification({ type: 'error', title: 'Not turned on', message: err instanceof Error ? err.message : undefined });
 		} finally {
 			busy = false;
 		}
@@ -114,7 +114,7 @@
 
 	async function copyCodes() {
 		if (await copyText(backupCodes.join('\n'))) {
-			addNotification({ type: 'success', title: 'Copied', message: 'Backup codes copied to clipboard' });
+			showCopied('Backup codes');
 		}
 	}
 

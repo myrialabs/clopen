@@ -144,8 +144,8 @@
 			debug.error('snapshot', 'Error loading timeline:', error);
 			addNotification({
 				type: 'error',
-				title: 'Timeline Error',
-				message: error instanceof Error ? error.message : 'Failed to load checkpoint timeline',
+				title: 'Could not load the checkpoints',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
@@ -276,8 +276,8 @@
 			debug.error('snapshot', 'Restore error:', error);
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not restore',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {

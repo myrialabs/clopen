@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import Dialog from '../../common/overlay/Dialog.svelte';
 	import Icon from '../../common/display/Icon.svelte';
 	import { debug } from '$shared/utils/logger';
@@ -26,12 +26,7 @@
 		} catch (error) {
 			debug.error('settings', 'Error clearing data:', error);
 			isClearing = false;
-			addNotification({
-				type: 'error',
-				title: 'Clear Data Error',
-				message: 'Failed to clear all data',
-				duration: 4000
-			});
+			showError('Could not clear the data');
 		}
 	}
 </script>

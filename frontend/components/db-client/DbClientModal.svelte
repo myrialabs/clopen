@@ -26,7 +26,7 @@
 	import { dbClientStore, type DbClientActiveObject, type DbClientView } from '$frontend/stores/features/db-client.svelte';
 	import { dbAccountsStore } from '$frontend/stores/features/db-client-accounts.svelte';
 	import { openRowMenu, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
-	import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { ensureSqlCompletion } from './sql-completion';
 	import { buildQueryTemplate, looksGenerated, templateKinds, type QueryTemplateKind } from './main/query-templates';
@@ -302,8 +302,8 @@
 	}
 
 	async function copy(text: string, what: string): Promise<void> {
-		if (await copyText(text)) showInfo('Copied', `${what} copied to the clipboard.`, 2500);
-		else showError('Copy failed', 'The clipboard is not available here.');
+		if (await copyText(text)) showCopied(what);
+		else showCopied(what, false);
 	}
 
 	function getFunctionTemplate(): string {

@@ -98,7 +98,7 @@
 	import { buildClipboardEntry, menuPasteBase, resolveMenuDests } from '$frontend/utils/explorer-clipboard';
 	import type { ExplorerClipboardEntry } from '$frontend/utils/explorer-clipboard';
 	import { computeNavIndex, ensureRowVisible, navSelectionMode, resolveShiftAnchor, sliceRange } from '$frontend/utils/explorer-nav';
-	import { showSuccess, showError, showWarning } from '$frontend/stores/ui/notification.svelte';
+	import { showSuccess, showError, showWarning, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getGitStatusLabel, getGitStatusColor } from '$frontend/utils/git-status';
@@ -873,8 +873,8 @@
 	}
 
 	async function copyTabPath(path: string) {
-		if (await copyText(path)) showSuccess('Copied', path);
-		else showError('Copy failed', 'The clipboard is not available here');
+		if (await copyText(path)) showCopied('Path');
+		else showCopied('Path', false);
 	}
 
 	function tabMenu(tab: EditorTab, index: number): RowActionEntry[] {
