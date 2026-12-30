@@ -29,13 +29,14 @@
 </script>
 
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { flushSync, onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { prefersReducedMotion } from 'svelte/motion';
-	import { cubicOut } from 'svelte/easing';
+	import { cubicOut, linear } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
 	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
 	import { attachSheetDrag, rubberBand, settleSheet } from '$frontend/utils/sheet-drag';
+	import { springMotion } from '$frontend/utils/spring';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 
 	interface Props {
@@ -115,21 +116,28 @@
 	});
 
 	// ── Sheet ──
-	/** Distance below its place, while pulled down. */
-	let offset = $state(0);
-	/** Height while being pulled taller, in px. */
-	let pulledHeight = $state<number | null>(null);
+	//
+	// A sheet moves by its position alone. Changing its height makes the browser
+	// lay out everything in it again, which cannot keep up with a finger, so the
+	// height changes once: before the sheet is pulled taller, with the part that
+	// is not pulled up yet waiting below the window, or after it came back down.
 	let expanded = $state(false);
-	let dragging = $state(false);
+	/** Laid out at its full height while being pulled there. */
+	let lifted = $state(false);
+	/** Distance below its place, in px. Not reactive: a drag writes it straight to the element. */
+	let y = 0;
+	/** How much of a tall sheet lies below the window when it is at rest. */
+	let extra = 0;
+	/** Speed the finger left with, for the closing motion to carry on from. */
+	let releaseVelocity = 0;
+	let settling: Animation[] = [];
+	let frameRequest = 0;
 	let leaving = false;
 	let suppressTap = false;
 
 	const isSheet = $derived(mode === 'sheet');
-	/** The page behind comes back into the light as the sheet is pulled away. */
-	const dim = $derived(isSheet && offset > 0 && panel ? Math.max(0, 1 - offset / panel.offsetHeight) : 1);
 	/** A keyboard leaves too little room to hold any of it back. */
-	const tall = $derived(expanded || viewport.keyboardOpen);
-	const maxHeight = $derived(pulledHeight !== null ? `${pulledHeight}px` : tall ? '100%' : `${RESTING_SHARE * 100}%`);
+	const tall = $derived(expanded || lifted || viewport.keyboardOpen);
 
 	function fullHeight(): number {
 		if (!frame) return 0;
@@ -141,64 +149,175 @@
 		return !tall && !!panel && panel.offsetHeight >= Math.floor(fullHeight() * RESTING_SHARE) - 1;
 	}
 
+	function measureExtra(): number {
+		if (!panel || !tall || viewport.keyboardOpen) return 0;
+		return Math.max(0, panel.offsetHeight - Math.floor(fullHeight() * RESTING_SHARE));
+	}
+
+	/** Buttons at the bottom of a tall sheet, which stay in view while part of it is below the window. */
+	const footer = () => panel?.querySelector<HTMLElement>('[data-sheet-footer]') ?? null;
+	const shift = (distance: number) => `translate3d(0, ${distance}px, 0)`;
+	const footerShift = (position: number) => shift(-Math.max(0, Math.min(position, extra)));
+	/** The page behind comes back into the light as the sheet is pulled away. */
+	const light = (position: number) => {
+		const visible = (panel?.offsetHeight ?? 0) - extra;
+		return visible > 0 ? Math.min(1, Math.max(0, 1 - (position - extra) / visible)) : 1;
+	};
+
+	function place(position: number) {
+		y = position;
+		if (panel) panel.style.transform = position === 0 ? '' : shift(position);
+		if (backdrop) backdrop.style.opacity = position > extra ? String(light(position)) : '';
+		const pinned = footer();
+		if (pinned) pinned.style.transform = position === 0 || extra === 0 ? '' : footerShift(position);
+	}
+
+	/** Gives the moving parts a layer of their own, before the first movement needs it. */
+	function promote(on: boolean) {
+		if (panel) panel.style.willChange = on ? 'transform' : '';
+		if (backdrop) backdrop.style.willChange = on ? 'opacity' : '';
+	}
+
+	/** Stop where it is now, wherever a motion had brought it. */
+	function halt() {
+		cancelAnimationFrame(frameRequest);
+		if (settling.length === 0 || !panel) return;
+		const now = new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42;
+		for (const animation of settling) {
+			animation.onfinish = null;
+			animation.cancel();
+		}
+		settling = [];
+		place(now);
+	}
+
+	function settleAt(target: number, velocity: number, done?: () => void) {
+		halt();
+		if (!panel) return;
+		const from = y;
+		const { positions, duration } = springMotion(from, target, velocity);
+		const finish = () => {
+			settling = [];
+			done?.();
+			promote(false);
+		};
+		place(target);
+		if (from === target || prefersReducedMotion.current) return finish();
+		const timing = { duration, easing: 'linear' };
+		const main = panel.animate({ transform: positions.map(shift) }, timing);
+		settling = [main];
+		if (backdrop && Math.max(from, target) > extra) settling.push(backdrop.animate({ opacity: positions.map(light) }, timing));
+		const pinned = footer();
+		if (pinned && extra > 0) settling.push(pinned.animate({ transform: positions.map(footerShift) }, timing));
+		main.onfinish = finish;
+	}
+
+	/** Lay the sheet out at its full height without moving what is on screen. */
+	function lift() {
+		if (!panel) return;
+		const before = panel.offsetHeight;
+		lifted = true;
+		flushSync();
+		extra = Math.max(0, panel.offsetHeight - before);
+		place(y + extra);
+	}
+
+	function settleExpanded(velocity: number) {
+		settleAt(0, velocity, () => {
+			expanded = true;
+			lifted = false;
+		});
+	}
+
+	function settleResting(velocity: number) {
+		if (!tall || viewport.keyboardOpen) return settleAt(0, velocity);
+		settleAt(extra, velocity, () => {
+			expanded = false;
+			lifted = false;
+			flushSync();
+			extra = 0;
+			place(0);
+		});
+	}
+
 	$effect(() => {
 		const element = panel;
 		if (!element || !isSheet) return;
 		return untrack(() => {
-			let startHeight = 0;
+			let startY = 0;
 			let growable = false;
-			return attachSheetDrag(element, {
+			let next = 0;
+
+			const follow = () => {
+				let position = startY + next;
+				if (position < 0 && growable && !tall) {
+					lift();
+					startY += extra;
+					position += extra;
+				}
+				if (position < 0) position = rubberBand(position);
+				else if (!closable && position > extra) position = extra + rubberBand(position - extra);
+				place(position);
+			};
+
+			const detach = attachSheetDrag(element, {
 				enabled: () => !leaving,
 				canExpand,
+				onTouch: () => promote(true),
 				onStart: () => {
-					startHeight = element.offsetHeight;
+					halt();
+					extra = measureExtra();
+					startY = y;
 					growable = canExpand();
-					dragging = true;
 					suppressTap = true;
 				},
+				// A finger reports more often than the screen draws; only the last one counts.
 				onMove: (distance) => {
-					if (distance >= 0) {
-						pulledHeight = null;
-						offset = closable || expanded ? distance : rubberBand(distance);
-					} else if (growable) {
-						offset = 0;
-						pulledHeight = Math.min(startHeight - distance, fullHeight());
-					} else {
-						offset = rubberBand(distance);
-					}
+					next = distance;
+					cancelAnimationFrame(frameRequest);
+					frameRequest = requestAnimationFrame(follow);
 				},
 				onEnd: (distance, velocity) => {
-					dragging = false;
-					pulledHeight = null;
+					cancelAnimationFrame(frameRequest);
+					next = distance;
+					follow();
 					setTimeout(() => (suppressTap = false));
-					const target = settleSheet({
-						offset: distance,
-						velocity,
-						height: startHeight,
-						expanded,
-						extra: expanded ? Math.max(0, startHeight - fullHeight() * RESTING_SHARE) : 0
-					});
+					const target = settleSheet({ offset: y, velocity, height: element.offsetHeight, expanded: tall, extra });
 					if (target === 'closed' && closable) {
-						// The closing motion starts from here, so the offset stays. An owner
-						// that keeps it open (unsaved changes) gets the sheet back in place.
+						// The closing motion starts from here. An owner that keeps it open
+						// (unsaved changes) gets the sheet back in place.
+						releaseVelocity = velocity;
 						onClose();
 						requestAnimationFrame(() => {
-							if (!leaving) offset = 0;
+							releaseVelocity = 0;
+							if (!leaving) settleResting(0);
 						});
 						return;
 					}
-					if (target === 'expanded') expanded = growable || expanded;
-					else expanded = false;
-					offset = 0;
+					if (target === 'expanded' && tall) settleExpanded(velocity);
+					else settleResting(velocity);
+				},
+				onRelease: () => {
+					if (settling.length === 0 && !leaving) promote(false);
 				}
 			});
+			return () => {
+				detach();
+				cancelAnimationFrame(frameRequest);
+			};
 		});
 	});
 
 	function toggleHeight() {
 		if (suppressTap) return;
-		if (expanded) expanded = false;
-		else if (canExpand()) expanded = true;
+		halt();
+		if (expanded) {
+			extra = measureExtra();
+			settleResting(0);
+		} else if (canExpand()) {
+			lift();
+			settleExpanded(0);
+		}
 	}
 
 	// iOS moves the page to a focused field before it has resized anything, which
@@ -218,7 +337,7 @@
 
 	function present(node: HTMLElement, _: undefined, { direction }: { direction?: 'in' | 'out' | 'both' } = {}) {
 		const opening = direction !== 'out';
-		if (prefersReducedMotion.current) return { duration: 0 };
+		if (prefersReducedMotion.current) return { duration: 150, css: (t: number) => `opacity: ${t}` };
 		if (mode === 'dialog') {
 			return {
 				duration: opening ? 200 : 150,
@@ -233,27 +352,42 @@
 				css: (_t: number, u: number) => `transform: translateX(${u * 100}%)`
 			};
 		}
-		const from = opening ? 0 : offset;
+		// Closing goes on from wherever the finger or a motion left it, at that speed.
+		if (!opening) halt();
 		const height = node.offsetHeight;
-		// Let go halfway down, it has half the way left and takes less time for it.
-		const left = Math.max(0, 1 - from / height);
+		const { positions, duration } = opening ? springMotion(height, 0) : leavingMotion(height);
+		const last = positions.length - 1;
 		return {
-			duration: opening ? 380 : 120 + 140 * left,
-			easing: opening ? settle : cubicOut,
-			css: (t: number, u: number) => `transform: translateY(${from * t + height * u}px)`
+			duration,
+			easing: linear,
+			css: (t: number) => {
+				const at = (opening ? t : 1 - t) * last;
+				const before = Math.floor(at);
+				const position = positions[before] + (positions[Math.min(before + 1, last)] - positions[before]) * (at - before);
+				return `transform: ${shift(Math.min(position, height))}`;
+			}
 		};
+	}
+
+	/** Aimed past the edge and cut off there: a spring slows down on arrival, and out of sight that is only waiting. */
+	function leavingMotion(height: number) {
+		const { positions, duration } = springMotion(y, height * 1.25, Math.max(releaseVelocity, 0));
+		const gone = positions.findIndex((position) => position >= height);
+		if (gone < 1) return { positions, duration };
+		return { positions: positions.slice(0, gone + 1), duration: (duration * gone) / (positions.length - 1) };
 	}
 
 	function handleClick(event: MouseEvent) {
 		if (closable && (event.target === frame || event.target === backdrop)) onClose();
 	}
 
+	// The shadow is the sheet's own colour below it: pulled up past its end, it must not come off the edge.
 	const panelClass = $derived(
 		mode === 'dialog'
 			? dialogClass
 			: mode === 'fullscreen'
 				? `${fullscreenClass} flex flex-col w-full! max-w-full! h-full! max-h-full! rounded-none! border-0! shadow-none! overflow-hidden pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]`
-				: 'flex flex-col w-full bg-white dark:bg-slate-900 rounded-t-2xl shadow-2xl overflow-hidden wrap-anywhere pb-[env(safe-area-inset-bottom)]'
+				: 'flex flex-col w-full bg-white dark:bg-slate-900 rounded-t-2xl shadow-[0_6rem_0_var(--color-white)] dark:shadow-[0_6rem_0_var(--color-slate-900)] overflow-hidden wrap-anywhere pb-[env(safe-area-inset-bottom)]'
 	);
 </script>
 
@@ -273,7 +407,6 @@
 	<div
 		bind:this={backdrop}
 		class="absolute inset-0 {mode === 'dialog' ? 'bg-black/60 dark:bg-slate-900/70 backdrop-blur-sm' : 'bg-black/50'}"
-		style:opacity={dim < 1 ? dim : undefined}
 		aria-hidden="true"
 		in:fade|global={{ duration: 200, easing: cubicOut }}
 		out:fade|global={{ duration: 180, easing: cubicOut }}
@@ -287,9 +420,8 @@
 	>
 		<div
 			bind:this={panel}
-			class="outline-none {panelClass} {isSheet && !dragging ? 'transition-[max-height,transform] duration-350 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none' : ''}"
-			style:max-height={isSheet ? maxHeight : undefined}
-			style:transform={isSheet && offset !== 0 ? `translateY(${offset}px)` : undefined}
+			class="outline-none {panelClass}"
+			style:max-height={isSheet ? (tall ? '100%' : `${RESTING_SHARE * 100}%`) : undefined}
 			role="document"
 			tabindex="-1"
 			onclick={(event) => event.stopPropagation()}
@@ -300,12 +432,16 @@
 				// Reopened while it was leaving.
 				if (!leaving) return;
 				leaving = false;
-				offset = 0;
+				if (container) container.style.pointerEvents = '';
+				extra = 0;
+				place(0);
 				register();
 			}}
 			onintroend={() => onOpened?.()}
 			onoutrostart={() => {
 				leaving = true;
+				// The page behind takes taps again as soon as the overlay is on its way out.
+				if (container) container.style.pointerEvents = 'none';
 				unregister();
 			}}
 		>

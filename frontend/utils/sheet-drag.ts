@@ -61,6 +61,10 @@ export interface SheetDragOptions {
 	enabled: () => boolean;
 	/** Whether the sheet can grow from its current height. */
 	canExpand: () => boolean;
+	/** A finger landed; it may turn out to be a tap or a scroll. */
+	onTouch?: () => void;
+	/** It lifted without having dragged the sheet. */
+	onRelease?: () => void;
 	onStart: () => void;
 	/** Distance from where the drag began; negative is upwards. */
 	onMove: (offset: number) => void;
@@ -93,6 +97,7 @@ export function attachSheetDrag(sheet: HTMLElement, options: SheetDragOptions): 
 		startY = y;
 		samples = [{ y, at: performance.now() }];
 		state = options.enabled() && !element?.closest(OWN_GESTURE) ? 'deciding' : 'ignored';
+		if (state === 'deciding') options.onTouch?.();
 	}
 
 	/** Returns whether the sheet took the movement. */
@@ -121,7 +126,10 @@ export function attachSheetDrag(sheet: HTMLElement, options: SheetDragOptions): 
 	function end(cancelled = false) {
 		const dragging = state === 'dragging';
 		state = 'idle';
-		if (!dragging) return;
+		if (!dragging) {
+			options.onRelease?.();
+			return;
+		}
 		const last = samples[samples.length - 1];
 		const recent = samples.filter((sample) => performance.now() - sample.at < 100);
 		const first = recent[0];
