@@ -2,7 +2,6 @@
 	import EngineInstallCard from './EngineInstallCard.svelte';
 	import ToolInstallCard from './ToolInstallCard.svelte';
 	import PreviewPackCard from './PreviewPackCard.svelte';
-	import MobileDevSettings from './mobile-dev/MobileDevSettings.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 </script>
 
@@ -36,6 +35,4 @@
 			<PreviewPackCard />
 		</div>
 	</section>
-
-	<MobileDevSettings />
 </div>

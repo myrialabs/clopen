@@ -67,7 +67,10 @@
 	}
 </script>
 
-<section aria-labelledby={headingId} class={`space-y-3 py-3 ${scope === 'project' ? 'border-t border-slate-200 dark:border-slate-800' : ''}`}>
+<section
+	aria-labelledby={headingId}
+	class="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4"
+>
 	<div>
 		<h3 id={headingId} class="text-sm font-semibold text-slate-900 dark:text-slate-100">{scope === 'project' ? 'Project commands' : 'Toolchain checks'}</h3>
 		<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">

@@ -124,7 +124,7 @@
 	});
 </script>
 
-<section aria-labelledby="mobile-dev-project-heading" class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3">
+<section aria-labelledby="mobile-dev-project-heading" class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-3">
 	<div>
 		<h3 id="mobile-dev-project-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Project to run</h3>
 		<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">

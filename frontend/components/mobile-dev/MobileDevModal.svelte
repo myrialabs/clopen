@@ -8,7 +8,7 @@
 	import FlutterRunControls from './FlutterRunControls.svelte';
 	import FlutterCommands from './FlutterCommands.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
-	import { openInstallSettings } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { restoreFlutterRun } from '$frontend/stores/features/flutter-run.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import type { MobileDevInspection, MobileFlutterProjectScan, MobileFvmState } from '$shared/types/mobile-dev';
@@ -66,7 +66,7 @@
 
 	function manageTools(): void {
 		onClose();
-		openInstallSettings('mobile-dev');
+		openSettingsModal('mobile-dev');
 	}
 
 	async function refresh(): Promise<void> {
@@ -349,24 +349,29 @@
 				</p>
 			{/if}
 
-			<section aria-labelledby="mobile-dev-toolchain-heading" class="space-y-2 border-b border-slate-200 pb-4 dark:border-slate-800">
-				<div class="flex flex-wrap items-center justify-between gap-2">
-					<h3 id="mobile-dev-toolchain-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Toolchain</h3>
+			<section aria-labelledby="mobile-dev-toolchain-heading" class="space-y-2 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4">
+				<div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
+					<div class="min-w-0">
+						<h3 id="mobile-dev-toolchain-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Toolchain</h3>
+						{#if inspection}
+							<p class="mt-1 text-xs leading-5 text-slate-600 dark:text-slate-300">{flutterSummary} · Java {inspection.java.version ?? (inspection.java.installed ? 'detected' : 'missing')} · Android SDK {inspection.androidSdk.installed ? 'detected' : 'missing'}</p>
+						{:else if isLoading}
+							<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400" role="status">Checking installed tools…</p>
+						{/if}
+					</div>
 					<Button size="sm" variant="outline" onclick={manageTools}>Manage tools</Button>
 				</div>
-				{#if inspection}
-					<p class="text-xs leading-5 text-slate-600 dark:text-slate-300">{flutterSummary} · Java {inspection.java.version ?? (inspection.java.installed ? 'detected' : 'missing')} · Android SDK {inspection.androidSdk.installed ? 'detected' : 'missing'}</p>
-					{#if missingTools.length}
-						<p class="text-xs text-amber-700 dark:text-amber-400" role="status">Configure {missingTools.join(', ')} in Settings → Stack → Mobile development.</p>
-					{/if}
-				{:else if isLoading}
-					<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking installed tools…</p>
+				{#if missingTools.length}
+					<div class="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-xs leading-5 text-amber-900 dark:text-amber-200" role="status">
+						<Icon name="lucide:triangle-alert" class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+						<p>Configure {missingTools.join(', ')} in Settings → Mobile Development.</p>
+					</div>
 				{/if}
 				{#if fvmError}<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError}</p>{/if}
 			</section>
 
-			<section aria-labelledby="mobile-dev-emulator-heading">
-				<div class="flex items-center justify-between gap-3 mb-3">
+			<section aria-labelledby="mobile-dev-emulator-heading" class="space-y-3 rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4">
+				<div class="flex items-center justify-between gap-3">
 					<h3 id="mobile-dev-emulator-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android Emulator</h3>
 					{#if inspection}
 						<span class="text-xs text-slate-500 dark:text-slate-400">{inspection.emulator.avds.length} AVD{inspection.emulator.avds.length === 1 ? '' : 's'} available</span>
@@ -422,7 +427,7 @@
 				</div>
 				{#if inspection && inspection.emulator.avds.length === 0}
 					<p class="mt-2 text-xs leading-5 text-slate-500 dark:text-slate-400">
-						No virtual devices found. Create one in Settings → Stack → Mobile development.
+						No virtual devices found. Create one in Settings → Mobile Development.
 					</p>
 				{/if}
 				{#if inspection?.devices.length}

@@ -24,13 +24,13 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineType } from '$shared/types/unified';
 import { ENGINE_PACKAGES, engineInstallArgs, hasSdkPlatformName, installedLegacyEngineSdk, knownStackEnginePackages, pruneStaleChromeBuilds, removeIncompleteChromeBuilds, resolveClopenChromePath, resolveRecipe, type ToolId } from './install-recipes';
 import { getClopenDir } from '$backend/utils/paths';
-import { setMobileInstallRoot } from '$backend/mobile-dev/config';
+import { getMobileInstallRoot } from '$backend/mobile-dev/config';
 
 describe('mobile install recipes', () => {
 	test('matches Android platform revision suffixes without matching another API level', () => {
@@ -38,26 +38,23 @@ describe('mobile install recipes', () => {
 		expect(hasSdkPlatformName(['android-370'], 37)).toBe(false);
 	});
 
+	test('managed mobile tools use the Clopen data directory', () => {
+		expect(getMobileInstallRoot()).toBe(join(getClopenDir(), 'mobile-dev', 'tools'));
+	});
+
+	test('Java install recipe targets the Clopen mobile tools directory', async () => {
+		const recipe = await resolveRecipe('mobile-java');
+		if (!recipe.autoInstallable) return;
+		expect(recipe.displayCommand).toBe(`Download Temurin JDK 17 → ${join(getMobileInstallRoot(), 'jdk', '17')}`);
+	});
+
 	test('Android SDK install recipe requires explicit license acceptance', async () => {
-		const config = join(getClopenDir(), 'mobile-dev', 'config.json');
-		const previous = existsSync(config) ? readFileSync(config, 'utf8') : null;
-		const target = mkdtempSync(join(tmpdir(), 'clopen-mobile-recipe-'));
-		try {
-			setMobileInstallRoot(target);
-			const blocked = await resolveRecipe('mobile-android-sdk');
-			const accepted = await resolveRecipe('mobile-android-sdk', { acceptLicenses: true });
-			expect(blocked.autoInstallable).toBe(true);
-			expect(blocked.command).not.toContain('--accept-licenses');
-			expect(accepted.command).toContain('--accept-licenses');
-			expect(accepted.command).toContain(target);
-		} finally {
-			if (previous === null) {
-				if (existsSync(config)) unlinkSync(config);
-			} else {
-				writeFileSync(config, previous, 'utf8');
-			}
-			rmSync(target, { recursive: true, force: true });
-		}
+		const blocked = await resolveRecipe('mobile-android-sdk');
+		const accepted = await resolveRecipe('mobile-android-sdk', { acceptLicenses: true });
+		expect(blocked.autoInstallable).toBe(true);
+		expect(blocked.command).not.toContain('--accept-licenses');
+		expect(accepted.command).toContain('--accept-licenses');
+		expect(accepted.command).toContain(getMobileInstallRoot());
 	});
 });
 import { ENGINE_SDK, TOOL_FOR_ENGINE } from './engine-setup';

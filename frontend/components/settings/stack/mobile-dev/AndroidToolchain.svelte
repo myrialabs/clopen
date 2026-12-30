@@ -223,12 +223,13 @@
 	});
 </script>
 
-<div class="mb-3">
-	<h3 id="mobile-dev-sdk-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android toolchain</h3>
-	<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Install missing tools here. The Android SDK stays in its current folder.</p>
-</div>
+<div class="space-y-4">
+	<div>
+		<h3 id="mobile-dev-sdk-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Android toolchain</h3>
+		<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Install missing tools here. The Android SDK stays in its current folder.</p>
+	</div>
 {#if inspection}
-	<div class="mb-3 border-y border-slate-200 dark:border-slate-800 py-3 space-y-2 text-xs">
+	<section aria-label="Android SDK status" class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-2 text-xs">
 		<div class="flex items-center justify-between gap-3">
 			<span class="font-medium text-slate-800 dark:text-slate-200">Android SDK</span>
 			<span class={androidSdkReady ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>{androidSdkReady ? 'Ready' : 'Missing components'}</span>
@@ -239,9 +240,9 @@
 			<span>Android Studio: {inspection.androidStudio.installed ? 'Detected' : 'Not found'}</span>
 			<span>Command-line Tools: {inspection.androidCli.installed ? 'Available' : 'Not found'}</span>
 		</div>
-	</div>
+	</section>
 {:else if isLoading}
-	<div class="h-16 mb-3 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking Android SDK"></div>
+    <div class="h-16 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking Android SDK"></div>
 {/if}<div class="space-y-2.5">
 	<ToolInstallCard tool="mobile-java" title="Java / JDK 17" description="JDK 17" />
 	{#if inspection && !inspection.java.installed}
@@ -265,7 +266,7 @@
 		{/if}
 	{/if}
 	{#if inspection}
-		<section aria-labelledby="mobile-dev-avd-install-heading" class="py-3 space-y-3">
+		<section aria-labelledby="mobile-dev-avd-install-heading" class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-3">
 			<div>
 				<h4 id="mobile-dev-avd-install-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Virtual devices</h4>
 				<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">Choose a device and Android version. Check the system image size before creating an AVD.</p>
@@ -365,7 +366,7 @@
 </div>
 <section
 	aria-labelledby="mobile-dev-environment-heading"
-	class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-2.5"
+	class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-2.5"
 	hidden={(!androidEnvironmentStatus?.canConfigure && environmentErrorTarget !== 'android' && environmentErrorTarget !== 'all')}
 >
 	<div>
@@ -433,3 +434,4 @@
 		<p class="text-xs text-slate-500 dark:text-slate-400" role="status">Checking installed tool paths…</p>
 	{/if}
 </section>
+</div>

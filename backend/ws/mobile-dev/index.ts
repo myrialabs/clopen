@@ -7,7 +7,6 @@ import { getAndroidAvdDownloadSize, getAndroidEmulatorStatus, inspectMobileDev, 
 import { scanFlutterProject } from '../../mobile-dev/project';
 import { getCurrentFlutterRun, getFlutterRunStatus, resolveFlutterToolScope, sendFlutterRunInput, startFlutterRun, startFlutterTool, stopFlutterRun } from '../../mobile-dev/flutter-run';
 import { addMobileDevEnvironment, inspectMobileDevEnvironment } from '../../mobile-dev/environment';
-import { setMobileInstallRoot } from '../../mobile-dev/config';
 import { inspectFvm, removeFvmVersion, setFvmGlobalVersion } from '../../mobile-dev/fvm';
 import { getLogcatStatus, startLogcat, stopConnectionLogcats, stopLogcat } from '../../mobile-dev/logcat';
 import { requireProjectWorkspace } from '../access';
@@ -133,14 +132,6 @@ export const mobileDevRouter = createRouter()
 			if (!(await stat(root)).isDirectory()) throw new Error('Select a project folder.');
 			return scanFlutterProject(null, basename(root) || root, root);
 		}
-	)
-	.http(
-		'mobile-dev:set-install-root',
-		{
-			data: t.Object({ path: t.String({ minLength: 1, maxLength: 4096 }) }),
-			response: t.Object({ installRoot: t.String() })
-		},
-		async ({ data }) => ({ installRoot: setMobileInstallRoot(data.path) })
 	)
 	.http(
 		'mobile-dev:launch',

@@ -26,6 +26,7 @@
 	import FilesFoldersSettings from './files/FilesFoldersSettings.svelte';
 	import AboutDeviceSettings, { prefetchDeviceInfo, prefetchProjectsOverview } from './system/AboutDeviceSettings.svelte';
 	import StorageSettings from './storage/StorageSettings.svelte';
+	import MobileDevSettings from './stack/mobile-dev/MobileDevSettings.svelte';
 	import SystemSettings from './system/SystemSettings.svelte';
 	import SupportSettings from './support/SupportSettings.svelte';
 	import ScopedSection from './project/ScopedSection.svelte';
@@ -45,6 +46,7 @@
 		notifications: NotificationSettings,
 		access: AccessSettings,
 		files: FilesFoldersSettings,
+		'mobile-dev': MobileDevSettings,
 		machine: AboutDeviceSettings,
 		storage: StorageSettings,
 		system: SystemSettings,

@@ -216,12 +216,12 @@
 
 <svelte:window onpointerdown={onFvmReleasePointerDown} />
 
-<div class="pb-3">
+<div class="space-y-4">
 	{#if fvmState?.installed}
-		<div class="space-y-3">
+		<section aria-labelledby="mobile-dev-flutter-versions-heading" class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-3">
 			<div class="flex flex-col gap-1">
 				<div class="flex items-center justify-between gap-3">
-					<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter versions</h4>
+					<h4 id="mobile-dev-flutter-versions-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter versions</h4>
 					<span class="text-xs text-emerald-700 dark:text-emerald-400">FVM detected</span>
 				</div>
 				<p class="text-xs text-slate-500 dark:text-slate-400">
@@ -447,22 +447,23 @@
 				<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError || fvmLoadError}</p>
 			{/if}
 			<p class="text-xs leading-5 text-slate-500 dark:text-slate-400">The global version does not override a project's <code class="font-mono">.fvmrc</code>. Set Android Studio's Flutter SDK path to FVM's default link.</p>
-		</div>
+		</section>
 	{:else if fvmState}
-		{#if inspection?.flutter.installed}
-			<div class="space-y-1 text-xs text-slate-500 dark:text-slate-400">
-				<p>Flutter SDK on PATH · {inspection.flutter.version ?? 'version unknown'}</p>
-				<p class="truncate font-mono" title={inspection.flutter.path ?? ''}>Location: {inspection.flutter.path ?? 'Unknown'}</p>
-			</div>
-		{/if}
-		<ToolInstallCard tool="mobile-fvm" title="FVM" description="Optional version manager for multiple Flutter SDKs" />
+		<div class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-3">
+			{#if inspection?.flutter.installed}
+				<div class="space-y-1 text-xs text-slate-500 dark:text-slate-400">
+					<p>Flutter SDK on PATH · {inspection.flutter.version ?? 'version unknown'}</p>
+					<p class="truncate font-mono" title={inspection.flutter.path ?? ''}>Location: {inspection.flutter.path ?? 'Unknown'}</p>
+				</div>
+			{/if}
+			<ToolInstallCard tool="mobile-fvm" title="FVM" description="Optional version manager for multiple Flutter SDKs" />
+		</div>
 	{:else if isLoadingFvm}
-		<div class="h-14 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking FVM"></div>
+		<div class="h-14 rounded-xl bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label="Checking FVM"></div>
 	{:else if fvmError || fvmLoadError}
 		<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{fvmError || fvmLoadError}</p>
 	{/if}
-</div>
-<section aria-labelledby="mobile-dev-flutter-path-heading" class="border-t border-slate-200 dark:border-slate-800 py-3 space-y-3">
+<section aria-labelledby="mobile-dev-flutter-path-heading" class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-3">
 	<div>
 		<h4 id="mobile-dev-flutter-path-heading" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Flutter PATH</h4>
 		<p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">FVM and standalone Flutter use separate PATH entries. Add each one independently.</p>
@@ -498,6 +499,7 @@
 		<p class="text-xs text-rose-600 dark:text-rose-400" role="alert">{environmentError}</p>
 	{/if}
 </section>
+</div>
 <Dialog
 	bind:isOpen={removeFlutterVersionConfirmOpen}
 	onClose={() => (removeFlutterVersionConfirmOpen = false)}

@@ -508,7 +508,7 @@ export function getCommandActions(): CommandAction[] {
 		description: 'Manage Flutter SDKs, Android tools, Java, and PATH',
 		icon: 'lucide:hammer',
 		keywords: ['settings', 'stack', 'flutter', 'fvm', 'android', 'sdk', 'java', 'jdk', 'path', 'licenses'],
-		run: () => openInstallSettings('mobile-dev')
+		run: () => openSettingsModal('mobile-dev')
 	});
 
 	// ── Git hosting ─────────────────────────────────────────────────────────

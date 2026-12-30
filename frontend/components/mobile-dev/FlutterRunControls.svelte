@@ -99,7 +99,7 @@
 	}
 </script>
 
-<div class="border-t border-slate-200 dark:border-slate-800 pt-3 space-y-2.5">
+<div class="rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50 p-4 space-y-2.5">
 	<div class="flex flex-wrap items-center justify-between gap-2">
 		<h4 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Run on emulator</h4>
 		{#if flutterRunStatus === 'running'}

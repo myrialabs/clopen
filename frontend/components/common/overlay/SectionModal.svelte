@@ -18,9 +18,11 @@
 <script lang="ts" generics="T extends string, E extends string = never">
 	import type { Snippet } from 'svelte';
 	import { fly } from 'svelte/transition';
+	import { tick } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import { ensureRowVisible } from '$frontend/utils/explorer-nav';
 	import Modal from './Modal.svelte';
 
 	interface SectionGroup<S extends string> {
@@ -47,6 +49,8 @@
 	let menuOpen = $state(false);
 	let query = $state('');
 	let searchInput = $state<HTMLInputElement>();
+	let nav = $state<HTMLElement>();
+	let opened = $state(false);
 
 	const isPhone = $derived(viewport.isPhone);
 	const current = $derived(groups.flatMap((group) => group.sections).find((section) => section.id === active));
@@ -68,11 +72,25 @@
 		if (!isOpen) {
 			menuOpen = false;
 			query = '';
+			opened = false;
 			return;
 		}
 		if (viewport.isTouch || isPhone) return;
 		const timer = setTimeout(() => searchInput?.focus(), 60);
 		return () => clearTimeout(timer);
+	});
+
+	// Deep links can open a section far down the sidebar; reveal its button
+	// without scrolling any ancestor. Wait for the dialog's scale-in to finish,
+	// since rects measured mid-transform would under-scroll.
+	$effect(() => {
+		if (!isOpen || !opened || !nav) return;
+		const sectionId = active;
+		if (!shownGroups.some((group) => group.sections.some((section) => section.id === sectionId))) return;
+		void tick().then(() => {
+			const item = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+			if (nav && item) ensureRowVisible(nav, item, 8);
+		});
 	});
 
 	const headerButton =
@@ -101,7 +119,7 @@
 	</button>
 {/snippet}
 
-<Modal {isOpen} {onClose} bare mobileFullscreen ariaLabelledBy={titleId} frame="compact" className="bg-slate-50! dark:bg-slate-950!">
+<Modal {isOpen} {onClose} bare mobileFullscreen ariaLabelledBy={titleId} frame="compact" className="bg-slate-50! dark:bg-slate-950!" onOpened={() => (opened = true)}>
 	{#snippet children()}
 		{#if isPhone}
 			<header class="flex items-center justify-between py-2 px-3 bg-slate-100 dark:bg-slate-900/95 border-b border-slate-200 dark:border-slate-800">
@@ -133,7 +151,7 @@
 					<SearchField bind:value={query} bind:input={searchInput} placeholder="Search {title.toLowerCase()}" />
 				</div>
 
-				<nav class="flex-1 overflow-y-auto p-3" aria-label="{title} sections">
+				<nav bind:this={nav} class="flex-1 overflow-y-auto p-3" aria-label="{title} sections">
 					{#each shownGroups as group (group.id)}
 						<div class="mb-2">
 							{#if group.label}
