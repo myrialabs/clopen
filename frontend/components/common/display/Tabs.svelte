@@ -4,7 +4,7 @@
 	import type { IconName } from '$shared/types/ui/icons';
 
 	interface Props {
-		tabs: readonly { id: T; label: string; icon?: IconName }[];
+		tabs: readonly { id: T; label: string; icon?: IconName; count?: number }[];
 		active: T;
 		onChange: (id: T) => void;
 		label?: string;
@@ -27,6 +27,7 @@
 		>
 			{#if tab.icon}<Icon name={tab.icon} class="w-4 h-4 {active === tab.id ? 'text-violet-600 dark:text-violet-400' : ''}" />{/if}
 			{tab.label}
+			{#if tab.count}<span class="font-normal opacity-70">{tab.count}</span>{/if}
 		</button>
 	{/each}
 </div>

@@ -10,6 +10,7 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import ContainersPane from './ContainersPane.svelte';
 	import { LOCAL_CONTAINER_HOST } from '$shared/types/containers';
 
@@ -38,33 +39,11 @@
 	bare
 	mobileFullscreen
 	onOpened={() => (contentReady = true)}
-	ariaLabelledBy="containers-title"
 	frame="page"
 	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between gap-3 px-4 py-2.5 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-		>
-			<div class="flex items-center gap-2.5 min-w-0">
-				<Icon name="lucide:container" class="w-4 h-4 shrink-0 text-blue-600 dark:text-blue-400" />
-				<span id="containers-title" class="text-base font-bold text-slate-900 dark:text-slate-100">
-					Containers
-				</span>
-				<span class="hidden sm:block text-xs text-slate-500 dark:text-slate-500 truncate">
-					on this machine
-				</span>
-			</div>
-			<button
-				type="button"
-				class="flex items-center justify-center w-9 h-9 shrink-0 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10"
-				onclick={onClose}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
+		<ViewHeader title="Containers" subtitle="On this machine" icon="lucide:container" />
 
 		{#if contentReady}
 			<ContainersPane hostId={LOCAL_CONTAINER_HOST} />

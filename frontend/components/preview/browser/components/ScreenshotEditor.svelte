@@ -11,6 +11,7 @@
 	 * handed over together.
 	 */
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 	import type { PageColors } from '$frontend/utils/preview-constants';
@@ -417,26 +418,12 @@
 
 <Modal bind:isOpen onClose={close} size="full" mobileFullscreen className="h-[calc(100dvh-2rem)]">
 	{#snippet header()}
-		<div class="flex items-center justify-between gap-3 px-4 py-3">
-			<div class="min-w-0">
-				<h2 class="text-base font-bold text-slate-900 dark:text-slate-100">Screenshot</h2>
-				{#if current}
-					<!-- What was captured, not the page's title: a title runs as long as the site likes. -->
-					<p class="truncate text-xs text-slate-500" title={current.meta.title || current.meta.url}>
-						{deviceLabel[current.meta.deviceSize] ?? current.meta.deviceSize} · {current.width}×{current.height}
-					</p>
-				{/if}
-			</div>
-			<button
-				type="button"
-				class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-				onclick={close}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="h-5 w-5" />
-			</button>
-		</div>
+		<!-- What was captured, not the page's title: a title runs as long as the site likes. -->
+		<ViewHeader
+			title="Screenshot"
+			subtitle={current ? `${deviceLabel[current.meta.deviceSize] ?? current.meta.deviceSize} · ${current.width}×${current.height}` : undefined}
+			icon="lucide:camera"
+		/>
 	{/snippet}
 
 	<div class="flex h-full min-h-0 flex-col gap-3">

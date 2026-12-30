@@ -7,16 +7,19 @@
 	 * the user. Same shape as DB Client: centred on a wide screen, fullscreen on a
 	 * small one.
 	 *
-	 * One header row, not two. Everything that steers the view — search, project,
-	 * kind — belongs to the same act of looking, and splitting it across a title
-	 * bar and a toolbar made the modal feel like two stacked apps.
+	 * The header is the one every full view has. Everything that steers what is
+	 * shown (search, project, kind) belongs to one act of looking, so it stays
+	 * together in the row below.
 	 *
 	 * Search highlights inside the graph rather than filtering it down: the point
 	 * of searching here is to find a foothold and then look at what surrounds it,
 	 * which a filtered graph destroys.
 	 */
-	import { onMount } from 'svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
 	import MemoryGraphCanvas from './MemoryGraphCanvas.svelte';
@@ -75,7 +78,6 @@
 	let history = $state<string[]>([]);
 	let historyIndex = $state(-1);
 
-	let windowWidth = $state(typeof window !== 'undefined' ? window.innerWidth : 1024);
 	let sidebarWidth = $state(320);
 	let dragging = $state(false);
 	let body = $state<HTMLDivElement | null>(null);
@@ -102,7 +104,7 @@
 	 */
 	let clustersOnScreen = $state(0);
 
-	const isMobile = $derived(windowWidth < 768);
+	const isPhone = $derived(viewport.isPhone);
 	const meta = $derived(memoryGraphStore.meta);
 	const stats = $derived(memoryGraphStore.stats);
 	const selected = $derived(memoryGraphStore.selected);
@@ -141,13 +143,7 @@
 	 * inspector is a sibling column and flex already shrinks the canvas, so there is
 	 * nothing to compensate for.
 	 */
-	const canvasBottomInset = $derived(isMobile && selected ? Math.round(bodyHeight * 0.62) : 0);
-
-	onMount(() => {
-		const onResize = () => { windowWidth = window.innerWidth; };
-		window.addEventListener('resize', onResize);
-		return () => window.removeEventListener('resize', onResize);
-	});
+	const canvasBottomInset = $derived(isPhone && selected ? Math.round(bodyHeight * 0.62) : 0);
 
 	// Opening or closing the inspector changes how much room the canvas has. On a
 	// wide screen flex resizes the element but sigma does not notice on its own, and
@@ -415,7 +411,7 @@
 
 	// ── Divider drag ────────────────────────────────────────────────────────
 	function startDrag(event: PointerEvent): void {
-		if (isMobile) return;
+		if (isPhone) return;
 		event.preventDefault();
 		dragging = true;
 		(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -456,40 +452,66 @@
 	onOpened={handleOpened}
 	bare
 	mobileFullscreen
-	ariaLabelledBy="memory-title"
 	frame="page"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center gap-2 px-3 py-2.5 border-b border-slate-200 dark:border-slate-800 flex-wrap"
-		>
-			<div class="flex items-center gap-2 pr-1">
-				<Icon name="lucide:brain" class="w-4 h-4 text-violet-500 shrink-0" />
-				<h2 id="memory-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100">Memory</h2>
-			</div>
+		<ViewHeader title="Memory" icon="lucide:brain">
+			{#snippet actions()}
+				<!-- Only speaks up when something is happening; see MemoryStatus. -->
+				<MemoryStatus variant="bar" />
 
-			<div class="relative w-74 max-w-full">
-				<Icon
-					name="lucide:search"
-					class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400 pointer-events-none"
-				/>
-				<input
-					bind:value={searchInput}
-					oninput={handleSearchInput}
-					placeholder="Search memory"
-					class="field pl-8 pr-7"
-				/>
-				{#if searchInput}
-					<button
-						onclick={clearSearch}
-						class="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 rounded text-slate-400
-						       hover:text-slate-600 dark:hover:text-slate-200"
-						title="Clear search"
-						aria-label="Clear search"
+				<!--
+					A bare number in a header is a riddle, so it carries an icon, a unit and
+					a title. It counts what MATCHES — every one of them is on the map, and
+					the title says so, including the few a layout pass has not placed yet.
+				-->
+				{#if totalCount > 0}
+					<span
+						class="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md
+						       text-xs text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/70"
+						title={meta && meta.unplaced > 0
+							? `${totalCount} memories. ${meta.unplaced} just arrived and appear once they have been given a place on the map.`
+							: `${totalCount} memories, all of them on the map`}
 					>
-						<Icon name="lucide:x" class="w-3.5 h-3.5" />
-					</button>
+						<Icon name="lucide:circle-dot" class="w-3 h-3 opacity-70" />
+						{totalCount}
+					</span>
 				{/if}
+				{#if stats && !stats.embedding.ready}
+					<span class="hidden sm:inline text-xs text-amber-600 dark:text-amber-400" title="The local search model is still installing. Search matches keywords only until it lands.">
+						preparing search
+					</span>
+				{/if}
+
+				<Button size="sm" class="gap-1.5" onclick={() => (composerOpen = true)}>
+					<Icon name="lucide:plus" class="w-4 h-4" />
+					Remember
+				</Button>
+
+				<button
+					type="button"
+					onclick={openMemorySettings}
+					class="flex items-center justify-center w-9 h-9 pointer-coarse:w-10 pointer-coarse:h-10 rounded-lg text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
+					aria-label="Memory settings"
+					title="Settings → Memory"
+				>
+					<Icon name="lucide:settings" class="w-5 h-5" />
+				</button>
+			{/snippet}
+		</ViewHeader>
+		<div class="flex items-center gap-2 px-3 py-2 shrink-0 flex-wrap border-b border-slate-200 dark:border-slate-800">
+			<div class="relative w-74 max-md:w-full">
+				<SearchField
+					bind:value={
+						() => searchInput,
+						(text) => {
+							searchInput = text;
+							if (text) handleSearchInput();
+							else clearSearch();
+						}
+					}
+					placeholder="Search memory"
+				/>
 
 				<!--
 					Anchored to the input rather than floated at the top-left of the canvas.
@@ -582,66 +604,7 @@
 				<Icon name="lucide:archive" class="w-3.5 h-3.5" />
 				Forgotten
 			</button>
-
-			<div class="ml-auto flex items-center gap-2">
-				<!-- Only speaks up when something is happening; see MemoryStatus. -->
-				<MemoryStatus variant="bar" />
-
-				<!--
-					A bare number in a header is a riddle, so it carries an icon, a unit and
-					a title. It counts what MATCHES — every one of them is on the map, and
-					the title says so, including the few a layout pass has not placed yet.
-				-->
-				{#if totalCount > 0}
-					<span
-						class="hidden sm:inline-flex items-center gap-1 px-1.5 py-1 rounded-md
-						       text-xs text-slate-500 dark:text-slate-400 bg-slate-100/70 dark:bg-slate-800/70"
-						title={meta && meta.unplaced > 0
-							? `${totalCount} memories. ${meta.unplaced} just arrived and appear once they have been given a place on the map.`
-							: `${totalCount} memories, all of them on the map`}
-					>
-						<Icon name="lucide:circle-dot" class="w-3 h-3 opacity-70" />
-						{totalCount}
-					</span>
-				{/if}
-				{#if stats && !stats.embedding.ready}
-					<span class="hidden sm:inline text-xs text-amber-600 dark:text-amber-400" title="The local search model is still installing. Search matches keywords only until it lands.">
-						preparing search
-					</span>
-				{/if}
-
-				<button
-					onclick={() => (composerOpen = true)}
-					class="flex items-center gap-1.5 px-2 py-1.5 text-sm rounded-md border
-					       border-violet-500/40 bg-violet-50 dark:bg-violet-500/10
-					       text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-500/20"
-					title="Write a memory yourself, without going through a conversation"
-				>
-					<Icon name="lucide:plus" class="w-3.5 h-3.5" />
-					<span class="hidden sm:inline">Remember</span>
-				</button>
-
-				<button
-					onclick={openMemorySettings}
-					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
-					       hover:bg-slate-100 dark:hover:bg-slate-800"
-					aria-label="Memory settings"
-					title="Settings → Memory"
-				>
-					<Icon name="lucide:settings" class="w-4 h-4" />
-				</button>
-
-				<button
-					onclick={onClose}
-					class="flex p-1.5 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200
-					       hover:bg-slate-100 dark:hover:bg-slate-800"
-					title="Close"
-					aria-label="Close"
-				>
-					<Icon name="lucide:x" class="w-4 h-4" />
-				</button>
-			</div>
-		</header>
+		</div>
 
 		<div bind:this={body} bind:clientHeight={bodyHeight} class="flex-1 min-h-0 flex relative">
 			<div class="flex-1 min-w-0 flex flex-col relative">
@@ -860,7 +823,7 @@
 				{/if}
 			</div>
 
-			{#if isMobile}
+			{#if isPhone}
 				{#if selected}
 					<!-- On a phone a side column would be unreadably narrow, so the
 					     inspector becomes a sheet over the graph instead. -->

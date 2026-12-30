@@ -13,6 +13,7 @@
 	 * the end — and Close stays beside the title.
 	 */
 	import { BASE_FONT_SIZE } from '$frontend/utils/base-font-size';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { rem } from '$frontend/utils/rem';
 	import type { Snippet } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -44,10 +45,15 @@
 		/** The surface's own actions, after the change controls; the ones that do not fit go into "⋯". */
 		actions?: HeaderAction[];
 		changes?: { state: ChangeState; controls: ChangeControls; onHide?: () => void };
+		/** Closes the view the editor fills: ✕ at the end, or on a phone the way back at the start. */
 		onClose?: () => void;
 	}
 
-	const { icon, title, path, detail, titleId, titleShown = false, leading, meta, actions = [], changes, onClose }: Props = $props();
+	const { icon, title, path, detail, titleId, titleShown = false, leading, meta, actions = [], changes, onClose: close }: Props = $props();
+
+	// Where ViewHeader has them, so a file opens and closes like any other view.
+	const onBack = $derived(viewport.isPhone ? close : undefined);
+	const onClose = $derived(viewport.isPhone ? undefined : close);
 
 	const subtitle = $derived.by(() => {
 		// A file at the root still gets a line, so the header keeps its height
@@ -76,11 +82,16 @@
 	);
 </script>
 
-<div class="flex-shrink-0 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 {titleShown ? 'px-2 py-1' : 'px-4 py-2.5'}">
+<div class="flex-shrink-0 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 {titleShown ? 'px-2 py-1' : onBack ? 'px-4 py-1.5' : 'px-4 py-2.5'}">
 	<div class="grid items-center gap-x-2 gap-y-2 {gridClass}" bind:clientWidth={width}>
 		{#if !titleShown}
 			<div class="col-start-1 row-start-1 flex items-center gap-3 min-w-0">
 				<div class="flex items-center shrink-0 -mr-1 empty:hidden" bind:clientWidth={leadingWidth}>
+					{#if onBack}
+						<button type="button" class="flex items-center justify-center w-10 h-10 -ml-3 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer active:bg-violet-500/15" onclick={onBack} title="Back" aria-label="Back">
+							<Icon name="lucide:chevron-left" class="w-6 h-6" />
+						</button>
+					{/if}
 					{@render leading?.()}
 				</div>
 				<Icon name={icon} class="w-7 h-7 shrink-0" />

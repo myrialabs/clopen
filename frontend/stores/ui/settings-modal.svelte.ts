@@ -46,6 +46,8 @@ export type GitTab = 'services' | 'identities' | 'ssh-keys' | 'messages';
 interface SettingsModalState {
 	isOpen: boolean;
 	activeSection: SettingsSection;
+	/** A phone shows the menu first; a link to a section goes straight there. */
+	menuOpen: boolean;
 	/** The part of Engines that is shown. */
 	enginesTab: EnginesTab;
 	/** The part of Git that is shown. */
@@ -214,6 +216,7 @@ export const settingsSections: SettingsSectionMeta[] = [
 export const settingsModalState = $state<SettingsModalState>({
 	isOpen: false,
 	activeSection: 'models',
+	menuOpen: true,
 	enginesTab: 'accounts',
 	gitTab: 'services',
 	modelsFocus: null,
@@ -223,9 +226,10 @@ export const settingsModalState = $state<SettingsModalState>({
 });
 
 // Helper functions
-export function openSettingsModal(section: SettingsSection = 'models') {
+export function openSettingsModal(section?: SettingsSection) {
 	settingsModalState.isOpen = true;
-	settingsModalState.activeSection = section;
+	settingsModalState.activeSection = section ?? 'models';
+	settingsModalState.menuOpen = section === undefined;
 }
 
 export function closeSettingsModal() {

@@ -74,6 +74,8 @@ export const librarySections: LibrarySectionMeta[] = [
 interface LibraryModalState {
 	isOpen: boolean;
 	activeSection: LibrarySection;
+	/** A phone shows the menu first; a link to a section goes straight there. */
+	menuOpen: boolean;
 	/**
 	 * Provider whose Connect dialog should open as soon as Integrations is shown.
 	 *
@@ -87,6 +89,7 @@ interface LibraryModalState {
 export const libraryModalState = $state<LibraryModalState>({
 	isOpen: false,
 	activeSection: 'skills',
+	menuOpen: true,
 	integrationFocusProvider: null
 });
 
@@ -95,10 +98,11 @@ export const libraryModalState = $state<LibraryModalState>({
  * on top of it: a link there ("which model writes this?") must not close an
  * editor with unsaved text. So the Library is never hidden behind Settings.
  */
-export function openLibrary(section: LibrarySection = libraryModalState.activeSection) {
+export function openLibrary(section?: LibrarySection) {
 	closeSettingsModal();
 	libraryModalState.isOpen = true;
-	libraryModalState.activeSection = section;
+	libraryModalState.activeSection = section ?? libraryModalState.activeSection;
+	libraryModalState.menuOpen = section === undefined;
 }
 
 export function closeLibrary() {

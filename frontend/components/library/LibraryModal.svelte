@@ -18,6 +18,8 @@
 	isOpen={libraryModalState.isOpen}
 	onClose={closeLibrary}
 	title="Library"
+	icon="lucide:library"
+	bind:menuOpen={libraryModalState.menuOpen}
 	groups={[{ id: 'library', sections: librarySections }]}
 	active={libraryModalState.activeSection}
 	onSelect={setLibrarySection}

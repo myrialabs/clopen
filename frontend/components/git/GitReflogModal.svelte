@@ -14,6 +14,7 @@
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
 	import type { GitReflogEntry } from '$shared/types/git';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -87,31 +88,10 @@
 	{isOpen}
 	{onClose}
 	bare
-	closable
 	mobileFullscreen
 	frame="narrow"
 >
-	<div
-		class="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 md:px-4 dark:border-slate-800 shrink-0"
-	>
-		<div class="min-w-0">
-			<h2 class="truncate text-sm font-bold text-slate-900 md:text-base dark:text-slate-100">
-				Reflog
-			</h2>
-			<p class="truncate text-3xs text-slate-500 dark:text-slate-400">
-				Commits that resets, rebases and deleted branches left behind
-			</p>
-		</div>
-		<button
-			type="button"
-			class="flex cursor-pointer rounded-lg border-none bg-transparent p-1.5 text-slate-500 transition-colors hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100"
-			onclick={onClose}
-			title="Close"
-			aria-label="Close"
-		>
-			<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
-		</button>
-	</div>
+	<ViewHeader title="Reflog" subtitle="Commits that resets, rebases and deleted branches left behind" icon="lucide:history" />
 
 	<div class="border-b border-slate-200 px-3 py-2 md:px-4 dark:border-slate-800 shrink-0">
 		<SearchField bind:value={query} placeholder="Filter by message, action or hash…" />

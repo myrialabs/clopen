@@ -4,6 +4,7 @@
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import HostBadge from './HostBadge.svelte';
 	import HostForm from './HostForm.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { sshClientStore } from '$frontend/stores/features/ssh-client.svelte';
 	import type { SshConnection } from '$shared/types/ssh';
 
@@ -35,6 +36,18 @@
 			return connection.name.toLowerCase().includes(query) || subtitle.includes(query);
 		});
 	});
+
+	/** The open form's name, for the phone's header; undefined on the list. */
+	export function formTitle(): string | undefined {
+		return mode.kind === 'list' ? undefined : mode.kind === 'create' ? 'New host' : 'Edit host';
+	}
+
+	/** Out of the form, for the phone's own way back; false when already on the list. */
+	export function back(): boolean {
+		if (mode.kind === 'list') return false;
+		backToList();
+		return true;
+	}
 
 	function backToList(): void {
 		mode = { kind: 'list' };
@@ -76,7 +89,7 @@
 			{/if}
 			<button
 				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors shrink-0"
+				class="flex items-center justify-center w-7 h-7 pointer-coarse:w-10 pointer-coarse:h-10 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-violet-600 transition-colors shrink-0"
 				onclick={() => (mode = { kind: 'create' })}
 				aria-label="New host"
 				title="New host"
@@ -152,24 +165,26 @@
 			{/if}
 		</div>
 	{:else}
-		<div
-			class="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<button
-				type="button"
-				class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
-				onclick={backToList}
-				aria-label="Back to hosts"
-				title="Back"
+		{#if !viewport.isPhone}
+			<div
+				class="flex items-center gap-2 px-3 py-2 border-b border-slate-200 dark:border-slate-800 shrink-0"
 			>
-				<Icon name="lucide:arrow-left" class="w-4 h-4" />
-			</button>
-			<span
-				class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-			>
-				{mode.kind === 'create' ? 'New Host' : 'Edit Host'}
-			</span>
-		</div>
+				<button
+					type="button"
+					class="flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:bg-violet-500/10 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+					onclick={backToList}
+					aria-label="Back to hosts"
+					title="Back"
+				>
+					<Icon name="lucide:arrow-left" class="w-4 h-4" />
+				</button>
+				<span
+					class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+				>
+					{mode.kind === 'create' ? 'New Host' : 'Edit Host'}
+				</span>
+			</div>
+		{/if}
 		<div class="flex-1 min-h-0 overflow-y-auto p-3">
 			{#if mode.kind === 'create'}
 				<HostForm connection={null} onSaved={backToList} onCancel={backToList} />

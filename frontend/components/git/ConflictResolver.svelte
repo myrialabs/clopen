@@ -6,6 +6,10 @@
 	import MonacoCodeEditor from '$frontend/components/common/editor/MonacoCodeEditor.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
+	import Button from '$frontend/components/common/display/Button.svelte';
+	import ViewHeader from '$frontend/components/common/overlay/ViewHeader.svelte';
+	import { rowContextMenu, type RowAction } from '$frontend/stores/ui/row-menu.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 	import type {
 		GitConflictFile,
@@ -67,23 +71,11 @@
 	let editMode = $state<'guided' | 'manual'>('guided');
 	let currentMarkerIndex = $state(0);
 	let manualContent = $state('');
-	let showMoreMenu = $state(false);
 	let showFileMenu = $state(false);
 	let markerStatesMap = $state<Record<string, MarkerState[]>>({});
 	let compareMode = $state<CompareMode>('ours-theirs');
-	let isWideViewport = $state(true);
 	let prevOpen = $state(false);
 
-	$effect(() => {
-		if (typeof window === 'undefined') return;
-		const mq = window.matchMedia('(min-width: 768px)');
-		isWideViewport = mq.matches;
-		const handler = (e: MediaQueryListEvent) => {
-			isWideViewport = e.matches;
-		};
-		mq.addEventListener('change', handler);
-		return () => mq.removeEventListener('change', handler);
-	});
 
 	const selectedFile = $derived<GitConflictFile | null>(
 		conflictFiles.find((f) => f.path === selectedPath) ?? null
@@ -451,6 +443,13 @@
 				break;
 		}
 	}
+
+	const phoneActions = $derived<RowAction[]>([
+		...(conflictFiles.length > 0
+			? [{ id: 'resolve-all', label: 'Resolve All with AI', icon: 'lucide:wand-sparkles' as const, run: onResolveAllWithAI }]
+			: []),
+		{ id: 'abort', label: abortLabel, icon: 'lucide:octagon-x', danger: true, disabled: busy, run: onAbortMerge }
+	]);
 </script>
 
 <svelte:window on:keydown={handleKeydown} />
@@ -459,109 +458,40 @@
 	{isOpen}
 	{onClose}
 	bare
-	closable
 	mobileFullscreen
 	frame="wide"
 >
-	<!-- Header -->
-	<div
-		class="flex items-center justify-between px-3 py-2 md:px-4 md:py-2.5 border-b border-slate-200 dark:border-slate-800 shrink-0 gap-2"
+	<ViewHeader
+		title={headerTitle}
+		subtitle={operation?.step && operation.total ? `Step ${operation.step} of ${operation.total}` : undefined}
+		icon="lucide:git-merge"
 	>
-		<div class="flex items-center gap-2 min-w-0">
-			<h2 class="text-sm md:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
-				{headerTitle}
-			</h2>
-			{#if operation?.step && operation.total}
-				<span
-					class="shrink-0 rounded px-1.5 py-0.5 text-3xs font-semibold bg-amber-500/20 text-amber-700 dark:text-amber-300"
-				>
-					{operation.step} / {operation.total}
-				</span>
-			{/if}
-		</div>
-		<div class="flex items-center gap-1 md:gap-2 shrink-0">
-			{#if conflictFiles.length > 0}
+		{#snippet actions()}
+			{#if !viewport.isPhone}
+				{#if conflictFiles.length > 0}
+					<Button size="sm" class="gap-1.5" onclick={onResolveAllWithAI}>
+						<Icon name="lucide:wand-sparkles" class="w-4 h-4" />
+						Resolve All with AI
+					</Button>
+					<Button size="sm" variant="ghost" class="gap-1.5 text-red-600! dark:text-red-400!" onclick={onAbortMerge} disabled={busy}>
+						<Icon name="lucide:octagon-x" class="w-4 h-4" />
+						{abortLabel}
+					</Button>
+				{/if}
+			{:else}
 				<button
 					type="button"
-					class="hidden md:flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-violet-600 hover:bg-violet-700 rounded-lg transition-colors cursor-pointer border-none"
-					onclick={onResolveAllWithAI}
-					title="Send all conflicts to AI chat for resolution"
-				>
-					<Icon name="lucide:wand-sparkles" class="w-4 h-4" />
-					Resolve All with AI
-				</button>
-				<button
-					type="button"
-					class="hidden md:flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-red-600 dark:text-red-400 bg-red-500/10 hover:bg-red-500/20 rounded-lg transition-colors cursor-pointer border-none"
-					onclick={onAbortMerge}
-					disabled={busy}
-					title="Abort this operation and discard all conflict resolutions"
-				>
-					<Icon name="lucide:octagon-x" class="w-4 h-4" />
-					{abortLabel}
-				</button>
-			{/if}
-			<!-- Mobile-only overflow menu -->
-			<div class="relative md:hidden">
-				<button
-					type="button"
-					class="flex p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer bg-transparent border-none"
-					onclick={() => (showMoreMenu = !showMoreMenu)}
+					class="flex items-center justify-center w-10 h-10 bg-transparent border-none rounded-lg text-slate-500 cursor-pointer hover:bg-violet-500/10"
+					onclick={(event) => rowContextMenu(event, phoneActions, headerTitle)}
 					aria-label="More actions"
+					aria-haspopup="menu"
 					title="More actions"
 				>
-					<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
+					<Icon name="lucide:ellipsis" class="w-5 h-5" />
 				</button>
-				{#if showMoreMenu}
-					<button
-						type="button"
-						class="fixed inset-0 z-10 cursor-default bg-transparent border-none"
-						aria-label="Close menu"
-						onclick={() => (showMoreMenu = false)}
-					></button>
-					<div
-						class="absolute right-0 top-full mt-1 z-20 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl min-w-68 py-1"
-						role="menu"
-					>
-						{#if conflictFiles.length > 0}
-							<button
-								type="button"
-								class="flex items-center gap-2 w-full px-3 py-2 text-sm text-violet-700 dark:text-violet-300 hover:bg-violet-500/10 cursor-pointer bg-transparent border-none text-left transition-colors"
-								onclick={() => {
-									showMoreMenu = false;
-									onResolveAllWithAI();
-								}}
-							>
-								<Icon name="lucide:wand-sparkles" class="w-4 h-4" />
-								Resolve All with AI
-							</button>
-							<div class="h-px bg-slate-200 dark:bg-slate-700 my-1"></div>
-						{/if}
-						<button
-							type="button"
-							class="flex items-center gap-2 w-full px-3 py-2 text-sm text-red-600 dark:text-red-400 hover:bg-red-500/10 cursor-pointer bg-transparent border-none text-left transition-colors"
-							onclick={() => {
-								showMoreMenu = false;
-								onAbortMerge();
-							}}
-						>
-							<Icon name="lucide:octagon-x" class="w-4 h-4" />
-							{abortLabel}
-						</button>
-					</div>
-				{/if}
-			</div>
-			<button
-				type="button"
-				class="flex p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors cursor-pointer bg-transparent border-none"
-				onclick={onClose}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-4 h-4 md:w-5 md:h-5" />
-			</button>
-		</div>
-	</div>
+			{/if}
+		{/snippet}
+	</ViewHeader>
 
 	{#if isRebase}
 		<!-- The single most useful sentence in this dialog. During a rebase git
@@ -1007,7 +937,7 @@
 
 						{#if currentMarker}
 							<!-- Section headers -->
-							{#if isWideViewport}
+							{#if !viewport.isPhone}
 								<div
 									class="flex border-b border-slate-200 dark:border-slate-800 shrink-0 text-xs md:text-sm font-semibold"
 								>
@@ -1072,7 +1002,7 @@
 
 							<!-- Diff viewer for current marker -->
 							<div class="flex-1 overflow-hidden min-h-0">
-								{#key `${selectedFile.path}:${currentMarkerIndex}:${compareMode}:${language}:${isWideViewport}`}
+								{#key `${selectedFile.path}:${currentMarkerIndex}:${compareMode}:${language}:${!viewport.isPhone}`}
 									<MonacoDiffEditor
 										original={comparison?.original ?? currentMarker.ourContent}
 										modified={comparison?.modified ?? currentMarker.theirContent}
@@ -1080,7 +1010,7 @@
 										originalPath={`${comparison?.left ?? 'ours'}/${selectedFile.path}`}
 										modifiedPath={`${comparison?.right ?? 'theirs'}/${selectedFile.path}`}
 										readonly
-										renderSideBySide={isWideViewport}
+										renderSideBySide={!viewport.isPhone}
 									/>
 								{/key}
 							</div>
