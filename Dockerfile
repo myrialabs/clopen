@@ -10,14 +10,27 @@
 # Guide: docs/deploy.md
 
 ARG BUN_VERSION=1.3.14
+ARG NODE_VERSION=22
 
 # ── Build: the npm package, from this checkout ────────────────────────────────
+# Node, for Vite only; the image itself has none.
+FROM --platform=$BUILDPLATFORM node:${NODE_VERSION}-trixie-slim AS node
+
 # The web files are the same on every CPU, so this stage runs on the builder's
 # own platform — no emulation for the slow part of a multi-arch build.
 FROM --platform=$BUILDPLATFORM oven/bun:${BUN_VERSION} AS build
+# Vite runs on Node here, as it does in CI. Without a real `node`, the Bun image
+# runs it on Bun, where the build script's heap limit (NODE_OPTIONS) means
+# nothing, and the build could use up the runner's memory.
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /src
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile --ignore-scripts
+# One dependency downloads from GitHub, not npm, and an outage there can last
+# minutes: keep trying for about four.
+RUN for wait in 15 30 60 120 stop; do \
+		bun install --frozen-lockfile --ignore-scripts && break; \
+		[ "$wait" = stop ] && exit 1; sleep "$wait"; \
+	done
 COPY . .
 RUN bun run build \
 	&& bun scripts/stamp-launcher-fingerprint.ts \
@@ -41,11 +54,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # The install the volume starts from. It is copied, not downloaded, so the
 # first start works offline and takes seconds.
 COPY --from=build /out/clopen.tgz /tmp/clopen.tgz
-# Its dependencies still come from npm; one dropped download shouldn't fail the build.
-RUN for attempt in 1 2 3; do \
+# Its dependencies still come from npm and GitHub; retried like the install above.
+RUN for wait in 15 30 60 120 stop; do \
 		BUN_INSTALL_GLOBAL_DIR=/opt/clopen/app BUN_INSTALL_BIN=/opt/clopen/bin \
 			bun add -g /tmp/clopen.tgz && break; \
-		[ "$attempt" = 3 ] && exit 1; sleep 10; \
+		[ "$wait" = stop ] && exit 1; sleep "$wait"; \
 	done \
 	&& rm -f /tmp/clopen.tgz \
 	&& rm -rf /root/.bun/install/cache
