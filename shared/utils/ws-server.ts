@@ -10,6 +10,7 @@
  * - TypeBox schema validation (bundled with Elysia)
  */
 
+import { CHUNK_MARKER_CODE, decodeChunk, MAX_REQUEST_CHUNKS } from './ws-chunk';
 import type { Elysia } from 'elysia';
 import { t, type TSchema, type Static } from 'elysia';
 import { Value } from '@sinclair/typebox/value';
@@ -296,6 +297,35 @@ export class WSRouter<
 
 	setAuthMiddleware(fn: (conn: WSConnection, action: string) => Promise<{ allowed: boolean; error?: string }>): void {
 		this.authMiddleware = fn;
+	}
+
+	/** Who may send a request in pieces (backend/index.ts): it is held in memory until complete. */
+	setChunkGate(fn: (conn: WSConnection) => boolean): void {
+		this.chunkGate = fn;
+	}
+
+	private chunkGate: ((conn: WSConnection) => boolean) | null = null;
+	private readonly assemblies = new WeakMap<object, Map<string, { parts: string[]; received: number }>>();
+
+	/** Take one piece of a request; the whole text once the last one is in. */
+	private takeChunk(conn: any, frame: string): string | null {
+		const socket = (conn.raw ?? conn) as object;
+		const chunk = decodeChunk(frame);
+		if (!chunk || chunk.count > MAX_REQUEST_CHUNKS || !this.chunkGate?.(conn)) {
+			this.assemblies.delete(socket);
+			return null;
+		}
+		let streams = this.assemblies.get(socket);
+		if (!streams) this.assemblies.set(socket, (streams = new Map()));
+		let assembly = streams.get(chunk.streamId);
+		if (!assembly) streams.set(chunk.streamId, (assembly = { parts: new Array<string>(chunk.count), received: 0 }));
+		if (chunk.index < assembly.parts.length && assembly.parts[chunk.index] === undefined) {
+			assembly.parts[chunk.index] = chunk.slice;
+			assembly.received++;
+		}
+		if (assembly.received < assembly.parts.length) return null;
+		streams.delete(chunk.streamId);
+		return assembly.parts.join('');
 	}
 
 	setRateLimiter(fn: (conn: WSConnection, action: string, isRequest: boolean) => boolean): void {
@@ -642,6 +672,11 @@ export class WSRouter<
 			let action: string;
 			let payload: any;
 
+			if (typeof message === 'string' && message.charCodeAt(0) === CHUNK_MARKER_CODE) {
+				message = this.takeChunk(conn, message);
+				if (message === null) return;
+			}
+
 			// Check if message is binary (ArrayBuffer or Buffer)
 			if (message instanceof ArrayBuffer) {
 				// Decode binary message
@@ -666,6 +701,45 @@ export class WSRouter<
 				debug.error('websocket', 'Invalid message format');
 				return;
 			}
+
+			// ═══ RATE LIMIT GATE ═══
+			// First, so messages from a socket that has not signed in count too.
+			// A request-response route has a caller blocked on its reply; an event
+			// does not. The limiter needs that distinction to shed the right half
+			// of a flood, and the answer below needs it to know whether anyone is
+			// listening for one.
+			const isRequest = this.httpRoutes.has(action);
+			if (this.rateLimiter && !this.rateLimiter(conn, action, isRequest)) {
+				// A dropped request must still be ANSWERED. Returning silently here
+				// left `ws.http()` waiting on a reply that was never coming, so the
+				// caller hung for its full 30s timeout and then tore the whole
+				// socket down to "heal" it — which re-ran every panel's reconnect
+				// handler at once, producing the very burst that tripped the limiter
+				// again. Telling the client no is what breaks that loop: the request
+				// fails immediately, the caller retries on its own terms, and the
+				// connection survives.
+				//
+				// The auth gate directly below has always done this; the two gates
+				// only differed because this one was written to `return` on a path
+				// where nothing was waiting for an answer. Fire-and-forget events
+				// have no requestId and still just drop.
+				if (isRequest) {
+					try {
+						sendText(conn, `${action}:response`, JSON.stringify({
+							action: `${action}:response`,
+							payload: {
+								success: false,
+								error: 'Rate limit exceeded — request dropped',
+								requestId: payload?.requestId
+							}
+						}));
+					} catch {
+						// Connection may already be closing.
+					}
+				}
+				return;
+			}
+			// ═══ END RATE LIMIT GATE ═══
 
 			// ═══ AUTH GATE ═══
 			if (this.authMiddleware) {
@@ -694,44 +768,6 @@ export class WSRouter<
 				}
 			}
 			// ═══ END AUTH GATE ═══
-
-			// ═══ RATE LIMIT GATE ═══
-			// A request-response route has a caller blocked on its reply; an event
-			// does not. The limiter needs that distinction to shed the right half
-			// of a flood, and the answer below needs it to know whether anyone is
-			// listening for one.
-			const isRequest = this.httpRoutes.has(action);
-			if (this.rateLimiter && !this.rateLimiter(conn, action, isRequest)) {
-				// A dropped request must still be ANSWERED. Returning silently here
-				// left `ws.http()` waiting on a reply that was never coming, so the
-				// caller hung for its full 30s timeout and then tore the whole
-				// socket down to "heal" it — which re-ran every panel's reconnect
-				// handler at once, producing the very burst that tripped the limiter
-				// again. Telling the client no is what breaks that loop: the request
-				// fails immediately, the caller retries on its own terms, and the
-				// connection survives.
-				//
-				// The auth gate directly above has always done this; the two gates
-				// only differed because this one was written to `return` on a path
-				// where nothing was waiting for an answer. Fire-and-forget events
-				// have no requestId and still just drop.
-				if (isRequest) {
-					try {
-						sendText(conn, `${action}:response`, JSON.stringify({
-							action: `${action}:response`,
-							payload: {
-								success: false,
-								error: 'Rate limit exceeded — request dropped',
-								requestId: payload?.requestId
-							}
-						}));
-					} catch {
-						// Connection may already be closing.
-					}
-				}
-				return;
-			}
-			// ═══ END RATE LIMIT GATE ═══
 
 			// Check if this is an HTTP route
 			const httpRoute = this.httpRoutes.get(action);

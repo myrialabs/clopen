@@ -233,7 +233,7 @@
 			<span class="font-medium text-slate-800 dark:text-slate-200">Android SDK</span>
 			<span class={androidSdkReady ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}>{androidSdkReady ? 'Ready' : 'Missing components'}</span>
 		</div>
-		<p class="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={inspection.androidSdk.path ?? ''}>{inspection.androidSdk.path ?? 'SDK not found'}</p>
+		<p class="truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={inspection.androidSdk.path ?? ''}>{inspection.androidSdk.path ?? 'SDK not found'}</p>
 		<p class="text-slate-500 dark:text-slate-400">Platforms: {inspection.androidSdk.platforms.join(', ') || 'none'} · Build Tools: {inspection.androidSdk.buildTools.join(', ') || 'none'}</p>
 		<div class="flex flex-wrap gap-x-4 gap-y-1 text-slate-500 dark:text-slate-400">
 			<span>Android Studio: {inspection.androidStudio.installed ? 'Detected' : 'Not found'}</span>
@@ -418,10 +418,10 @@
 					<li class="flex min-w-0 items-start gap-2 text-xs">
 						{#if entry.startsWith('PATH: ')}
 							<span class="shrink-0 text-slate-500 dark:text-slate-400">PATH</span>
-							<code class="min-w-0 break-all font-mono text-[11px] text-slate-700 dark:text-slate-300">{entry.slice('PATH: '.length)}</code>
+							<code class="min-w-0 break-all font-mono text-xs text-slate-700 dark:text-slate-300">{entry.slice('PATH: '.length)}</code>
 						{:else}
 							<span class="shrink-0 text-slate-500 dark:text-slate-400">Variable</span>
-							<code class="min-w-0 break-all font-mono text-[11px] text-slate-700 dark:text-slate-300">{entry}</code>
+							<code class="min-w-0 break-all font-mono text-xs text-slate-700 dark:text-slate-300">{entry}</code>
 						{/if}
 					</li>
 				{/each}

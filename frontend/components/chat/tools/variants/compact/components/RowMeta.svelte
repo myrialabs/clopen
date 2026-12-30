@@ -11,5 +11,5 @@
 </script>
 
 {#if duration}
-	<span class="text-[10px] text-slate-400 dark:text-slate-500 tabular-nums shrink-0">{duration}</span>
+	<span class="text-xs text-slate-400 dark:text-slate-500 tabular-nums shrink-0">{duration}</span>
 {/if}

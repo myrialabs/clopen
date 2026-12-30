@@ -208,7 +208,7 @@ export const gitIdentityService = {
 			);
 		}
 
-		// The key stays in Settings → SSH Keys; only the account goes.
+		// The key stays in Settings → Git → SSH Keys; only the account goes.
 		gitIdentityQueries.remove(id);
 
 		// Deleting the default leaves none, so the next one in the list takes over

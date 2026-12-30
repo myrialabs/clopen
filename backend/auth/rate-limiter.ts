@@ -17,6 +17,7 @@
  */
 
 import { debug } from '$shared/utils/logger';
+import { networkOf } from './ip-range';
 
 /** Routes that should be rate-limited. */
 const RATE_LIMITED_ROUTES = new Set([
@@ -52,6 +53,8 @@ const CLEANUP_INTERVAL_MS = 5 * 60_000; // 5 minutes
 class AuthRateLimiter {
 	/** Keyed by `${identifier}::${action}` — see the note on the module doc. */
 	private attempts = new Map<string, AttemptRecord>();
+	/** Attempts being checked right now, by the same key. */
+	private inFlight = new Map<string, number>();
 	private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
 	constructor() {
@@ -59,8 +62,42 @@ class AuthRateLimiter {
 		this.cleanupTimer = setInterval(() => this.cleanup(), CLEANUP_INTERVAL_MS);
 	}
 
+	/**
+	 * Run one credential check under the limit, counted against every
+	 * identifier given. Attempts still being checked count too: checking a
+	 * password takes a moment, and a burst sent at once would otherwise all
+	 * pass before the first failure is written down.
+	 */
+	async run<T>(identifiers: string[], action: string, attempt: () => Promise<T> | T): Promise<T> {
+		const keys = identifiers.map((identifier) => AuthRateLimiter.recordKey(identifier, action));
+		for (const [index, identifier] of identifiers.entries()) {
+			const lockout = this.check(identifier, action);
+			if (lockout) throw new Error(lockout);
+			const failures = this.attempts.get(keys[index])?.failures ?? 0;
+			const room = Math.max(1, LOCKOUT_TIERS[0][0] - failures);
+			if ((this.inFlight.get(keys[index]) ?? 0) >= room) throw new Error('Too many attempts at once. Try again in a moment.');
+		}
+		for (const key of keys) this.inFlight.set(key, (this.inFlight.get(key) ?? 0) + 1);
+		try {
+			const result = await attempt();
+			for (const identifier of identifiers) this.recordSuccess(identifier, action);
+			return result;
+		} catch (error) {
+			for (const identifier of identifiers) this.recordFailure(identifier, action);
+			throw error;
+		} finally {
+			for (const key of keys) {
+				const left = (this.inFlight.get(key) ?? 1) - 1;
+				if (left > 0) this.inFlight.set(key, left);
+				else this.inFlight.delete(key);
+			}
+		}
+	}
+
 	private static recordKey(identifier: string, action: string): string {
-		return `${identifier}::${action}`;
+		// An IPv6 visitor holds a whole /64: counted per address, each guess could
+		// come from a new one and no limit would ever apply.
+		return `${networkOf(identifier)}::${action}`;
 	}
 
 	/**

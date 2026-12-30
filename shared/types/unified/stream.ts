@@ -112,7 +112,7 @@ export interface SystemInitEvent {
  * feeds in; `disconnected` is Clopen's own fallback for a producer that sent no
  * status at all (Qwen types the field as a bare `string`). Two of these are not
  * failures and must not raise a toast: `needs-auth` means the server wants
- * credentials configured in Settings → MCP, and `pending` means still
+ * credentials configured in Library → Integrations, and `pending` means still
  * connecting — routine since claude-agent-sdk 0.3.282 made MCP servers connect
  * in the background so a slow server no longer delays session start. See the
  * `system_init` arm of stream-manager.ts.

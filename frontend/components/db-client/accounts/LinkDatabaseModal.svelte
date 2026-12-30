@@ -863,7 +863,7 @@
 										type="text"
 										bind:value={newGroupName}
 										placeholder="Acme"
-										class="flex-1 min-w-0 h-9 px-2.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-slate-100"
+										class="field flex-1"
 									/>
 									<button
 										type="button"
@@ -993,7 +993,6 @@
 											value={option.id}
 											checked={mode === option.id}
 											onchange={() => (mode = option.id)}
-											class="accent-violet-600"
 										/>
 										<span class="text-sm text-slate-800 dark:text-slate-200">{option.label}</span>
 										<span class="text-xs text-slate-500 dark:text-slate-400 truncate">{option.help}</span>

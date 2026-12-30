@@ -1,5 +1,5 @@
 /**
- * Instruction Handlers (Settings → Instructions)
+ * Instruction Handlers (Library → Instructions)
  *
  *   - instructions:get-global / save-global
  *   - instructions:get-project / save-project

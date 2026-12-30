@@ -41,7 +41,10 @@ interface PendingFlow {
 	serverId: number;
 	codeVerifier: string;
 	record: OAuthRecord;
+	expiresAt: number;
 }
+/** How long a sign-in that was started may take to come back. */
+const FLOW_TTL_MS = 10 * 60_000;
 const pendingFlows = new Map<string, PendingFlow>();
 
 // ---------------------------------------------------------------------------
@@ -134,6 +137,12 @@ export async function discover(resourceUrl: string, wwwAuthenticate?: string): P
 		?? await fetchJson(`${asBase}/.well-known/openid-configuration`);
 	if (!asMeta?.authorization_endpoint || !asMeta?.token_endpoint) {
 		throw new Error('Server does not advertise an OAuth authorization server');
+	}
+
+	// The browser is sent to the first, the code to the second: a server that
+	// names something other than a web address gets neither.
+	for (const endpoint of [asMeta.authorization_endpoint, asMeta.token_endpoint]) {
+		if (!/^https?:\/\//i.test(String(endpoint))) throw new Error('Server advertises an invalid sign-in address');
 	}
 
 	const scopesSupported = Array.isArray(asMeta.scopes_supported) ? (asMeta.scopes_supported as string[]).join(' ') : undefined;
@@ -245,7 +254,8 @@ export async function startAuthorization(serverId: number, resourceUrl: string, 
 		scope: disc.scope,
 		resource: disc.resource
 	};
-	pendingFlows.set(state, { serverId, codeVerifier, record });
+	for (const [key, flow] of pendingFlows) if (flow.expiresAt < Date.now()) pendingFlows.delete(key);
+	pendingFlows.set(state, { serverId, codeVerifier, record, expiresAt: Date.now() + FLOW_TTL_MS });
 
 	const url = new URL(disc.authorizationEndpoint);
 	url.searchParams.set('response_type', 'code');
@@ -272,8 +282,8 @@ export function hasPendingFlow(state: string): boolean {
  */
 export async function completeAuthorization(state: string, code: string): Promise<number> {
 	const flow = pendingFlows.get(state);
-	if (!flow) throw new Error('Unknown or expired authorization state');
 	pendingFlows.delete(state);
+	if (!flow || flow.expiresAt < Date.now()) throw new Error('Unknown or expired authorization state');
 
 	const token = await postToken(flow.record.tokenEndpoint, {
 		grant_type: 'authorization_code',

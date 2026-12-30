@@ -65,6 +65,25 @@ describe('resolveAccess — clientIp', () => {
 		expect(resolveAccess(headers({ host: 'x', 'x-forwarded-for': '1.1.1.1' }), '203.0.113.50').clientIp).toBe('203.0.113.50');
 	});
 
+	it('believes only the peers CLOPEN_TRUSTED_PROXIES names, when it is set', () => {
+		const claim = headers({ host: 'x', 'x-forwarded-for': '203.0.113.9' });
+		process.env.CLOPEN_TRUSTED_PROXIES = '172.18.0.3, 10.1.0.0/16';
+		try {
+			expect(resolveAccess(claim, '172.18.0.3').clientIp).toBe('203.0.113.9');
+			expect(resolveAccess(claim, '10.1.9.9').clientIp).toBe('203.0.113.9');
+			expect(resolveAccess(claim, '172.18.0.1').clientIp).toBe('172.18.0.1');
+			// A visitor the proxy sees on a private address (Docker's gateway, a LAN)
+			// cannot pass for someone else by sending the header themselves.
+			const viaGateway = headers({ host: 'x', 'x-forwarded-for': '9.9.9.9, 172.17.0.1' });
+			expect(resolveAccess(viaGateway, '172.18.0.3').clientIp).toBe('172.17.0.1');
+			// Two named proxies in a row are both skipped.
+			const twoProxies = headers({ host: 'x', 'x-forwarded-for': '9.9.9.9, 203.0.113.9, 10.1.0.7' });
+			expect(resolveAccess(twoProxies, '172.18.0.3').clientIp).toBe('203.0.113.9');
+		} finally {
+			delete process.env.CLOPEN_TRUSTED_PROXIES;
+		}
+	});
+
 	it('falls back to the socket address', () => {
 		expect(resolveAccess(headers({ host: 'x' }), '::ffff:192.168.1.20').clientIp).toBe('192.168.1.20');
 	});

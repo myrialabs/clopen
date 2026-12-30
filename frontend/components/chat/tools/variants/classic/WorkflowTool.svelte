@@ -32,7 +32,7 @@
 	{#if phases.length > 0}
 		<div class="mt-2 flex flex-wrap gap-1.5">
 			{#each phases as phase, index}
-				<span class="text-[11px] rounded bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 px-2 py-1" title={phase.detail}>
+				<span class="text-sm rounded bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 px-2 py-1" title={phase.detail}>
 					{index + 1}. {phase.title}
 				</span>
 			{/each}

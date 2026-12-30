@@ -87,7 +87,7 @@
 
 <!-- Main tool row -->
 <div
-	class="flex items-start gap-2 py-[2px] min-w-0 {expandable ? 'cursor-pointer' : ''}"
+	class="flex items-start gap-2 py-0.5 min-w-0 {expandable ? 'cursor-pointer' : ''}"
 	role={expandable ? 'button' : undefined}
 	tabindex={expandable ? 0 : undefined}
 	aria-expanded={expandable ? tool?.expanded : undefined}
@@ -100,7 +100,7 @@
 	<!-- Row content: label + file pill + diff + meta -->
 	<div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 flex-1 min-w-0">
 		<!-- Action label -->
-		<span class="text-[12px] text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">{label}</span>
+		<span class="text-sm text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">{label}</span>
 
 		<!-- How long it took — beside the label, before the content that may wrap -->
 		<RowMeta />
@@ -112,11 +112,11 @@
 		{#if inlineCode}
 			{#if inlineCode.includes('\n')}
 				<pre
-					class="font-mono text-[11px] text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/70 rounded px-2 py-1 basis-full min-w-0 overflow-x-auto whitespace-pre leading-snug"
+					class="font-mono text-sm text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/70 rounded px-2 py-1 basis-full min-w-0 overflow-x-auto whitespace-pre leading-snug"
 					title={inlineCode}>{inlineCode}</pre>
 			{:else}
 				<code
-					class="font-mono text-[11px] text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/70 rounded px-1.5 py-[1px] min-w-0 break-all whitespace-pre-wrap leading-snug"
+					class="font-mono text-sm text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800/70 rounded px-1.5 py-px min-w-0 break-all whitespace-pre-wrap leading-snug"
 					title={inlineCode}
 				>{inlineCode}</code>
 			{/if}
@@ -124,44 +124,44 @@
 
 		<!-- Plain primary detail (title, name, prose value) -->
 		{#if detail}
-			<span class="text-[12px] text-slate-700 dark:text-slate-200 min-w-0 break-words">{detail}</span>
+			<span class="text-sm text-slate-700 dark:text-slate-200 min-w-0 break-words">{detail}</span>
 		{/if}
 
 		<!-- File pill -->
 		{#if hasFile}
 			<button
 				type="button"
-				class="inline-flex items-center gap-[5px] px-[3px] rounded border border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors shrink-0 cursor-pointer"
+				class="inline-flex items-center gap-1.5 px-1 rounded border border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700/60 transition-colors shrink-0 cursor-pointer"
 				onclick={handleFileClick}
 				title={filePath}
 			>
-				<Icon name={fileIconName} class="w-[11px] h-[11px] shrink-0 {isDirectory ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}" />
-				<span class="font-mono text-[11px] font-medium text-slate-700 dark:text-slate-200 max-w-[180px] truncate">{displayName}</span>
+				<Icon name={fileIconName} class="w-3.5 h-3.5 shrink-0 {isDirectory ? 'text-amber-500 dark:text-amber-400' : 'text-red-500 dark:text-red-400'}" />
+				<span class="font-mono text-sm font-medium text-slate-700 dark:text-slate-200 max-w-55 truncate">{displayName}</span>
 			</button>
 		{/if}
 
 		<!-- Diff stats (inline after file pill) -->
 		{#if hasDiff}
 			{#if diff?.additions}
-				<span class="text-[11px] font-semibold text-emerald-500 dark:text-emerald-400 shrink-0">+{diff.additions}</span>
+				<span class="text-sm font-semibold text-emerald-500 dark:text-emerald-400 shrink-0">+{diff.additions}</span>
 			{/if}
 			{#if diff?.deletions}
-				<span class="text-[11px] font-semibold text-red-500 dark:text-red-400 shrink-0">-{diff.deletions}</span>
+				<span class="text-sm font-semibold text-red-500 dark:text-red-400 shrink-0">-{diff.deletions}</span>
 			{/if}
 		{/if}
 
 		<!-- Chips -->
 		{#each chips as chip}
-			<span class="text-[10px] text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 font-mono">{chip}</span>
+			<span class="text-xs text-slate-400 dark:text-slate-500 whitespace-nowrap shrink-0 font-mono">{chip}</span>
 		{/each}
 
 		{#if statusTag}
-			<span class="text-[10px] font-medium whitespace-nowrap shrink-0 {statusTag.class}">{statusTag.text}</span>
+			<span class="text-xs font-medium whitespace-nowrap shrink-0 {statusTag.class}">{statusTag.text}</span>
 		{/if}
 
 		<!-- Right meta -->
 		{#if meta}
-			<span class="text-[10px] text-slate-400 dark:text-slate-500 min-w-0 break-all">{meta}</span>
+			<span class="text-xs text-slate-400 dark:text-slate-500 min-w-0 break-all">{meta}</span>
 		{/if}
 
 	</div>

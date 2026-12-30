@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
 	import { settings, togglePinnedModel, setReasoningDefault } from '$frontend/stores/features/settings.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
 	import { sessionState } from '$frontend/stores/core/sessions.svelte';
@@ -17,10 +15,12 @@
 	} from '$frontend/stores/ui/chat-model.svelte';
 	import { ENGINES, getModelTags, pickDefaultModel, reasoningLevelLabel } from '$shared/constants/engines';
 	import type { EngineType, EngineModel } from '$shared/types/unified';
+	import PickerSurface from '$frontend/components/common/overlay/PickerSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { latestRoutedModel } from '$frontend/utils/chat/routed-model';
 	import ProfilePicker from './ProfilePicker.svelte';
-	import { openSettingsModal, focusEngineSection } from '$frontend/stores/ui/settings-modal.svelte';
+	import { isInstallError } from '$frontend/utils/engine-setup-errors';
+	import { openEngineSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { claudeAccountsStore, type ClaudeAccountItem } from '$frontend/stores/features/claude-accounts.svelte';
 	import { copilotAccountsStore, type CopilotAccountItem } from '$frontend/stores/features/copilot-accounts.svelte';
 	import { codexAccountsStore, type CodexAccountItem } from '$frontend/stores/features/codex-accounts.svelte';
@@ -33,8 +33,6 @@
 	import { debug } from '$shared/utils/logger';
 	import { formatProvider, formatTokens } from '$frontend/utils/format';
 	import { CLIENT_ID } from '$frontend/utils/client-id';
-	import { anchoredPopover } from '$frontend/utils/anchored-popover';
-	import { portal } from '$frontend/utils/portal';
 
 	// ════════════════════════════════════════════
 	// Collaborative sync
@@ -451,7 +449,7 @@
 	});
 
 	// Readiness error for the active engine (e.g. not installed / not signed in),
-	// surfaced by models:list. Drives the not-installed → Open Stack notice below.
+	// surfaced by models:list. Drives the not-installed → install notice below.
 	const engineError = $derived(modelStore.getError(chatModelState.engine));
 	const availableModels = $derived.by(() => {
 		const all = modelStore.getByEngine(chatModelState.engine);
@@ -796,11 +794,10 @@
 		void modelStore.refreshModels(chatModelState.engine);
 	}
 
-	// No accounts connected → Settings → Engines for this engine.
+	// No accounts connected → Settings → Agents for this engine.
 	function connectAccount() {
 		closeAllDropdowns();
-		openSettingsModal('engines');
-		focusEngineSection(chatModelState.engine);
+		openEngineSettings(chatModelState.engine);
 	}
 
 	function closeAllDropdowns() {
@@ -815,18 +812,11 @@
 		if (appState.isLoading) untrack(() => closeAllDropdowns());
 	});
 
-	// Not-ready shortcuts from the model dropdown: install via Settings → Stack,
-	// or configure the engine's account. Both close the dropdown first so the
-	// Settings modal isn't hidden behind it.
-	function openStack() {
-		closeDropdown();
-		openSettingsModal('stack');
-	}
-
+	// Not-ready shortcut from the model dropdown: the engine's page installs it or
+	// connects its account. The dropdown closes first so it isn't left behind.
 	function configureEngine(engineType: EngineType) {
 		closeDropdown();
-		openSettingsModal('engines');
-		focusEngineSection(engineType);
+		openEngineSettings(engineType);
 	}
 
 </script>
@@ -840,7 +830,7 @@
 	<button
 		bind:this={triggerButton}
 		type="button"
-		class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+		class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 			bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -850,10 +840,10 @@
 		aria-expanded={showDropdown}
 	>
 		{#if currentEngine}
-			<div class="flex dark:hidden items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.light}</div>
-			<div class="hidden dark:flex items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.dark}</div>
+			<div class="flex dark:hidden shrink-0 items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.light}</div>
+			<div class="hidden dark:flex shrink-0 items-center justify-center w-3.5 h-3.5 [&>svg]:w-full [&>svg]:h-full">{@html currentEngine.icon.dark}</div>
 		{/if}
-		<span class="font-medium max-w-40 truncate">{triggerLabel}</span>
+		<span class="min-w-0 font-medium max-w-40 truncate">{triggerLabel}</span>
 		<Icon name="lucide:chevron-down" class="w-3 h-3 flex-shrink-0" />
 	</button>
 
@@ -863,7 +853,7 @@
 			<button
 				bind:this={accountTriggerButton}
 				type="button"
-				class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+				class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 					bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -877,22 +867,22 @@
 				{#if accountSwitching}
 					<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin"></div>
 				{:else}
-					<Icon name="lucide:user" class="w-3.5 h-3.5" />
+					<Icon name="lucide:user" class="shrink-0 w-3.5 h-3.5" />
 				{/if}
-				<span class="font-medium max-w-24 truncate">{currentAccount?.name || 'Account'}</span>
-				<Icon name="lucide:chevron-down" class="w-3 h-3" />
+				<span class="min-w-0 font-medium max-w-24 truncate">{currentAccount?.name || 'Account'}</span>
+				<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 			</button>
 		{:else}
 			<button
 				type="button"
-				class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-colors
+				class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-colors
 					bg-amber-50 dark:bg-amber-900/20 text-amber-600 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/40
 					border border-amber-200 dark:border-amber-700/50 cursor-pointer"
 				onclick={connectAccount}
-				title="Connect an account in Settings → Engines"
+				title="Connect an account in Settings → Agents"
 			>
 				<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 flex-shrink-0" />
-				<span class="font-medium">No accounts connected</span>
+				<span class="min-w-0 truncate font-medium">No accounts connected</span>
 				<span class="underline underline-offset-2">Connect</span>
 			</button>
 		{/if}
@@ -903,7 +893,7 @@
 		<button
 			bind:this={ocAccountTriggerButton}
 			type="button"
-			class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+			class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 				bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -917,10 +907,10 @@
 			{#if accountSwitching}
 				<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin"></div>
 			{:else}
-				<Icon name="lucide:key" class="w-3.5 h-3.5" />
+				<Icon name="lucide:key" class="shrink-0 w-3.5 h-3.5" />
 			{/if}
-			<span class="font-medium max-w-24 truncate">{currentOCAccount?.name || 'Account'}</span>
-			<Icon name="lucide:chevron-down" class="w-3 h-3" />
+			<span class="min-w-0 font-medium max-w-24 truncate">{currentOCAccount?.name || 'Account'}</span>
+			<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 		</button>
 	{/if}
 
@@ -931,7 +921,7 @@
 		<button
 			bind:this={reasoningTriggerButton}
 			type="button"
-			class="flex shrink-0 items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
+			class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 				bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -941,9 +931,9 @@
 			aria-haspopup="listbox"
 			aria-expanded={showReasoningDropdown}
 		>
-			<Icon name="lucide:gauge" class="w-3.5 h-3.5" />
-			<span class="font-medium max-w-24 truncate">{currentReasoningLabel || 'Reasoning'}</span>
-			<Icon name="lucide:chevron-down" class="w-3 h-3" />
+			<Icon name="lucide:gauge" class="shrink-0 w-3.5 h-3.5" />
+			<span class="min-w-0 font-medium max-w-24 truncate">{currentReasoningLabel || 'Reasoning'}</span>
+			<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 		</button>
 	{/if}
 
@@ -953,15 +943,7 @@
 
 <!-- Account dropdown (Claude Code + Copilot) -->
 {#if showAccountDropdown}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeAccountDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: accountTriggerButton, onClose: closeAccountDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={accountTriggerButton} onClose={closeAccountDropdown} label={accountPickerLabel} width="min-w-48" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:user" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{accountPickerLabel}</span>
@@ -1007,20 +989,12 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- OpenCode Account dropdown -->
 {#if showOCAccountDropdown && ocMatchingProvider}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeOCAccountDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: ocAccountTriggerButton, onClose: closeOCAccountDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-48 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={ocAccountTriggerButton} onClose={closeOCAccountDropdown} label="{ocMatchingProvider.name} Account" width="min-w-48" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:key" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">{ocMatchingProvider.name} Account</span>
@@ -1053,20 +1027,12 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- Reasoning-level dropdown -->
 {#if showReasoningDropdown && currentReasoningControl}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeReasoningDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: reasoningTriggerButton, onClose: closeReasoningDropdown, maxHeight: 256 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden min-w-40 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={reasoningTriggerButton} onClose={closeReasoningDropdown} label="Reasoning effort" width="min-w-40" maxHeight={19.5}>
 		<div class="flex gap-1.5 px-3 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 			<Icon name="lucide:gauge" class="w-3.5 h-3.5" />
 			<span class="text-xs font-medium text-slate-500 dark:text-slate-400 tracking-wide">Reasoning effort</span>
@@ -1095,23 +1061,15 @@
 				</button>
 			{/each}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}
 
 <!-- Model dropdown rendered as fixed portal to escape overflow-hidden parent -->
 {#if showDropdown}
-	<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={closeDropdown}></div>
-
-	<div
-		use:portal
-		use:anchoredPopover={{ anchor: triggerButton, onClose: closeDropdown, maxHeight: 384 }}
-		style="position: fixed; z-index: 9999;"
-		class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden w-80 max-w-[calc(100vw-1rem)] flex flex-col"
-		transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-	>
+	<PickerSurface anchor={triggerButton} onClose={closeDropdown} label="Model" width="w-80" maxHeight={29.5}>
 
 		<!-- Engine tabs -->
-		<div class="flex border-b border-slate-200 dark:border-slate-700 flex-shrink-0 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Engines">
+		<div class="flex border-b border-slate-200 dark:border-slate-700 flex-shrink-0 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden" role="tablist" aria-label="Agents">
 			{#each ENGINES as engine (engine.type)}
 				{@const isActive = chatModelState.engine === engine.type}
 				<button
@@ -1174,23 +1132,13 @@
 									<Icon name="lucide:refresh-cw" class="w-3 h-3" />
 									Retry
 								</button>
-								{#if engineError.includes('Settings → Stack')}
-									<button
-										type="button"
-										class="inline-flex items-center gap-1.5 px-2.5 py-1 pointer-coarse:min-h-8 text-2xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
-										onclick={openStack}
-									>
-										Open Stack
-									</button>
-								{:else}
-									<button
-										type="button"
-										class="inline-flex items-center gap-1.5 px-2.5 py-1 pointer-coarse:min-h-8 text-2xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
-										onclick={() => configureEngine(chatModelState.engine)}
-									>
-										Configure {currentEngine?.name ?? 'engine'}
-									</button>
-								{/if}
+								<button
+									type="button"
+									class="inline-flex items-center gap-1.5 px-2.5 py-1 pointer-coarse:min-h-8 text-2xs font-semibold rounded-md bg-amber-600 hover:bg-amber-700 text-white cursor-pointer transition-colors"
+									onclick={() => configureEngine(chatModelState.engine)}
+								>
+									{isInstallError(engineError) ? 'Install' : 'Configure'} {currentEngine?.name ?? 'engine'}
+								</button>
 							</div>
 						</div>
 					</div>
@@ -1227,7 +1175,7 @@
 						<span class="text-2xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide truncate min-w-0">
 							{formatProvider(provider)}
 						</span>
-						<span class="text-4xs text-slate-400 dark:text-slate-500 flex-shrink-0">
+						<span class="text-3xs text-slate-400 dark:text-slate-500 flex-shrink-0">
 							{providerModels.length}
 						</span>
 						{#if hasSelectedModel}
@@ -1275,7 +1223,7 @@
 									{#if getModelTags(model).length > 0}
 										<div class="flex flex-wrap gap-1 mt-0.5">
 											{#each getModelTags(model) as tag}
-												<span class="px-1 py-px text-4xs font-medium rounded bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400">{tag}</span>
+												<span class="px-1 py-px text-3xs font-medium rounded bg-slate-100 dark:bg-slate-700/60 text-slate-500 dark:text-slate-400">{tag}</span>
 											{/each}
 										</div>
 									{/if}
@@ -1298,5 +1246,5 @@
 				{/each}
 			{/if}
 		</div>
-	</div>
+	</PickerSurface>
 {/if}

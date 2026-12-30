@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { onMount } from 'svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
 	import { themeStore, toggleDarkMode, initializeTheme } from '$frontend/stores/ui/theme.svelte';
@@ -87,8 +89,8 @@
 	// ─── Step Labels ───
 	const stepLabels: Record<WizardStep, { label: string; icon: IconName }> = {
 		'auth-mode': { label: 'Sign-in', icon: 'lucide:shield' },
-		'stack': { label: 'Stack', icon: 'lucide:hammer' },
-		'engines': { label: 'Engines', icon: 'lucide:plug' },
+		'stack': { label: 'Install', icon: 'lucide:hammer' },
+		'engines': { label: 'Agents', icon: 'lucide:plug' },
 		'preferences': { label: 'Preferences', icon: 'lucide:palette' }
 	};
 
@@ -149,12 +151,9 @@
 		updateSettings({ fontSize: value });
 	}
 
-	function fontSizePercent() {
-		return ((settings.fontSize - FONT_SIZE_MIN) / (FONT_SIZE_MAX - FONT_SIZE_MIN)) * 100;
-	}
 </script>
 
-<div class="fixed inset-0 z-9999 bg-white dark:bg-slate-950 overflow-y-auto">
+<div class="fixed inset-0 z-9999 p-safe bg-white dark:bg-slate-950 overflow-y-auto">
 	<div class="min-h-full grid place-items-center px-4 py-8">
 	<div class="flex flex-col items-center gap-6 text-center max-w-xl w-full">
 		<!-- Logo -->
@@ -347,14 +346,14 @@
 			{:else if currentStep === 'stack'}
 				<div class="space-y-4">
 					<div class="text-center">
-						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Stack</h2>
+						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Install</h2>
 						<p class="text-sm text-slate-500 dark:text-slate-400">
-							Install binaries clopen depends on, directly on the server.
+							Agents and tools Clopen runs, installed on this server.
 						</p>
 					</div>
 
 					<div class="text-left">
-						<StackSettings showHeader={false} />
+						<StackSettings />
 					</div>
 
 					<div class="flex gap-2 sticky bottom-0 z-10 pt-3 pb-3 bg-white dark:bg-slate-950 border-t border-slate-200/70 dark:border-slate-800/70">
@@ -377,13 +376,13 @@
 			{:else if currentStep === 'engines'}
 				<div class="space-y-4 text-left">
 					<div class="text-center">
-						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Engines</h2>
+						<h2 class="text-base font-semibold text-slate-900 dark:text-slate-100 mb-1">Agents</h2>
 						<p class="text-sm text-slate-500 dark:text-slate-400">
-							Connect accounts and configure providers for your AI engines.
+							Connect accounts and configure providers for your AI agents.
 						</p>
 					</div>
 
-					<AIEnginesSettings showHeader={false} compact onOpenStack={goToPrevStep} />
+					<AIEnginesSettings compact />
 
 					<div class="flex gap-2 sticky bottom-0 z-10 pt-3 pb-3 bg-white dark:bg-slate-950 border-t border-slate-200/70 dark:border-slate-800/70">
 						<button
@@ -425,21 +424,7 @@
 									</div>
 								</div>
 							</div>
-							<label class="relative inline-block w-12 h-6.5 shrink-0">
-								<input
-									type="checkbox"
-									checked={themeStore.isDark}
-									onchange={toggleDarkMode}
-									class="opacity-0 w-0 h-0"
-								/>
-								<span
-									class="absolute cursor-pointer inset-0 bg-slate-600/40 rounded-3xl transition-all duration-200
-									before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-									{themeStore.isDark
-										? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-										: ''}"
-								></span>
-							</label>
+							<Switch checked={themeStore.isDark} onchange={toggleDarkMode} label="Dark mode" />
 						</div>
 					</div>
 
@@ -455,21 +440,7 @@
 									<div class="text-xs text-slate-500 dark:text-slate-400">Play sound when response completes</div>
 								</div>
 							</div>
-							<label class="relative inline-block w-12 h-6.5 shrink-0">
-								<input
-									type="checkbox"
-									checked={settings.soundNotifications}
-									onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })}
-									class="opacity-0 w-0 h-0"
-								/>
-								<span
-									class="absolute cursor-pointer inset-0 bg-slate-600/40 rounded-3xl transition-all duration-200
-									before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-									{settings.soundNotifications
-										? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-										: ''}"
-								></span>
-							</label>
+							<Switch checked={settings.soundNotifications} onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })} label="Sound notifications" />
 						</div>
 					</div>
 
@@ -489,26 +460,14 @@
 						</div>
 						<div class="flex items-center gap-2.5 px-0.5">
 							<span class="text-xs text-slate-500 shrink-0">A</span>
-							<div class="relative flex-1 h-1.5">
-								<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
-								<div
-									class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
-									style="width: {fontSizePercent()}%"
-								></div>
-								<input
-									type="range"
+							<Slider
 									min={FONT_SIZE_MIN}
 									max={FONT_SIZE_MAX}
 									step="1"
 									value={settings.fontSize}
 									oninput={handleFontSizeChange}
-									class="absolute inset-0 w-full opacity-0 cursor-pointer h-full"
+									class="flex-1"
 								/>
-								<div
-									class="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
-									style="left: calc({fontSizePercent()}% - {fontSizePercent() / 100 * 16}px)"
-								></div>
-							</div>
 							<span class="text-base text-slate-500 shrink-0">A</span>
 						</div>
 					</div>
@@ -571,25 +530,25 @@
 									? 'border-violet-500 bg-violet-500/5'
 									: 'border-slate-200 dark:border-slate-700 hover:border-violet-500/40'}"
 							>
-								<div class="relative flex flex-col gap-[3px] rounded bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 h-10 overflow-hidden">
+								<div class="relative flex flex-col gap-1 rounded bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-1.5 h-10 overflow-hidden">
 									<!-- Bold summary header -->
 									<div class="w-4/5 h-0.5 rounded-full bg-slate-300 dark:bg-slate-600"></div>
 									<!-- Timeline body: vertical rail runs behind the icon nodes -->
-									<div class="relative flex flex-col gap-[3px]">
-										<div class="absolute top-[2px] bottom-[2px] left-[1px] w-[2px] rounded-full bg-slate-300 dark:bg-slate-600"></div>
+									<div class="relative flex flex-col gap-1">
+										<div class="absolute top-0.5 bottom-0.5 left-px w-0.5 rounded-full bg-slate-300 dark:bg-slate-600"></div>
 										<!-- Edited row -->
 										<div class="relative flex items-center gap-1">
-											<span class="relative z-10 w-1 h-1 rounded-[1px] bg-slate-400 dark:bg-slate-500 shrink-0"></span>
+											<span class="relative z-10 w-1 h-1 rounded-xs bg-slate-400 dark:bg-slate-500 shrink-0"></span>
 											<div class="w-2/5 h-0.5 rounded-full bg-slate-200 dark:bg-slate-700"></div>
 										</div>
 										<!-- Wrote row -->
 										<div class="relative flex items-center gap-1">
-											<span class="relative z-10 w-1 h-1 rounded-[1px] bg-slate-400 dark:bg-slate-500 shrink-0"></span>
+											<span class="relative z-10 w-1 h-1 rounded-xs bg-slate-400 dark:bg-slate-500 shrink-0"></span>
 											<div class="w-1/5 h-0.5 rounded-full bg-slate-200 dark:bg-slate-700"></div>
 										</div>
 										<!-- Read row -->
 										<div class="relative flex items-center gap-1">
-											<span class="relative z-10 w-1 h-1 rounded-[1px] bg-slate-400 dark:bg-slate-500 shrink-0"></span>
+											<span class="relative z-10 w-1 h-1 rounded-xs bg-slate-400 dark:bg-slate-500 shrink-0"></span>
 											<div class="w-1/2 h-0.5 rounded-full bg-slate-200 dark:bg-slate-700"></div>
 										</div>
 									</div>

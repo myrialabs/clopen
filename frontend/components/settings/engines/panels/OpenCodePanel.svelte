@@ -5,7 +5,7 @@
 	import ws from '$frontend/utils/ws';
 	import { isDarkMode } from '$frontend/utils/theme';
 	import { debug } from '$shared/utils/logger';
-	import { setActiveSection, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings, settingsModalState, clearAccountFix } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { opencodeProvidersStore, type OpenCodeProviderItem, type OpenCodeAccountItem, type ModelsDevProviderItem } from '$frontend/stores/features/opencode-providers.svelte';
 	import { settings, togglePinnedModel } from '$frontend/stores/features/settings.svelte';
@@ -464,7 +464,7 @@
 	}
 
 	function openStackSection() {
-		setActiveSection('stack');
+		openInstallSettings();
 	}
 	// "Update key" from a usage card: open this account's edit form.
 	$effect(() => {
@@ -502,13 +502,13 @@
 				<Icon name="lucide:loader" class="w-6 h-6 animate-spin text-slate-400" />
 			</div>
 		{:else if openCodeStatus && !openCodeStatus.installed}
-			<!-- Redirect to Stack -->
+			<!-- Redirect to Install -->
 			<div class="flex items-start gap-3 p-4 rounded-lg bg-violet-50 dark:bg-violet-900/10 border border-violet-200 dark:border-violet-800/50">
 				<Icon name="lucide:hammer" class="w-5 h-5 shrink-0 mt-0.5 text-violet-600 dark:text-violet-400" />
 				<div class="flex-1 space-y-2">
 					<div>
 						<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">OpenCode is not installed</p>
-						<p class="text-xs text-slate-600 dark:text-slate-400">Install it from the Stack section. You can return here once it's installed to configure providers.</p>
+						<p class="text-xs text-slate-600 dark:text-slate-400">Install it from Agents → Install. You can return here once it's installed to configure providers.</p>
 					</div>
 					<button
 						type="button"
@@ -516,7 +516,7 @@
 						onclick={openStackSection}
 					>
 						<Icon name="lucide:arrow-right" class="w-3.5 h-3.5" />
-						Open Stack
+						Open Install
 					</button>
 				</div>
 			</div>
@@ -603,8 +603,8 @@
 										{@const envNames = getProviderEnvNames(provider.slug)}
 										{@const primaryEnv = envNames[0] || 'API Key'}
 										<div class="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/50">
-											<input type="text" bind:value={ocNewAccountName} placeholder="Account name (e.g. Personal, Work)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
-											<input type="text" bind:value={ocNewAccountApiKey} placeholder={`Enter ${primaryEnv}`} class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
+											<input type="text" bind:value={ocNewAccountName} placeholder="Account name (e.g. Personal, Work)" class="field" />
+											<input type="text" bind:value={ocNewAccountApiKey} placeholder={`Enter ${primaryEnv}`} class="field" />
 											{#each envNames.slice(1) as envVar (envVar)}
 												<input type="text" value={ocNewAccountOptions[envVar] || ''} oninput={(e) => { ocNewAccountOptions = { ...ocNewAccountOptions, [envVar]: (e.target as HTMLInputElement).value }; }} placeholder={`Enter ${envVar}`} class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
 											{/each}
@@ -690,8 +690,8 @@
 											{@const envNames = getProviderEnvNames(provider.slug)}
 											{@const primaryEnv = envNames[0] || 'API Key'}
 											<div class="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700/50">
-												<input type="text" bind:value={ocNewAccountName} placeholder="Account name (e.g. Personal, Work)" class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
-												<input type="text" bind:value={ocNewAccountApiKey} placeholder={`Enter ${primaryEnv}`} class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
+												<input type="text" bind:value={ocNewAccountName} placeholder="Account name (e.g. Personal, Work)" class="field" />
+												<input type="text" bind:value={ocNewAccountApiKey} placeholder={`Enter ${primaryEnv}`} class="field" />
 												{#each envNames.slice(1) as envVar (envVar)}
 													<input type="text" value={ocNewAccountOptions[envVar] || ''} oninput={(e) => { ocNewAccountOptions = { ...ocNewAccountOptions, [envVar]: (e.target as HTMLInputElement).value }; }} placeholder={`Enter ${envVar}`} class="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500" />
 												{/each}
@@ -744,7 +744,7 @@
 									type="text"
 									bind:value={ocCatalogSearch}
 									placeholder="Search providers..."
-									class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+									class="field"
 								/>
 
 								<div class="max-h-48 overflow-y-auto space-y-1">
@@ -792,7 +792,7 @@
 																	<!-- Account name -->
 								<div>
 									<label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Account name</label>
-									<input type="text" bind:value={ocAddAccountName} placeholder="e.g. Personal, Work" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+									<input type="text" bind:value={ocAddAccountName} placeholder="e.g. Personal, Work" class="field" />
 								</div>
 
 								<!-- API Key with env var label -->
@@ -855,7 +855,7 @@
 										type="text"
 										bind:value={ocCustomSlug}
 										placeholder="e.g. ollama, 9router"
-										class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+										class="field"
 									/>
 								</div>
 
@@ -865,7 +865,7 @@
 										type="text"
 										bind:value={ocCustomBaseUrl}
 										placeholder="e.g. http://localhost:11434/v1 (Ollama) · http://localhost:20128/v1 (9router)"
-										class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+										class="field"
 									/>
 								</div>
 
@@ -875,7 +875,7 @@
 										type="text"
 										bind:value={ocCustomApiKey}
 										placeholder="Leave blank for Ollama; sk-… for 9router"
-										class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+										class="field"
 									/>
 								</div>
 
@@ -914,7 +914,7 @@
 														type="text"
 														bind:value={row.alias}
 														placeholder="Alias"
-														class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+														class="field flex-1"
 													/>
 														<input type="number" bind:value={row.context} placeholder="ctx" title="Context limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
 														<input type="number" bind:value={row.output} placeholder="out" title="Output limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
@@ -996,16 +996,16 @@
 
 		<div>
 			<label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Name</label>
-			<input type="text" bind:value={ocEditName} placeholder="Provider name" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+			<input type="text" bind:value={ocEditName} placeholder="Provider name" class="field" />
 		</div>
 		<div>
 			<label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Provider ID (slug)</label>
-			<input type="text" bind:value={ocEditSlug} placeholder="e.g. ollama, 9router" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+			<input type="text" bind:value={ocEditSlug} placeholder="e.g. ollama, 9router" class="field" />
 			<p class="text-3xs text-slate-400 mt-1">Changing the slug rewrites this provider's identity — restart the server afterwards.</p>
 		</div>
 		<div>
 			<label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Base URL</label>
-			<input type="text" bind:value={ocEditBaseUrl} placeholder="http://localhost:11434/v1 (Ollama) · http://localhost:20128/v1 (9router)" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+			<input type="text" bind:value={ocEditBaseUrl} placeholder="http://localhost:11434/v1 (Ollama) · http://localhost:20128/v1 (9router)" class="field" />
 		</div>
 
 		<div>
@@ -1033,7 +1033,7 @@
 					>
 						<Icon name="lucide:grip-vertical" class="w-3.5 h-3.5 text-slate-400 cursor-grab active:cursor-grabbing shrink-0" />
 						<input type="text" bind:value={row.code} placeholder="model-id" class="flex-[3] px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
-						<input type="text" bind:value={row.alias} placeholder="Alias" class="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+						<input type="text" bind:value={row.alias} placeholder="Alias" class="field flex-1" />
 						<input type="number" bind:value={row.context} placeholder="ctx" title="Context limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
 						<input type="number" bind:value={row.output} placeholder="out" title="Output limit" class="w-20 px-1.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 shrink-0" />
 						<button type="button" class="flex p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-900/20 transition-colors shrink-0" onclick={() => { row.hidden = !row.hidden; }} title={row.hidden ? 'Show' : 'Hide'}>

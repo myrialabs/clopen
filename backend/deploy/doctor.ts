@@ -198,7 +198,7 @@ function checkDataFolder(dataDir: string): DoctorCheck {
 			return { id: 'data', status: 'fail', title: 'Almost no disk space left', detail: `${formatGb(free)} free at ${dataDir}.`, fix: 'Free some space: `Settings → Storage` shows what Clopen keeps' };
 		}
 		if (free < 5 * GB) {
-			return { id: 'data', status: 'warn', title: 'Disk space is low', detail: `${formatGb(free)} free at ${dataDir}.`, fix: 'Engines, Chrome and projects need room: `Settings → Storage` shows what Clopen keeps' };
+			return { id: 'data', status: 'warn', title: 'Disk space is low', detail: `${formatGb(free)} free at ${dataDir}.`, fix: 'Agents, Chrome and projects need room: `Settings → Storage` shows what Clopen keeps' };
 		}
 		return { id: 'data', status: 'ok', title: 'Data folder', detail: `${dataDir} — ${formatGb(free)} free` };
 	} catch {
@@ -264,13 +264,13 @@ function checkBun(): DoctorCheck {
 
 function checkGit(): DoctorCheck {
 	if (resolveBinary('git')) return { id: 'git', status: 'ok', title: 'Git', detail: 'Installed' };
-	return { id: 'git', status: 'warn', title: 'Git isn\'t installed', detail: 'Projects, source control and checkpoints need it.', fix: 'Install it from `Settings → Stack`' };
+	return { id: 'git', status: 'warn', title: 'Git isn\'t installed', detail: 'Projects, source control and checkpoints need it.', fix: 'Install it from `Settings → Agents → Install`' };
 }
 
 async function checkChrome(): Promise<DoctorCheck> {
 	const executable = getChromeExecutablePath();
 	if (!executable) {
-		return { id: 'chrome', status: 'info', title: 'Chrome isn\'t installed', detail: 'Only the browser preview needs it.', fix: 'Install it from `Settings → Stack`' };
+		return { id: 'chrome', status: 'info', title: 'Chrome isn\'t installed', detail: 'Only the browser preview needs it.', fix: 'Install it from `Settings → Agents → Install`' };
 	}
 	const missing = await missingChromeLibraries(executable);
 	if (missing.length > 0) {

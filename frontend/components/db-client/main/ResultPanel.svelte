@@ -275,7 +275,7 @@
 					/>
 					{tab.label}
 					{#if tab.status === 'success' && tab.result}
-						<span class="text-[10px] opacity-70">
+						<span class="text-xs opacity-70">
 							({tab.result.rows.length > 0
 								? `${tab.result.rowCount} rows`
 								: `${tab.result.affectedRows ?? 0} affected`})
@@ -303,7 +303,7 @@
 								<div class="flex flex-col">
 									<span>{col.name}</span>
 									{#if col.type}
-										<span class="text-[10px] text-slate-400">{col.type}</span>
+										<span class="text-xs text-slate-400">{col.type}</span>
 									{/if}
 								</div>
 							</th>
@@ -313,10 +313,10 @@
 				<tbody>
 					{#each pagedRows as row, i (i)}
 						<tr class="hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors duration-100">
-							<td class="px-2.5 py-1.5 text-slate-400 border-b border-slate-200/50 dark:border-slate-800/40 select-none font-mono text-[10px]">{page * PAGE_SIZE + i + 1}</td>
+							<td class="px-2.5 py-1.5 text-slate-400 border-b border-slate-200/50 dark:border-slate-800/40 select-none font-mono text-xs">{page * PAGE_SIZE + i + 1}</td>
 							{#each activeResult.columns as col (col.name)}
 								<td
-									class="px-2.5 py-1.5 border-b border-slate-200/50 dark:border-slate-800/40 text-slate-700 dark:text-slate-300 cursor-pointer max-w-[400px] truncate hover:bg-slate-200/30 dark:hover:bg-slate-800/50 transition-colors duration-100"
+									class="px-2.5 py-1.5 border-b border-slate-200/50 dark:border-slate-800/40 text-slate-700 dark:text-slate-300 cursor-pointer max-w-123 truncate hover:bg-slate-200/30 dark:hover:bg-slate-800/50 transition-colors duration-100"
 									title={fmt(row[col.name])}
 									ondblclick={() => copyCell(row[col.name])}
 								>

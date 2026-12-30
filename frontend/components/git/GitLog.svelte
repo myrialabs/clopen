@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
@@ -312,8 +313,8 @@
 	// Helpers
 	// ========================
 
-	const LANE_WIDTH = 10;
-	const ROW_HEIGHT = 48;
+	const LANE_WIDTH = $derived(rem(0.75));
+	const ROW_HEIGHT = $derived(rem(3.75));
 	const NODE_R = 3;
 	const GRAPH_PAD = 3;
 	const LINE_W = '1.5';

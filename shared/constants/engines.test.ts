@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import type { EngineModel } from '$shared/types/unified';
-import { freeModelRank, getModelTags, pickDefaultModel } from './engines';
+import { freeModelRank, getModelTags, pickDefaultModel, pickFreeModel } from './engines';
 
 const NONE = { text: true, image: false, pdf: false, audio: false, video: false };
 
@@ -66,5 +66,10 @@ describe('free models', () => {
 	it('falls back to the most capable model when no free family is on offer', () => {
 		const picked = pickDefaultModel([builtin('tidepool-alpha-free'), model('vision', { image: true })]);
 		expect(picked?.engine.model.id).toBe('vision');
+	});
+
+	it('never stands in a paid model for the free one', () => {
+		expect(pickFreeModel([model('vision', { image: true }), builtin('deepseek-v4.1-flash', 0.3)])).toBeUndefined();
+		expect(pickFreeModel([model('vision', { image: true }), builtin('big-pickle')])?.engine.model.id).toBe('big-pickle');
 	});
 });

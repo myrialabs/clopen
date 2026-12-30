@@ -81,7 +81,7 @@
 			<span class="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">
 				{logs?.containerName ?? 'Logs'}
 			</span>
-			<span class="text-[11px] text-slate-400 dark:text-slate-600">
+			<span class="text-sm text-slate-400 dark:text-slate-600">
 				{#if logs?.starting}
 					opening the stream…
 				{:else if logs?.ended}
@@ -161,7 +161,7 @@
 	<div
 		bind:this={viewport}
 		onscroll={onScroll}
-		class="flex-1 min-h-0 overflow-auto bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-[11px] leading-relaxed"
+		class="flex-1 min-h-0 overflow-auto bg-slate-50 dark:bg-slate-950 px-3 py-2 font-mono text-sm leading-relaxed"
 	>
 		{#if logs?.starting}
 			<p class="m-0 text-slate-400">Opening the stream…</p>
@@ -185,7 +185,7 @@
 		     it only exists while it is needed. -->
 		<button
 			type="button"
-			class="flex items-center justify-center gap-1.5 shrink-0 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[11px] text-violet-600 dark:text-violet-400 cursor-pointer"
+			class="flex items-center justify-center gap-1.5 shrink-0 py-1.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-violet-600 dark:text-violet-400 cursor-pointer"
 			onclick={() => {
 				following = true;
 				if (viewport) viewport.scrollTop = viewport.scrollHeight;

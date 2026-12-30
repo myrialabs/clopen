@@ -111,12 +111,12 @@
 		</span>
 
 		{#if comment.source === 'review-summary'}
-			<span class="flex items-center gap-1 px-1.5 h-5 text-[0.65rem] rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-400">
+			<span class="flex items-center gap-1 px-1.5 h-5 text-3xs rounded-full border border-violet-500/40 text-violet-600 dark:text-violet-400">
 				<Icon name="lucide:git-pull-request-arrow" class="w-3 h-3" />
 				review
 			</span>
 		{:else if comment.source === 'review'}
-			<span class="flex items-center gap-1 px-1.5 h-5 text-[0.65rem] rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+			<span class="flex items-center gap-1 px-1.5 h-5 text-3xs rounded-full border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
 				<Icon name="lucide:file-text" class="w-3 h-3" />
 				{comment.path}{comment.line ? `:${comment.line}` : ''}
 			</span>
@@ -136,7 +136,7 @@
 			</button>
 
 			{#if menuOpen}
-				<MenuSurface width="w-48" class="py-1">
+				<MenuSurface width="w-48" class="py-1" onClose={() => (menuOpen = false)} label="Comment actions">
 					<!-- Outside the link check: copying the source needs no URL. -->
 					<button
 						type="button"

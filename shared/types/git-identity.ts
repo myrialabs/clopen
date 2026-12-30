@@ -17,7 +17,7 @@
 export type GitIdentityAuthMethod =
 	/** Attribution only — pushing falls back to whatever the machine provides. */
 	| 'none'
-	/** A key from Settings → SSH Keys, used with `ssh -i`. */
+	/** A key from Settings → Git → SSH Keys, used with `ssh -i`. */
 	| 'ssh-key'
 	/** A token typed into Clopen, served over the git credential protocol. */
 	| 'https-token'

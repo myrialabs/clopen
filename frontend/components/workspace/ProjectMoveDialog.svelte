@@ -241,7 +241,7 @@
 					<Icon name="lucide:eye-off" class="w-5 h-5 text-slate-500 shrink-0" />
 					<div class="flex-1 min-w-0">
 						<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remove from list</p>
-						<p class="text-xs text-slate-500 dark:text-slate-400">Sessions will be restored when you re-add this folder.</p>
+						<p class="text-xs text-slate-500 dark:text-slate-400">Its chats come back when you add this folder again.</p>
 					</div>
 				</button>
 				<button
@@ -282,7 +282,7 @@
 						disabled={submitting}
 						onkeydown={handleKeydown}
 						aria-label="New project name"
-						class="w-full px-4 py-2.5 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-500 disabled:opacity-60"
+						class="field"
 					/>
 					{#if nameProblem}
 						<p class="text-xs text-red-600 dark:text-red-400">{nameProblem}</p>

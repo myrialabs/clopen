@@ -111,7 +111,7 @@ export const chatsSource: MentionSource = {
 				detail: `${transcript.turns} turns`,
 				facts: [
 					['Project', project ? `${project.name} (${project.path})` : null],
-					['Engine', session.model_name ? `${session.engine} · ${session.model_name}` : session.engine],
+					['Agent', session.model_name ? `${session.engine} · ${session.model_name}` : session.engine],
 					['Started', session.started_at],
 					['Last message', session.last_message_at]
 				],

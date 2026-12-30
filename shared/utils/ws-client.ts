@@ -10,7 +10,7 @@
  */
 
 import { debug } from './logger';
-import { CHUNK_MARKER_CODE, decodeChunk } from './ws-chunk';
+import { CHUNK_MARKER_CODE, decodeChunk, encodeChunk, REQUEST_CHUNK_CHARS, sliceText } from './ws-chunk';
 
 // ============================================================================
 // Singleton Encoders (Performance Optimization)
@@ -645,7 +645,14 @@ export class WSClient<TAPI extends { client: any; server: any }> {
 				debug.log('websocket', 'Sent binary:', action, `(${binaryMessage.byteLength} bytes)`);
 			} else {
 				// Send as JSON message
-				this.ws!.send(JSON.stringify({ action, payload }));
+				const text = JSON.stringify({ action, payload });
+				if (text.length <= REQUEST_CHUNK_CHARS) {
+					this.ws!.send(text);
+				} else {
+					const slices = sliceText(text, REQUEST_CHUNK_CHARS);
+					const streamId = `up-${++this.requestStreams}`;
+					slices.forEach((slice, index) => this.ws!.send(encodeChunk(streamId, '', index, slices.length, slice)));
+				}
 				debug.log('websocket', 'Sent JSON:', action);
 			}
 		} catch (err) {
@@ -789,6 +796,9 @@ export class WSClient<TAPI extends { client: any; server: any }> {
 	// Context Management
 	// =========================================================================
 
+	/** Numbers each request sent in pieces. */
+	private requestStreams = 0;
+
 	/** Promise for ongoing context sync */
 	private contextSyncPromise: Promise<void> | null = null;
 
@@ -842,6 +852,16 @@ export class WSClient<TAPI extends { client: any; server: any }> {
 		if (this.isConnected) {
 			await this.syncContext();
 		}
+	}
+
+	/**
+	 * After signing in again on a socket that was signed out: the server let go
+	 * of the project and every subscription, so they are asked for once more.
+	 */
+	async restoreContext(): Promise<void> {
+		if (!this.isConnected || !this.context.projectId) return;
+		await this.syncContext();
+		this.options.onReconnect?.();
 	}
 
 	/**

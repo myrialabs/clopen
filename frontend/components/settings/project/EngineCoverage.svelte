@@ -18,7 +18,7 @@
 		})
 	);
 	const label = $derived(
-		reached.length === 0 ? 'Not used' : reached.length === 1 ? reached[0].name : `${reached.length} of ${ENGINES.length} engines`
+		reached.length === 0 ? 'Not used' : reached.length === 1 ? reached[0].name : `${reached.length} of ${ENGINES.length} agents`
 	);
 	const title = $derived(reached.length > 1 ? reached.map(e => e.name).join(', ') : undefined);
 </script>
@@ -26,7 +26,7 @@
 <!-- A status label, not a control. Shown only when something does NOT work
      everywhere — "works in every engine" is the expected case, not news. -->
 {#if reached.length < ENGINES.length}
-	<span {title} class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium select-none bg-slate-100 dark:bg-slate-800 {reached.length === 0 ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}">
+	<span {title} class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium select-none bg-slate-100 dark:bg-slate-800 {reached.length === 0 ? 'text-slate-400' : 'text-slate-500 dark:text-slate-400'}">
 		{label}
 	</span>
 {/if}

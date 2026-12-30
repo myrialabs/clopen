@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -19,7 +21,6 @@
 	} from '$frontend/stores/features/skills.svelte';
 	import { projectArtifactsStore, splitFrontmatter, type ProjectItem } from '$frontend/stores/features/project-artifacts.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { ENGINES } from '$shared/constants/engines';
 	import { debug } from '$shared/utils/logger';
 
@@ -158,8 +159,8 @@
 
 	/** Where the skill works, in one plain sentence — the answer to "can every project use it?". */
 	const scopeNote = $derived.by(() => {
-		if (edTarget === 'project') return `Works only in ${project?.name ?? 'this project'}, on every engine.`;
-		if (edEngines.length === 0) return 'Works in every project, on every engine.';
+		if (edTarget === 'project') return `Works only in ${project?.name ?? 'this project'}, on every agent.`;
+		if (edEngines.length === 0) return 'Works in every project, on every agent.';
 		return `Works in every project; picked up on its own only by ${edEngines.map(id => SKILL_ENGINES.find(e => e.id === id)?.name ?? id).join(', ')}.`;
 	});
 
@@ -496,10 +497,6 @@
 		return String(n);
 	}
 
-	const tabClass = (active: boolean) =>
-		`px-3 py-1.5 text-sm font-semibold rounded-md transition-colors whitespace-nowrap ${
-			active ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-700 dark:hover:text-slate-300'
-		}`;
 </script>
 
 <div class="space-y-5">
@@ -515,15 +512,7 @@
 	<div class="space-y-2">
 		{#if activeTab === 'mine'}
 			<div class="flex items-center gap-2">
-				<div class="relative flex-1 min-w-0">
-					<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-					<input
-						type="text"
-						bind:value={filter}
-						placeholder="Search skills…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1 min-w-0"><SearchField bind:value={filter} placeholder="Search skills…" /></div>
 				<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
 					<Icon name="lucide:upload" class="w-4 h-4" />
 					Import
@@ -535,15 +524,7 @@
 			</div>
 		{:else}
 			<form class="flex items-center gap-2" onsubmit={(e) => { e.preventDefault(); runSearch(); }}>
-				<div class="relative flex-1 min-w-0">
-					<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-					<input
-						type="text"
-						bind:value={searchInput}
-						placeholder="Search the registry (e.g. pdf, frontend, testing)…"
-						class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-					/>
-				</div>
+				<div class="flex-1 min-w-0"><SearchField bind:value={searchInput} placeholder="Search the registry (e.g. pdf, frontend, testing)…" /></div>
 				{#if skillsStore.catalogLoading}
 					<Button variant="outline" size="sm" class="shrink-0" onclick={() => skillsStore.cancelSearch()}>Cancel</Button>
 				{:else}
@@ -551,14 +532,7 @@
 				{/if}
 			</form>
 		{/if}
-		<div class="flex gap-1 p-1 bg-slate-100 dark:bg-slate-900 rounded-lg" role="tablist">
-			<button type="button" role="tab" aria-selected={activeTab === 'mine'} class={tabClass(activeTab === 'mine')} onclick={() => (activeTab = 'mine')}>
-				My skills
-			</button>
-			<button type="button" role="tab" aria-selected={activeTab === 'browse'} class={tabClass(activeTab === 'browse')} onclick={goBrowse}>
-				Browse
-			</button>
-		</div>
+		<Tabs tabs={[{ id: 'mine', label: 'My skills' }, { id: 'browse', label: 'Browse' }]} active={activeTab} onChange={(id) => (id === 'browse' ? goBrowse() : (activeTab = 'mine'))} />
 	</div>
 
 	{#if activeTab === 'mine'}
@@ -622,7 +596,7 @@
 									<Icon name="lucide:shield-check" class="w-3.5 h-3.5 shrink-0 text-emerald-500" />
 								{/if}
 								{#if skill.stars != null}
-									<span class="inline-flex items-center gap-0.5 text-[11px] text-slate-400 shrink-0">
+									<span class="inline-flex items-center gap-0.5 text-sm text-slate-400 shrink-0">
 										<Icon name="lucide:star" class="w-3 h-3" />{formatStars(skill.stars)}
 									</span>
 								{/if}
@@ -670,7 +644,7 @@
 		<div class="space-y-4 text-sm">
 			{#if edReadOnly && editorItem}
 				<p class="text-xs text-slate-500 dark:text-slate-400">
-					From <code class="text-[11px]">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-[11px]">.agents/skills</code> to edit it here.
+					From <code class="text-sm">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-sm">.agents/skills</code> to edit it here.
 				</p>
 				<pre class="max-h-[60vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{edBody}</pre>
 			{:else}
@@ -684,7 +658,6 @@
 				<ArtifactGenerateBar
 					artifactType={edIsSlash && !edIsAuto ? 'command' : 'skill'}
 					placeholder={'Describe the skill, e.g. "extract tables from PDF files"'}
-					onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
 					onGenerated={(f) => {
 						if (typeof f.name === 'string') edName = f.name;
 						if (typeof f.description === 'string') edDescription = f.description;
@@ -697,7 +670,7 @@
 
 				<div class="space-y-1">
 					<Input label="When to use it" required type="text" placeholder="e.g. Extract text and tables from PDF files" bind:value={edDescription} />
-					<p class="text-[11px] text-slate-400">The agent reads this to decide whether the skill fits.</p>
+					<p class="text-sm text-slate-400">The agent reads this to decide whether the skill fits.</p>
 				</div>
 
 				{#if edTarget === 'machine'}
@@ -705,7 +678,7 @@
 						<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Runs</p>
 						<OptionCards options={RUN_OPTIONS} value={edRun} onChange={(id) => (edRun = id as RunMode)} />
 						{#if edIsSlash}
-							<p class="text-[11px] text-slate-400">Run it by typing <code class="text-violet-600 dark:text-violet-400">/{edSlug || 'name'}</code> in chat.</p>
+							<p class="text-sm text-slate-400">Run it by typing <code class="text-violet-600 dark:text-violet-400">/{edSlug || 'name'}</code> in chat.</p>
 						{/if}
 					</div>
 					{#if edIsSlash}
@@ -720,11 +693,11 @@
 						rows="12"
 						disabled={editorLoading}
 						placeholder={edBodyPlaceholder}
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+						class="field font-mono resize-y"
 					></textarea>
 				</div>
 
-				<p class="flex items-center gap-1.5 text-[11px] text-slate-400" title={editorSkill?.path ?? editorItem?.path ?? ''}>
+				<p class="flex items-center gap-1.5 text-sm text-slate-400" title={editorSkill?.path ?? editorItem?.path ?? ''}>
 					<Icon name="lucide:globe" class="w-3.5 h-3.5 shrink-0" />
 					{scopeNote}
 				</p>
@@ -744,14 +717,14 @@
 									onblur={() => (edSlug = toSlug(edSlug))}
 									class="block w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-200 dark:focus:ring-violet-900/20 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
 								/>
-								<p class="text-[11px] text-slate-400">Follows the name. It is also the /command, so it can't change later.</p>
+								<p class="text-sm text-slate-400">Follows the name. It is also the /command, so it can't change later.</p>
 							</div>
 						{/if}
 
 						{#if edIsAuto}
 							<PillPicker
-								label="Engines"
-								hint="Which engines may use it on their own. Commands and @ work everywhere."
+								label="Agents"
+								hint="Which agents may use it on their own. Commands and @ work everywhere."
 								options={engineOptions}
 								selected={edEngines}
 								allWhenEmpty
@@ -796,9 +769,9 @@
 	{#snippet children()}
 		<p class="text-sm text-slate-600 dark:text-slate-300">
 			Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{edName}</span>? Its folder
-			<code class="text-[11px] break-all">{deletePath}</code> is removed{edTarget === 'machine' ? ', so your other AI tools lose it too' : ' from the repository'}.
+			<code class="text-sm break-all">{deletePath}</code> is removed{edTarget === 'machine' ? ', so your other AI tools lose it too' : ' from the repository'}.
 			{#if editorSkill && editorSkill.copies.length > 1}
-				The copy in <code class="text-[11px] break-all">{editorSkill.copies[1].path}</code> is used from then on.
+				The copy in <code class="text-sm break-all">{editorSkill.copies[1].path}</code> is used from then on.
 			{/if}
 		</p>
 	{/snippet}
@@ -821,16 +794,16 @@
 				<Input label="Name" required type="text" placeholder="e.g. PDF processing" bind:value={inName} />
 				<div class="space-y-1">
 					<Input label="When to use it" required type="text" placeholder="What it does and when to use it" bind:value={inDescription} />
-					<p class="text-[11px] text-slate-400">The agent reads this to decide whether the skill fits.</p>
+					<p class="text-sm text-slate-400">The agent reads this to decide whether the skill fits.</p>
 				</div>
 				<div class="space-y-1">
 					<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Instructions</p>
 					<textarea
 						bind:value={inBody}
 						rows="12"
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+						class="field font-mono resize-y"
 					></textarea>
-					<p class="text-[11px] text-slate-400">Review before adding — edits are saved with the skill.</p>
+					<p class="text-sm text-slate-400">Review before adding — edits are saved with the skill.</p>
 				</div>
 				{#if installError}
 					<p class="text-xs text-red-500">{installError}</p>
@@ -872,20 +845,20 @@
 				bind:value={importText}
 				rows="10"
 				placeholder={'---\nname: pdf-processing\ndescription: Extract text from PDFs. Use when working with PDF files.\n---\n\n# Instructions\n...'}
-				class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+				class="field font-mono resize-y"
 			></textarea>
 
 			{#if importPreview}
 				<div class="p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg space-y-1">
 					<div class="flex items-center gap-2 flex-wrap">
 						<span class="font-semibold text-slate-900 dark:text-slate-100">{importPreview.name || '(unnamed)'}</span>
-						<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
+						<span class="text-xs px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400">
 							{importPreview.triggers.length === 2 ? 'both' : importPreview.triggers[0] === 'slash' ? 'command' : 'automatic'}
 						</span>
 					</div>
 					<p class="text-xs text-slate-500 dark:text-slate-400">{importPreview.description || '(no description)'}</p>
 					{#each importPreview.warnings as w (w)}
-						<p class="text-[11px] text-amber-600 dark:text-amber-400">{w}</p>
+						<p class="text-sm text-amber-600 dark:text-amber-400">{w}</p>
 					{/each}
 				</div>
 			{/if}

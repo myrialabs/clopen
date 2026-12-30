@@ -14,38 +14,34 @@ export interface BranchNameConfig {
 	context: string;
 }
 
-/** AI commit message generator settings */
-export interface CommitGeneratorSettings {
-	/** When false, uses the chat model (selectedEngine/selectedModel). When true, uses custom engine/model below. */
+/**
+ * The model a background job (commit messages, the Library's AI authoring) runs
+ * on. Read and written only by `$frontend/stores/features/model-jobs.svelte`.
+ */
+export interface JobModelSettings {
+	/** True: the engine and model below. False: `fallback`. */
 	useCustomModel: boolean;
-	engine: EngineType;
 	/**
-	 * Provider of `modelId`. Write it with `modelFieldsOf()` so it can never lag
-	 * behind a model change — the backend re-derives it anyway
-	 * (`backend/engine/resolve-model.ts`), but a stale value here is misleading.
+	 * What runs the job while no model of its own is picked. Missing in settings
+	 * saved before the free model was a choice, and then means 'chat', which is
+	 * what those jobs ran on: a diff must not start going to another provider
+	 * because of an update.
 	 */
+	fallback?: 'free' | 'chat';
+	engine: EngineType;
+	/** The backend re-derives it (`backend/engine/resolve-model.ts`); a hint only. */
 	provider: string;
 	modelId: string;
 	modelName: string;
+}
+
+/** AI commit message generator settings */
+export interface CommitGeneratorSettings extends JobModelSettings {
 	format: CommitMessageFormat;
 	/** Separator between prefix and generated description, e.g. '/', '#', '-'. */
 	branchSeparator: string;
 	commitConfig: CommitMessageConfig;
 	branchConfig: BranchNameConfig;
-}
-
-/**
- * AI authoring model for generating Skills/Commands/Subagents/Instructions from a
- * purpose sentence. Optional — when absent (or `useCustomModel` false), the
- * assistant model (selectedEngine/selectedModel) is used.
- */
-export interface ArtifactGeneratorSettings {
-	useCustomModel: boolean;
-	engine: EngineType;
-	/** See `CommitGeneratorSettings.provider` — write via `modelFieldsOf()`. */
-	provider: string;
-	modelId: string;
-	modelName: string;
 }
 
 /** Per-user settings (stored per user) */
@@ -65,7 +61,7 @@ export interface AppSettings {
 	notificationVolume: number;
 	pushNotifications: boolean;
 	layoutPresetVisibility: Record<string, boolean>;
-	/** Base font size in pixels (10–20). Default: 13. */
+	/** Base font size in pixels (8–24). Default: 15. */
 	fontSize: number;
 	/** Chat message appearance variant. Default: 'classic'. */
 	chatAppearance: 'classic' | 'compact';
@@ -87,7 +83,7 @@ export interface AppSettings {
 	/** AI commit message generator configuration */
 	commitGenerator: CommitGeneratorSettings;
 	/** AI authoring model for artifact generation (optional; falls back to assistant model) */
-	artifactGenerator?: ArtifactGeneratorSettings;
+	artifactGenerator?: JobModelSettings;
 	/** Pinned model IDs — shown at top of provider group in model picker */
 	pinnedModels: string[];
 	/**

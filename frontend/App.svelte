@@ -28,6 +28,7 @@
 	import { initDiskWatch } from '$frontend/stores/features/storage.svelte';
 	import { startUpdateChecker, stopUpdateChecker } from '$frontend/stores/ui/update.svelte';
 	import { debug } from '$shared/utils/logger';
+	import { installTouchFeel } from '$frontend/utils/touch-feel';
 	import { installFileDropGuard } from '$frontend/utils/file-drop';
 
 	let servicesInitialized = false;
@@ -42,6 +43,7 @@
 		if (insecure) return;
 		// A file dropped outside a drop zone must not replace the app with it.
 		installFileDropGuard();
+		installTouchFeel();
 		await authStore.initialize();
 	});
 
@@ -126,7 +128,7 @@
 	<SetPasswordPage />
 {:else}
 	<!-- authState === 'ready' -->
-	<div class="flex flex-col h-dvh w-screen overflow-hidden">
+	<div class="flex flex-col h-dvh w-screen overflow-hidden p-safe bg-white dark:bg-slate-900">
 		<ConnectionBanner />
 		<UpdateBanner />
 		<MemorySetupBanner />

@@ -9,13 +9,13 @@ import { getEngineInfo } from '$shared/constants/engines';
 
 export const CATEGORY_COPY: Record<StorageCategoryId, { label: string; hint: string; color: string }> = {
 	chats: { label: 'Chats', hint: 'Conversations and settings (app.db)', color: 'bg-violet-500' },
-	'engine-transcripts': { label: 'Session files', hint: 'Each engine’s copy of a chat, used to resume it', color: 'bg-blue-500' },
-	'engine-caches': { label: 'Engine files', hint: 'Agent downloads, logs, plugins and sign-ins of each engine', color: 'bg-cyan-500' },
+	'engine-transcripts': { label: 'Session files', hint: 'Each agent’s copy of a chat, used to resume it', color: 'bg-blue-500' },
+	'engine-caches': { label: 'Agent files', hint: 'Downloads, logs, plugins and sign-ins of each agent', color: 'bg-cyan-500' },
 	snapshots: { label: 'Restore points', hint: 'Saved file contents so a chat can undo its changes', color: 'bg-amber-500' },
 	attachments: { label: 'Attachments', hint: 'Files attached to chats, each stored once', color: 'bg-orange-500' },
 	worktrees: { label: 'Worktrees', hint: 'Copies of projects. Cloned copies share most space with the project', color: 'bg-emerald-500' },
 	'preview-profiles': { label: 'Preview browser', hint: 'Sign-ins, site data and cache of the preview browser', color: 'bg-pink-500' },
-	stack: { label: 'Stack', hint: 'Installed engines and runtimes', color: 'bg-slate-500' },
+	stack: { label: 'Installed tools', hint: 'Agents and runtimes installed by Clopen', color: 'bg-slate-500' },
 	other: { label: 'Other', hint: 'Binaries, notes, terminal history', color: 'bg-slate-400' }
 };
 
@@ -68,7 +68,7 @@ export const ACTION_COPY: Record<CleanupActionId, {
 		label: 'Leftover copy folders', description: 'From removed worktrees', group: 'safe', button: 'Remove', icon: 'lucide:folder-x'
 	},
 	'legacy-engine-data': {
-		label: 'Old engine data', description: 'Data engines no longer read', group: 'safe', button: 'Remove', icon: 'lucide:archive'
+		label: 'Old agent data', description: 'Data agents no longer read', group: 'safe', button: 'Remove', icon: 'lucide:archive'
 	},
 	'engine-logs': {
 		label: 'Old logs', description: 'Logs older than 7 days', group: 'safe', button: 'Remove', icon: 'lucide:scroll-text'

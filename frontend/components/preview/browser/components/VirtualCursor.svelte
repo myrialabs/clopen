@@ -215,7 +215,7 @@
 
 			{#if variant === 'mcp'}
 				<span
-					class="absolute left-4 top-4 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-px text-[10px] font-semibold leading-4 text-slate-900 shadow-md"
+					class="absolute left-4 top-4 whitespace-nowrap rounded-full bg-amber-500 px-1.5 py-px text-xs font-semibold leading-4 text-slate-900 shadow-md"
 				>
 					Agent{renderedSuffix}
 				</span>

@@ -6,6 +6,7 @@
   stays where it is.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RowActions from '$frontend/components/common/overlay/RowActions.svelte';
 	import ConfirmDestructive from '$frontend/components/common/overlay/ConfirmDestructive.svelte';
@@ -232,16 +233,7 @@
 	</div>
 
 	<div class="px-2 pt-2 pb-1 shrink-0">
-		<div class="flex items-center gap-2 px-2.5 bg-slate-100/80 dark:bg-slate-800/60 rounded-md">
-			<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-			<input
-				type="search"
-				bind:value={search}
-				placeholder={tab === 'history' ? 'Search past queries…' : 'Search saved queries…'}
-				aria-label="Search"
-				class="py-1.5 pointer-coarse:py-2 flex-1 bg-transparent border-none outline-none text-xs min-w-0"
-			/>
-		</div>
+		<SearchField bind:value={search} placeholder={tab === 'history' ? 'Search past queries…' : 'Search saved queries…'} />
 	</div>
 
 	<div class="@container flex-1 min-h-0 overflow-y-auto px-1 pb-2">

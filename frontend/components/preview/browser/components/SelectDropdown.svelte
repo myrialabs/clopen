@@ -167,7 +167,7 @@
 				     flattening them loses the only thing distinguishing same-named
 				     options across groups. -->
 				<div
-					class="mt-1 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wide first:mt-0
+					class="mt-1 px-2.5 py-1 text-sm font-semibold uppercase tracking-wide first:mt-0
 						{option.groupDisabled
 						? 'text-slate-300 dark:text-slate-600'
 						: 'text-slate-400 dark:text-slate-500'}"
@@ -177,7 +177,7 @@
 				</div>
 			{/if}
 			<div
-				class="flex items-center gap-2 mx-1 px-2.5 py-1.5 rounded-[3px] cursor-default select-none text-[13px] leading-5
+				class="flex items-center gap-2 mx-1 px-2.5 py-1.5 rounded-sm cursor-default select-none text-base leading-5
 					{option.group ? 'pl-5' : ''}
 					{option.disabled
 					? 'text-slate-400 dark:text-slate-600 cursor-not-allowed'

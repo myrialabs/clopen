@@ -10,11 +10,12 @@
 	 * The filter is enforced in Clopen's proxy bridge, so hiding a tool from an
 	 * engine takes effect on that engine's next stream regardless of its SDK.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Markdown from '$frontend/components/common/display/Markdown.svelte';
 	import BulkButton from '$frontend/components/settings/common/BulkButton.svelte';
-	import ListSearch from '$frontend/components/settings/common/ListSearch.svelte';
 	import { SEARCH_THRESHOLD, bulkLabel, matchItems } from '$frontend/utils/pick-list';
 	import { ENGINES } from '$shared/constants/engines';
 	import { mcpServersStore, type InstalledMcpServer, type McpToolInfo } from '$frontend/stores/features/mcp-servers.svelte';
@@ -274,7 +275,7 @@
 				{#if dirty}
 					<Button variant="primary" size="sm" loading={saving} onclick={save}>Save changes</Button>
 				{:else if saved}
-					<span class="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+					<span class="inline-flex items-center gap-1 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
 						<Icon name="lucide:check" class="w-3.5 h-3.5" /> Saved
 					</span>
 				{/if}
@@ -282,7 +283,7 @@
 		</div>
 
 		{#if searchable}
-			<ListSearch bind:value={query} placeholder="Search tools…" />
+			<SearchField bind:value={query} placeholder="Search tools…" />
 		{/if}
 
 		<div class="space-y-2">
@@ -295,7 +296,7 @@
 				<div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden {entry?.enabled ? '' : 'opacity-70'}">
 					<div class="flex items-start gap-3 p-3">
 						<div class="flex-1 min-w-0">
-							<span class="font-mono text-[13px] font-semibold text-slate-900 dark:text-slate-100 break-all">{tool.name}</span>
+							<span class="font-mono text-base font-semibold text-slate-900 dark:text-slate-100 break-all">{tool.name}</span>
 							{#if tool.description}
 								<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">{tool.description}</p>
 							{/if}
@@ -304,7 +305,7 @@
 							<button
 								type="button"
 								onclick={() => toggleInspector(tool)}
-								class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors
+								class="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-sm font-semibold transition-colors
 									{open
 										? 'bg-violet-500/10 text-violet-600 dark:text-violet-400'
 										: 'text-slate-400 hover:text-violet-600 hover:bg-violet-500/10'}"
@@ -313,17 +314,7 @@
 								<Icon name={open ? 'lucide:chevron-down' : 'lucide:flask-conical'} class="w-3.5 h-3.5" />
 								Inspect
 							</button>
-							<button
-								type="button"
-								role="switch"
-								aria-checked={entry?.enabled ?? true}
-								onclick={() => toggleTool(tool.name)}
-								class="relative w-10 h-6 rounded-full transition-colors shrink-0 {entry?.enabled ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-								title={entry?.enabled ? 'Disable tool' : 'Enable tool'}
-								aria-label={entry?.enabled ? 'Disable tool' : 'Enable tool'}
-							>
-								<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {entry?.enabled ? 'translate-x-4' : ''}"></span>
-							</button>
+							<Switch checked={entry?.enabled ?? true} onchange={() => toggleTool(tool.name)} label={entry?.enabled ? 'Disable tool' : 'Enable tool'} />
 						</div>
 					</div>
 
@@ -334,13 +325,13 @@
 						{#if entry?.enabled}
 							{@const allEnginesOn = ENGINES.every(engine => entry.engines[engine.type] ?? true)}
 							<div class="flex flex-wrap items-center gap-1.5">
-								<span class="text-[11px] font-semibold text-slate-400 dark:text-slate-500 mr-1">Exposed to</span>
+								<span class="text-sm font-semibold text-slate-400 dark:text-slate-500 mr-1">Exposed to</span>
 								{#each ENGINES as engine (engine.type)}
 									{@const on = entry.engines[engine.type] ?? true}
 									<button
 										type="button"
 										onclick={() => toggleEngine(tool.name, engine.type)}
-										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors
+										class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-semibold border transition-colors
 											{on
 												? 'bg-violet-500/10 border-violet-500/30 text-violet-600 dark:text-violet-400'
 												: 'bg-transparent border-slate-200 dark:border-slate-700 text-slate-400 line-through'}"
@@ -352,14 +343,14 @@
 								{/each}
 								<BulkButton
 									label={bulkLabel(allEnginesOn, null)}
-									of="engines for {tool.name}"
+									of="agents for {tool.name}"
 									onclick={() => setAllEngines(tool.name, !allEnginesOn)}
 								/>
 							</div>
 						{:else}
-							<p class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+							<p class="inline-flex items-center gap-1 text-sm font-semibold text-slate-400">
 								<Icon name="lucide:ban" class="w-3 h-3" />
-								Hidden from every engine
+								Hidden from every agent
 							</p>
 						{/if}
 					</div>
@@ -374,23 +365,23 @@
 
 							<button
 								type="button"
-								class="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+								class="inline-flex items-center gap-1 text-sm font-semibold text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
 								onclick={() => (inspectShowSchema = !inspectShowSchema)}
 							>
 								<Icon name={inspectShowSchema ? 'lucide:chevron-down' : 'lucide:chevron-right'} class="w-3.5 h-3.5" />
 								Input schema
 							</button>
 							{#if inspectShowSchema}
-								<pre class="max-h-40 overflow-auto p-3 text-[11px] font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{JSON.stringify(tool.inputSchema, null, 2)}</pre>
+								<pre class="max-h-40 overflow-auto p-3 text-sm font-mono bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{JSON.stringify(tool.inputSchema, null, 2)}</pre>
 							{/if}
 
 							<div class="space-y-1">
-								<p class="text-[11px] font-semibold text-slate-400 dark:text-slate-500">Arguments (JSON)</p>
+								<p class="text-sm font-semibold text-slate-400 dark:text-slate-500">Arguments (JSON)</p>
 								<textarea
 									bind:value={inspectArgs}
 									rows="5"
 									spellcheck="false"
-									class="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 resize-y"
+									class="field font-mono resize-y"
 								></textarea>
 							</div>
 
@@ -405,16 +396,16 @@
 							{#if inspectError}
 								<div class="flex items-start gap-2 p-3 rounded-lg bg-red-500/5 border border-red-500/20">
 									<Icon name="lucide:triangle-alert" class="w-3.5 h-3.5 mt-0.5 shrink-0 text-red-500" />
-									<p class="min-w-0 max-h-40 overflow-auto text-[11px] leading-relaxed text-red-600 dark:text-red-400 break-words whitespace-pre-wrap">{inspectError}</p>
+									<p class="min-w-0 max-h-40 overflow-auto text-sm leading-relaxed text-red-600 dark:text-red-400 break-words whitespace-pre-wrap">{inspectError}</p>
 								</div>
 							{/if}
 
 							{#if inspectResult !== null}
 								<div class="space-y-1">
-									<p class="text-[11px] font-semibold {inspectIsError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}">
+									<p class="text-sm font-semibold {inspectIsError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}">
 										{inspectIsError ? 'Result (tool reported an error)' : 'Result'}
 									</p>
-									<pre class="max-h-56 overflow-auto p-3 text-[11px] font-mono border rounded-lg break-words whitespace-pre-wrap
+									<pre class="max-h-56 overflow-auto p-3 text-sm font-mono border rounded-lg break-words whitespace-pre-wrap
 										{inspectIsError
 											? 'bg-red-500/5 border-red-500/20 text-red-600 dark:text-red-400'
 											: 'bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300'}">{inspectResult}</pre>

@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
+	import PickerSurface from '$frontend/components/common/overlay/PickerSurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -11,8 +10,6 @@
 	import { profilesStore } from '$frontend/stores/features/profiles.svelte';
 	import ws from '$frontend/utils/ws';
 	import { CLIENT_ID } from '$frontend/utils/client-id';
-	import { anchoredPopover } from '$frontend/utils/anchored-popover';
-	import { portal } from '$frontend/utils/portal';
 	import { debug } from '$shared/utils/logger';
 
 	// Profiles are an optional feature — only surface the picker once at least one
@@ -142,7 +139,7 @@
 	<button
 		bind:this={triggerButton}
 		type="button"
-		class="flex shrink-0 items-center gap-1 h-8 px-1.5 pointer-coarse:h-10 text-xs rounded-lg transition-all duration-150
+		class="flex min-w-0 max-w-full items-center gap-1 h-7 px-1.5 pointer-coarse:h-7 text-xs rounded-lg transition-all duration-150
 			bg-transparent hover:bg-slate-100 dark:hover:bg-slate-800 aria-expanded:bg-slate-100 dark:aria-expanded:bg-slate-800
 			text-slate-600 dark:text-slate-400
 			disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-transparent"
@@ -152,20 +149,13 @@
 		aria-haspopup="listbox"
 		aria-expanded={open}
 	>
-		<Icon name="lucide:layers" class="w-3.5 h-3.5" />
-		<span class="font-medium max-w-32 truncate">{triggerLabel}</span>
-		<Icon name="lucide:chevron-down" class="w-3 h-3" />
+		<Icon name="lucide:layers" class="shrink-0 w-3.5 h-3.5" />
+		<span class="min-w-0 font-medium max-w-32 truncate">{triggerLabel}</span>
+		<Icon name="lucide:chevron-down" class="shrink-0 w-3 h-3" />
 	</button>
 
 	{#if open}
-		<div use:portal class="fixed inset-0" style="z-index: 9998;" onclick={close}></div>
-		<div
-			use:portal
-			use:anchoredPopover={{ anchor: triggerButton, onClose: close, maxHeight: 320, gap: 6 }}
-			style="position: fixed; z-index: 9999;"
-			class="origin-bottom-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl overflow-hidden w-64 max-w-[calc(100vw-1rem)] flex flex-col"
-			transition:scale={{ duration: 130, easing: cubicOut, start: 0.95, opacity: 0 }}
-		>
+		<PickerSurface anchor={triggerButton} onClose={close} label="Profiles" width="w-64" maxHeight={24.5} gap={6}>
 			<!-- Search (matches the model dropdown) -->
 			<div class="px-2 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
 				<div class="relative">
@@ -249,6 +239,6 @@
 					{/each}
 				{/if}
 			</div>
-		</div>
+		</PickerSurface>
 	{/if}
 {/if}

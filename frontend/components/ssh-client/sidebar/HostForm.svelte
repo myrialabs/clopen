@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import PathBrowser from '$frontend/components/common/form/PathBrowser.svelte';
@@ -184,7 +185,7 @@
 	}
 
 	const fieldClass =
-		'px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-slate-100';
+		'field';
 </script>
 
 <div class="flex flex-col gap-3">
@@ -233,7 +234,7 @@
 			<span class="text-xs text-slate-500 dark:text-slate-400">Key</span>
 			<SshKeyPicker bind:value={sshKeyId} newKeyLabel={name.trim() || host.trim() || 'Server'} compact showPublicKey={false} />
 			<label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">
-				<input type="checkbox" bind:checked={installKey} class="accent-violet-600" />
+				<input type="checkbox" bind:checked={installKey} />
 				Install the key on the server when saving
 			</label>
 			{#if installKey}
@@ -357,13 +358,7 @@
 				<Icon name="lucide:shield-check" class="w-4 h-4" />
 				Verify host key
 			</span>
-			<span
-				class="text-xs px-2 py-0.5 rounded-full {strictHostKey
-					? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300'
-					: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'}"
-			>
-				{strictHostKey ? 'On' : 'Off'}
-			</span>
+			<Switch checked={strictHostKey} />
 		</button>
 		<span class="text-xs text-slate-500 dark:text-slate-500 -mt-2">
 			Blocks the connection if the host's key changes after the first connect. Turn off only on a

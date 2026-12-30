@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
 	import { authStore } from '$frontend/stores/features/auth.svelte';
@@ -413,16 +415,7 @@
 		});
 	}
 
-	async function handlePushToggle(event: Event) {
-		// Read the input before the first await — `currentTarget` is cleared
-		// once the event finishes dispatching.
-		const input = event.currentTarget as HTMLInputElement;
-		// The visible switch renders from settings, so every path that does
-		// not commit the change has to put the hidden input back in sync.
-		const resync = () => {
-			input.checked = settings.pushNotifications;
-		};
-
+	async function handlePushToggle() {
 		// Turning off never needs permission. The device subscription goes
 		// with it, so the server stops pushing to this device immediately.
 		if (settings.pushNotifications) {
@@ -436,7 +429,6 @@
 		const reason = pushNotification.blockReason();
 		if (reason && reason !== 'permission-default') {
 			pushError(blockReasonMessage(reason, RETRY_TOGGLE));
-			resync();
 			return;
 		}
 
@@ -472,7 +464,6 @@
 			pushError(
 				blockReasonMessage(pushNotification.blockReason() ?? 'permission-default', RETRY_TOGGLE)
 			);
-			resync();
 		} finally {
 			isTogglingPush = false;
 		}
@@ -624,21 +615,7 @@
 						</div>
 					</div>
 				</div>
-				<label class="relative inline-block w-12 h-6.5 shrink-0">
-					<input
-						type="checkbox"
-						checked={settings.soundNotifications}
-						onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })}
-						class="opacity-0 w-0 h-0"
-					/>
-					<span
-						class="absolute cursor-pointer inset-0 bg-slate-600/40 dark:bg-slate-600/40 rounded-3xl transition-all duration-200
-						before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-						{settings.soundNotifications
-							? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-							: ''}"
-					></span>
-				</label>
+				<Switch checked={settings.soundNotifications} onchange={() => updateSettings({ soundNotifications: !settings.soundNotifications })} label="Sound notifications" />
 			</div>
 
 			<!-- Sound picker + volume -->
@@ -794,26 +771,14 @@
 					</div>
 					<div class="flex items-center gap-2.5 px-0.5">
 						<Icon name="lucide:volume" class="w-3.5 h-3.5 text-slate-500 dark:text-slate-500 shrink-0" />
-						<div class="relative flex-1 h-1.5">
-							<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
-							<div
-								class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
-								style="width: calc({volumePercent()}% - {(volumePercent() / 100) * 16 - 8}px)"
-							></div>
-							<input
-								type="range"
+						<Slider
 								min="0"
 								max="100"
 								step="1"
 								value={volumePercent()}
 								oninput={handleVolumeChange}
-								class="absolute inset-0 w-full opacity-0 cursor-pointer h-full"
+								class="flex-1"
 							/>
-							<div
-								class="absolute top-1/2 -translate-y-1/2 w-4 h-4 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
-								style="left: calc({volumePercent()}% - {(volumePercent() / 100) * 16}px)"
-							></div>
-						</div>
 						<Icon name="lucide:volume-2" class="w-4 h-4 text-slate-500 dark:text-slate-500 shrink-0" />
 					</div>
 				</div>
@@ -860,22 +825,7 @@
 						</div>
 					</div>
 				</div>
-				<label class="relative inline-block w-12 h-6.5 shrink-0">
-					<input
-						type="checkbox"
-						checked={settings.pushNotifications}
-						disabled={isTogglingPush}
-						onchange={handlePushToggle}
-						class="opacity-0 w-0 h-0"
-					/>
-					<span
-						class="absolute cursor-pointer inset-0 bg-slate-600/40 dark:bg-slate-600/40 rounded-3xl transition-all duration-200
-						before:absolute before:content-[''] before:h-5 before:w-5 before:left-0.75 before:bottom-0.75 before:bg-white before:rounded-full before:transition-all before:duration-200
-						{settings.pushNotifications
-							? 'bg-gradient-to-br from-violet-600 to-purple-600 before:translate-x-5.5'
-							: ''}"
-					></span>
-				</label>
+				<Switch checked={settings.pushNotifications} onchange={handlePushToggle} label="Push notifications" disabled={isTogglingPush} />
 			</div>
 			<div class="mt-3 pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2">
 				<div>

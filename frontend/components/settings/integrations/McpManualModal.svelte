@@ -213,10 +213,10 @@
 						<div class="flex items-start gap-3 p-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
 							<div class="flex-1 min-w-0">
 								<span class="font-semibold text-slate-900 dark:text-slate-100">{server.name}</span>
-								<span class="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
-								<p class="text-[11px] text-slate-400 mt-1 truncate font-mono">{parsedSummary(server)}</p>
+								<span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">{transportLabel(server.transport)}</span>
+								<p class="text-sm text-slate-400 mt-1 truncate font-mono">{parsedSummary(server)}</p>
 								{#each server.warnings as warning (warning)}
-									<p class="text-[11px] text-amber-600 dark:text-amber-400 mt-1">{warning}</p>
+									<p class="text-sm text-amber-600 dark:text-amber-400 mt-1">{warning}</p>
 								{/each}
 							</div>
 							<Button variant="outline" size="sm" onclick={() => editParsed(server)}>Configure</Button>

@@ -2,6 +2,8 @@
 	Port forwarding for one host: local (-L), remote (-R) and dynamic (-D).
 -->
 <script lang="ts">
+	import Switch from '$frontend/components/common/form/Switch.svelte';
+	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -163,7 +165,7 @@
 	}
 
 	const fieldClass =
-		'px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-sm text-slate-900 dark:text-slate-100';
+		'field';
 </script>
 
 <!-- @container: measured against this pane, not the viewport. -->
@@ -239,15 +241,15 @@
 									</span>
 								{/if}
 							</div>
-							<div class="text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
+							<div class="text-sm text-slate-500 dark:text-slate-400 font-mono truncate">
 								{describe(forward)}
 							</div>
 							{#if status?.error}
-								<div class="text-[11px] text-red-600 dark:text-red-400 wrap-anywhere">
+								<div class="text-sm text-red-600 dark:text-red-400 wrap-anywhere">
 									{status.error}
 								</div>
 							{:else if status?.running && status.connectionCount > 0}
-								<div class="text-[11px] text-slate-400">
+								<div class="text-sm text-slate-400">
 									{status.connectionCount} connection{status.connectionCount === 1 ? '' : 's'}
 								</div>
 							{/if}
@@ -296,33 +298,11 @@
 <Modal
 	bind:isOpen={formOpen}
 	onClose={() => (formOpen = false)}
-	bare
-	mobileFullscreen
-	ariaLabelledBy="ssh-forward-form-title"
-	className="flex flex-col w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden"
+	title={editing ? 'Edit forward' : 'New forward'}
+	size="md"
 >
 	{#snippet children()}
-		<header
-			class="flex items-center justify-between px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<h2
-				id="ssh-forward-form-title"
-				class="text-sm font-semibold text-slate-900 dark:text-slate-100 m-0"
-			>
-				{editing ? 'Edit forward' : 'New forward'}
-			</h2>
-			<button
-				type="button"
-				class="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-violet-500/10"
-				onclick={() => (formOpen = false)}
-				title="Close"
-				aria-label="Close"
-			>
-				<Icon name="lucide:x" class="w-5 h-5" />
-			</button>
-		</header>
-
-		<div class="flex flex-col gap-3 p-4 overflow-y-auto">
+		<div class="flex flex-col gap-3">
 			<label class="flex flex-col gap-1">
 				<span class="text-xs text-slate-500 dark:text-slate-400">Name</span>
 				<input type="text" bind:value={formName} class={fieldClass} placeholder="Database tunnel" />
@@ -375,13 +355,7 @@
 					<Icon name="lucide:play" class="w-4 h-4" />
 					Start automatically
 				</span>
-				<span
-					class="text-xs px-2 py-0.5 rounded-full {formAutoStart
-						? 'bg-violet-100 dark:bg-violet-900/30 text-violet-700 dark:text-violet-300'
-						: 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'}"
-				>
-					{formAutoStart ? 'On' : 'Off'}
-				</span>
+				<Switch checked={formAutoStart} />
 			</button>
 			<span class="text-xs text-slate-500 dark:text-slate-500 -mt-2">
 				Auto-start forwards come up whenever you open this host.
@@ -402,25 +376,10 @@
 				</div>
 			{/if}
 		</div>
-
-		<footer
-			class="flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 dark:border-slate-800 shrink-0"
-		>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-				onclick={() => (formOpen = false)}
-			>
-				Cancel
-			</button>
-			<button
-				type="button"
-				class="px-3 py-1.5 text-sm rounded-md bg-violet-600 hover:bg-violet-700 text-white"
-				onclick={save}
-			>
-				{editing ? 'Save' : 'Create'}
-			</button>
-		</footer>
+	{/snippet}
+	{#snippet footer()}
+			<Button variant="ghost" size="sm" onclick={() => (formOpen = false)}>Cancel</Button>
+			<Button variant="primary" size="sm" onclick={save}>{editing ? 'Save' : 'Create'}</Button>
 	{/snippet}
 </Modal>
 

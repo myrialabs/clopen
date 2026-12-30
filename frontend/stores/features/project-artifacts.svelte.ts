@@ -1,7 +1,7 @@
 /**
  * Project Artifacts Store
  *
- * The "This project" side of Settings → Artifacts & Access: what the active
+ * The "This project" side of the Library and Settings → Permissions: what the active
  * repository carries in `.agents/`, `.claude/`, `AGENTS.md` and friends, which
  * engines read each item (natively, through Clopen, or not at all), and the
  * in-place edits Clopen makes under `.agents/` and in the managed block of

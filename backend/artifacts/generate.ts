@@ -82,7 +82,7 @@ export interface GenerateModel {
 export async function generateArtifact(type: GeneratableType, purpose: string, model: GenerateModel): Promise<Record<string, unknown>> {
 	const engine = await initializeEngine(model.engine);
 	if (!engine.generateStructured) {
-		throw new Error(`Engine "${model.engine}" does not support AI generation`);
+		throw new Error(`Agent "${model.engine}" does not support AI generation`);
 	}
 
 	const prompt = `${GUIDANCE[type]}

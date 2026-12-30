@@ -20,7 +20,7 @@ import { LOCAL_PORT_HOST } from '$shared/types/ports';
 /** Rows are grouped by where they came from, most explicable first. */
 export const ORIGIN_GROUPS: Array<{ kind: PortOriginKind; title: string; blurb: string }> = [
 	{ kind: 'clopen', title: 'Opened by Clopen', blurb: 'Listeners Clopen is responsible for' },
-	{ kind: 'session', title: 'Started from Clopen', blurb: 'Terminals, engines, and anything they launched' },
+	{ kind: 'session', title: 'Started from Clopen', blurb: 'Terminals, agents, and anything they launched' },
 	{
 		kind: 'container',
 		title: 'Published by containers',

@@ -87,7 +87,7 @@ export const commitMessageHandler = createRouter()
 		const engine = await initializeEngine(engineType);
 
 		if (!engine.generateStructured) {
-			throw new Error(`Engine "${engineType}" does not support structured generation`);
+			throw new Error(`Agent "${engineType}" does not support structured generation`);
 		}
 
 		const formatInstruction = data.format === 'multi-line'

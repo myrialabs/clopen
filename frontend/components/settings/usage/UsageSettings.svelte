@@ -9,6 +9,8 @@
 -->
 
 <script lang="ts">
+	import Tabs from '$frontend/components/common/display/Tabs.svelte';
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onDestroy, onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import AccountQuotaRow from '$frontend/components/usage/AccountQuotaRow.svelte';
@@ -48,7 +50,7 @@
 		{ id: '90d', label: 'Last 90 days' },
 	];
 	const GROUPS: Array<{ id: UsageGroupBy; label: string }> = [
-		{ id: 'engine', label: 'Engine' },
+		{ id: 'engine', label: 'Agent' },
 		{ id: 'provider', label: 'Provider' },
 		{ id: 'model', label: 'Model' },
 		{ id: 'account', label: 'Account' },
@@ -383,24 +385,13 @@
 	}
 
 	const cardClass = 'rounded-xl border border-slate-200 dark:border-slate-700/50 bg-white dark:bg-slate-800/50';
-	const selectClass = 'px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-violet-500/40';
+	const selectClass = 'field w-auto';
 	const buttonClass = 'flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors disabled:opacity-50';
 </script>
 
 <div class="@container space-y-4">
 	<!-- Tabs -->
-	<div class="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 w-fit max-w-full overflow-x-auto">
-		{#each TABS as t (t.id)}
-			<button
-				type="button"
-				class="flex items-center gap-1.5 px-3.5 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap {usageUi.tab === t.id ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-sm' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'}"
-				onclick={() => (usageUi.tab = t.id)}
-			>
-				<Icon name={t.icon} class="w-4 h-4" />
-				{t.label}
-			</button>
-		{/each}
-	</div>
+	<Tabs tabs={TABS} active={usageUi.tab} onChange={(id) => (usageUi.tab = id)} />
 
 	<!-- Filters: one row, above everything they affect -->
 	{#if usageUi.tab !== 'budgets'}
@@ -410,8 +401,8 @@
 					{#each RANGES as r (r.id)}<option value={r.id}>{r.label}</option>{/each}
 				</select>
 			{/if}
-			<select class={selectClass} bind:value={engineFilter} aria-label="Engine">
-				<option value="">All engines</option>
+			<select class={selectClass} bind:value={engineFilter} aria-label="Agent">
+				<option value="">All agents</option>
 				{#each ENGINES as e (e.type)}<option value={e.type}>{e.name}</option>{/each}
 			</select>
 			{#if usageUi.tab === 'activity'}
@@ -526,21 +517,18 @@
 		</div>
 
 		<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-			Costs the engine reports are used as is (Claude Code, OpenCode, Pi, Cline); the rest are estimated from models.dev list prices.
+			Costs the agent reports are used as is (Claude Code, OpenCode, Pi, Cline); the rest are estimated from models.dev list prices.
 			Subscription accounts are priced as if billed by the API to show what the usage is worth. They are not charged per token.
 		</p>
 	{:else if usageUi.tab === 'limits'}
 		{#if !usageState.loaded}
 			<div class="flex items-center justify-center py-10"><Icon name="lucide:loader" class="w-5 h-5 animate-spin text-slate-400" /></div>
 		{:else if identityGroups.length === 0}
-			<p class="py-8 text-center text-sm text-slate-500">No engine accounts yet.</p>
+			<p class="py-8 text-center text-sm text-slate-500">No agent accounts yet.</p>
 		{:else}
 			<!-- Find an account and narrow by how it stands -->
 			<div class="flex flex-wrap items-center gap-2">
-				<div class="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 focus-within:ring-2 focus-within:ring-violet-500/40 w-full @md:w-60">
-					<Icon name="lucide:search" class="w-3.5 h-3.5 text-slate-400 shrink-0" />
-					<input type="text" placeholder="Search accounts" bind:value={limitsSearch} class="w-full bg-transparent text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none" />
-				</div>
+				<div class="w-full"><SearchField bind:value={limitsSearch} placeholder="Search accounts" /></div>
 				<div class="flex flex-wrap items-center gap-1">
 					{#each HEALTH_FILTERS as f (f.id)}
 						{#if f.id === 'all' || healthCounts[f.id] > 0}
@@ -619,14 +607,14 @@
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
 				<select class={selectClass} bind:value={budgetScope} onchange={() => (budgetValue = '')} aria-label="Applies to">
-					<option value="global">All engines</option>
-					<option value="engine">One engine</option>
+					<option value="global">All agents</option>
+					<option value="engine">One agent</option>
 					<option value="provider">One provider</option>
 					<option value="account">One account</option>
 				</select>
 				{#if budgetScope === 'engine'}
-					<select class={selectClass} bind:value={budgetValue} aria-label="Engine">
-						<option value="">Choose engine...</option>
+					<select class={selectClass} bind:value={budgetValue} aria-label="Agent">
+						<option value="">Choose an agent...</option>
 						{#each ENGINES as e (e.type)}<option value={e.type}>{e.name}</option>{/each}
 					</select>
 				{:else if budgetScope === 'provider'}
@@ -708,7 +696,7 @@
 					<thead class="bg-slate-50 dark:bg-slate-800/80 text-xs text-slate-500 dark:text-slate-400">
 						<tr>
 							<th class="text-left font-medium px-4 py-2.5">Time</th>
-							<th class="text-left font-medium px-4 py-2.5">Engine and model</th>
+							<th class="text-left font-medium px-4 py-2.5">Agent and model</th>
 							<th class="text-left font-medium px-4 py-2.5">Account</th>
 							<th class="text-right font-medium px-4 py-2.5">In</th>
 							<th class="text-right font-medium px-4 py-2.5">Out</th>

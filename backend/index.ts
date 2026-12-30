@@ -129,6 +129,9 @@ import { stopMemoryMaintenance } from './memory/maintenance';
 import { startStorageMaintenance, stopStorageMaintenance } from './storage/policy';
 import { WS_SERVER_OPTIONS } from './utils/ws-wire';
 import { serveIndexHtml, serveStaticFile } from './http/static-assets';
+import { oauthResultPage } from './http/oauth-page';
+import { sandboxFrameRoute } from './http/sandbox-frame';
+import { monacoAssetsRoute } from './http/monaco-assets';
 import { resolvePreviewPackFile } from './preview-pack';
 import { noteDirectRequest } from './http/bearer-auth';
 import { blockedAddress, isOpenPath } from './auth/ip-allowlist';
@@ -177,6 +180,10 @@ wsRouter.setAuthMiddleware(async (conn, action) => {
 // The control catalog runs routes in-process through this router, so remote
 // control (chat apps, later MCP) obeys the same auth gate as the web UI.
 registerControlRouter(wsRouter);
+
+// A large request arrives in pieces that are kept until the last one: only
+// for a device that is signed in and at an allowed address.
+wsRouter.setChunkGate((conn) => wsServer.isAuthenticated(conn) && !wsServer.blockedAddress(conn));
 
 // Register message rate limiter on WebSocket router — prevents DoS via message spam
 wsRouter.setRateLimiter((conn, action, isRequest) => {
@@ -283,19 +290,14 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	// Settings panel polls `mcp:status` to pick up the new connected state.
 	.get('/api/mcp/oauth/callback', async ({ query }) => {
 		const { code, state, error } = query as { code?: string; state?: string; error?: string };
-		const page = (title: string, body: string) =>
-			new Response(
-				`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}div{text-align:center;max-width:28rem;padding:2rem}h1{font-size:1.1rem}p{color:#94a3b8;font-size:.9rem}</style></head><body><div><h1>${title}</h1><p>${body}</p><script>setTimeout(()=>window.close(),2500)</script></div></body></html>`,
-				{ headers: { 'Content-Type': 'text/html' } }
-			);
-		if (error) return page('Sign-in failed', `The authorization server returned: ${error}. You can close this tab and try again.`);
-		if (!code || !state) return page('Sign-in failed', 'Missing authorization code. You can close this tab and try again.');
+		if (error) return oauthResultPage('Sign-in failed', `The authorization server returned: ${error}. You can close this tab and try again.`);
+		if (!code || !state) return oauthResultPage('Sign-in failed', 'Missing authorization code. You can close this tab and try again.');
 		try {
 			await completeAuthorization(state, code);
-			return page('Connected', 'Sign-in complete. You can close this tab and return to Clopen.');
+			return oauthResultPage('Connected', 'Sign-in complete. You can close this tab and return to Clopen.');
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Unknown error';
-			return page('Sign-in failed', `${message}. You can close this tab and try again.`);
+			return oauthResultPage('Sign-in failed', `${message}. You can close this tab and try again.`);
 		}
 	})
 
@@ -304,23 +306,17 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 	// so this page only has to say how it went.
 	.get('/api/integrations/oauth/callback', async ({ query }) => {
 		const { code, state, error } = query as { code?: string; state?: string; error?: string };
-		const page = (title: string, body: string) =>
-			new Response(
-				`<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0}div{text-align:center;max-width:28rem;padding:2rem}h1{font-size:1.1rem}p{color:#94a3b8;font-size:.9rem}</style></head><body><div><h1>${title}</h1><p>${body}</p><script>setTimeout(()=>window.close(),2500)</script></div></body></html>`,
-				{ headers: { 'Content-Type': 'text/html' } }
-			);
-		const escape = (value: string) => value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 		if (error) {
 			if (state) failBrowserFlow(state, error);
-			return page('Sign-in failed', `The server returned: ${escape(error)}. You can close this tab and try again.`);
+			return oauthResultPage('Sign-in failed', `The server returned: ${error}. You can close this tab and try again.`);
 		}
-		if (!code || !state) return page('Sign-in failed', 'Missing authorization code. You can close this tab and try again.');
+		if (!code || !state) return oauthResultPage('Sign-in failed', 'Missing authorization code. You can close this tab and try again.');
 		try {
 			await completeBrowserFlow(state, code);
-			return page('Connected', 'Sign-in complete. You can close this tab and return to Clopen.');
+			return oauthResultPage('Connected', 'Sign-in complete. You can close this tab and return to Clopen.');
 		} catch (err) {
 			const message = err instanceof Error ? err.message : 'Unknown error';
-			return page('Sign-in failed', `${escape(message)}. You can close this tab and try again.`);
+			return oauthResultPage('Sign-in failed', `${message}. You can close this tab and try again.`);
 		}
 	})
 
@@ -339,6 +335,10 @@ const app = new Elysia({ websocket: WS_SERVER_OPTIONS })
 
 	// SSH file transfer (SFTP download/upload).
 	.use(sshSftpRoute)
+
+	// The code editor's files, and the page previews with scripts run in.
+	.use(monacoAssetsRoute)
+	.use(sandboxFrameRoute)
 
 	// Notes images
 	.use(notesImagesRoute)
@@ -606,8 +606,28 @@ const RUNNING_VERSION = (() => {
  */
 const HEARTBEAT_MS = 25_000;
 let heartbeat: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * The gate re-checks a session when its device asks for something. One that
+ * only listens never does, so sessions that ended are looked for here too.
+ */
+function dropEndedSessions(): void {
+	if (getAuthMode() !== 'required') return;
+	try {
+		for (const hash of wsServer.getOnlineSessionHashes()) {
+			const session = authQueries.getSessionByTokenHash(hash);
+			if (!session || new Date(session.expires_at) < new Date()) wsServer.invalidateSessionByHash(hash, 'Your session has ended');
+		}
+	} catch (error) {
+		debug.warn('auth', 'Could not check for ended sessions:', error);
+	}
+}
+
 function startHeartbeat(): void {
-	heartbeat = setInterval(() => wsServer.pingAll(), HEARTBEAT_MS);
+	heartbeat = setInterval(() => {
+		wsServer.pingAll();
+		dropEndedSessions();
+	}, HEARTBEAT_MS);
 	heartbeat.unref?.();
 }
 

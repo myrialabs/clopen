@@ -6,7 +6,7 @@
  * - Create new session
  * - Get session by ID
  * - Get or create shared session
- * - Update session (title, reactivate, end)
+ * - Update session (title, pin, reactivate, end)
  * - Delete session
  */
 
@@ -16,9 +16,11 @@ import type { EngineType } from '$shared/types/unified';
 import type { ChatSession } from '$shared/types/database/schema';
 import { sessionQueries, projectQueries, worktreeQueries } from '../../database/queries';
 import { ws } from '$backend/utils/ws';
+import { getPromptIndex } from '../../chat/message-pages';
 import { purgeSessions } from '../../storage/purge';
 import { broadcastPresence } from '../projects/status';
 import { debug } from '$shared/utils/logger';
+import { automaticSessionTitle, normalizeSessionTitle } from '$shared/utils/session-title';
 import { requireCurrentProjectAccess, requireProjectAccess, requireSessionAccess } from '../access';
 
 /** Elysia schema for ChatSession responses — all optional fields use t.Optional */
@@ -30,6 +32,7 @@ const sessionSchema = t.Object({
 	ended_at: t.Optional(t.String()),
 	// Session preferences
 	title: t.Optional(t.String()),
+	pinned_at: t.Optional(t.Union([t.String(), t.Null()])),
 	engine: t.Optional(t.Union([t.Literal('claude-code'), t.Literal('opencode'), t.Literal('copilot'), t.Literal('codex'), t.Literal('qwen'), t.Literal('pi'), t.Literal('cline'), t.Literal('grok-build')])),
 	model_id: t.Optional(t.String()),
 	model_name: t.Optional(t.String()),
@@ -51,7 +54,8 @@ const sessionSchema = t.Object({
 /** sessionSchema plus a highlighted match snippet — global (cross-project) search only. */
 const sessionSearchResultSchema = t.Object({
 	...sessionSchema.properties,
-	matchSnippet: t.Optional(t.String())
+	matchSnippet: t.Optional(t.String()),
+	matchMessageId: t.Optional(t.String())
 });
 
 /** Convert ChatSession DB row → response (null → undefined for Elysia optional fields) */
@@ -59,6 +63,7 @@ function serializeSession(session: ChatSession) {
 	return {
 		...session,
 		title: session.title ?? undefined,
+		pinned_at: session.pinned_at ?? null,
 		engine: session.engine ?? 'claude-code' as const,
 		model_id: session.model_id ?? undefined,
 		model_name: session.model_name ?? undefined,
@@ -204,7 +209,9 @@ export const crudHandler = createRouter()
 	.http('sessions:update', {
 		data: t.Object({
 			id: t.String({ minLength: 1 }),
-			title: t.Optional(t.String()),
+			/** Null goes back to the automatic title. */
+			title: t.Optional(t.Union([t.String(), t.Null()])),
+			pinned: t.Optional(t.Boolean()),
 			reactivate: t.Optional(t.Boolean()),
 			end_session: t.Optional(t.Boolean())
 		}),
@@ -212,8 +219,18 @@ export const crudHandler = createRouter()
 	}, async ({ data }) => {
 		requireSessionAccess(data.id);
 
-		if (data.title) {
-			sessionQueries.updateTitle(data.id, data.title);
+		// Checked before anything is written, so a bad title changes nothing.
+		const title = typeof data.title === 'string' ? normalizeSessionTitle(data.title) : data.title;
+
+		if (title === null) {
+			const first = getPromptIndex(data.id).find((prompt) => prompt.text.trim());
+			sessionQueries.resetTitle(data.id, first ? automaticSessionTitle(first.text) : null);
+		} else if (title !== undefined) {
+			sessionQueries.rename(data.id, title);
+		}
+
+		if (data.pinned !== undefined) {
+			sessionQueries.setPinned(data.id, data.pinned);
 		}
 
 		if (data.reactivate) {
@@ -225,6 +242,16 @@ export const crudHandler = createRouter()
 		}
 
 		const updatedSession = sessionQueries.getById(data.id)!;
+
+		// The other devices list this session too.
+		if (title !== undefined || data.pinned !== undefined) {
+			ws.emit.project(updatedSession.project_id, 'sessions:session-updated', {
+				sessionId: updatedSession.id,
+				title: updatedSession.title ?? null,
+				pinnedAt: updatedSession.pinned_at ?? null
+			});
+		}
+
 		return serializeSession(updatedSession);
 	})
 
@@ -264,19 +291,27 @@ export const crudHandler = createRouter()
 
 	// Delete all sessions for the current project (with full cleanup)
 	.http('sessions:delete-all', {
-		data: t.Object({}),
+		data: t.Object({
+			keepPinned: t.Optional(t.Boolean())
+		}),
 		response: t.Object({
 			message: t.String(),
+			deletedIds: t.Array(t.String()),
 			deletedCount: t.Number()
 		})
-	}, async ({ conn }) => {
+	}, async ({ data, conn }) => {
 		const { projectId } = requireCurrentProjectAccess(conn);
 
-		if (sessionQueries.getByProjectId(projectId).length === 0) {
-			return { message: 'No sessions to delete', deletedCount: 0 };
+		const sessions = sessionQueries.getByProjectId(projectId);
+		const unpinned = sessions.filter((session) => !session.pinned_at);
+		const keeping = data.keepPinned === true && unpinned.length < sessions.length;
+		if ((keeping ? unpinned : sessions).length === 0) {
+			return { message: 'No sessions to delete', deletedIds: [], deletedCount: 0 };
 		}
 
-		const { deletedIds } = await purgeSessions([], { wholeProject: projectId });
+		const { deletedIds } = keeping
+			? await purgeSessions(unpinned.map((session) => session.id))
+			: await purgeSessions([], { wholeProject: projectId });
 
 		// Broadcast deletion for each session so all connected users update their state
 		for (const sessionId of deletedIds) {
@@ -293,6 +328,7 @@ export const crudHandler = createRouter()
 		debug.log('session', `Deleted all ${deletedIds.length} sessions in project: ${projectId}`);
 		return {
 			message: `Deleted ${deletedIds.length} sessions`,
+			deletedIds,
 			deletedCount: deletedIds.length
 		};
 	})
@@ -353,7 +389,9 @@ export const crudHandler = createRouter()
 		response: t.Object({
 			results: t.Array(t.Object({
 				sessionId: t.String(),
-				snippet: t.String()
+				messageId: t.String(),
+				snippet: t.String(),
+				exact: t.Boolean()
 			}))
 		})
 	}, async ({ data, conn }) => {
@@ -373,6 +411,6 @@ export const crudHandler = createRouter()
 	}, async ({ data }) => {
 		const results = sessionQueries.searchGlobal(data.query);
 		return {
-			sessions: results.map(r => ({ ...serializeSession(r), matchSnippet: r.matchSnippet }))
+			sessions: results.map(r => ({ ...serializeSession(r), matchSnippet: r.matchSnippet, matchMessageId: r.matchMessageId }))
 		};
 	});

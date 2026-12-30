@@ -348,7 +348,7 @@
 							</dt>
 							<dd
 								class="text-slate-800 dark:text-slate-200 m-0 min-w-0 truncate {detail.mono
-									? 'font-mono text-[13px]'
+									? 'font-mono text-base'
 									: ''}"
 								title={detail.value}
 							>

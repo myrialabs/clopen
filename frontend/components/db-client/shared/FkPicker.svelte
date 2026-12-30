@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -95,15 +96,7 @@
 	{#snippet children()}
 		<div class="space-y-2">
 			<div class="flex items-center gap-2">
-				<div class="relative flex-1">
-					<Icon name="lucide:search" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-					<input
-						type="text"
-						placeholder="Filter rows…"
-						class="w-full pl-8 pr-2 py-1.5 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:border-violet-500"
-						bind:value={filter}
-					/>
-				</div>
+				<div class="flex-1"><SearchField bind:value={filter} placeholder="Filter rows…" /></div>
 				<button
 					type="button"
 					class="flex items-center justify-center w-8 h-8 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
@@ -139,7 +132,7 @@
 									</td>
 									{#each result.columns as col (col.name)}
 										<td class="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300 {col.name === refColumn ? 'font-medium text-violet-700 dark:text-violet-300' : ''}">
-											<span class="block max-w-[280px] truncate">{fmt(row[col.name])}</span>
+											<span class="block max-w-86 truncate">{fmt(row[col.name])}</span>
 										</td>
 									{/each}
 								</tr>
@@ -147,7 +140,7 @@
 						</tbody>
 					</table>
 				</div>
-				<div class="text-[11px] text-slate-400">
+				<div class="text-sm text-slate-400">
 					Showing {filtered.length}{rows.length === LIMIT ? ` of first ${LIMIT}` : ''} row{filtered.length === 1 ? '' : 's'} — click one to use its <span class="font-medium">{refColumn}</span>.
 				</div>
 			{:else if result}

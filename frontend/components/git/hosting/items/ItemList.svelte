@@ -101,7 +101,7 @@
 						{#if item.labels.length > 0}
 							<span class="flex items-center gap-1 flex-wrap">
 								{#each item.labels.slice(0, 3) as label (label)}
-									<span class="px-1.5 py-0.5 text-[0.65rem] rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+									<span class="px-1.5 py-0.5 text-3xs rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
 										{label}
 									</span>
 								{/each}

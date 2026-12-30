@@ -141,7 +141,7 @@
 	const blockedPlaceholder = $derived.by(() => {
 		switch (chatBlockedReason) {
 			case 'no-claude-account':
-				return 'No Claude Code account connected. Configure it in Settings → Engines → Claude Code → Accounts.';
+				return 'No Claude Code account connected. Configure it in Settings → Agents → Claude Code → Accounts.';
 			case 'no-model':
 				return 'No model selected. Please select a model to start chatting.';
 			case 'model-missing':
@@ -1276,9 +1276,10 @@
 				</div>
 
 				<!-- Toolbar: every picker is always visible with its choice. They wrap among themselves when the
-				     box is narrow; the buttons keep their own column at the bottom right and are never alone. -->
-				<div class="flex items-end gap-2 pl-3 pr-2 pb-2">
-					<div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-0.5">
+				     box is narrow; the buttons keep their own column at the bottom right, and only move to a row
+				     below when the pickers would be left with less than 7rem (a slim panel with large text). -->
+				<div class="flex flex-wrap items-end justify-end gap-2 pl-3 pr-2 pb-2">
+					<div class="flex min-w-0 flex-1 basis-28 flex-wrap items-center gap-x-0.5">
 						<EngineModelPicker />
 					</div>
 

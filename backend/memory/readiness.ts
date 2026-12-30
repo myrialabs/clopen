@@ -28,7 +28,7 @@ import { getMemoryConfig } from './config';
 import { embedder, getEmbeddingInstallStatus, type EmbeddingInstallStatus } from './embedding';
 
 export interface MemoryReadiness {
-	/** Master switch from Settings → Infrastructure → Memory. */
+	/** Master switch from Settings → Memory. */
 	enabled: boolean;
 	/** Retrieval, automatic injection and the MCP `recall` action. */
 	canRecall: boolean;

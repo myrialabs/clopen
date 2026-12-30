@@ -1,8 +1,8 @@
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { onDestroy, untrack } from 'svelte';
 	import type { editor } from 'monaco-editor';
 	import { themeStore } from '$frontend/stores/ui/theme.svelte';
-	import { settings } from '$frontend/stores/features/settings.svelte';
 	import { debug } from '$shared/utils/logger';
 	import { initMonaco, createModel } from './monaco-loader';
 	import { getThemeName, registerThemes } from './monaco-themes';
@@ -340,7 +340,7 @@
 				readOnly: readonly,
 				originalEditable: false,
 				renderSideBySide,
-				renderSideBySideInlineBreakpoint: Math.round(600 * (settings.fontSize / 13)),
+				renderSideBySideInlineBreakpoint: Math.round(rem(46)),
 				useInlineViewWhenSpaceIsLimited: false,
 				hideUnchangedRegions: hideUnchangedOptions(hideUnchangedRegions),
 				// A change that only re-indents is still a change: counted, marked
@@ -450,11 +450,10 @@
 
 	$effect(() => {
 		const metrics = editorFontMetrics(fontScale);
-		const size = settings.fontSize;
 		if (diffEditor) {
 			diffEditor.updateOptions({
 				...metrics,
-				renderSideBySideInlineBreakpoint: Math.round(600 * (size / 13)),
+				renderSideBySideInlineBreakpoint: Math.round(rem(46)),
 			});
 		}
 	});

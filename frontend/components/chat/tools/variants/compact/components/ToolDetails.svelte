@@ -12,7 +12,7 @@
 	const { views, failure }: { views: DetailView[]; failure: string | null } = $props();
 </script>
 
-<div class="pl-[22px] mt-0.5 mb-1.5 space-y-1.5 min-w-0">
+<div class="pl-6.75 mt-0.5 mb-1.5 space-y-1.5 min-w-0">
 	{#each views as view, i (i)}
 		{#if view.kind === 'diff'}
 			<DiffBlock oldString={view.oldString} newString={view.newString} label={view.label} />
@@ -21,12 +21,12 @@
 		{:else if view.kind === 'terminal'}
 			<div class="rounded border border-slate-200 dark:border-slate-700/60 bg-slate-950 dark:bg-black/40 overflow-hidden">
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-				<pre class="text-[10px] font-mono text-slate-200 px-2.5 py-2 overflow-x-auto max-h-40 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed">{@html processAnsiCodes(view.code)}</pre>
+				<pre class="text-xs font-mono text-slate-200 px-2.5 py-2 overflow-x-auto max-h-40 overflow-y-auto whitespace-pre-wrap break-words leading-relaxed">{@html processAnsiCodes(view.code)}</pre>
 			</div>
 		{:else}
 			<div>
 				<span class="text-xs text-slate-400 dark:text-slate-500 mb-0.5 block">{view.label}:</span>
-				<div class="max-h-60 overflow-y-auto rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-[12px] text-slate-600 dark:text-slate-300 leading-relaxed prose-compact">
+				<div class="max-h-60 overflow-y-auto rounded border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 px-2.5 py-1.5 text-sm text-slate-600 dark:text-slate-300 leading-relaxed prose-compact">
 					<TextMessage content={view.text} />
 				</div>
 			</div>

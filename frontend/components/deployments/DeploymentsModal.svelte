@@ -29,7 +29,7 @@
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { deploymentsStore } from '$frontend/stores/features/deployments.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { openIntegrationConnect, openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openIntegrationConnect, openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import type { DeploymentEnvironmentFilter } from '$shared/types/deployments';
 
 	interface Props {
@@ -121,7 +121,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="deployments-title"
-	className="flex flex-col w-full max-w-[72rem] h-[88dvh] max-h-[880px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<header class="flex items-center gap-2 px-3 py-2 bg-white dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 shrink-0">
@@ -150,11 +151,11 @@
 					</button>
 
 					{#if projectMenuOpen}
-						<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72">
+						<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (projectMenuOpen = false)} label="Project">
 							<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
 								<input
 									type="search"
-									class="w-full h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+									class="field"
 									placeholder="Filter projects…"
 									value={projectFilter}
 									oninput={(event) => (projectFilter = event.currentTarget.value)}
@@ -251,7 +252,7 @@
 					class="text-xs text-slate-500 dark:text-slate-500 bg-transparent border-none cursor-pointer underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-300"
 					onclick={() => {
 						onClose();
-						openSettingsModal('integrations');
+						openLibrary('integrations');
 					}}
 				>
 					Or see every integration
@@ -446,7 +447,7 @@
 				</div>
 			{/if}
 
-			<footer class="flex items-center gap-2 px-3 py-1.5 shrink-0 bg-white dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-800 text-[0.7rem] text-slate-500 dark:text-slate-500">
+			<footer class="flex items-center gap-2 px-3 py-1.5 shrink-0 bg-white dark:bg-slate-900/70 border-t border-slate-200 dark:border-slate-800 text-2xs text-slate-500 dark:text-slate-500">
 				<!--
 					Whose account this is acting on, mirroring the Git panel's host view.
 					The left side used to be empty unless something had gone wrong,

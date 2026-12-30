@@ -109,7 +109,7 @@
 	<div class="border-l-2 border-red-300 dark:border-red-800 pl-2 space-y-0.5">
 		<div class="text-sm font-medium text-slate-600 dark:text-slate-400">Question could not be displayed</div>
 		<p class="text-sm text-red-500 dark:text-red-400 whitespace-pre-wrap break-words">
-			{result?.content || 'The engine sent this question without any content.'}
+			{result?.content || 'The agent sent this question without any content.'}
 		</p>
 	</div>
 
@@ -124,7 +124,7 @@
 			</div>
 		{/each}
 		<p class="text-sm text-slate-500 dark:text-slate-400 pl-2">
-			{isError && result?.content ? result.content : 'Session ended before question was answered'}
+			{isError && result?.content ? result.content : 'The chat ended before this was answered'}
 		</p>
 	</div>
 
@@ -172,7 +172,7 @@
 								{isSelected(idx, option.label) ? 'border-slate-500 bg-slate-500' : 'border-slate-400'}">
 								{#if isSelected(idx, option.label)}
 									{#if question.multiSelect}
-										<span class="text-white text-[8px] leading-none">✓</span>
+										<span class="text-white text-3xs leading-none">✓</span>
 									{:else}
 										<div class="w-1.5 h-1.5 rounded-full bg-white"></div>
 									{/if}
@@ -197,7 +197,7 @@
 							{otherActive[idx] ? 'border-slate-500 bg-slate-500' : 'border-slate-400'}">
 							{#if otherActive[idx]}
 								{#if question.multiSelect}
-									<span class="text-white text-[8px] leading-none">✓</span>
+									<span class="text-white text-3xs leading-none">✓</span>
 								{:else}
 									<div class="w-1.5 h-1.5 rounded-full bg-white"></div>
 								{/if}

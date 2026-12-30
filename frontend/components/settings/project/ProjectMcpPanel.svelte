@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -183,15 +184,7 @@
 
 <div class="space-y-4">
 	<div class="flex items-center gap-2">
-		<div class="relative flex-1">
-			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-			<input
-				type="text"
-				bind:value={filter}
-				placeholder="Filter servers…"
-				class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-			/>
-		</div>
+		<div class="flex-1"><SearchField bind:value={filter} placeholder="Filter servers…" /></div>
 		<Button variant="primary" size="sm" class="gap-1.5 shrink-0" disabled={!!agentsMcp?.error} onclick={openCreate}>
 			<Icon name="lucide:plus" class="w-4 h-4" />
 			New
@@ -208,16 +201,16 @@
 		<div class="flex flex-col items-center gap-2 py-10 text-center">
 			<Icon name="lucide:plug" class="w-8 h-8 text-slate-400" />
 			<p class="text-sm text-slate-500 dark:text-slate-400">No MCP servers in this repository.</p>
-			<p class="text-xs text-slate-400">New ones are saved to <code class="text-[11px]">.agents/mcp.json</code>.</p>
+			<p class="text-xs text-slate-400">New ones are saved to <code class="text-sm">.agents/mcp.json</code>.</p>
 		</div>
 	{:else}
 		{#if agentsMcp}
 			<div class="space-y-2">
 				<div class="flex items-center gap-2">
 					<code class="text-xs font-semibold text-slate-700 dark:text-slate-300">.agents/mcp.json</code>
-					<span class="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 font-semibold">editable</span>
+					<span class="text-xs px-1.5 py-0.5 rounded bg-violet-500/10 text-violet-600 dark:text-violet-400 font-semibold">editable</span>
 					{#if approved}
-						<span title={trust ? `Approved ${trust.approvedAt}` : undefined} class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
+						<span title={trust ? `Approved ${trust.approvedAt}` : undefined} class="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold">
 							<Icon name="lucide:shield-check" class="w-3 h-3" /> approved
 						</span>
 					{/if}
@@ -249,7 +242,7 @@
 			<div class="space-y-2">
 				<div class="flex items-center gap-2">
 					<code class="text-xs font-semibold text-slate-700 dark:text-slate-300">.mcp.json</code>
-					<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">read-only</span>
+					<span class="text-xs px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500">read-only</span>
 					<EngineCoverage coverage={rootMcp.coverage} />
 				</div>
 				{#if rootMcp.error}
@@ -297,12 +290,12 @@
 		<div class="space-y-4 text-sm">
 			<div class="space-y-1">
 				<Input label="Name" required type="text" placeholder="e.g. filesystem" bind:value={edName} />
-				<code class="block text-[11px] text-slate-400">.agents/mcp.json</code>
+				<code class="block text-sm text-slate-400">.agents/mcp.json</code>
 			</div>
 			<div class="space-y-1">
 				<p class="block text-sm font-semibold text-slate-700 dark:text-slate-300">Configuration</p>
 				<textarea bind:value={edConfig} rows="10" spellcheck="false" class={textareaClass}></textarea>
-				<p class="text-[11px] text-slate-400">Same format as an entry in <code class="text-[11px]">.mcp.json</code>. Saving approves it.</p>
+				<p class="text-sm text-slate-400">Same format as an entry in <code class="text-sm">.mcp.json</code>. Saving approves it.</p>
 			</div>
 			{#if editorError}
 				<p class="text-xs text-red-500 font-mono">{editorError}</p>

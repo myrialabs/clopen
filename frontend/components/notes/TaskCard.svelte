@@ -61,7 +61,7 @@
 		{noteDrag.ids.includes(task.id) ? 'opacity-40' : ''}"
 >
 	{#if dropLine}
-		<span class="absolute inset-x-0 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-[5px]' : '-top-[5px]'}"></span>
+		<span class="absolute inset-x-0 h-0.5 rounded bg-violet-500 pointer-events-none {noteDrag.below ? '-bottom-1.5' : '-top-1.5'}"></span>
 	{/if}
 
 	<button type="button" onclick={(event) => activateRow(event, task.id)} aria-pressed={notesState.selecting ? selected : undefined} class="w-full text-left pl-9 {next && !toCheck ? 'pr-16' : 'pr-9'} py-2">
@@ -72,7 +72,7 @@
 			<span class="mt-0.5 text-xs text-slate-500 dark:text-slate-400 line-clamp-2 wrap-anywhere">{text}</span>
 		{/if}
 		{#if hasMeta}
-			<span class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+			<span class="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
 				{#if task.priority}
 					<span class="flex items-center gap-1"><Icon name="lucide:flag" class="w-3 h-3 {PRIORITY_TONES[task.priority]}" />{PRIORITY_LABELS[task.priority]}</span>
 				{/if}
@@ -99,7 +99,7 @@
 				onclick={openChats}
 				disabled={notesState.selecting}
 				title="Go to chat"
-				class="flex items-center gap-1 min-w-0 h-6 px-1 rounded-md text-[11px] text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-500/10 transition-colors"
+				class="flex items-center gap-1 min-w-0 h-6 px-1 rounded-md text-sm text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 hover:bg-violet-500/10 transition-colors"
 			>
 				<Icon name={CHAT_STATES[chatState].icon} class="w-3 h-3 shrink-0 {CHAT_STATES[chatState].tone}" />
 				<span class="truncate">{chatSummary(task.chats)}</span>
@@ -109,7 +109,7 @@
 					type="button"
 					onclick={() => void setColumn([task], next)}
 					title="Move to {next.name}"
-					class="ml-auto flex items-center gap-1 min-w-0 max-w-[50%] h-6 px-2 rounded-md text-[11px] font-medium text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors"
+					class="ml-auto flex items-center gap-1 min-w-0 max-w-[50%] h-6 px-2 rounded-md text-sm font-medium text-violet-700 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 transition-colors"
 				>
 					<Icon name="lucide:arrow-right" class="w-3 h-3 shrink-0" />
 					<span class="truncate">{next.name}</span>

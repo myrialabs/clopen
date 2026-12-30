@@ -175,8 +175,8 @@
 			>
 				<Icon name={getFileIcon(node.name)} class="w-3.5 h-3.5 shrink-0" />
 				<span class="flex-1 min-w-0 truncate">{node.name}</span>
-				<span class="shrink-0 text-[0.65rem] text-green-600 dark:text-green-400">+{node.file.additions}</span>
-				<span class="shrink-0 text-[0.65rem] text-red-600 dark:text-red-400">−{node.file.deletions}</span>
+				<span class="shrink-0 text-3xs text-green-600 dark:text-green-400">+{node.file.additions}</span>
+				<span class="shrink-0 text-3xs text-red-600 dark:text-red-400">−{node.file.deletions}</span>
 			</button>
 		{:else}
 			<button
@@ -206,7 +206,7 @@
 	     14rem when the diff still has room beside it. -->
 	<div class="@container flex h-full min-h-0">
 		<aside class="hidden @3xl:flex flex-col w-56 shrink-0 border-r border-slate-200 dark:border-slate-800">
-			<div class="flex items-center gap-1.5 px-2 py-1.5 shrink-0 text-[0.7rem] text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+			<div class="flex items-center gap-1.5 px-2 py-1.5 shrink-0 text-2xs text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
 				<span>{files.length} file{files.length === 1 ? '' : 's'}</span>
 				<span class="text-green-600 dark:text-green-400">+{totals.additions}</span>
 				<span class="text-red-600 dark:text-red-400">−{totals.deletions}</span>
@@ -226,7 +226,7 @@
 				<div class="flex @3xl:hidden items-center gap-2 px-3 py-1.5 shrink-0 border-b border-slate-200 dark:border-slate-800">
 					<Icon name="lucide:files" class="w-3.5 h-3.5 shrink-0 text-slate-500" />
 					<select
-						class="flex-1 min-w-0 h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+						class="field flex-1"
 						value={active.path}
 						onchange={(event) => (selectedPath = event.currentTarget.value)}
 						aria-label="Pick a file"

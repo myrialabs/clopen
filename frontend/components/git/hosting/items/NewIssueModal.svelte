@@ -58,7 +58,7 @@
 				<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Title</span>
 				<input
 					type="text"
-					class="w-full h-9 px-3 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field"
 					placeholder="What is wrong, or what should exist"
 					value={title}
 					oninput={(event) => (title = event.currentTarget.value)}
@@ -80,7 +80,7 @@
 				<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Labels</span>
 				<input
 					type="text"
-					class="w-full h-9 px-3 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field"
 					placeholder="bug, needs-triage"
 					value={labelsInput}
 					oninput={(event) => (labelsInput = event.currentTarget.value)}

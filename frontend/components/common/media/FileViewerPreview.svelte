@@ -6,6 +6,7 @@
   made it.
 -->
 <script lang="ts">
+	import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 	import { onDestroy, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
@@ -40,11 +41,9 @@
 
 	const { data, fileName, mediaType, onFailed, onControls, filePath = '' }: Props = $props();
 
-	/** Clopen's default font size, when settings haven't loaded. */
-	const DEFAULT_FONT_SIZE = 13;
 	/**
 	 * The root size the renderers' interfaces are drawn for. Clopen's text is
-	 * smaller (13px by default), so their type shrinks to match it and grows
+	 * smaller (15px by default), so their type shrinks to match it and grows
 	 * with Clopen's font size.
 	 */
 	const RENDERER_ROOT_SIZE = 16;

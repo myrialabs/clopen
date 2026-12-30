@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { slide } from 'svelte/transition';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -7,12 +8,19 @@
 	import ProjectGroupHeader from './ProjectGroupHeader.svelte';
 	import { isHomeProject } from '$shared/utils/home-project';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import { projectState, removeProject } from '$frontend/stores/core/projects.svelte';
 	import { getProjectStatusColor } from '$frontend/stores/core/presence.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
-	import ToolsMenu from '$frontend/components/workspace/ToolsMenu.svelte';
+	import ToolsGrid from '$frontend/components/workspace/ToolsGrid.svelte';
+	import { toolsActive } from '$frontend/components/workspace/tools';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { clickOutside } from '$frontend/utils/click-outside';
+	import { activeContextName, isInWorktree } from '$frontend/stores/features/worktrees.svelte';
+	import { menuPoint, openRowMenu } from '$frontend/stores/ui/row-menu.svelte';
 	import WorktreeSwitcher from '$frontend/components/worktree/WorktreeSwitcher.svelte';
 	import TunnelModal from '$frontend/components/tunnel/TunnelModal.svelte';
 	import RemoteAccessPanel from '$frontend/components/remote-access/RemoteAccessPanel.svelte';
@@ -26,16 +34,17 @@
 	import MobileDevModal from '$frontend/components/mobile-dev/MobileDevModal.svelte';
 	import FlutterRunDock from '$frontend/components/mobile-dev/FlutterRunDock.svelte';
 	import FlutterRunOutputWindow from '$frontend/components/mobile-dev/FlutterRunOutputWindow.svelte';
-	import SettingButton from '$frontend/components/settings/SettingButton.svelte';
 	import type { Project } from '$shared/types/database/schema';
 	import FolderBrowser from '$frontend/components/common/form/FolderBrowser.svelte';
 	import ProjectInfoModal from '$frontend/components/workspace/ProjectInfoModal.svelte';
 	import { openProjectMenu } from '$frontend/services/project/project-menu';
+	import { addProjectFromFolder } from '$frontend/services/project/add-project';
 	import {
 		projectGroupsState,
 		getProjectGroup,
 		openCreateProjectGroup,
 		openProjectGroupPicker,
+		setProjectGroupsCollapsed,
 		groupRowDuration
 	} from '$frontend/stores/ui/project-groups.svelte';
 	import {
@@ -50,25 +59,15 @@
 		quickPanelsState,
 		openNewProjectDialog,
 		closeNewProjectDialog,
-		openRemoteAccessDialog,
 		closeRemoteAccessDialog,
-		openTunnelDialog,
 		closeTunnelDialog,
-		openDbClientDialog,
 		closeDbClientDialog,
-		openSshClientDialog,
 		closeSshClientDialog,
-		openPortsDialog,
 		closeContainersDialog,
-		openContainersDialog,
 		closePortsDialog,
-		openMemoryDialog,
 		closeMemoryDialog,
-		openNotesDialog,
 		closeNotesDialog,
-		openDeploymentsDialog,
 		closeDeploymentsDialog,
-		openMobileDevDialog,
 		closeMobileDevDialog
 	} from '$frontend/stores/ui/quick-panels.svelte';
 	import { openCommandPalette } from '$frontend/stores/ui/command-palette.svelte';
@@ -85,8 +84,23 @@
 		archiveProjects,
 		pruneProject,
 		listedProjects,
-		isProjectArchived
+		isProjectArchived,
+		visibleGroupIds
 	} from '$frontend/stores/ui/project-selection.svelte';
+
+	const headerButton =
+		'flex items-center justify-center w-10 h-10 shrink-0 bg-transparent border-none rounded-lg text-slate-500 dark:text-slate-400 cursor-pointer active:bg-violet-500/10';
+	const moreRow =
+		'flex items-center gap-3 w-full px-3 py-2 bg-transparent border-none text-left text-sm text-slate-800 dark:text-slate-200 cursor-pointer hover:bg-violet-500/10';
+
+	let showMore = $state(false);
+	let showWorktrees = $state(false);
+
+	/** Close the menu, then act: what opens next must not open inside it. */
+	function pickMore(action: () => void) {
+		showMore = false;
+		action();
+	}
 
 	// Project dropdown state
 	let showProjectMenu = $state(false);
@@ -126,6 +140,12 @@
 	const searching = $derived(Boolean(searchQuery.trim()));
 	const hasUserGroups = $derived(projectGroupsState.groups.some((g) => !isBuiltinGroup(g.id)));
 
+	// Groups with a header, whatever the search shows: what "Collapse all" acts on.
+	const headerGroupIds = $derived(visibleGroupIds(projectState.projects));
+	const anyGroupOpen = $derived(
+		projectGroupsState.groups.some((g) => !g.collapsed && headerGroupIds.includes(g.id))
+	);
+
 	// Same match as Desktop: name, path, or the name of the project's group.
 	function matchesSearch(p: Project): boolean {
 		if (!searchQuery.trim()) return true;
@@ -163,8 +183,52 @@
 		return section.projects.filter((p) => p.id === projectState.currentProject?.id);
 	}
 
+	/** Projects of a section that are folded away, so its header can show their activity. */
+	function hiddenRowIds(section: ProjectSection<Project>): string[] {
+		const shown = sectionRows(section);
+		return section.projects.filter((p) => !shown.includes(p)).map((p) => p.id);
+	}
+
 	// What the selection toolbar counts and acts on: only the rows on screen.
 	const shownProjects = $derived(sections.flatMap((section) => sectionRows(section)));
+
+	/** What applies to the whole list rather than one project. */
+	function openListMenu(event: MouseEvent) {
+		const { x, y } = menuPoint(event);
+		openRowMenu(
+			[
+				{ id: 'new-group', label: 'New group', icon: 'lucide:folder-tree', run: () => openCreateProjectGroup() },
+				...(headerGroupIds.length > 1
+					? [
+							{
+								id: 'fold',
+								label: anyGroupOpen ? 'Collapse all groups' : 'Expand all groups',
+								icon: anyGroupOpen ? ('lucide:chevrons-down-up' as const) : ('lucide:chevrons-up-down' as const),
+								disabled: searching,
+								run: () => setProjectGroupsCollapsed(headerGroupIds, anyGroupOpen)
+							}
+						]
+					: []),
+				{ id: 'select', label: 'Select projects', icon: 'lucide:list-checks', disabled: realProjectCount === 0, run: enterSelectionMode }
+			],
+			'Projects',
+			x,
+			y
+		);
+	}
+
+	/** Names used by more than one project, which need their path to be told apart. */
+	const sharedNames = $derived.by(() => {
+		const seen = new Set<string>();
+		const shared = new Set<string>();
+		for (const { name } of projectState.projects) (seen.has(name) ? shared : seen).add(name);
+		return shared;
+	});
+
+	/** The path takes a line only where it says something the name does not. */
+	function pathNeeded(project: Project): boolean {
+		return sharedNames.has(project.name) || (searching && !project.name.toLowerCase().includes(searchQuery.toLowerCase()));
+	}
 
 	function handleBulkGroup(event: MouseEvent) {
 		if (selectionCount === 0) return;
@@ -323,146 +387,96 @@
 		showDeleteDialog = false;
 		projectToDelete = null;
 	}
-
-	async function createProjectFromFolder(folderPath: string, folderName: string) {
-		try {
-			closeNewProjectDialog();
-
-			const projects = await ws.http('projects:list', {});
-
-			const existingProject = projects
-				? projects.find((p: any) => p.path === folderPath)
-				: null;
-
-			if (existingProject) {
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(existingProject);
-				return;
-			}
-
-			const newProject = await ws.http('projects:create', { path: folderPath });
-
-			if (newProject) {
-				const { setCurrentProject } = await import('$frontend/stores/core/projects.svelte');
-				setCurrentProject(newProject);
-			}
-		} catch (error) {
-			console.error('Failed to create project:', error);
-		}
-	}
 </script>
 
 <header
-	class="flex items-center bg-white/90 dark:bg-slate-900/98 py-2 px-3 gap-2 relative z-30"
+	class="flex items-center gap-0.5 pt-1.5 px-3 bg-white/90 dark:bg-slate-900/98 relative z-30"
 >
-	<!-- Project Selector -->
+	<!-- Which project, and in which worktree -->
 	<button
 		type="button"
-		class="flex items-center gap-2 px-3 py-2 bg-slate-100/80 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-900 dark:text-slate-100 text-sm font-medium cursor-pointer transition-all duration-150 flex-1 min-w-0 active:bg-violet-500/10"
+		class="flex items-center gap-2.5 h-10 px-2 -ml-1 flex-1 min-w-0 bg-transparent border-none rounded-lg text-left cursor-pointer active:bg-violet-500/10"
 		onclick={toggleProjectMenu}
 		aria-expanded={showProjectMenu}
 		aria-haspopup="menu"
+		aria-label="Project: {projectState.currentProject?.name ?? 'none'}"
 	>
-		<div class="relative shrink-0">{#if isHomeProject(projectState.currentProject)}<HomeMark class="w-4.5 h-4.5 rounded" />{:else}<Icon name="lucide:folder-open" class="w-4 h-4" />{/if}<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-slate-100 dark:border-slate-800 {getProjectStatusColor(projectState.currentProject?.id ?? '')}"></span></div>
-		<span class="flex-1 text-left overflow-hidden text-ellipsis whitespace-nowrap">
-			{projectState.currentProject?.name ?? 'No Project'}
+		<span class="relative shrink-0">
+			{#if isHomeProject(projectState.currentProject)}<HomeMark class="w-6 h-6 rounded-md" />{:else}<Icon name="lucide:folder-open" class="w-5 h-5 text-violet-600 dark:text-violet-400" />{/if}
+			<span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {getProjectStatusColor(projectState.currentProject?.id ?? '')}"></span>
 		</span>
-		<Icon name="lucide:chevron-down" class="w-3 h-3 opacity-60 shrink-0" />
+		<span class="flex items-center gap-1 min-w-0">
+			<span class="truncate text-base font-semibold text-slate-900 dark:text-slate-100">{projectState.currentProject?.name ?? 'No project'}</span>
+			{#if isInWorktree()}
+				<span class="flex items-center gap-1 min-w-0 shrink text-xs font-medium text-amber-600 dark:text-amber-400">
+					<Icon name="lucide:git-fork" class="w-3.5 h-3.5 shrink-0" />
+					<span class="truncate">{activeContextName()}</span>
+				</span>
+			{/if}
+			<Icon name="lucide:chevron-down" class="w-4 h-4 shrink-0 text-slate-400" />
+		</span>
 	</button>
 
-	<!-- Action Buttons -->
-	<div
-		class="flex gap-1 bg-slate-100/80 dark:bg-slate-800/50 px-1 py-0.5 border border-slate-200 dark:border-slate-800 rounded-lg"
-		role="tablist"
-		aria-label="Action Buttons"
-	>
-		<!-- Tools (Remote Access, Public Tunnel, DB Client) -->
-		<WorktreeSwitcher collapsed={true} mobile={true} />
-		<ToolsMenu
-			collapsed={true}
-			mobile={true}
-			onRemoteAccess={openRemoteAccessDialog}
-			onPublicTunnel={openTunnelDialog}
-			onDbClient={openDbClientDialog}
-					onSshClient={openSshClientDialog}
-					onPorts={openPortsDialog}
-					onContainers={openContainersDialog}
-					onMemory={openMemoryDialog}
-					onNotes={openNotesDialog}
-					onDeployments={() => openDeploymentsDialog()}
-					onMobileDev={openMobileDevDialog}
-		/>
+	<button type="button" class={headerButton} onclick={openCommandPalette} aria-label="Quick search" title="Quick search">
+		<Icon name="lucide:search" class="w-5 h-5" />
+	</button>
 
-		<!-- Quick Search Button -->
+	<div class="relative shrink-0" use:clickOutside={() => (showMore = false)}>
 		<button
 			type="button"
-			class="flex items-center justify-center w-9 h-8 bg-transparent border-none rounded-md text-slate-500 cursor-pointer transition-all duration-150 active:bg-violet-500/10"
-			onclick={openCommandPalette}
-			aria-label="Quick search"
-			title="Quick search"
+			class="{headerButton} relative {showMore ? 'bg-violet-500/10' : ''}"
+			onclick={() => (showMore = !showMore)}
+			aria-label="More"
+			aria-haspopup="menu"
+			aria-expanded={showMore}
+			title="More"
 		>
-			<Icon name="lucide:search" class="w-4.5 h-4.5" />
+			<Icon name="lucide:ellipsis" class="w-5 h-5" />
+			{#if toolsActive()}
+				<span class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-green-500 border border-white dark:border-slate-900"></span>
+			{/if}
 		</button>
-
-		<!-- Settings Button -->
-		<SettingButton collapsed={true} mobile={true} onClick={() => openSettingsModal()} />
+		{#if showMore}
+			<MenuSurface width="w-96" label="More" onClose={() => (showMore = false)}>
+				<ToolsGrid onPick={() => (showMore = false)} />
+				<div class="my-1 border-t border-slate-200 dark:border-slate-700"></div>
+				{#if projectState.currentProject}
+					<button type="button" class={moreRow} onclick={() => pickMore(() => (showWorktrees = true))}>
+						<Icon name="lucide:git-fork" class="w-5 h-5 shrink-0 {isInWorktree() ? 'text-amber-600 dark:text-amber-400' : 'text-slate-500'}" />
+						<span class="flex-1 font-medium">Worktree</span>
+						<span class="max-w-40 truncate text-xs text-slate-500 dark:text-slate-400">{activeContextName()}</span>
+					</button>
+				{/if}
+				<button type="button" class={moreRow} onclick={() => pickMore(() => openLibrary())}>
+					<Icon name="lucide:library" class="w-5 h-5 shrink-0 text-slate-500" />
+					<span class="flex-1 font-medium">Library</span>
+				</button>
+				<button type="button" class={moreRow} onclick={() => pickMore(() => openSettingsModal())}>
+					<Icon name="lucide:settings" class="w-5 h-5 shrink-0 text-slate-500" />
+					<span class="flex-1 font-medium">Settings</span>
+				</button>
+			</MenuSurface>
+		{/if}
+		<WorktreeSwitcher bind:isOpen={showWorktrees} trigger={false} />
 	</div>
 </header>
 
 <!-- Project Selection Modal -->
 <Modal bind:isOpen={showProjectMenu} onClose={closeProjectMenu} size="md">
 	{#snippet header()}
-		<div class="flex items-center justify-between px-4 py-3 md:px-6 md:py-4">
-			<h2 class="text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Projects</h2>
-			<div class="flex items-center gap-2">
-				{#if !selectionActive}
-					<button
-						type="button"
-						class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600"
-						onclick={() => openCreateProjectGroup()}
-						aria-label="New group"
-						title="New group"
-					>
-						<Icon name="lucide:folder-tree" class="w-4 h-4" />
-					</button>
-					<button
-						type="button"
-						class="flex items-center justify-center w-8 h-8 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600"
-						onclick={enterSelectionMode}
-						aria-label="Select projects"
-						title="Select projects"
-					>
-						<Icon name="lucide:list-checks" class="w-4 h-4" />
-					</button>
-				{/if}
-				{#if !selectionActive}
-					<button
-						type="button"
-						class="flex items-center justify-center w-8 h-8 bg-violet-500/10 dark:bg-violet-500/15 border border-violet-500/20 rounded-lg text-violet-600 dark:text-violet-400 cursor-pointer transition-all duration-150 hover:bg-violet-500/20"
-						onclick={openAddProject}
-						aria-label="Add project"
-						title="Add project"
-					>
-						<Icon name="lucide:plus" class="w-4 h-4" />
-					</button>
-				{/if}
-				<button
-					type="button"
-					class="p-1.5 md:p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-violet-500/10 transition-colors"
-					onclick={closeProjectMenu}
-					title="Close modal"
-					aria-label="Close modal"
-				>
-					<svg class="w-4 h-4 md:w-5 md:h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-						<path
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							stroke-width="2"
-							d="M6 18L18 6M6 6l12 12"
-						/>
-					</svg>
+		<div class="flex items-center gap-1 {viewport.isPhone ? 'pl-4 pr-2 pb-2' : 'px-6 py-4'}">
+			<h2 class="flex-1 text-base md:text-lg font-bold text-slate-900 dark:text-slate-100">Projects</h2>
+			{#if !selectionActive}
+				<button type="button" class="{headerButton} text-violet-600! dark:text-violet-400!" onclick={openAddProject} aria-label="Add project" title="Add project">
+					<Icon name="lucide:plus" class="w-5 h-5" />
 				</button>
-			</div>
+				<button type="button" class={headerButton} onclick={openListMenu} aria-label="List actions" aria-haspopup="menu" title="List actions">
+					<Icon name="lucide:ellipsis" class="w-5 h-5" />
+				</button>
+			{/if}
+			<button type="button" class={headerButton} onclick={closeProjectMenu} title="Close" aria-label="Close">
+				<Icon name="lucide:x" class="w-5 h-5" />
+			</button>
 		</div>
 	{/snippet}
 
@@ -480,28 +494,7 @@
 		<!-- Search Box -->
 		{#if realProjectCount > 0}
 			<div class="mb-3">
-				<div
-					class="flex items-center gap-2 py-2 px-3 bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-800 rounded-xl transition-colors focus-within:border-violet-400/60 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:ring-2 focus-within:ring-violet-500/15"
-				>
-					<Icon name="lucide:search" class="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
-					<input
-						type="text"
-						bind:value={searchQuery}
-						placeholder="Search projects..."
-						class="flex-1 min-w-0 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
-					/>
-					{#if searchQuery}
-						<button
-							type="button"
-							class="flex items-center justify-center w-5 h-5 shrink-0 bg-slate-500/10 hover:bg-slate-500/20 border-none rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer transition-colors"
-							onclick={() => (searchQuery = '')}
-							title="Clear search"
-							aria-label="Clear search"
-						>
-							<Icon name="lucide:x" class="w-3 h-3" />
-						</button>
-					{/if}
-				</div>
+				<SearchField bind:value={searchQuery} placeholder="Search projects..." />
 			</div>
 		{/if}
 
@@ -516,7 +509,6 @@
 					checked={allVisibleSelected}
 					onchange={handleToggleSelectAll}
 					disabled={shownProjects.length === 0}
-					class="h-4 w-4 shrink-0 rounded accent-violet-600 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
 					aria-label="Select all projects"
 					title="Select all / clear all"
 				/>
@@ -579,115 +571,69 @@
 			{#snippet projectRow(project: Project)}
 				{@const isActive = projectState.currentProject?.id === project.id}
 				<div
-					class="flex items-center w-full text-sm text-left cursor-pointer transition-all duration-150 relative group
-						{selectionActive
-						? 'gap-2.5 py-2.5 px-3 bg-transparent border-none rounded-lg text-slate-600 dark:text-slate-400 hover:bg-violet-500/10'
-						: `gap-2 p-3 bg-transparent border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 ${isActive ? 'border-violet-300 dark:border-violet-600 bg-violet-50 dark:bg-violet-900/10' : ''}`}"
+					class="flex items-center rounded-lg transition-colors {isActive && !selectionActive
+						? 'bg-violet-500/10 dark:bg-violet-500/20'
+						: 'hover:bg-violet-500/5'}"
 					title={project.path}
-					role={selectionActive ? 'button' : undefined}
-					tabindex={selectionActive ? 0 : undefined}
-					onclick={() => selectionActive && toggleProjectSelection(project.id)}
 					oncontextmenu={(event) => openProjectContextMenu(project, event)}
-					onkeydown={(e) => {
-						if (e.key !== 'Enter' || !selectionActive) return;
-						toggleProjectSelection(project.id);
-					}}
+					role="presentation"
 				>
 					{#if selectionActive}
 						<input
 							type="checkbox"
 							checked={isProjectSelected(project.id)}
-							onclick={(e) => {
-								e.stopPropagation();
-								toggleProjectSelection(project.id);
-							}}
-							class="w-4 h-4 shrink-0 accent-violet-600 cursor-pointer"
+							onchange={() => toggleProjectSelection(project.id)} class="ml-3"
 							aria-label="Select {project.name}"
 						/>
-						<div class="flex-1 flex items-center justify-between gap-2 min-w-0">
-							<div class="flex-1 min-w-0">
-								<span class="block overflow-hidden text-ellipsis whitespace-nowrap">{project.name}</span>
-								<span class="block text-3xs text-slate-400 dark:text-slate-500 overflow-hidden text-ellipsis whitespace-nowrap font-mono leading-tight">{project.path}</span>
-							</div>
-							<div class="flex items-center gap-1 shrink-0">
-								<!-- Fixed-size pin slot keeps the layout stable, same as Desktop. -->
-								<span class="flex h-3.5 w-3.5 items-center justify-center shrink-0" aria-hidden="true">
-									{#if isProjectPinned(project.id)}
-										<Icon name="lucide:pin" class="w-3.5 h-3.5 text-violet-500" />
-									{/if}
-								</span>
-							</div>
-						</div>
-					{:else}
-						<button
-							type="button"
-							class="flex items-center gap-3 flex-1 min-w-0 bg-transparent border-none cursor-pointer text-left"
-							onclick={() => openProject(project)}
-						>
-						<div
-							class="relative w-8 h-8 {isActive
-								? 'bg-violet-200 dark:bg-violet-800/30'
-								: 'bg-violet-100 dark:bg-violet-900/20'} rounded-lg flex items-center justify-center flex-shrink-0"
-						>
-							<Icon
-								name={project.missing
-									? 'lucide:folder-x'
-									: isProjectArchived(project.id)
-										? 'lucide:archive'
-										: 'lucide:folder'}
-								class="{project.missing ? 'text-amber-500' : 'text-violet-600 dark:text-violet-400'} w-4 h-4"
-							/>
-							<span
-								class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {getProjectStatusColor(project.id ?? '')}"
-							></span>
-						</div>
-						<div class="flex-1 min-w-0">
-							<div class="flex items-center gap-2">
-								<p class="font-semibold text-slate-900 dark:text-slate-100 truncate">
-									{project.name}
-								</p>
-								{#if !selectionActive && isActive}
-									<span
-										class="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-300 text-xs font-medium rounded-full"
-									>
-										<Icon name="lucide:circle-check" class="w-3 h-3" />
-										Active
-									</span>
-								{/if}
-							</div>
-							{#if project.missing}
-								<p class="text-xs text-amber-600 dark:text-amber-400 truncate">Folder not found</p>
-							{:else}
-								<p class="text-xs text-slate-500 dark:text-slate-400 truncate font-mono">
-									{project.path}
-								</p>
-							{/if}
-						</div>
-					</button>
-					<!-- Fixed-size pin slot keeps the action buttons position stable. -->
-					<span class="flex h-4 w-4 items-center justify-center shrink-0" aria-hidden="true">
-						{#if isProjectPinned(project.id)}
-							<Icon name="lucide:pin" class="text-violet-500 w-4 h-4" />
+					{/if}
+					<button
+						type="button"
+						class="touch-row flex items-center gap-3 flex-1 min-w-0 pl-2 pr-1 py-1 bg-transparent border-none rounded-lg cursor-pointer text-left"
+						onclick={() => (selectionActive ? toggleProjectSelection(project.id) : openProject(project))}
+						aria-current={isActive ? 'true' : undefined}
+					>
+						{#if !selectionActive}
+							<span class="relative flex items-center justify-center w-7 h-7 shrink-0">
+								<Icon
+									name={project.missing
+										? 'lucide:folder-x'
+										: isProjectArchived(project.id)
+											? 'lucide:archive'
+											: isActive
+												? 'lucide:folder-open'
+												: 'lucide:folder'}
+									class="w-5 h-5 {project.missing
+										? 'text-amber-500'
+										: isActive
+											? 'text-violet-600 dark:text-violet-400'
+											: 'text-slate-500 dark:text-slate-400'}"
+								/>
+								<span
+									class="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-white dark:border-slate-900 {getProjectStatusColor(project.id ?? '')}"
+								></span>
+							</span>
 						{/if}
-					</span>
-						<!-- One ⋮ for every row action, same as Desktop. A long press
-						     cannot carry these on its own: iOS Safari does not fire
-						     `contextmenu` for a long-pressed div, which would leave
-						     Pin and Archive unreachable on iPhone/iPad. -->
-						<button
-							type="button"
-							class="flex items-center justify-center w-9 h-9 bg-transparent border-none rounded-lg text-slate-400 dark:text-slate-500 cursor-pointer transition-all duration-150 hover:bg-violet-500/10 hover:text-violet-600 shrink-0"
-							onclick={(e) => openProjectContextMenu(project, e)}
-							aria-label="Project actions"
-							title="Project actions"
-						>
+						<span class="flex-1 min-w-0">
+							<span class="block truncate text-base text-slate-900 dark:text-slate-100 {isActive ? 'font-semibold' : 'font-medium'}">{project.name}</span>
+							{#if project.missing}
+								<span class="block truncate text-xs text-amber-600 dark:text-amber-400">Folder not found</span>
+							{:else if pathNeeded(project)}
+								<span class="block truncate text-xs font-mono text-slate-500 dark:text-slate-400">{project.path}</span>
+							{/if}
+						</span>
+						{#if isProjectPinned(project.id)}
+							<Icon name="lucide:pin" class="w-4 h-4 shrink-0 text-violet-500" />
+						{/if}
+					</button>
+					{#if !selectionActive}
+						<button type="button" class={headerButton} onclick={(event) => openProjectContextMenu(project, event)} aria-label="Project actions" title="Project actions">
 							<Icon name="lucide:ellipsis-vertical" class="w-4 h-4" />
 						</button>
 					{/if}
 				</div>
 			{/snippet}
 
-			<div class="space-y-2">
+			<div class="space-y-0.5">
 				{#if filteredProjects().length === 0 && (!hasUserGroups || searching)}
 					<div
 						class="flex flex-col items-center gap-2 py-8 text-slate-500 dark:text-slate-400 text-sm"
@@ -705,7 +651,13 @@
 				{:else}
 					{#each sections as section (section.group.id)}
 						{#if sectionHasHeader(section)}
-							<ProjectGroupHeader group={section.group} count={section.projects.length} forceOpen={searching} />
+							<ProjectGroupHeader
+								group={section.group}
+								projectIds={section.projects.map((p) => p.id)}
+								hiddenIds={hiddenRowIds(section)}
+								forceOpen={searching}
+								onAddProject={closeProjectMenu}
+							/>
 						{/if}
 						{#each sectionRows(section) as project (project.id)}
 							<div transition:slide={{ duration: groupRowDuration() }}>
@@ -717,7 +669,7 @@
 								class="py-1 pl-6 pr-2 text-xs text-slate-400 dark:text-slate-500"
 								transition:slide={{ duration: groupRowDuration() }}
 							>
-								Use “Move to group…” from a project’s menu to add it here.
+								Choose “Add project” from this group’s menu.
 							</p>
 						{/if}
 					{/each}
@@ -731,7 +683,7 @@
 <FolderBrowser
 	bind:isOpen={quickPanelsState.newProjectOpen}
 	onClose={closeNewProjectDialog}
-	onSelect={createProjectFromFolder}
+	onSelect={addProjectFromFolder}
 />
 
 <!-- Delete Confirmation Dialog -->
@@ -763,7 +715,7 @@
 				<Icon name="lucide:eye-off" class="w-5 h-5 text-slate-500 shrink-0" />
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Remove from list</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Sessions will be restored when you re-add this project.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Its chats come back when you add this project again.</p>
 				</div>
 			</button>
 			<button
@@ -774,7 +726,7 @@
 				<Icon name="lucide:trash-2" class="w-5 h-5 text-slate-500 shrink-0" />
 				<div class="flex-1 min-w-0">
 					<p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Delete with all data</p>
-					<p class="text-xs text-slate-500 dark:text-slate-400">Delete all sessions, snapshots, and related data.</p>
+					<p class="text-xs text-slate-500 dark:text-slate-400">Delete all chats, snapshots, and related data.</p>
 				</div>
 			</button>
 			<button

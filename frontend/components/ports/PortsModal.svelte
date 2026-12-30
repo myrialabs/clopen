@@ -8,6 +8,7 @@
 	the same table serve both.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -47,7 +48,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="ports-title"
-	className="flex flex-col w-full max-w-4xl h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<header
@@ -55,7 +57,7 @@
 		>
 			<div class="flex items-center gap-2.5 min-w-0">
 				<Icon name="lucide:cable" class="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
-				<span id="ports-title" class="text-md font-bold text-slate-900 dark:text-slate-100">Ports</span>
+				<span id="ports-title" class="text-base font-bold text-slate-900 dark:text-slate-100">Ports</span>
 				<span class="hidden sm:block text-xs text-slate-500 dark:text-slate-500 truncate">
 					on this machine
 				</span>
@@ -72,17 +74,7 @@
 		</header>
 
 		<div class="flex items-center gap-2 px-3 py-2 shrink-0 border-b border-slate-200 dark:border-slate-800">
-			<div
-				class="flex items-center gap-2 flex-1 min-w-0 px-2.5 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-			>
-				<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-				<input
-					type="text"
-					class="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
-					placeholder="Search port, process, command, directory…"
-					bind:value={portsStore.search}
-				/>
-			</div>
+			<div class="flex-1 min-w-0"><SearchField bind:value={portsStore.search} placeholder="Search port, process, command, directory…" /></div>
 		</div>
 
 		{#if portsStore.isLoading && !result}

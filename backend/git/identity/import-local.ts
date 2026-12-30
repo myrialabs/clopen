@@ -2,7 +2,7 @@
  * Mirroring the machine's own git identity into the list.
  *
  * Someone who already has `git config --global user.email` set has an account —
- * they just have not told Clopen about it. Showing them an empty Git Accounts
+ * they just have not told Clopen about it. Showing them an empty Settings → Git
  * page and asking them to retype what git already knows is the kind of setup
  * step that makes a feature feel like paperwork, so the machine's identity is
  * imported on first read and becomes the default when nothing else is.

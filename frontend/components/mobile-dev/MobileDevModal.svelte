@@ -8,7 +8,7 @@
 	import FlutterRunControls from './FlutterRunControls.svelte';
 	import FlutterCommands from './FlutterCommands.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
-	import { openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openInstallSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { restoreFlutterRun } from '$frontend/stores/features/flutter-run.svelte';
 	import { mobileDevState, setMobileDevProjectTarget } from '$frontend/stores/features/mobile-dev.svelte';
 	import type { MobileDevInspection, MobileFlutterProjectScan, MobileFvmState } from '$shared/types/mobile-dev';
@@ -66,7 +66,7 @@
 
 	function manageTools(): void {
 		onClose();
-		openStackEntry('mobile-dev');
+		openInstallSettings('mobile-dev');
 	}
 
 	async function refresh(): Promise<void> {
@@ -309,7 +309,7 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="mobile-dev-title"
-	className="flex flex-col w-full max-w-2xl h-[82dvh] max-h-[820px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	className="flex flex-col w-full max-w-2xl h-[82dvh] max-h-[54.667rem] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
 >
 	{#snippet children()}
 		<header class="flex items-center justify-between gap-3 px-4 py-3 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">

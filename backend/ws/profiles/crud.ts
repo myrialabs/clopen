@@ -1,5 +1,5 @@
 /**
- * Profiles Handlers (Settings → Profiles) + per-session picker + project default.
+ * Profiles Handlers (Library → Profiles) + per-session picker + project default.
  *
  *   - profiles:list / get / inventory / create / update / delete
  *   - profiles:get-permissions / save-permissions

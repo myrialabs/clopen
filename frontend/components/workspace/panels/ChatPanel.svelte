@@ -9,6 +9,9 @@
 	import ChatMessages from '$frontend/components/chat/message/ChatMessages.svelte';
 	import ChatInput from '$frontend/components/chat/input/ChatInput.svelte';
 	import TaskProgress from '$frontend/components/chat/widgets/TaskProgress.svelte';
+	import ChatSearchBar from '$frontend/components/chat/widgets/ChatSearchBar.svelte';
+	import { chatSearch, openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
+	import { isFindKeyCombo } from '$frontend/utils/platform';
 	import TimelineModal from '$frontend/components/checkpoint/TimelineModal.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -170,6 +173,15 @@
 		// WebSocket reconnection is handled automatically by ws client
 	});
 
+	// Only while the chat has the focus: elsewhere the key belongs to the code
+	// editor or to the browser's own search.
+	function handleFindKey(event: KeyboardEvent) {
+		if (!isFindKeyCombo(event) || isWelcomeState || !sessionState.currentSession) return;
+		event.preventDefault();
+		event.stopPropagation();
+		openChatSearch();
+	}
+
 	// Export actions for DesktopPanel header
 	export const panelActions = {
 		checkpoints: openCheckpoints,
@@ -178,10 +190,14 @@
 	};
 </script>
 
+<!-- tabindex: a click on a message gives the panel the focus, so the find key
+     works from there and not only from the message box. -->
 <div
-	class="relative h-full flex flex-col bg-transparent"
+	class="relative h-full flex flex-col bg-transparent outline-none"
 	role="region"
 	aria-label="Chat"
+	tabindex="-1"
+	onkeydowncapture={handleFindKey}
 	data-chat-panel
 	ondragenter={dropZone.ondragenter}
 	ondragover={dropZone.ondragover}
@@ -264,6 +280,9 @@
 				<div class="flex-1 flex flex-col overflow-hidden">
 					{#if sessionState.currentSession}
 						<TaskProgress />
+					{/if}
+					{#if chatSearch.isOpen}
+						<ChatSearchBar />
 					{/if}
 					<div class="flex-1 flex justify-center overflow-hidden">
 						<div class="w-full flex flex-col overflow-hidden">

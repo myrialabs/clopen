@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
-	import { browser } from '$frontend/app-environment';
 
 	// Stores
 	import {
@@ -20,6 +19,7 @@
 	import LoadingScreen from '$frontend/components/common/feedback/LoadingScreen.svelte';
 	import ModalProvider from '$frontend/components/workspace/ModalProvider.svelte';
 	import SettingsModal from '$frontend/components/settings/SettingsModal.svelte';
+	import LibraryModal from '$frontend/components/library/LibraryModal.svelte';
 	import HostConnectModal from '$frontend/components/settings/integrations/hosting/HostConnectModal.svelte';
 	import FilePeekModal from '$frontend/components/files/FilePeekModal.svelte';
 	import FileHistoryModal from '$frontend/components/git/FileHistoryModal.svelte';
@@ -44,14 +44,13 @@
 	import { applyCommandUsage } from '$frontend/stores/ui/command-usage.svelte';
 	import { presenceState, initPresence } from '$frontend/stores/core/presence.svelte';
 	import { updateTitleBadge } from '$frontend/services/title.service';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
 	import ws from '$frontend/utils/ws';
 	import { debug } from '$shared/utils/logger';
 
 	const { children } = $props();
 
-	// Responsive state
-	let isMobile = $state(false);
-	let windowWidth = $state(0);
+	const isMobile = $derived(viewport.isCompact);
 
 	// Here and not in the Files panel, so it also works while that is closed.
 	function handleNewFileShortcut(event: KeyboardEvent) {
@@ -71,19 +70,8 @@
 		if (text) loadingText = text;
 	}
 
-	// Responsive handler
-	function handleResize() {
-		if (browser) {
-			windowWidth = window.innerWidth;
-			isMobile = windowWidth < 1024;
-		}
-	}
-
 	// Initialize
 	onMount(async () => {
-		handleResize();
-		window.addEventListener('resize', handleResize);
-
 		setAppLoading(true);
 
 		try {
@@ -141,7 +129,7 @@
 				await initializeProjects(serverState?.currentProjectId);
 
 				// Step 6: Load sessions
-				setProgress(70, 'Restoring sessions...');
+				setProgress(70, 'Restoring chats...');
 				await initializeSessions();
 			} finally {
 				if (isRestoringProject) appState.isRestoring = false;
@@ -157,12 +145,6 @@
 			setTimeout(() => {
 				setAppInitialized();
 			}, 100);
-		}
-	});
-
-	onDestroy(() => {
-		if (browser) {
-			window.removeEventListener('resize', handleResize);
 		}
 	});
 
@@ -219,8 +201,9 @@
 <!-- Modal Provider -->
 <ModalProvider />
 
-<!-- Settings Modal -->
+<!-- Settings and Library -->
 <SettingsModal />
+<LibraryModal />
 
 <!-- Git hosting sign-in, openable from the Git panel as well as Settings -->
 <HostConnectModal />
@@ -240,7 +223,7 @@
 <!-- Toast Notifications. Above Dialog's z-10000, or a dialog hides the very
      notification that reports what it started. -->
 {#if notificationStore.notifications.length > 0}
-	<div class="fixed top-4 right-4 z-[10200] flex flex-col gap-2" data-above-overlays>
+	<div class="fixed top-[calc(env(safe-area-inset-top)+1rem)] right-4 max-md:left-4 z-[10200] flex flex-col gap-2" data-above-overlays>
 		{#each notificationStore.notifications as notification (notification.id)}
 			<NotificationToast {notification} />
 		{/each}

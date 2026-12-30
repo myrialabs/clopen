@@ -436,7 +436,7 @@
 								Add a Pi provider account
 							</div>
 							<div class="space-y-2">
-								<input type="text" bind:value={piAddName} placeholder="Account name (e.g. Personal, Work)" class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500" />
+								<input type="text" bind:value={piAddName} placeholder="Account name (e.g. Personal, Work)" class="field" />
 								<select bind:value={piAddProvider} onchange={() => { piAddValues = {}; }} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500">
 									{#each piPresets as preset (preset.id)}
 										<option value={preset.id}>{preset.name}</option>
@@ -483,7 +483,7 @@
 								{#each piFieldsFor(piAddProvider) as field (field.key)}
 									<div class="space-y-1">
 										<label class="text-2xs font-medium text-slate-500 dark:text-slate-400" for="pi-add-{field.key}">{field.label}</label>
-										<input id="pi-add-{field.key}" type="text" bind:value={piAddValues[field.key]} placeholder={field.placeholder ?? `Enter ${field.label}`} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40 focus:border-violet-500" />
+										<input id="pi-add-{field.key}" type="text" bind:value={piAddValues[field.key]} placeholder={field.placeholder ?? `Enter ${field.label}`} class="field" />
 									</div>
 								{/each}
 								{#if piSelectedPreset?.apiKeyUrl}
@@ -545,7 +545,7 @@
 												options={piLoginPrompt.options.map((opt) => ({ value: opt.id, label: opt.label, description: opt.description }))}
 											/>
 										{:else}
-											<input type={piLoginPrompt.kind === 'secret' ? 'password' : 'text'} autocomplete="off" bind:value={piLoginPromptValue} placeholder={piLoginPrompt.placeholder ?? ''} class="w-full px-3 py-2 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/40" />
+											<input type={piLoginPrompt.kind === 'secret' ? 'password' : 'text'} autocomplete="off" bind:value={piLoginPromptValue} placeholder={piLoginPrompt.placeholder ?? ''} class="field" />
 										{/if}
 									</div>
 									<div class="flex gap-2">

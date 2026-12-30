@@ -55,7 +55,7 @@
 				autocomplete="off"
 				spellcheck="false"
 				placeholder="notes.md"
-				class="w-full px-2.5 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 outline-none focus:border-violet-500/50"
+				class="field"
 				onkeydown={(event) => {
 					if (event.key === 'Enter' && !event.isComposing) {
 						event.preventDefault();

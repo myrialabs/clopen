@@ -59,6 +59,7 @@
 </script>
 
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { currentScopeKey } from '$frontend/stores/features/worktrees.svelte';
 	import FileTree from '$frontend/components/files/FileTree.svelte';
@@ -69,7 +70,6 @@
 	import type { FileNode } from '$shared/types/filesystem';
 	import { naturalCompare } from '$shared/utils/compare';
 	import { debug } from '$shared/utils/logger';
-	import { settings } from '$frontend/stores/features/settings.svelte';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import ws from '$frontend/utils/ws';
 	import CompressDialog from '$frontend/components/files/CompressDialog.svelte';
@@ -312,7 +312,7 @@
 	let containerWidth = $state(0);
 	let leftPanelWidth = $state(256); // default w-64
 	let isResizing = $state(false);
-	const TWO_COLUMN_THRESHOLD = $derived(Math.round(600 * (settings.fontSize / 13)));
+	const TWO_COLUMN_THRESHOLD = $derived(rem(46));
 
 	// FileTree ref + FileViewer ref (for editor scroll save/restore)
 	let fileTreeRef = $state<any>(null);

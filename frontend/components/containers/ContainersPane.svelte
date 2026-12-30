@@ -17,6 +17,7 @@
 	by our own bookkeeping.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ContainerTable from './main/ContainerTable.svelte';
@@ -118,23 +119,13 @@
 						<Icon name={tab.icon} class="w-3.5 h-3.5" />
 						<span class="hidden md:inline">{tab.label}</span>
 						{#if counts[tab.id] > 0}
-							<span class="text-[10px] text-slate-400 dark:text-slate-600">{counts[tab.id]}</span>
+							<span class="text-xs text-slate-400 dark:text-slate-600">{counts[tab.id]}</span>
 						{/if}
 					</button>
 				{/each}
 			</div>
 
-			<div
-				class="flex items-center gap-2 flex-1 min-w-0 px-2.5 h-8 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-			>
-				<Icon name="lucide:search" class="w-3.5 h-3.5 shrink-0 text-slate-400" />
-				<input
-					type="text"
-					class="flex-1 min-w-0 bg-transparent border-none outline-none text-xs text-slate-800 dark:text-slate-200 placeholder:text-slate-400"
-					placeholder="Search name, image, port…"
-					bind:value={containersStore.search}
-				/>
-			</div>
+			<div class="flex-1 min-w-0"><SearchField bind:value={containersStore.search} placeholder="Search name, image, port…" /></div>
 
 			<!-- Sits beside the search rather than in a row's menu: cleaning up is
 			     a question about the host, not about any one thing on it. -->

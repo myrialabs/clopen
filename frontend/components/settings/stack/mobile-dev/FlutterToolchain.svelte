@@ -365,7 +365,7 @@
 							class="w-80 max-w-[calc(100vw-1rem)] overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-xl"
 							transition:scale={{ duration: 130, easing: cubicOut, start: 0.97, opacity: 0 }}
 						>
-							<div id="fvm-release-options" class="max-h-[320px] overflow-y-auto py-1" role="listbox" aria-label="Available Flutter releases">
+							<div id="fvm-release-options" class="max-h-[21.333rem] overflow-y-auto py-1" role="listbox" aria-label="Available Flutter releases">
 								{#if fvmReleaseOptions.length === 0}
 									<p class="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">No releases match. Enter a version above to install it.</p>
 								{:else}
@@ -440,7 +440,7 @@
 							</button>
 						{/if}
 					</div>
-					<pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200">{fvmInstallLines.join('\n')}</pre>
+					<pre class="max-h-40 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-200">{fvmInstallLines.join('\n')}</pre>
 				</div>
 			{/if}
 			{#if fvmError}

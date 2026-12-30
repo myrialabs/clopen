@@ -15,6 +15,8 @@
 	 * `@` mention menu and the overflow menu share it, so they look and close
 	 * the same way. Labels only, kept compact like the rest of the toolbar.
 	 */
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { logicallyContains } from '$frontend/utils/portal';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 
 	let {
@@ -42,7 +44,7 @@
 	}
 
 	function handleWindowPointerDown(event: PointerEvent) {
-		if (isOpen && rootElement && !rootElement.contains(event.target as Node)) isOpen = false;
+		if (isOpen && rootElement && !logicallyContains(rootElement, event.target as Node)) isOpen = false;
 	}
 
 	function handleWindowKeydown(event: KeyboardEvent) {
@@ -69,10 +71,7 @@
 	</button>
 
 	{#if isOpen}
-		<div
-			class="absolute right-0 top-full z-50 mt-1.5 w-56 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-xl dark:border-slate-700 dark:bg-slate-900"
-			role="menu"
-		>
+		<MenuSurface width="w-56" class="py-1 text-sm" label={title} onClose={() => (isOpen = false)}>
 			{#if heading}
 				<div class="px-3 pb-1 pt-1.5 text-2xs font-semibold uppercase tracking-wide text-slate-400">{heading}</div>
 			{/if}
@@ -88,6 +87,6 @@
 					<span class="min-w-0 truncate">{item.label}</span>
 				</button>
 			{/each}
-		</div>
+		</MenuSurface>
 	{/if}
 </div>

@@ -18,6 +18,7 @@
  * line's author.
  */
 
+import { rem } from '$frontend/utils/rem';
 import type * as Monaco from 'monaco-editor';
 import type { editor, IDisposable } from 'monaco-editor';
 import type { GitBlame, GitBlameCommit } from '$shared/types/git';
@@ -31,7 +32,7 @@ const AUTHOR_WIDTH = 16;
 const AGE_WIDTH = 8;
 /** On a narrow panel the age goes and the author shortens; hovering still says both. */
 const NARROW_AUTHOR_WIDTH = 10;
-const NARROW_PANEL = 480;
+const NARROW_PANEL_REM = 37;
 /** Edits settle this long before the buffer is blamed again. */
 const EDIT_DEBOUNCE_MS = 1000;
 const OPEN_COMMIT_COMMAND = 'clopen.blame.openCommit';
@@ -272,7 +273,7 @@ export class BlameController {
 	}
 
 	private isNarrow(): boolean {
-		return this.editor.getLayoutInfo().width < NARROW_PANEL;
+		return this.editor.getLayoutInfo().width < rem(NARROW_PANEL_REM);
 	}
 
 	/** Draw the labels beside the lines their decorations are on now. */

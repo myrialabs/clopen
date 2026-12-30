@@ -41,7 +41,7 @@
 	);
 	const tooltipClass = [
 		'pointer-events-none absolute right-full top-1/2 z-50 mr-2 -translate-y-1/2 whitespace-nowrap',
-		'rounded-md bg-slate-900 px-2 py-1.5 text-[11px] font-medium text-white opacity-0 shadow-lg',
+		'rounded-md bg-slate-900 px-2 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg',
 		'transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100'
 	].join(' ');
 	const anotherCommandActive = $derived(
@@ -146,7 +146,7 @@
 	role="region"
 	aria-label="Flutter run controls"
 	hidden={!isVisible}
-	class="fixed z-[130] top-3 right-3 md:top-16 md:right-4 flex w-[52px] flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
+	class="fixed z-[130] top-3 right-3 md:top-16 md:right-4 flex w-14 flex-col items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-1.5 shadow-xl shadow-slate-950/20"
 	style={dockPosition ? `left:${dockPosition.left}px;top:${dockPosition.top}px;right:auto;` : undefined}
 >
 	<div
@@ -265,6 +265,6 @@
 		<span class={tooltipClass} aria-hidden="true">Hide run dock</span>
 	</button>
 	{#if error}
-		<p class="absolute right-full top-0 mr-2 w-64 max-w-[calc(100vw-90px)] rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-5 text-rose-700 shadow-lg dark:border-rose-900/70 dark:bg-rose-950 dark:text-rose-300" role="alert">{error}</p>
+		<p class="absolute right-full top-0 mr-2 w-64 max-w-[calc(100vw-6rem)] rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs leading-5 text-rose-700 shadow-lg dark:border-rose-900/70 dark:bg-rose-950 dark:text-rose-300" role="alert">{error}</p>
 	{/if}
 </aside>

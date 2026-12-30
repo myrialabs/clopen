@@ -1,10 +1,10 @@
 <script lang="ts">
 	/**
-	 * Settings → SSH Keys.
+	 * Settings → Git → SSH Keys.
 	 *
 	 * Keys Clopen keeps (generated or imported) and, read-only, the keys already in
 	 * this machine's ~/.ssh — so nobody needs `ssh-keygen` or `cat ~/.ssh/*.pub`
-	 * to find or make one. A key is used by Git Accounts, SSH Client hosts and
+	 * to find or make one. A key is used by Git identities, SSH Client hosts and
 	 * the Clopen agent.
 	 */
 	import { onMount } from 'svelte';
@@ -114,16 +114,13 @@
 
 <div class="space-y-5">
 	<div class="flex items-start justify-between gap-3">
-		<div>
-			<h3 class="text-base font-bold text-slate-900 dark:text-slate-100">SSH Keys</h3>
-			<p class="text-sm text-slate-500 dark:text-slate-400 mt-0.5">Keys for GitHub, GitLab and servers.</p>
-		</div>
+		<p class="text-sm text-slate-500 dark:text-slate-400">Keys for GitHub, GitLab and servers.</p>
 		{#if agent}
 			<span
 				class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300"
 			>
 				<span class="w-2 h-2 rounded-full {agent.running ? 'bg-emerald-500' : 'bg-amber-500'}"></span>
-				{agent.running ? 'Agent running' : 'Agent off'}
+				{agent.running ? 'SSH agent running' : 'SSH agent off'}
 			</span>
 		{/if}
 	</div>
@@ -159,14 +156,14 @@
 					<span class="flex-1 min-w-0">
 						<span class="flex items-center gap-1.5 min-w-0">
 							<span class="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{key.label}</span>
-							<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
+							<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{key.typeLabel}</span>
 							{#if key.agentEnabled}
-								<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Terminals & git</span>
+								<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300">Terminals & git</span>
 							{/if}
 						</span>
-						<span class="block text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">{key.fingerprintSha256 || 'fingerprint unavailable'}</span>
+						<span class="block text-sm font-mono text-slate-500 dark:text-slate-400 truncate">{key.fingerprintSha256 || 'fingerprint unavailable'}</span>
 						{#if key.usedBy.length > 0}
-							<span class="block text-[11px] text-slate-500 dark:text-slate-400 truncate">Used by {key.usedBy.map((u) => u.label).join(', ')}</span>
+							<span class="block text-sm text-slate-500 dark:text-slate-400 truncate">Used by {key.usedBy.map((u) => u.label).join(', ')}</span>
 						{/if}
 					</span>
 					<Icon name="lucide:chevron-right" class="w-4 h-4 shrink-0 text-slate-400" />
@@ -192,9 +189,9 @@
 					<button type="button" class="flex-1 min-w-0 text-left" onclick={() => (openMachineKey = machineKey)}>
 						<p class="m-0 flex items-center gap-1.5 text-sm text-slate-800 dark:text-slate-200 min-w-0">
 							<span class="font-mono truncate">{machineKey.publicKeyPath.split(/[\\/]/).pop()}</span>
-							<span class="shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{machineKey.typeLabel}</span>
+							<span class="shrink-0 text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-slate-700 text-slate-600 dark:text-slate-300">{machineKey.typeLabel}</span>
 						</p>
-						<p class="m-0 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+						<p class="m-0 text-sm font-mono text-slate-500 dark:text-slate-400 truncate">
 							{machineKey.fingerprintSha256}{machineKey.comment ? ` · ${machineKey.comment}` : ''}
 						</p>
 					</button>
@@ -202,7 +199,7 @@
 						<Icon name={copiedPath === machineKey.publicKeyPath ? 'lucide:check' : 'lucide:copy'} class="w-3.5 h-3.5 mr-1" />Copy
 					</Button>
 					{#if machineKey.importedAs}
-						<button type="button" class="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline" onclick={() => (openKeyId = machineKey.importedAs)}>
+						<button type="button" class="text-sm text-emerald-600 dark:text-emerald-400 hover:underline" onclick={() => (openKeyId = machineKey.importedAs)}>
 							In Clopen
 						</button>
 					{:else if machineKey.privateKeyPath}
@@ -291,7 +288,7 @@
 					bind:value={draft.privateKey}
 					rows="6"
 					placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-					class="block w-full px-3 py-2 text-xs font-mono border border-slate-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field font-mono"
 				></textarea>
 			</div>
 			<Input bind:value={draft.passphrase} type="password" label="Passphrase" placeholder="Only if the key has one" />

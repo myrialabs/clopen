@@ -74,11 +74,11 @@
 	</button>
 
 	{#if open}
-		<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72">
+		<MenuSurface prefer="start" width="w-64" class="flex flex-col max-h-72" onClose={() => (open = false)} label={placeholder}>
 			<div class="p-2 shrink-0 border-b border-slate-200 dark:border-slate-700">
 				<input
 					type="search"
-					class="w-full h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+					class="field"
 					placeholder={filterPlaceholder}
 					value={filter}
 					oninput={(event) => (filter = event.currentTarget.value)}

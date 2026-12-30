@@ -11,6 +11,7 @@ import { auditLogQueries } from '$backend/database/queries';
 import { sendPushToUser } from '$backend/push/sender';
 import { ws } from '$backend/utils/ws';
 import { parseUserAgent } from '$shared/utils/user-agent';
+import { networkOf } from './ip-range';
 import type { SessionSource } from './auth-service';
 
 const SIGNED_IN = ['auth:login', 'auth:claim-device-code', 'auth:setup'] as const;
@@ -62,6 +63,13 @@ export function recordSignIn(event: SignInEvent): void {
 	alert(event.userId, 'New sign-in to Clopen', event);
 }
 
+/** Whether someone has signed in from this address (IPv6: this network) before. */
+export function hasSignedInFrom(ipAddress: string | undefined): boolean {
+	if (!ipAddress) return false;
+	const network = networkOf(ipAddress);
+	return auditLogQueries.getRecentByTypes(SIGNED_IN, 200).some((row) => !!row.ip_address && networkOf(row.ip_address) === network);
+}
+
 /** Someone had the right password but not the code — the password is known. */
 export function recordFailedCodes(event: Omit<SignInEvent, 'source' | 'note'>): void {
 	auditLogQueries.logEvent({
@@ -77,6 +85,11 @@ export function recordFailedCodes(event: Omit<SignInEvent, 'source' | 'note'>): 
 /** Told to every device; the one that made the change ignores it (auth.svelte.ts). */
 export function alertPasswordChange(userId: string, event: { ipAddress?: string; userAgent?: string }): void {
 	alert(userId, 'Your Clopen password was changed', event, 'password');
+}
+
+/** A passkey signs in on its own and outlives a new password, so the owner hears of each one. */
+export function alertPasskeyAdded(userId: string, name: string): void {
+	void sendPushToUser(userId, { title: 'A passkey was added to Clopen', body: `${name}. Not you? Remove it in Settings.`, tag: `passkey-${Date.now()}` });
 }
 
 export interface SignInHistoryEntry {

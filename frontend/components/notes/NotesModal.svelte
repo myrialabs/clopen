@@ -70,7 +70,8 @@
 	bare
 	mobileFullscreen
 	ariaLabelledBy="notes-title"
-	className="flex flex-col w-full max-w-6xl h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="page"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -93,7 +94,7 @@
 							<Icon name={tab.icon} class="w-4 h-4" />
 							{tab.label}
 							{#if tab.id === 'tasks' && openTasks > 0}
-								<span class="text-[11px] font-medium opacity-70" title="{openTasks} not done yet">{openTasks}</span>
+								<span class="text-sm font-medium opacity-70" title="{openTasks} not done yet">{openTasks}</span>
 							{/if}
 						</button>
 					{/each}

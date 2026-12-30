@@ -4,6 +4,7 @@
   room and inline when there isn't.
 -->
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import MonacoDiffEditor from '$frontend/components/common/editor/MonacoDiffEditor.svelte';
 	import { detectLanguageFromFilename } from '$frontend/components/common/editor/monaco-languages';
@@ -18,7 +19,7 @@
 	const { content }: Props = $props();
 
 	/** Below this width two columns are too narrow to read. */
-	const SIDE_BY_SIDE_MIN_WIDTH = 720;
+	const SIDE_BY_SIDE_MIN_WIDTH = $derived(rem(55));
 
 	const files = $derived(splitPatchFiles(content));
 	let selected = $state(0);

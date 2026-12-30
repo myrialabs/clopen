@@ -159,7 +159,7 @@ export const branchNameHandler = createRouter()
 		const engine = await initializeEngine(engineType);
 
 		if (!engine.generateStructured) {
-			throw new Error(`Engine "${engineType}" does not support structured generation`);
+			throw new Error(`Agent "${engineType}" does not support structured generation`);
 		}
 
 		const branchResult = await execGit(['branch', '--show-current'], cwd);

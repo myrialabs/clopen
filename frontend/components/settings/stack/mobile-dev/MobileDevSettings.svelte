@@ -88,8 +88,8 @@
 		if (expanded) void refresh();
 	});
 	$effect(() => {
-		if (settingsModalState.stackFocus !== 'mobile-dev' || !section) return;
-		settingsModalState.stackFocus = null;
+		if (settingsModalState.installFocus !== 'mobile-dev' || !section) return;
+		settingsModalState.installFocus = null;
 		focusRequested = true;
 		expanded = true;
 		if (

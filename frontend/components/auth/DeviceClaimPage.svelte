@@ -78,7 +78,7 @@
 	}
 </script>
 
-<div class="fixed inset-0 z-[9999] bg-white dark:bg-slate-950 flex items-center justify-center">
+<div class="fixed inset-0 z-[9999] p-safe bg-white dark:bg-slate-950 flex items-center justify-center">
 	<div class="flex flex-col items-center gap-6 text-center px-4 max-w-md w-full">
 		<!-- Logo -->
 		<div>

@@ -106,11 +106,10 @@
 					to the left. MenuSurface still flips if a window proves that
 					wrong.
 				-->
-				<MenuSurface prefer="start" width="w-72" class="flex flex-col gap-3 p-3">
+				<MenuSurface prefer="start" width="w-72" class="flex flex-col gap-3 p-3" onClose={() => (panelOpen = false)} label="Filters">
 					<label class="flex items-center gap-2 cursor-pointer">
 						<input
 							type="checkbox"
-							class="w-4 h-4 accent-violet-600 cursor-pointer"
 							checked={filters.mineOnly}
 							onchange={(event) => hostItemsStore.setFilters({ mineOnly: event.currentTarget.checked })}
 						/>
@@ -122,7 +121,7 @@
 						<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Author</span>
 						<input
 							type="text"
-							class="w-full h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+							class="field"
 							placeholder="username"
 							value={filters.author}
 							onchange={(event) => hostItemsStore.setFilters({ author: event.currentTarget.value })}
@@ -138,7 +137,7 @@
 						{:else}
 							<input
 								type="search"
-								class="w-full h-8 px-2.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+								class="field"
 								placeholder="Filter labels…"
 								value={labelFilter}
 								oninput={(event) => (labelFilter = event.currentTarget.value)}
@@ -147,7 +146,7 @@
 								{#each visibleLabels as label (label)}
 									<button
 										type="button"
-										class="h-6 px-1.5 text-[0.7rem] rounded border transition-colors duration-150 cursor-pointer
+										class="h-6 px-1.5 text-2xs rounded border transition-colors duration-150 cursor-pointer
 											{filters.labels.includes(label)
 											? 'bg-violet-500/10 border-violet-500/40 text-slate-900 dark:text-slate-100'
 											: 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:border-violet-500/40'}"
@@ -165,7 +164,7 @@
 							<span class="text-xs font-medium text-slate-700 dark:text-slate-300">Updated from</span>
 							<input
 								type="date"
-								class="w-full h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+								class="field"
 								value={filters.since}
 								onchange={(event) => hostItemsStore.setFilters({ since: event.currentTarget.value })}
 							/>
@@ -174,7 +173,7 @@
 							<span class="text-xs font-medium text-slate-700 dark:text-slate-300">to</span>
 							<input
 								type="date"
-								class="w-full h-8 px-2 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+								class="field"
 								value={filters.until}
 								onchange={(event) => hostItemsStore.setFilters({ until: event.currentTarget.value })}
 							/>
@@ -205,7 +204,7 @@
 
 	<input
 		type="search"
-		class="w-full h-7 px-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500"
+		class="field"
 		placeholder="Search…"
 		value={hostItemsStore.search}
 		oninput={(event) => onSearchInput(event.currentTarget.value)}

@@ -107,7 +107,8 @@
 	mobileFullscreen
 	onOpened={() => (contentReady = true)}
 	ariaLabelledBy="ssh-client-title"
-	className="flex flex-col w-full max-w-[90vw] h-[85dvh] max-h-[900px] bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-[0_25px_50px_-12px_rgba(0,0,0,0.25)] dark:shadow-[0_25px_50px_-12px_rgba(0,0,0,0.5)]"
+	frame="wide"
+	className="bg-slate-50! dark:bg-slate-950!"
 >
 	{#snippet children()}
 		{#if isMobile}
@@ -154,7 +155,7 @@
 						class="flex items-center justify-between py-1.5 px-4 pl-6 border-b border-slate-200 dark:border-slate-800 shrink-0"
 					>
 						<div
-							class="flex items-center gap-2.5 text-md font-bold text-slate-900 dark:text-slate-100"
+							class="flex items-center gap-2.5 text-base font-bold text-slate-900 dark:text-slate-100"
 						>
 							<span id="ssh-client-title">SSH Client</span>
 						</div>

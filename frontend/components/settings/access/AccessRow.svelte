@@ -5,6 +5,7 @@
 	 * out ("Manage"). The switch stands apart behind a line, and only shows what
 	 * is in force — it moves when `checked` does, not when it is clicked.
 	 */
+	import Switch from '$frontend/components/common/form/Switch.svelte';
 	import Icon from '../../common/display/Icon.svelte';
 
 	interface Props {
@@ -42,17 +43,6 @@
 	</button>
 	{#if ontoggle && checked !== undefined}
 		{#if action}<span class="w-px h-6 mr-4 shrink-0 bg-slate-200 dark:bg-slate-700"></span>{/if}
-		<button
-			type="button"
-			role="switch"
-			aria-checked={checked}
-			aria-label={title}
-			title={checked ? 'Turn off' : 'Turn on'}
-			disabled={busy}
-			onclick={ontoggle}
-			class="relative w-10 h-6 mr-4 shrink-0 rounded-full transition-colors disabled:opacity-50 {checked ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}"
-		>
-			<span class="absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform {checked ? 'translate-x-4' : ''}"></span>
-		</button>
+		<Switch checked={checked} onchange={ontoggle} label={title} title={checked ? 'Turn off' : 'Turn on'} disabled={busy} />
 	{/if}
 </div>

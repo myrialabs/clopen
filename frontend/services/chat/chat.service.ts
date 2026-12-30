@@ -407,7 +407,7 @@ class ChatService {
 
       addNotification({
         type: 'error',
-        title: 'AI Engine Error',
+        title: 'AI Agent Error',
         message: data.error,
         duration: 5000
       });
@@ -683,8 +683,8 @@ class ChatService {
       } else {
         addNotification({
           type: 'error',
-          title: 'Session Creation Failed',
-          message: 'Failed to create chat session. Please try again.',
+          title: 'Could not start the chat',
+          message: 'Please try again.',
           duration: 5000
         });
         return false;
@@ -695,8 +695,8 @@ class ChatService {
     if (!sessionState.currentSession?.id) {
       addNotification({
         type: 'error',
-        title: 'No Valid Session',
-        message: 'No valid chat session available. Please refresh and try again.',
+        title: 'No chat open',
+        message: 'Refresh the page and try again.',
         duration: 5000
       });
       return false;
@@ -1145,7 +1145,7 @@ class ChatService {
     error: Error,
     options: ChatServiceOptions
   ): void {
-    let errorMessage = 'Failed to connect to AI engine';
+    let errorMessage = 'Failed to connect to AI agent';
     if (error.message.includes('Project path')) {
       errorMessage = error.message;
     } else {

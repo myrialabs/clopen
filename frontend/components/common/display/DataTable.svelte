@@ -4,6 +4,7 @@
   ten; columns are sized from their content and the header stays put.
 -->
 <script lang="ts">
+	import { rem } from '$frontend/utils/rem';
 	interface Props {
 		columns: string[];
 		rows: (string | number | null)[][];
@@ -13,9 +14,9 @@
 
 	const { columns, rows, rowNumbers = true }: Props = $props();
 
-	const ROW_HEIGHT = 26;
+	const ROW_HEIGHT = $derived(rem(2));
 	const OVERSCAN = 12;
-	const CHAR_WIDTH = 7;
+	const CHAR_WIDTH = $derived(rem(0.55));
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
@@ -29,10 +30,10 @@
 				const value = rows[row][index];
 				if (value !== null && value !== undefined) longest = Math.max(longest, String(value).length);
 			}
-			return Math.min(320, Math.max(64, longest * CHAR_WIDTH + 20));
+			return Math.min(rem(24.5), Math.max(rem(5), longest * CHAR_WIDTH + rem(1.5)));
 		})
 	);
-	const gutterWidth = $derived(rowNumbers ? Math.max(40, String(rows.length).length * CHAR_WIDTH + 20) : 0);
+	const gutterWidth = $derived(rowNumbers ? Math.max(rem(3), String(rows.length).length * CHAR_WIDTH + rem(1.5)) : 0);
 	const template = $derived(`${rowNumbers ? `${gutterWidth}px ` : ''}${widths.map((width) => `${width}px`).join(' ')}`);
 	const totalWidth = $derived(gutterWidth + widths.reduce((sum, width) => sum + width, 0));
 

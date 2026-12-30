@@ -1,6 +1,7 @@
 <script lang="ts">
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
+	import ModelJobLink from '../model/ModelJobLink.svelte';
 	import { generateArtifactDraft, type GeneratableArtifactType } from '$frontend/utils/artifact-generate';
 
 	interface Props {
@@ -8,11 +9,9 @@
 		placeholder?: string;
 		/** Called with the generated fields (shape depends on artifactType). */
 		onGenerated: (fields: Record<string, unknown>) => void;
-		/** Invoked when the "Settings → Models → Artifacts" link is clicked. */
-		onNavigateArtifacts?: () => void;
 	}
 
-	const { artifactType, placeholder = 'Describe what you want, e.g. "review a PR for security issues"', onGenerated, onNavigateArtifacts }: Props = $props();
+	const { artifactType, placeholder = 'Describe what you want, e.g. "review a PR for security issues"', onGenerated }: Props = $props();
 
 	// Collapsed to a single button until asked for — most edits are by hand, and
 	// an always-open prompt box pushed the actual fields down the dialog.
@@ -70,14 +69,7 @@
 			<p class="text-xs text-red-500">{error}</p>
 		{/if}
 		<div class="flex items-center justify-between gap-3">
-			<p class="text-[11px] text-slate-400">
-				Model:
-				{#if onNavigateArtifacts}
-					<button type="button" class="text-violet-600 dark:text-violet-400 hover:underline font-medium" onclick={onNavigateArtifacts}>Models &rarr; Artifacts</button>
-				{:else}
-					Models &rarr; Artifacts
-				{/if}
-			</p>
+			<ModelJobLink job="library" />
 			<Button variant="primary" size="sm" class="shrink-0" loading={generating} disabled={!purpose.trim()} onclick={run}>
 				{#if !generating}
 					<Icon name="lucide:wand-sparkles" class="w-4 h-4 mr-1.5" />

@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
-	import { fade, scale } from 'svelte/transition';
-	import { cubicOut } from 'svelte/easing';
-	import { portal } from '$frontend/utils/portal';
-	import { openOverlayLayer } from '$frontend/utils/overlay-layers';
+	import Slider from '$frontend/components/common/form/Slider.svelte';
+	import Switch from '$frontend/components/common/form/Switch.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
+	import { NEW_CHAT_NAME } from '$frontend/utils/chat-title';
 	import { isMac } from '$frontend/utils/platform';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import {
@@ -13,7 +13,10 @@
 	} from '$frontend/stores/ui/command-palette.svelte';
 	import { projectState, setCurrentProject } from '$frontend/stores/core/projects.svelte';
 	import { getProjectGroup } from '$frontend/stores/ui/project-groups.svelte';
-	import { setCurrentSession } from '$frontend/stores/core/sessions.svelte';
+	import { openSessionAtMatch } from '$frontend/stores/ui/chat-search.svelte';
+	import { showPanel } from '$frontend/stores/ui/workspace.svelte';
+	import type { ModalSection } from './SectionModal.svelte';
+	import { librarySections, openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openSettingsModal, settingsSections } from '$frontend/stores/ui/settings-modal.svelte';
 	import { getCommandActions, type CommandControl } from '$frontend/config/command-registry';
 	import { revealFile, revealFolder } from '$frontend/stores/ui/file-peek.svelte';
@@ -28,9 +31,9 @@
 	import type { IconName } from '$shared/types/ui/icons';
 
 	/** ChatSession plus a highlighted match snippet — set only for content matches. */
-	type SessionSearchResult = ChatSession & { matchSnippet?: string };
+	type SessionSearchResult = ChatSession & { matchSnippet?: string; matchMessageId?: string };
 
-	type ResultKind = 'project' | 'action' | 'control' | 'setting' | 'note' | 'session' | 'file';
+	type ResultKind = 'project' | 'action' | 'control' | 'library' | 'setting' | 'note' | 'session' | 'file';
 
 	/** A note or a task found by its title (from `notes:search`). */
 	interface NoteHit {
@@ -71,7 +74,7 @@
 		run: () => void | Promise<void>;
 	}
 
-	/** Mirrors HistoryView.svelte's getRelativeTime — kept local since it's a small, one-off formatter. */
+	/** Mirrors HistoryModal.svelte's getRelativeTime — kept local since it's a small, one-off formatter. */
 	function getRelativeTime(dateString: string): string {
 		const diffMs = Date.now() - new Date(dateString).getTime();
 		const diffMins = Math.floor(diffMs / 1000 / 60);
@@ -90,7 +93,6 @@
 	let query = $state('');
 	let selectedIndex = $state(0);
 	let inputEl = $state<HTMLInputElement>();
-	let paletteEl = $state<HTMLDivElement>();
 	let resultsEl = $state<HTMLElement>();
 	let sessionResults = $state<SessionSearchResult[]>([]);
 	let sessionsLoading = $state(false);
@@ -117,13 +119,6 @@
 			noteResults = [];
 			listMovedUnderPointer = false;
 		}
-	});
-
-	// Its keys are taken on the capture phase below, so the layer needs no handler.
-	$effect(() => {
-		const element = paletteEl;
-		if (!commandPaletteState.isOpen || !element) return;
-		return untrack(() => openOverlayLayer(element, { initialFocus: () => inputEl }));
 	});
 
 	// `@` prefix scopes the palette to file results only; otherwise everything is
@@ -272,22 +267,25 @@
 			.map((x) => x.a);
 	});
 
-	const matchedSettings = $derived.by(() => {
-		if (fileOnly) return [];
+	/** Sections of Settings or the Library that match, best first. */
+	function matchSections<T extends ModalSection>(sections: T[], view: string): T[] {
 		const q = effectiveQuery;
-		if (!q) return [];
-		// "settings" is a candidate on every section so "notification settings"
+		if (fileOnly || !q) return [];
+		// The view's name is a candidate on every section so "notification settings"
 		// lands on Notifications rather than failing on the second word.
-		return settingsSections
+		return sections
 			.map((s) => ({
 				s,
-				match: searchScore(q, [s.label, s.description, 'settings', ...(s.keywords ?? [])], OPTIONAL_WORDS)
+				match: searchScore(q, [s.label, s.description, view, ...(s.keywords ?? [])], OPTIONAL_WORDS)
 			}))
 			.filter((x) => x.match > 0)
 			.map((x) => ({ s: x.s, score: x.match + usageBoost(`setting-${x.s.id}`) }))
 			.sort((x, y) => y.score - x.score)
 			.map((x) => x.s);
-	});
+	}
+
+	const matchedLibrary = $derived(matchSections(librarySections, 'library'));
+	const matchedSettings = $derived(matchSections(settingsSections, 'settings'));
 
 	async function selectProject(project: Project) {
 		closeCommandPalette();
@@ -295,12 +293,14 @@
 	}
 
 	async function selectSession(session: SessionSearchResult) {
+		const query = effectiveQuery;
 		closeCommandPalette();
 		const project = projectState.projects.find((p) => p.id === session.project_id);
 		if (project && project.id !== projectState.currentProject?.id) {
 			await setCurrentProject(project);
 		}
-		await setCurrentSession(session);
+		showPanel('chat');
+		await openSessionAtMatch(session, query, session.matchMessageId);
 	}
 
 	function selectFile(file: FileHit) {
@@ -347,6 +347,17 @@
 			}
 		}
 
+		for (const s of matchedLibrary) {
+			list.push({
+				kind: 'library',
+				id: `setting-${s.id}`,
+				label: s.label,
+				description: s.description,
+				icon: s.icon,
+				run: () => openLibrary(s.id)
+			});
+		}
+
 		for (const s of matchedSettings) {
 			list.push({
 				kind: 'setting',
@@ -386,6 +397,7 @@
 			const project = projectState.projects.find((p) => p.id === session.project_id);
 			const lastActive = session.last_message_at || session.ended_at || session.started_at;
 			const meta: PaletteItemMeta[] = [];
+			if (session.pinned_at) meta.push({ icon: 'lucide:pin', text: 'Pinned' });
 			if (project?.name) meta.push({ icon: 'lucide:folder', text: project.name });
 			if (lastActive) meta.push({ icon: 'lucide:clock', text: getRelativeTime(lastActive) });
 			if (session.message_count != null) {
@@ -394,7 +406,7 @@
 			list.push({
 				kind: 'session',
 				id: `session-${session.id}`,
-				label: session.title || session.head_title || 'Untitled session',
+				label: session.title || session.head_title || NEW_CHAT_NAME,
 				description: session.matchSnippet ? undefined : session.head_summary || undefined,
 				snippet: session.matchSnippet,
 				meta,
@@ -413,10 +425,11 @@
 			{ label: 'Projects', items: indexedItems.filter((i) => i.kind === 'project') },
 			{ label: 'Actions', items: indexedItems.filter((i) => i.kind === 'action') },
 			{ label: 'Quick Settings', items: indexedItems.filter((i) => i.kind === 'control') },
+			{ label: 'Library', items: indexedItems.filter((i) => i.kind === 'library') },
 			{ label: 'Settings', items: indexedItems.filter((i) => i.kind === 'setting') },
 			{ label: 'Notes & tasks', items: indexedItems.filter((i) => i.kind === 'note') },
 			{ label: 'Files & folders', items: indexedItems.filter((i) => i.kind === 'file') },
-			{ label: 'Sessions', items: indexedItems.filter((i) => i.kind === 'session') }
+			{ label: 'Chats', items: indexedItems.filter((i) => i.kind === 'session') }
 		];
 		return all.filter((g) => g.items.length > 0);
 	});
@@ -510,7 +523,7 @@
 		// Track usage so frequent/recent entries rank higher next time.
 		recordCommandUsage(item.id);
 		await item.run();
-		if (item.kind === 'action' || item.kind === 'setting') {
+		if (item.kind === 'action' || item.kind === 'library' || item.kind === 'setting') {
 			closeCommandPalette();
 		}
 	}
@@ -649,13 +662,6 @@
 		}`;
 	}
 
-	function rangePercent(control: { value: number; min: number; max: number }): number {
-		return ((control.value - control.min) / (control.max - control.min)) * 100;
-	}
-
-	function handleBackdropClick(event: MouseEvent) {
-		if (event.target === event.currentTarget) closeCommandPalette();
-	}
 </script>
 
 <svelte:window onkeydowncapture={handleGlobalKeydown} />
@@ -696,23 +702,15 @@
 {#if commandPaletteState.isOpen}
 	<!-- Above Dialog's z-10000: the palette is reachable from anywhere, including
 	     from behind an open dialog. -->
-	<div
-		bind:this={paletteEl}
-		tabindex="-1"
-		use:portal
-		class="fixed inset-0 z-[10100] bg-black/50 dark:bg-slate-950/70 backdrop-blur-sm flex items-start justify-center pt-[12vh] px-4"
-		role="dialog"
-		aria-modal="true"
-		aria-label="Command palette"
-		onclick={handleBackdropClick}
-		in:fade={{ duration: 150, easing: cubicOut }}
-		out:fade={{ duration: 100, easing: cubicOut }}
+	<OverlaySurface
+		mode={viewport.isPhone ? 'fullscreen' : 'dialog'}
+		level="palette"
+		onClose={closeCommandPalette}
+		initialFocus={() => inputEl}
+		label="Command palette"
+		dialogClass="self-start mt-[12vh] w-full max-w-xl max-h-[70vh] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden flex flex-col"
+		fullscreenClass="bg-white dark:bg-slate-900"
 	>
-		<div
-			class="w-full max-w-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[70vh]"
-			in:scale={{ duration: 150, easing: cubicOut, start: 0.97 }}
-			out:scale={{ duration: 100, easing: cubicOut, start: 0.97 }}
-		>
 			<!-- Search Input -->
 			<div class="flex items-center gap-3 px-4 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
 				<Icon name="lucide:search" class="w-4.5 h-4.5 text-slate-400 dark:text-slate-500 shrink-0" />
@@ -720,17 +718,23 @@
 					bind:this={inputEl}
 					bind:value={query}
 					type="text"
-					placeholder="Search projects, files, folders, actions, settings, notes, sessions..."
+					placeholder="Search projects, files, folders, actions, settings, notes, chats..."
 					class="flex-1 bg-transparent border-none outline-none text-slate-900 dark:text-slate-100 text-sm placeholder:text-slate-400 dark:placeholder:text-slate-500"
 				/>
 				{#if sessionsLoading || filesLoading}
 					<div class="w-3.5 h-3.5 border-2 border-slate-300 border-t-violet-500 rounded-full animate-spin shrink-0"></div>
 				{/if}
-				<kbd class="text-3xs font-mono text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
+				{#if viewport.isPhone}
+					<button type="button" class="flex items-center justify-center w-9 h-9 -my-2 -mr-2 shrink-0 rounded-lg text-slate-500" onclick={closeCommandPalette} aria-label="Close">
+						<Icon name="lucide:x" class="w-5 h-5" />
+					</button>
+				{:else}
+					<kbd class="text-3xs font-mono text-slate-400 dark:text-slate-500 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 shrink-0">Esc</kbd>
+				{/if}
 			</div>
 
 			<!-- Results -->
-			<div bind:this={resultsEl} class="flex-1 overflow-y-auto py-2">
+			<div bind:this={resultsEl} class="flex-1 min-h-0 overflow-y-auto overscroll-contain py-2">
 				{#if items.length === 0}
 					<div class="flex flex-col items-center gap-2 py-10 text-slate-500 dark:text-slate-500 text-sm">
 						<Icon name="lucide:search-x" class="w-8 h-8 opacity-40" />
@@ -763,16 +767,7 @@
 											refocusQuery();
 										}}
 									/>
-									<span
-										class="relative w-8 h-4.5 shrink-0 rounded-full transition-colors duration-150
-											{control.checked ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'}
-											{control.disabled ? 'opacity-50' : ''}"
-									>
-										<span
-											class="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-sm transition-transform duration-150
-												{control.checked ? 'translate-x-3.5' : ''}"
-										></span>
-									</span>
+									<Switch checked={control.checked} />
 								</label>
 							{:else if control}
 								<div
@@ -808,14 +803,7 @@
 										</div>
 									{:else}
 										<div class="flex items-center gap-2 shrink-0">
-											<div class="relative w-28 h-1.5">
-												<div class="absolute inset-0 bg-slate-300 dark:bg-slate-700 rounded-full"></div>
-												<div
-													class="absolute inset-y-0 left-0 bg-gradient-to-r from-violet-500 to-purple-500 rounded-full"
-													style="width: {rangePercent(control)}%"
-												></div>
-												<input
-													type="range"
+											<Slider
 													aria-label={item.label}
 													min={control.min}
 													max={control.max}
@@ -823,13 +811,8 @@
 													value={control.value}
 													oninput={(event) => setRange(item, Number(event.currentTarget.value))}
 													onchange={refocusQuery}
-													class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+													class="w-28"
 												/>
-												<div
-													class="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 bg-white border-2 border-violet-500 rounded-full shadow-sm pointer-events-none"
-													style="left: calc({rangePercent(control)}% - {(rangePercent(control) / 100) * 14}px)"
-												></div>
-											</div>
 											<span class="w-10 text-right text-xs font-semibold tabular-nums text-violet-600 dark:text-violet-400">
 												{control.format(control.value)}
 											</span>
@@ -869,7 +852,7 @@
 			</div>
 
 			<!-- Footer Hints -->
-			<div class="flex items-center gap-3 px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-3xs text-slate-400 dark:text-slate-500 shrink-0">
+			<div class="pointer-coarse:hidden flex items-center gap-3 px-4 py-2 border-t border-slate-200 dark:border-slate-800 text-3xs text-slate-400 dark:text-slate-500 shrink-0">
 				<span class="flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">↑↓</kbd> Navigate</span>
 				{#if selectedControl}
 					{#if selectedControl.type !== 'range'}
@@ -881,6 +864,5 @@
 				{/if}
 				<span class="ml-auto flex items-center gap-1"><kbd class="border border-slate-200 dark:border-slate-700 rounded px-1">{modifierLabel}K</kbd> Toggle</span>
 			</div>
-		</div>
-	</div>
+	</OverlaySurface>
 {/if}

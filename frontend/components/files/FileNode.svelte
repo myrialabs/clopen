@@ -1,6 +1,8 @@
 <script lang="ts">
 	import type { FileNode as FileNodeType } from '$shared/types/filesystem';
 	import FileNode from './FileNode.svelte';
+	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
+	import { logicallyContains } from '$frontend/utils/portal';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
@@ -154,43 +156,15 @@
 
 	let nodeElement: HTMLDivElement;
 	let menuButtonElement: HTMLButtonElement;
-	let menuElement: HTMLDivElement | null = $state(null);
-	let menuStyle = $state('');
-
-	// Responsive positioning for EVERY row: the menu is first placed at the
-	// anchor point, then measured and fitted into the viewport on the next
-	// frame — flipped above the clicked item when there is no room below,
-	// shifted left when there is no room on the right, and clamped with a
-	// margin otherwise. The old fixed 200px height guess underestimated the
-	// real menu, so bottom rows rendered off-screen under the taskbar.
-	async function fitMenuToViewport(anchorX: number, anchorY: number, alignRight: boolean): Promise<void> {
-		await tick();
-		const el = menuElement;
-		if (!el) return;
-		const margin = 8;
-		const { width, height } = el.getBoundingClientRect();
-		let x = alignRight ? anchorX - width : anchorX;
-		let y = anchorY;
-		// No room below → open above the clicked item.
-		if (y + height > window.innerHeight - margin) {
-			y = Math.max(margin, anchorY - height);
-		}
-		// No room on the right → open to the left of the click.
-		if (x + width > window.innerWidth - margin) {
-			x = Math.max(margin, anchorX - width);
-		}
-		if (x < margin) x = margin;
-		menuStyle = `left: ${x}px; top: ${y}px;`;
-	}
+	/** Where the menu opens: under its button, or at a right-click. */
+	let menuAt = $state<{ x: number; y: number } | null>(null);
 
 	function toggleMenu(event: Event) {
 		event.stopPropagation();
 		if (!isMenuOpen) {
 			const rect = menuButtonElement.getBoundingClientRect();
-			menuStyle = `left: ${rect.right}px; top: ${rect.bottom}px;`;
-			menuAnchor = { x: rect.right, y: rect.bottom, alignRight: true };
+			menuAt = { x: rect.right, y: rect.bottom };
 			loadGitInfo();
-			void fitMenuToViewport(rect.right, rect.bottom, true);
 		}
 		onMenuToggle?.(file.path);
 	}
@@ -224,10 +198,8 @@
 		event.preventDefault();
 		if (isBusy) return;
 		if (!isMenuOpen) {
-			menuStyle = `left: ${event.clientX}px; top: ${event.clientY}px;`;
-			menuAnchor = { x: event.clientX, y: event.clientY, alignRight: false };
+			menuAt = { x: event.clientX, y: event.clientY };
 			loadGitInfo();
-			void fitMenuToViewport(event.clientX, event.clientY, false);
 		}
 		onMenuToggle?.(file.path);
 	}
@@ -241,7 +213,6 @@
 	const showGitActions = $derived(
 		gitInfo === 'loading' || (!!gitInfo && (!gitInfo.ignoredBy || gitInfo.tracked || gitInfo.ignoredBy.removable))
 	);
-	let menuAnchor: { x: number; y: number; alignRight: boolean } | null = null;
 
 	function loadGitInfo() {
 		if (!gitStatusState.isRepo) {
@@ -253,8 +224,6 @@
 		void readFilesGitInfo(file).then((info) => {
 			if (token !== gitInfoToken) return;
 			gitInfo = info;
-			// The rows that replace the placeholder can make the menu taller.
-			if (menuAnchor) void fitMenuToViewport(menuAnchor.x, menuAnchor.y, menuAnchor.alignRight);
 		});
 	}
 
@@ -263,9 +232,8 @@
 	// the same ones.
 	function openIgnoreMenu(event: Event, info: FilesGitInfo) {
 		event.stopPropagation();
-		const rect = menuElement?.getBoundingClientRect();
 		closeMenu();
-		openIgnoreChoices(info, file.name, rect?.left ?? 0, rect?.top ?? 0);
+		openIgnoreChoices(info, file.name, menuAt?.x ?? 0, menuAt?.y ?? 0);
 	}
 
 	function runGitAction(event: Event, action: () => Promise<void>) {
@@ -283,7 +251,7 @@
 	// Close menu when clicking outside
 	onMount(() => {
 		function handleClickOutside(event: MouseEvent) {
-			if (isMenuOpen && nodeElement && !nodeElement.contains(event.target as Node)) {
+			if (isMenuOpen && nodeElement && !logicallyContains(nodeElement, event.target as Node)) {
 				closeMenu();
 			}
 		}
@@ -404,14 +372,7 @@
 			</button>
 
 			{#if isMenuOpen}
-			<div
-				bind:this={menuElement}
-				role="menu"
-				tabindex="-1"
-				class="fixed bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg py-1 w-44 max-h-80 overflow-y-auto z-50 shadow-lg"
-				style={menuStyle}
-				onclick={(e) => e.stopPropagation()}
-			>
+			<MenuSurface at={menuAt} prefer="start" width="w-44" class="py-1" label={file.name} heading={file.name} onClose={closeMenu}>
 				<!-- New File & New Folder (hanya untuk directory) -->
 				{#if file.type === 'directory'}
 					<button
@@ -645,7 +606,7 @@
 					<Icon name="lucide:trash-2" class="w-3 h-3" />
 					<span class="flex-1">Delete</span>
 				</button>
-			</div>
+			</MenuSurface>
 			{/if}
 		</div>
 	</div>

@@ -6,6 +6,7 @@
  * the palette.
  */
 
+import { DEFAULT_FONT_SIZE } from '$frontend/utils/base-font-size';
 import type { IconName } from '$shared/types/ui/icons';
 import { setTab, type NotesTab } from '$frontend/stores/features/notes.svelte';
 import { projectState } from '$frontend/stores/core/projects.svelte';
@@ -26,7 +27,8 @@ import {
 } from '$frontend/stores/ui/workspace.svelte';
 import { themeStore, themes, setManualTheme, useSystemTheme } from '$frontend/stores/ui/theme.svelte';
 import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
-import { openSettingsModal, openStackEntry } from '$frontend/stores/ui/settings-modal.svelte';
+import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
+import { openGitSettings, openInstallSettings, openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 import { checkForUpdate, openWhatsNew } from '$frontend/stores/ui/update.svelte';
 import {
 	openNewProjectDialog,
@@ -41,6 +43,8 @@ import {
 	openDeploymentsDialog,
 	openMobileDevDialog
 } from '$frontend/stores/ui/quick-panels.svelte';
+import { openChatSearch } from '$frontend/stores/ui/chat-search.svelte';
+import { sessionState } from '$frontend/stores/core/sessions.svelte';
 import { aiChangesState } from '$frontend/stores/features/ai-changes.svelte';
 import { openAiChanges } from '$frontend/stores/ui/ai-changes-modal.svelte';
 import { authStore } from '$frontend/stores/features/auth.svelte';
@@ -106,7 +110,7 @@ export type CommandAction = CommandBase &
 // slider can't drift out of sync. Default matches AppSettings.fontSize.
 const FONT_SIZE_MIN = 8;
 const FONT_SIZE_MAX = 24;
-const FONT_SIZE_DEFAULT = 13;
+const FONT_SIZE_DEFAULT = DEFAULT_FONT_SIZE;
 
 /** Set the base font size (clamped) and persist it — mirrors AppearanceSettings. */
 function setFontSize(size: number): void {
@@ -207,12 +211,26 @@ export function getCommandActions(): CommandAction[] {
 	if (project) {
 		actions.push({
 			id: 'new-chat-session',
-			label: 'New Chat Session',
-			description: `Start a fresh session in ${project.name}`,
+			label: 'New Chat',
+			description: `Start a new chat in ${project.name}`,
 			icon: 'lucide:message-square-plus',
 			keywords: ['chat', 'session', 'new', 'conversation', 'thread', 'clear', 'fresh', 'start over', 'ask ai'],
 			run: () => startNewChat(project.id)
 		});
+
+		if (sessionState.currentSession && (sessionState.messages.length > 0 || sessionState.hasMessageHistory)) {
+			actions.push({
+				id: 'search-chat',
+				label: 'Search in This Chat',
+				description: 'Find a message in the chat that is open',
+				icon: 'lucide:search',
+				keywords: ['find', 'search', 'message', 'chat', 'conversation', 'text', 'look up'],
+				run: () => {
+					showPanel('chat');
+					openChatSearch();
+				}
+			});
+		}
 
 		actions.push({
 			id: 'new-untitled-file',
@@ -490,7 +508,7 @@ export function getCommandActions(): CommandAction[] {
 		description: 'Manage Flutter SDKs, Android tools, Java, and PATH',
 		icon: 'lucide:hammer',
 		keywords: ['settings', 'stack', 'flutter', 'fvm', 'android', 'sdk', 'java', 'jdk', 'path', 'licenses'],
-		run: () => openStackEntry('mobile-dev')
+		run: () => openInstallSettings('mobile-dev')
 	});
 
 	// ── Git hosting ─────────────────────────────────────────────────────────
@@ -538,12 +556,39 @@ export function getCommandActions(): CommandAction[] {
 
 	// ── App ─────────────────────────────────────────────────────────────────
 	actions.push({
+		id: 'open-library',
+		label: 'Open Library',
+		description: 'Skills, subagents, instructions, integrations, and profiles',
+		icon: 'lucide:library',
+		keywords: ['library', 'artifacts', 'skills', 'mcp', 'integrations', 'extensions'],
+		run: () => openLibrary()
+	});
+
+	actions.push({
 		id: 'open-settings',
 		label: 'Open Settings',
-		description: 'Assistant, engines, appearance, and more',
+		description: 'Models, agents, appearance, and more',
 		icon: 'lucide:settings',
 		keywords: ['settings', 'preferences', 'config', 'configuration', 'options'],
 		run: () => openSettingsModal()
+	});
+
+	actions.push({
+		id: 'ssh-keys',
+		label: 'SSH Keys',
+		description: 'Create or import keys for GitHub and servers',
+		icon: 'lucide:key-round',
+		keywords: ['ssh', 'ssh key', 'ssh-keygen', 'public key', 'id_ed25519', 'id_rsa', 'deploy key'],
+		run: () => openGitSettings('ssh-keys')
+	});
+
+	actions.push({
+		id: 'install-tools',
+		label: 'Install Agents and Tools',
+		description: 'Agents, Git, Chrome and the preview pack',
+		icon: 'lucide:download',
+		keywords: ['install', 'stack', 'agent', 'engine', 'runtime', 'chrome', 'chromium', 'git', 'preview pack'],
+		run: () => openInstallSettings()
 	});
 
 	actions.push({

@@ -38,7 +38,7 @@ export function parseEngine(input: string | undefined): EngineType | null {
 /** One engine's models, searchable and paged: what `/model <engine>` and an engine button show. */
 async function modelsOf(ctx: ControlContext, args: { engine: string; query?: string; page?: number }): Promise<ControlResult> {
 	const engine = parseEngine(args.engine);
-	if (!engine) throw new Error(`No engine called "${args.engine}". Engines: ${ENGINES.map((e) => e.type).join(', ')}.`);
+	if (!engine) throw new Error(`No agent called "${args.engine}". Agents: ${ENGINES.map((e) => e.type).join(', ')}.`);
 	const models = await ctx.call<EngineModel[]>('models:list', { engine });
 	const query = args.query?.trim().toLowerCase();
 	const matching = query
@@ -81,9 +81,9 @@ export const listEngines = defineAction({
 		);
 		const ready = ENGINES.filter((_, index) => !issues[index]).length;
 		const header = current ? `🤖 Now: \`${current.modelName}\` on ${engineName(current.engine)}.\n\n` : '';
-		const note = ready < ENGINES.length ? `\n_⚠️ marks an engine that is not set up yet. Set it up in Clopen → Settings → Engines._` : '';
+		const note = ready < ENGINES.length ? `\n_⚠️ marks an agent that is not set up yet. Set it up in Clopen → Settings → Agents._` : '';
 		return {
-			text: `${header}**🤖 Pick an engine**${note}`,
+			text: `${header}**🤖 Pick an agent**${note}`,
 			choices: ENGINES.map((engine, index) => ({
 				label: `${issues[index] ? '⚠️ ' : ''}${engine.name}`,
 				detail: issues[index] ? (issues[index]!.reason === 'not-installed' ? 'not installed' : issues[index]!.reason.replace(/-/g, ' ')) : engine.description,
@@ -98,8 +98,8 @@ export const listEngines = defineAction({
 export const listModels = defineAction({
 	id: 'models.list',
 	group: 'models',
-	title: 'Models of an engine',
-	description: 'Every model an engine offers, searchable, paged.',
+	title: 'Models of an agent',
+	description: 'Every model an agent offers, searchable, paged.',
 	args: t.Object({
 		engine: t.String({ minLength: 1 }),
 		query: t.Optional(t.String()),

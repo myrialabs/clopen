@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Elysia } from 'elysia';
 
 /**
@@ -9,16 +10,24 @@ import type { Elysia } from 'elysia';
  * oversight.
  */
 
+/** The inline scripts of a page Clopen wrote itself, as CSP hashes. */
+function inlineScriptHashes(html: string): string[] {
+	return [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+		.map((match) => `'sha256-${createHash('sha256').update(match[1]).digest('base64')}'`);
+}
+
 /**
- * `@monaco-editor/loader` fetches the editor at runtime from jsDelivr; nothing
- * calls `loader.config()` to point it at a local copy, so the code editor, diff
- * viewer, conflict resolver and SQL console all load their scripts, stylesheet
- * and codicon font cross-origin. Monaco then boots its language workers from a
- * `blob:` that `importScripts()` the same host, which is why `blob:` appears in
- * `script-src` and `worker-src` too. Bundling Monaco locally would let every
- * one of these entries go.
+ * The policy for a page. `html` is one of Clopen's own pages, never anything
+ * with a visitor's text in a script: its inline scripts are allowed by hash.
+ * Any other inline script or `onerror=` handler that finds its way into a page
+ * does not run — the session is kept in this origin's storage, so one that ran
+ * would own the machine.
  */
-const MONACO_CDN = 'https://cdn.jsdelivr.net';
+export function contentSecurityPolicy(html = ''): string {
+	return CONTENT_SECURITY_POLICY.replace(SCRIPT_HASHES, inlineScriptHashes(html).join(' ')).replace(/ {2,}/g, ' ');
+}
+
+const SCRIPT_HASHES = '{script-hashes}';
 
 const CONTENT_SECURITY_POLICY = [
 	"default-src 'self'",
@@ -33,12 +42,13 @@ const CONTENT_SECURITY_POLICY = [
 	// for browsers that predate frame-ancestors.
 	"frame-ancestors 'none'",
 
-	// 'unsafe-inline' and 'unsafe-eval' are what Monaco's AMD loader needs. They
-	// blunt the XSS value of script-src considerably — the origin allowlist is
-	// what this directive still buys us.
-	`script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: ${MONACO_CDN}`,
-	`style-src 'self' 'unsafe-inline' ${MONACO_CDN}`,
-	`font-src 'self' data: ${MONACO_CDN}`,
+	// 'unsafe-eval' is for the document previews (CAD, drawings, HEIC, their
+	// WebAssembly engines), which build code at run time. It does not let
+	// injected markup run; 'unsafe-inline' would, and is deliberately absent.
+	// `blob:` is how Monaco and the previews start their workers.
+	`script-src 'self' 'unsafe-eval' blob: ${SCRIPT_HASHES}`,
+	"style-src 'self' 'unsafe-inline'",
+	"font-src 'self' data:",
 
 	// Markdown renders whatever image URL the author wrote, including remote
 	// ones from agent output and project READMEs. Narrowing this would silently
@@ -55,7 +65,7 @@ const CONTENT_SECURITY_POLICY = [
 
 	// The WebSocket is always same-origin (`frontend/utils/ws.ts` builds it from
 	// window.location), which 'self' covers under CSP3.
-	`connect-src 'self' blob: data: ${MONACO_CDN}`,
+	"connect-src 'self' blob: data:",
 
 	"manifest-src 'self'"
 ].join('; ');
@@ -91,7 +101,7 @@ const PERMISSIONS_POLICY = [
 ].join(', ');
 
 export const SECURITY_HEADERS: Record<string, string> = {
-	'Content-Security-Policy': CONTENT_SECURITY_POLICY,
+	'Content-Security-Policy': contentSecurityPolicy(),
 
 	// Every asset the static handler serves gets an explicit Content-Type from
 	// Bun.file().type, so refusing to sniff can't strand one of them.
@@ -106,8 +116,10 @@ export const SECURITY_HEADERS: Record<string, string> = {
 };
 
 export function securityMiddleware(app: Elysia) {
-	return app.onAfterHandle(({ set }) => {
+	return app.onAfterHandle(({ set, response }) => {
 		for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+			// A page with a policy of its own keeps it.
+			if (response instanceof Response && response.headers.has(name)) continue;
 			set.headers[name] = value;
 		}
 	});

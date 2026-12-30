@@ -67,15 +67,15 @@
 	}
 </script>
 
-<div class="flex items-center justify-between gap-5 h-8 px-3 md:px-4 py-1 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+<div class="flex items-center justify-between gap-3 h-8 px-3 md:px-4 py-1 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
 	<!-- Timestamp and Type -->
-	<div class="flex items-center gap-2">
-		<span class="text-xs text-slate-500 dark:text-slate-400 font-medium">
+	<div class="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
+		<span class="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400 font-medium">
 			{formatTime(messageTimestamp)}
 		</span>
-		<span class="w-1 h-1 bg-current rounded-full opacity-50"></span>
-		<div class="flex items-center gap-1.5">
-			<span class="text-xs text-slate-400 dark:text-slate-500 capitalize">
+		<span class="w-1 h-1 shrink-0 bg-current rounded-full opacity-50"></span>
+		<div class="flex min-w-0 shrink-[999] items-center gap-1.5">
+			<span class="min-w-0 truncate text-xs text-slate-400 dark:text-slate-500 capitalize">
 				{roleConfig.name}
 			</span>
 			<!-- Agent Status Indicator -->
@@ -109,7 +109,7 @@
 	</div>
 
 	<!-- Compact Actions - Always visible but subtle -->
-	<div class="flex items-center space-x-1 -mr-1">
+	<div class="flex shrink-0 items-center space-x-1 -mr-1">
 		<!-- Copy button - hanya untuk user dan assistant (tidak untuk agent) -->
 		{#if roleCategory === 'user' || roleCategory === 'assistant'}
 			<button

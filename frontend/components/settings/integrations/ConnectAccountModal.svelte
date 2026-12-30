@@ -163,7 +163,7 @@
 					bind:value={label}
 				/>
 				{#if !isEditing}
-					<p class="-mt-4 text-[11px] text-slate-400">
+					<p class="-mt-4 text-sm text-slate-400">
 						{existingCount > 0
 							? `You already have ${existingCount} ${provider.name} account${existingCount === 1 ? '' : 's'} — name this one so you can tell them apart.`
 							: `How this account is listed. Leave blank for "${provider.name}".`}
@@ -182,7 +182,7 @@
 								onchange={(next) => setValue(field.name, next)}
 							/>
 							{#if field.help}
-								<p class="text-[11px] text-slate-400">{field.help}</p>
+								<p class="text-sm text-slate-400">{field.help}</p>
 							{/if}
 						</div>
 					{/each}
@@ -197,7 +197,7 @@
 								<button
 									type="button"
 									onclick={() => toggleCapability(capability)}
-									class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border transition-colors
+									class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-sm font-semibold border transition-colors
 										{on
 											? 'bg-violet-500/10 border-violet-500/30 text-violet-600 dark:text-violet-400'
 											: 'bg-transparent border-slate-200 dark:border-slate-700 text-slate-400'}"
@@ -212,7 +212,7 @@
 
 				<div class="flex items-start gap-2 p-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
 					<Icon name="lucide:lock" class="w-4 h-4 mt-0.5 shrink-0 text-slate-400" />
-					<span class="text-[11px] text-slate-500 dark:text-slate-400">
+					<span class="text-sm text-slate-500 dark:text-slate-400">
 						Stored encrypted in Clopen's database. That protects a database file that
 						leaves this machine — a backup or a snapshot — not someone who can already
 						read this machine's data directory.

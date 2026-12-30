@@ -17,7 +17,7 @@
 	interface Props {
 		entry: PortEntry;
 		onClose: () => void;
-		/** Rendered as a bottom sheet on small screens rather than a side panel. */
+		/** Shown inside a bottom sheet (which draws its own frame) rather than as a side panel. */
 		sheet?: boolean;
 	}
 
@@ -57,17 +57,12 @@
 <aside
 	class="flex flex-col w-full min-h-0 bg-white dark:bg-slate-900
 		{sheet
-		? 'rounded-t-2xl border-t border-slate-200 dark:border-slate-800'
+		? ''
 		: 'border-l border-slate-200 dark:border-slate-800'}"
 >
-	{#if sheet}
-		<div class="flex justify-center pt-2 pb-1 shrink-0">
-			<span class="w-9 h-1 rounded-full bg-slate-300 dark:bg-slate-700"></span>
-		</div>
-	{/if}
-
 	<header
 		class="flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 dark:border-slate-800 shrink-0"
+		data-sheet-handle
 	>
 		<div class="min-w-0">
 			<p class="m-0 font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -88,7 +83,7 @@
 
 	<div class="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-4">
 		<section class="flex flex-col gap-1">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 				How this was identified
 			</h4>
 			<p class="m-0 text-xs text-slate-600 dark:text-slate-400">{tier}</p>
@@ -99,7 +94,7 @@
 
 		{#if entry.container}
 			<section class="flex flex-col gap-1.5 p-2.5 rounded-lg bg-blue-500/10">
-				<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
+				<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400">
 					Published by a container
 				</h4>
 				<p class="m-0 text-xs text-blue-800 dark:text-blue-300 break-all">
@@ -108,7 +103,7 @@
 				</p>
 				<button
 					type="button"
-					class="flex items-center gap-1.5 self-start mt-0.5 px-2 h-7 rounded-md bg-blue-500/15 border-none text-[11px] font-semibold text-blue-800 dark:text-blue-300 cursor-pointer hover:bg-blue-500/25"
+					class="flex items-center gap-1.5 self-start mt-0.5 px-2 h-7 rounded-md bg-blue-500/15 border-none text-sm font-semibold text-blue-800 dark:text-blue-300 cursor-pointer hover:bg-blue-500/25"
 					onclick={openContainer}
 				>
 					<Icon name="lucide:container" class="w-3.5 h-3.5" />
@@ -119,7 +114,7 @@
 
 		{#if entry.publicUrl}
 			<section class="flex flex-col gap-1 p-2.5 rounded-lg bg-amber-500/10">
-				<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+				<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
 					Reachable from the internet
 				</h4>
 				<!-- A tunnel dials this port, it does not own it — so this is stated
@@ -129,7 +124,7 @@
 		{/if}
 
 		<section class="flex flex-col gap-1.5">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Binding</h4>
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">Binding</h4>
 			<dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
 				<dt class="text-slate-500 dark:text-slate-500">Addresses</dt>
 				<dd class="m-0 font-mono text-slate-700 dark:text-slate-300 break-all">
@@ -143,7 +138,7 @@
 		</section>
 
 		<section class="flex flex-col gap-1.5">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Process</h4>
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">Process</h4>
 			{#if entry.pid === null && entry.container}
 				<p class="m-0 text-xs text-slate-500 dark:text-slate-500">
 					Nothing is listening on this port. The runtime forwards it into the
@@ -183,7 +178,7 @@
 
 				{#if entry.process?.command}
 					<p
-						class="m-0 mt-1 p-2 rounded-md bg-slate-100 dark:bg-slate-950 font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all"
+						class="m-0 mt-1 p-2 rounded-md bg-slate-100 dark:bg-slate-950 font-mono text-sm text-slate-600 dark:text-slate-400 break-all"
 					>
 						{entry.process.command}
 					</p>
@@ -192,7 +187,7 @@
 		</section>
 
 		<section class="flex flex-col gap-1.5">
-			<h4 class="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+			<h4 class="m-0 text-sm font-semibold uppercase tracking-wider text-slate-500">
 				Connected now ({entry.peerCount})
 			</h4>
 			{#if entry.peers.length === 0}
@@ -200,13 +195,13 @@
 			{:else}
 				<ul class="m-0 p-0 list-none flex flex-col gap-1">
 					{#each entry.peers.slice(0, 20) as peer, index (`${peer.address}:${peer.port}:${index}`)}
-						<li class="font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+						<li class="font-mono text-sm text-slate-600 dark:text-slate-400 break-all">
 							{peer.address}:{peer.port}
 						</li>
 					{/each}
 				</ul>
 				{#if entry.peers.length > 20}
-					<p class="m-0 text-[11px] text-slate-400 dark:text-slate-600">
+					<p class="m-0 text-sm text-slate-400 dark:text-slate-600">
 						and {entry.peers.length - 20} more
 					</p>
 				{/if}

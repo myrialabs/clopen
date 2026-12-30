@@ -6,11 +6,11 @@
   - POPOVER at the pointer. It flips up or left rather than sliding when the
     point is near an edge, so the thing that was clicked stays visible, and it
     grows out of the corner it flipped to.
-  - SHEET from the bottom on a touchscreen. A small menu under a fingertip is
+  - SHEET from the bottom on a phone. A small menu under a fingertip is
     covered by that finger and its rows are too short to hit; a sheet has
     full-width rows and sits where the thumb already is.
 
-  `presentation="auto"` picks the sheet on a coarse pointer.
+  `presentation="auto"` picks the sheet on a phone.
 
   An item with `children` opens them in place of the list, with a row back
   to the parent on top. A flyout beside the menu would not fit a sheet, and
@@ -43,9 +43,11 @@
 
 <script lang="ts">
 	import { tick, untrack } from 'svelte';
-	import { fade, fly, scale } from 'svelte/transition';
+	import { scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import { portal } from '$frontend/utils/portal';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import OverlaySurface from './OverlaySurface.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 
 	interface Props {
@@ -64,11 +66,10 @@
 	/** Space kept between the menu and the window edge. */
 	const GUTTER = 8;
 
-	const isTouch =
-		typeof window !== 'undefined' && window.matchMedia('(hover: none) and (pointer: coarse)').matches;
-	const asSheet = $derived(presentation === 'sheet' || (presentation === 'auto' && isTouch));
+	const asSheet = $derived(presentation === 'sheet' || (presentation === 'auto' && viewport.isPhone));
 
 	let menuElement = $state<HTMLDivElement>();
+	let sheetPanel = $state<HTMLDivElement>();
 	let highlightedId = $state<string | null>(null);
 	let placement = $state<{ left: number; top: number; maxHeight: number; origin: string } | null>(null);
 	/** The submenus drilled into, outermost first; empty at the top level. */
@@ -151,7 +152,7 @@
 
 	/** Back to where the user was, unless that would raise a phone keyboard. */
 	function restoreFocus() {
-		if (!isTouch && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+		if (!viewport.isTouch && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
 	}
 
 	function dismissByKey() {
@@ -258,7 +259,7 @@
 			if (!closed) menuElement?.focus({ preventScroll: true });
 		});
 
-		const isInside = (event: Event) => !!menuElement && menuElement.contains(event.target as Node);
+		const isInside = (event: Event) => !!(sheetPanel ?? menuElement)?.contains(event.target as Node);
 		const dismissOutside = (event: Event) => {
 			if (!isInside(event)) onClose();
 		};
@@ -287,7 +288,7 @@
 		window.addEventListener('blur', dismiss);
 		// Not on a touchscreen: the on-screen keyboard resizes the window, and
 		// the menu would close the moment it opened.
-		if (!sheet && !isTouch) window.addEventListener('resize', dismiss);
+		if (!sheet && !viewport.isTouch) window.addEventListener('resize', dismiss);
 
 		return () => {
 			closed = true;
@@ -375,30 +376,20 @@
 {/snippet}
 
 {#if asSheet}
-	<!-- |global: these sit one block below the caller's {#if}, and a local
-	     transition would never play. -->
-	<div
-		use:portal
-		class="fixed inset-0 z-[10001] bg-black/40"
-		transition:fade|global={{ duration: chosen ? 0 : 180, easing: cubicOut }}
-		aria-hidden="true"
-	></div>
-	<div
-		bind:this={menuElement}
-		use:portal
-		class="fixed inset-x-0 bottom-0 z-[10002] max-h-[75dvh] overflow-y-auto rounded-t-2xl bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 shadow-2xl pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] text-[15px] outline-none"
-		role="menu"
-		aria-label={title ?? 'Menu'}
-		tabindex="-1"
-		onkeydown={handleKeydown}
-		transition:fly|global={{ y: 320, duration: chosen ? 0 : 240, easing: cubicOut, opacity: 1 }}
-	>
-		<div class="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden="true"></div>
+	<OverlaySurface mode="sheet" level="context" {onClose} onPanelKeydown={handleKeydown} label={title ?? 'Menu'} initialFocus={() => menuElement} bind:panel={sheetPanel}>
 		{#if title}
-			<div class="px-4 pb-2 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">{title}</div>
+			<div class="px-4 pb-2 text-sm font-semibold text-slate-900 dark:text-slate-100 truncate shrink-0" data-sheet-handle>{title}</div>
 		{/if}
-		{@render entries('py-3 min-h-12')}
-	</div>
+		<div
+			bind:this={menuElement}
+			class="overflow-y-auto overscroll-contain pb-2 text-base outline-none"
+			role="menu"
+			aria-label={title ?? 'Menu'}
+			tabindex="-1"
+		>
+			{@render entries('py-3 min-h-12')}
+		</div>
+	</OverlaySurface>
 {:else}
 	<div
 		bind:this={menuElement}

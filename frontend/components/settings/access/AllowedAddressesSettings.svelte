@@ -114,7 +114,7 @@
 
 	onMount(load);
 
-	const inputClass = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500';
+	const inputClass = 'field';
 	const secondaryButton = 'inline-flex items-center justify-center gap-1.5 shrink-0 py-2 px-3.5 bg-violet-500/10 border border-violet-500/20 dark:border-violet-500/25 rounded-lg text-violet-600 dark:text-violet-400 text-sm font-semibold transition-colors hover:bg-violet-500/20 disabled:opacity-50 disabled:cursor-not-allowed';
 </script>
 

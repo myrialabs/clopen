@@ -52,6 +52,7 @@ import { scopeSlug } from '$shared/utils/workspace-scope';
 import { open as openSealed, seal } from '$backend/database/crypto/envelope';
 import { isProfileInUseError, releaseProfile, sweepOrphanedProfiles } from './profile-lock';
 import { resolveUserAgent } from './user-agent';
+import { launchSandboxed } from './chrome-sandbox';
 
 export interface PoolConfig {
 	maxConcurrency: number;
@@ -112,7 +113,6 @@ function buildChromeArgs(): string[] {
 	];
 
 	const args = [
-		'--no-sandbox',
 		'--disable-blink-features=AutomationControlled',
 		'--window-size=1366,768',
 		'--autoplay-policy=no-user-gesture-required',
@@ -280,7 +280,7 @@ class BrowserPool {
 		// via the distro package manager (Linux).
 		const executablePath = getChromeExecutablePath();
 		if (!executablePath) {
-			throw new Error('Chrome not installed. Go to Settings → Stack and click Install.');
+			throw new Error('Chrome not installed. Go to Settings → Agents → Install and click Install.');
 		}
 
 		const userDataDir = profileDir(profileKey);
@@ -297,12 +297,12 @@ class BrowserPool {
 		const userAgent = await resolveUserAgent(executablePath);
 		const args = userAgent ? [...CHROME_ARGS, `--user-agent=${userAgent}`] : CHROME_ARGS;
 
-		const launch = () =>
+		const launch = () => launchSandboxed((sandboxArgs) =>
 			puppeteer.launch({
 				headless: true,
 				executablePath,
 				userDataDir,
-				args,
+				args: [...sandboxArgs, ...args],
 				// A pipe, not a WebSocket. Chrome exits the moment its end of the
 				// pipe closes, so it cannot outlive this server — a crash, a kill
 				// or a restart used to leave a headless Chrome running with the
@@ -310,7 +310,7 @@ class BrowserPool {
 				// is already running" until the machine was restarted. There is
 				// also no socket to drop when a laptop sleeps.
 				pipe: true
-			}) as unknown as Promise<Browser>;
+			}) as unknown as Promise<Browser>, isProfileInUseError);
 
 		let browser: Browser;
 		try {

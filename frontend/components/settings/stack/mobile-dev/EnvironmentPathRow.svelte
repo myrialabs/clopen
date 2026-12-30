@@ -16,7 +16,7 @@
 <div class="flex flex-col gap-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800 sm:flex-row sm:items-center">
 	<div class="min-w-0 flex-1">
 		<p class="text-xs font-medium text-slate-700 dark:text-slate-300">{label}</p>
-		<p class="mt-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={path ?? ''}>{path ?? 'Path not detected'}</p>
+		<p class="mt-1 truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={path ?? ''}>{path ?? 'Path not detected'}</p>
 	</div>
 	<Button
 		variant="outline"

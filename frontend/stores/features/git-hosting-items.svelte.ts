@@ -24,7 +24,7 @@ import { showPanel } from '$frontend/stores/ui/workspace.svelte';
 import { showError, showInfo, showSuccess } from '$frontend/stores/ui/notification.svelte';
 import { loadWorktrees, switchToSession } from '$frontend/stores/features/worktrees.svelte';
 import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
-import { resolveGenerationModel, GENERATION_TIMEOUT_MS } from '$frontend/utils/model-override';
+import { resolveJobModel, GENERATION_TIMEOUT_MS } from '$frontend/stores/features/model-jobs.svelte';
 import type { ChatSession } from '$shared/types/database/schema';
 import type {
 	CheckRun,
@@ -1051,14 +1051,7 @@ export const hostItemsStore = {
 
 	/** Draft a title and body. Uses the Git generator model override. */
 	async draftPullRequest(base: string, head: string): Promise<{ title: string; body: string }> {
-		const { engine, providerSlug, modelId } = resolveGenerationModel(settings.commitGenerator);
-		if (!modelId) {
-			throw new Error(
-				settings.commitGenerator?.useCustomModel
-					? 'No model is selected for the Git generator. Choose one in Settings → Models → Commit message.'
-					: 'No assistant model is selected. Choose one in Settings → Models.'
-			);
-		}
+		const { engine, providerSlug, modelId } = await resolveJobModel('commits');
 
 		return (await ws.http('git-hosting:pr-draft', {
 			...scope(),

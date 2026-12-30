@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { onMount, untrack } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
@@ -14,7 +15,6 @@
 	import { projectArtifactsStore, splitFrontmatter, type ProjectItem } from '$frontend/stores/features/project-artifacts.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import type { EngineValueMap } from '$frontend/stores/features/artifacts';
-	import { setActiveSection } from '$frontend/stores/ui/settings-modal.svelte';
 	import { debug } from '$shared/utils/logger';
 
 	interface Props {
@@ -108,7 +108,7 @@
 	const scopeNote = $derived(
 		edTarget === 'project'
 			? `Works only in ${project?.name ?? 'this project'}.`
-			: 'Works in every project, on every engine that can delegate.'
+			: 'Works in every project, on every agent that can delegate.'
 	);
 
 	function resetEditor() {
@@ -296,15 +296,7 @@
 	{/if}
 
 	<div class="flex items-center gap-2">
-		<div class="relative flex-1 min-w-0">
-			<Icon name="lucide:search" class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-			<input
-				type="text"
-				bind:value={filter}
-				placeholder="Search subagents…"
-				class="w-full pl-9 pr-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400"
-			/>
-		</div>
+		<div class="flex-1 min-w-0"><SearchField bind:value={filter} placeholder="Search subagents…" /></div>
 		<Button variant="outline" size="sm" class="gap-1.5 shrink-0" onclick={openImport}>
 			<Icon name="lucide:upload" class="w-4 h-4" />
 			Import
@@ -355,7 +347,7 @@
 		<div class="space-y-4 text-sm">
 			{#if edReadOnly && editorItem}
 				<p class="text-xs text-slate-500 dark:text-slate-400">
-					From <code class="text-[11px]">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-[11px]">.agents/agents</code> to edit it here.
+					From <code class="text-sm">{editorItem.path}</code> in this repository, which another tool owns. Copy it to <code class="text-sm">.agents/agents</code> to edit it here.
 				</p>
 				<pre class="max-h-[60vh] overflow-auto p-3 text-xs font-mono whitespace-pre-wrap bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg text-slate-700 dark:text-slate-300">{edBody}</pre>
 			{:else}
@@ -369,7 +361,6 @@
 				<ArtifactGenerateBar
 					artifactType="subagent"
 					placeholder={'Describe the subagent, e.g. "reviews diffs for correctness bugs"'}
-					onNavigateArtifacts={() => { closeEditor(); setActiveSection('artifacts'); }}
 					onGenerated={(f) => {
 						if (typeof f.name === 'string') edName = f.name;
 						if (typeof f.description === 'string') edDescription = f.description;
@@ -385,7 +376,7 @@
 
 				<div class="space-y-1">
 					<Input label="When to hand it a task" required type="text" placeholder="e.g. Reviews a diff for bugs after a change" bind:value={edDescription} />
-					<p class="text-[11px] text-slate-400">The main agent reads this to decide when to delegate.</p>
+					<p class="text-sm text-slate-400">The main agent reads this to decide when to delegate.</p>
 				</div>
 
 				<div class="space-y-1">
@@ -395,11 +386,11 @@
 						rows="12"
 						disabled={editorLoading}
 						placeholder={'# Role\n\nHow this subagent should behave when it is handed a task.'}
-						class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y disabled:opacity-50"
+						class="field font-mono resize-y"
 					></textarea>
 				</div>
 
-				<p class="flex items-center gap-1.5 text-[11px] text-slate-400" title={editorItem?.path ?? ''}>
+				<p class="flex items-center gap-1.5 text-sm text-slate-400" title={editorItem?.path ?? ''}>
 					<Icon name="lucide:globe" class="w-3.5 h-3.5 shrink-0" />
 					{scopeNote}
 				</p>
@@ -440,7 +431,7 @@
 	{#snippet children()}
 		<p class="text-sm text-slate-600 dark:text-slate-300">
 			Delete <span class="font-semibold text-slate-900 dark:text-slate-100">{edName}</span>?
-			{edTarget === 'project' ? 'Its file is removed from the repository.' : 'It is removed from every engine.'} This can't be undone.
+			{edTarget === 'project' ? 'Its file is removed from the repository.' : 'It is removed from every agent.'} This can't be undone.
 		</p>
 	{/snippet}
 	{#snippet footer()}
@@ -465,7 +456,7 @@
 				bind:value={importText}
 				rows="10"
 				placeholder={'---\nname: code-reviewer\ndescription: Reviews diffs for bugs. Use after changes.\ntools: Read, Grep\n---\n\n# Role\n…'}
-				class="w-full px-3 py-2 text-sm font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 transition-colors text-slate-900 dark:text-slate-100 placeholder-slate-400 resize-y"
+				class="field font-mono resize-y"
 			></textarea>
 			{#if importError}
 				<p class="text-xs text-red-500">{importError}</p>

@@ -56,7 +56,7 @@ export default defineProvider({
 		// `workflow` because pushing a change under .github/workflows over
 		// HTTPS is refused without it — a failure that otherwise reads as a
 		// broken token on the one commit that touched CI. The two key scopes
-		// let Settings → SSH Keys add a key to the account in one click.
+		// let Settings → Git → SSH Keys add a key to the account in one click.
 		scopes: ['repo', 'read:org', 'workflow', 'admin:public_key', 'admin:ssh_signing_key']
 	},
 	capabilities: ['agent-tools'],

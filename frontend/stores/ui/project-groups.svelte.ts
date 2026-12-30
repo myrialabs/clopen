@@ -7,9 +7,9 @@
  * Like pins and archive, groups are list organisation only — no backend call
  * beyond persisting the whole list via `user:save-state`, sessions and data
  * untouched. The list math lives in `utils/project-groups.ts`; this store
- * holds the result and drives the two shared overlays (the name dialog and
- * the "Move to group" picker), which are mounted once in ModalProvider so the
- * desktop and mobile navigators open the same ones.
+ * holds the result and drives the shared overlays (the name dialog, the
+ * delete confirmation and the "Move to group" picker), which are mounted once
+ * in ModalProvider so the desktop and mobile navigators open the same ones.
  */
 
 import ws from '$frontend/utils/ws';
@@ -21,6 +21,9 @@ import {
 	moveGroup,
 	newGroupId,
 	normalizeGroups,
+	placeGroup,
+	setCollapsed,
+	type GroupMove,
 	type ProjectGroup
 } from '$frontend/utils/project-groups';
 import { debug } from '$shared/utils/logger';
@@ -46,11 +49,14 @@ export const projectGroupsState = $state<{
 	groups: ProjectGroup[];
 	dialog: GroupDialogState;
 	picker: GroupPickerState | null;
+	/** The group whose delete is waiting for a yes. */
+	deletingId: string | null;
 }>({
 	// Built-ins exist from the start, before the saved list is restored.
 	groups: normalizeGroups(null),
 	dialog: { mode: null, groupId: null, projectIds: [], name: '', onDone: null },
-	picker: null
+	picker: null,
+	deletingId: null
 });
 
 function persist(): void {
@@ -121,8 +127,27 @@ export function toggleProjectGroupCollapsed(groupId: string): void {
 	commit(projectGroupsState.groups.map((g) => (g.id === groupId ? { ...g, collapsed: !g.collapsed } : g)));
 }
 
-export function moveProjectGroup(groupId: string, delta: -1 | 1): void {
-	commit(moveGroup(projectGroupsState.groups, groupId, delta));
+/** Fold or unfold several groups at once. */
+export function setProjectGroupsCollapsed(groupIds: string[], collapsed: boolean): void {
+	markGroupMotion();
+	commit(setCollapsed(projectGroupsState.groups, groupIds, collapsed));
+}
+
+/** Open one group and fold the others listed. */
+export function collapseOtherProjectGroups(groupId: string, groupIds: string[]): void {
+	markGroupMotion();
+	const others = groupIds.filter((id) => id !== groupId);
+	commit(setCollapsed(setCollapsed(projectGroupsState.groups, others, true), [groupId], false));
+}
+
+/** `visibleIds` are the groups on screen; the move is relative to those. */
+export function moveProjectGroup(groupId: string, move: GroupMove, visibleIds: string[]): void {
+	commit(moveGroup(projectGroupsState.groups, groupId, move, visibleIds));
+}
+
+/** Drop a dragged group onto another one: it takes that place. */
+export function placeProjectGroup(groupId: string, targetId: string): void {
+	commit(placeGroup(projectGroupsState.groups, groupId, targetId));
 }
 
 /** `null` takes the projects out of every group. */
@@ -165,6 +190,22 @@ export function submitProjectGroupDialog(name: string): void {
 	}
 	closeProjectGroupDialog();
 	onDone?.();
+}
+
+// ========================================
+// Delete confirmation
+// ========================================
+
+/** An empty group goes at once; one with projects in it asks first. */
+export function requestDeleteProjectGroup(groupId: string): void {
+	const group = projectGroupsState.groups.find((g) => g.id === groupId);
+	if (!group || isBuiltinGroup(groupId)) return;
+	if (group.projectIds.length === 0) deleteProjectGroup(groupId);
+	else projectGroupsState.deletingId = groupId;
+}
+
+export function closeDeleteProjectGroup(): void {
+	projectGroupsState.deletingId = null;
 }
 
 // ========================================

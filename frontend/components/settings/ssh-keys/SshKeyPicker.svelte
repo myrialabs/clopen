@@ -1,12 +1,12 @@
 <script lang="ts">
 	/**
-	 * Choose a key from Settings → SSH Keys, or make a new one on the spot.
-	 * Used by Git Accounts (push and signing key) and the SSH Client host form.
+	 * Choose a key from Settings → Git → SSH Keys, or make a new one on the spot.
+	 * Used by Git identities (push and signing key) and the SSH Client host form.
 	 */
 	import { onMount } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { sshKeysStore } from '$frontend/stores/features/ssh-keys.svelte';
-	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
+	import { openGitSettings } from '$frontend/stores/ui/settings-modal.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 
 	interface Props {
@@ -17,7 +17,7 @@
 		noneLabel?: string;
 		/** Show the public key of the chosen key, with Copy. */
 		showPublicKey?: boolean;
-		/** Link to Settings → SSH Keys; off when already inside Settings. */
+		/** Link to Settings → Git → SSH Keys; off when already inside Settings. */
 		manageLink?: boolean;
 		id?: string;
 		compact?: boolean;
@@ -97,7 +97,7 @@
 
 	{#if showPublicKey && selected?.publicKey}
 		<div class="flex items-start gap-2">
-			<code class="flex-1 min-w-0 text-[11px] break-all bg-slate-100 dark:bg-slate-800 rounded p-2 text-slate-700 dark:text-slate-300">
+			<code class="flex-1 min-w-0 text-sm break-all bg-slate-100 dark:bg-slate-800 rounded p-2 text-slate-700 dark:text-slate-300">
 				{selected.publicKey}
 			</code>
 			<button
@@ -120,7 +120,7 @@
 		<button
 			type="button"
 			class="self-start text-xs text-violet-600 dark:text-violet-400 hover:underline"
-			onclick={() => openSettingsModal('ssh-keys')}
+			onclick={() => openGitSettings('ssh-keys')}
 		>
 			Manage keys, add them to GitHub…
 		</button>

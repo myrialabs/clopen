@@ -395,7 +395,7 @@ async function removeStackDependencies(session: Session, cwd: string, env: Recor
 /**
  * Start installing `tool`. Progress streams to every signed-in device, so an
  * install clopen starts itself (startup repair) is as visible and cancellable
- * as one started from Settings → Stack.
+ * as one started from Settings → Agents → Install.
  */
 export async function startInstall(tool: ToolId, options: { acceptLicenses?: boolean; flutterVersion?: string; androidAvd?: AndroidAvdSelection } = {}): Promise<Session> {
 	await refreshProcessPath();

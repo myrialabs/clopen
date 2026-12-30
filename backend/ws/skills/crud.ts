@@ -1,7 +1,7 @@
 /**
  * Skill CRUD Handlers
  *
- * Manage Agent Skills (Settings → Skills) — every skill on this machine, read
+ * Manage Agent Skills (Library → Skills) — every skill on this machine, read
  * where it lives, covering both model-invoked skills (`auto`) and user-invoked
  * `/slash` prompts. Skills are addressed by slug (their folder name):
  *   - skills:list         — every skill found, with its settings

@@ -5,6 +5,7 @@
 	 * The URL form stays where it was for anything not on a connected account;
 	 * this is the common case made one search and one click.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Button from '$frontend/components/common/display/Button.svelte';
 	import Modal from '$frontend/components/common/overlay/Modal.svelte';
@@ -94,7 +95,7 @@
 		}
 	}
 
-	const fieldClass = 'w-full px-2.5 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:border-violet-500';
+	const fieldClass = 'field';
 </script>
 
 <Modal {isOpen} {onClose} title="Add a remote from your repositories" size="md">
@@ -114,10 +115,7 @@
 							{/each}
 						</select>
 					{/if}
-					<div class="relative flex-1">
-						<Icon name="lucide:search" class="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-						<input class="{fieldClass} pl-8" placeholder="Search repositories…" bind:value={search} />
-					</div>
+					<div class="flex-1"><SearchField bind:value={search} placeholder="Search repositories…" /></div>
 				</div>
 
 				<div class="max-h-72 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800">
@@ -130,7 +128,7 @@
 							<Icon name={repo.isPrivate ? 'lucide:lock' : repo.isFork ? 'lucide:git-fork' : 'lucide:book-marked'} class="w-3.5 h-3.5 mt-0.5 shrink-0 text-slate-400" />
 							<span class="flex flex-col min-w-0 flex-1">
 								<span class="text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">{repo.fullName}</span>
-								{#if repo.description}<span class="text-[11px] text-slate-500 truncate">{repo.description}</span>{/if}
+								{#if repo.description}<span class="text-sm text-slate-500 truncate">{repo.description}</span>{/if}
 							</span>
 							{#if repo.updatedAt}<span class="text-3xs text-slate-400 shrink-0">{relativeTime(repo.updatedAt)}</span>{/if}
 						</button>
@@ -153,7 +151,7 @@
 							<option value="ssh" disabled={!chosen.cloneUrlSsh}>SSH</option>
 						</select>
 					</div>
-					{#if remoteTaken}<p class="m-0 text-[11px] text-red-500">A remote with this name already exists.</p>{/if}
+					{#if remoteTaken}<p class="m-0 text-sm text-red-500">A remote with this name already exists.</p>{/if}
 				{/if}
 
 				{#if error}<p class="m-0 text-xs text-red-500 break-words">{error}</p>{/if}

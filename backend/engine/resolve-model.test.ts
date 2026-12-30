@@ -58,14 +58,14 @@ describe('resolveGenerationTarget', () => {
 			'anthropic',
 			GENERATION_SETTINGS.artifact
 		);
-		await expect(promise).rejects.toThrow(/No model is selected.*Settings → Models → Artifacts/);
+		await expect(promise).rejects.toThrow(/No model is selected.*Settings → Models → Library/);
 	});
 
 	test('whitespace is not a model id either', async () => {
 		registerModels('opencode', []);
 		await expect(
 			resolveGenerationTarget(fakeEngine('opencode', []), '   ', undefined, GENERATION_SETTINGS.commit)
-		).rejects.toThrow(/Settings → Models → Commit message/);
+		).rejects.toThrow(/Settings → Models → Commit messages/);
 	});
 
 	test('an engine with no models at all says so, and points at Engines', async () => {
@@ -77,7 +77,7 @@ describe('resolveGenerationTarget', () => {
 			GENERATION_SETTINGS.artifact
 		);
 		// "Pick a model again" would be useless advice when there is nothing to pick.
-		await expect(promise).rejects.toThrow(/no models available.*Settings → Engines/s);
+		await expect(promise).rejects.toThrow(/no models available.*Settings → Agents/s);
 	});
 
 	test('a model the catalog no longer offers is rejected, not passed through', async () => {
@@ -91,7 +91,7 @@ describe('resolveGenerationTarget', () => {
 			'anthropic',
 			GENERATION_SETTINGS.artifact
 		);
-		await expect(promise).rejects.toThrow(/"gone-model" is no longer offered.*Settings → Models → Artifacts/);
+		await expect(promise).rejects.toThrow(/"gone-model" is no longer offered.*Settings → Models → Library/);
 	});
 
 	test('an unreachable catalog falls back to the hint instead of blocking', async () => {

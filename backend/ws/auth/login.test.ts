@@ -105,6 +105,7 @@ mock.module('$backend/auth/auth-service', () => ({
 	checkOwnerPassword: mock(async () => mockUser.id),
 	logout: mock(() => {}),
 	logoutAllSessions: mock(() => 0),
+	logoutOtherSessions: mock(() => 0),
 	ownerHasPassword: mock(() => true),
 	setPassword: mockSetPassword,
 	issueSession: mockIssueSession
@@ -129,6 +130,8 @@ mock.module('$backend/auth/two-factor', () => ({
 mock.module('$backend/auth/sign-in-alerts', () => ({
 	recordSignIn: mockRecordSignIn,
 	recordFailedCodes: mockRecordFailedCodes,
+	alertPasskeyAdded: mock(() => {}),
+	hasSignedInFrom: () => false,
 	alertPasswordChange: mockAlertPasswordChange
 }));
 
@@ -179,6 +182,7 @@ mock.module('$backend/auth/tokens', () => ({
 
 mock.module('$backend/auth/rate-limiter', () => ({
 	authRateLimiter: {
+		run: async (_ids: string[], _route: string, attempt: () => unknown) => await attempt(),
 		check: mock(() => null),
 		recordSuccess: mock(() => {}),
 		recordFailure: mock(() => {})

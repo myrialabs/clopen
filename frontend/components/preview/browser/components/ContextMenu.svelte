@@ -178,7 +178,7 @@
 
 {#snippet menuItem(item: BrowserContextMenuItem)}
 	<div
-		class="group flex items-center gap-2.5 px-3 py-1.5 cursor-default select-none whitespace-nowrap rounded-[3px] mx-1
+		class="group flex items-center gap-2.5 px-3 py-1.5 cursor-default select-none whitespace-nowrap rounded-sm mx-1
 			{item.enabled
 			? highlightedItemId === item.id
 				? 'bg-violet-600 text-white'
@@ -205,7 +205,7 @@
 				<Icon name={item.icon as IconName} class="w-3.5 h-3.5" />
 			{/if}
 		</span>
-		<span class="flex-1 text-[13px] leading-5">{item.label}</span>
+		<span class="flex-1 text-base leading-5">{item.label}</span>
 		{#if item.submenu?.length}
 			<Icon name="lucide:chevron-right" class="w-3.5 h-3.5 shrink-0 opacity-70" />
 		{/if}

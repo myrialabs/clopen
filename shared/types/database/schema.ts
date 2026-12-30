@@ -60,6 +60,8 @@ export interface ChatSession {
 
 	// ── Session preferences (user-selected, persist across HEAD changes) ──
 	title?: string; // Conversation title — auto-set from first user message, editable
+	title_is_custom?: number; // 1 once the user named the session: messages no longer set its title
+	pinned_at?: string | null; // When the session was pinned (null = not pinned)
 	engine?: EngineType; // AI engine used for this session
 	provider?: string; // Provider slug (e.g., 'anthropic', 'openai', 'opencode')
 	model_id?: string; // Model identifier (e.g., 'sonnet', 'gpt-5.2')

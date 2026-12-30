@@ -149,7 +149,7 @@
 		bind:this={panelElement}
 		role="region"
 		aria-labelledby="flutter-run-output-title"
-		class="fixed left-1/2 top-1/2 z-[140] flex h-[min(45dvh,420px)] max-h-[calc(100dvh-180px)] min-h-[180px] w-[min(760px,calc(100vw-24px))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 md:h-[min(560px,calc(100dvh-24px))] md:max-h-[calc(100dvh-24px)] dark:border-slate-700 dark:bg-slate-950"
+		class="fixed left-1/2 top-1/2 z-[140] flex h-[min(45dvh,28rem)] max-h-[calc(100dvh-12rem)] min-h-[12rem] w-[min(50.667rem,calc(100vw-1.6rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl shadow-slate-950/25 md:h-[min(37.333rem,calc(100dvh-1.6rem))] md:max-h-[calc(100dvh-1.6rem)] dark:border-slate-700 dark:bg-slate-950"
 		style={`${panelPosition ? `left:${panelPosition.left}px;top:${panelPosition.top}px;translate:none;transform:none;` : ''}${panelHeight !== null ? `height:${panelHeight}px;` : ''}`}
 		transition:scale={{ duration: 130, easing: cubicOut, start: 0.98, opacity: 0 }}
 	>
@@ -163,7 +163,7 @@
 			<Icon name="lucide:grip-vertical" class="h-4 w-4 shrink-0 text-slate-400" />
 			<div class="min-w-0 flex-1">
 				<h2 id="flutter-run-output-title" class="text-sm font-semibold text-slate-900 dark:text-slate-100">{panelTitle}</h2>
-				<p class="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={panelDescription}>{panelDescription}</p>
+				<p class="truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={panelDescription}>{panelDescription}</p>
 			</div>
 			{#if mobileDevState.flutterRunOutputMode === 'run'}
 				<span class="shrink-0 rounded-full bg-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300" aria-live="polite">{statusLabel}</span>

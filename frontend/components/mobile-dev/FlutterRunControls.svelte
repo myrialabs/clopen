@@ -145,10 +145,10 @@
 				placeholder="--flavor staging --dart-define=KEY=value"
 				disabled={isStartingFlutterRun || flutterRunStatus === 'running' || flutterRunStatus === 'stopping'}
 			/>
-			<p class="text-[11px] text-slate-500 dark:text-slate-400">clopen saves these arguments with the project and adds them to <code class="font-mono">flutter run</code>.</p>
+			<p class="text-xs text-slate-500 dark:text-slate-400">clopen saves these arguments with the project and adds them to <code class="font-mono">flutter run</code>.</p>
 		</div>
 	{/if}
-	<p class="truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={runCommandPreview}>{runCommandPreview}</p>
+	<p class="truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={runCommandPreview}>{runCommandPreview}</p>
 	{#if isStartingFlutterRun}
 		<button type="button" class="inline-flex items-center justify-center gap-2 h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-600 dark:text-slate-300 disabled:opacity-60" disabled>
 			<Icon name="lucide:loader-circle" class="w-4 h-4 animate-spin" />
@@ -211,7 +211,7 @@
 	{#if flutterRunAction === 'run' && flutterRunSessionId && flutterRunOutput.length > 0}
 		<div class="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-800">
 			<div class="flex items-center gap-3 border-b border-slate-200 dark:border-slate-800 px-3 py-2">
-				<p class="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
+				<p class="min-w-0 flex-1 truncate font-mono text-xs text-slate-500 dark:text-slate-400" title={flutterRunCommand}>{flutterRunCommand}</p>
 				{#if flutterDevToolsUrl}
 					<a
 						href={flutterDevToolsUrl}
@@ -225,7 +225,7 @@
 					</a>
 				{/if}
 			</div>
-			<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-[11px] leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
+			<pre class="max-h-48 overflow-auto whitespace-pre-wrap break-words bg-slate-950 px-3 py-2 text-xs leading-5 text-slate-200" aria-live="polite">{@html processAnsiCodes(cleanTerminalOutput(flutterRunOutput.join('')))}</pre>
 		</div>
 	{/if}
 </div>
