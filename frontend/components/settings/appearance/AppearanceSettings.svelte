@@ -5,6 +5,13 @@
 	import { settings, updateSettings, applyFontSize } from '$frontend/stores/features/settings.svelte';
 	import Icon from '../../common/display/Icon.svelte';
 
+	interface Props {
+		/** The setup wizard has a heading of its own. */
+		showHeader?: boolean;
+	}
+
+	const { showHeader = true }: Props = $props();
+
 	const FONT_SIZE_MIN = 8;
 	const FONT_SIZE_MAX = 24;
 
@@ -19,11 +26,13 @@
 	}
 </script>
 
-<div class="py-1">
-	<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Theme</h3>
-	<p class="text-sm text-slate-600 dark:text-slate-500 mb-5">
-		Customize the look and feel of the application
-	</p>
+<div class={showHeader ? 'py-1' : ''}>
+	{#if showHeader}
+		<h3 class="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Theme</h3>
+		<p class="text-sm text-slate-600 dark:text-slate-500 mb-5">
+			Customize the look and feel of the application
+		</p>
+	{/if}
 
 	<div class="flex flex-col gap-4">
 		<!-- Theme Toggle -->

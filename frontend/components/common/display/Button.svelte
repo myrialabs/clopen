@@ -47,13 +47,6 @@
 			onclick();
 		}
 	}
-
-	function handleKeyPress(event: KeyboardEvent) {
-		if (event.key === 'Enter' || event.key === ' ') {
-			event.preventDefault();
-			handleClick();
-		}
-	}
 </script>
 
 <button
@@ -61,7 +54,6 @@
 	disabled={disabled || loading}
 	class={buttonClasses}
 	onclick={handleClick}
-	onkeydown={handleKeyPress}
 	aria-busy={loading}
 	aria-disabled={disabled}
 	{...props}
