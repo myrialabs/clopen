@@ -283,5 +283,6 @@ export const NO_QUOTA_API: Record<string, string> = {
 	nebius: 'Nebius Token Factory has no API that reports a balance for an API key.',
 	'grok-build': 'Grok Build has no API that reports a plan\'s remaining usage for an API key. Check grok.com/dashboard/usage.',
 	vikey: 'Vikey has no API that reports a balance. Check the Vikey dashboard.',
+	'vikey-token-plan': 'Vikey has no documented API that reports a plan\'s 5-hour and weekly limits. Check the Token Plan menu in the Vikey dashboard.',
 	ollama: LOCAL, lmstudio: LOCAL, litellm: LOCAL, 'atomic-chat': LOCAL, lynkr: LOCAL, 'privatemode-ai': LOCAL,
 };
