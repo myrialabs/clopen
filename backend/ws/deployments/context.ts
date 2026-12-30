@@ -1,7 +1,7 @@
 /**
  * Which project a deployments route acts on.
  *
- * The surface lives in More Tools, and More Tools is global — a user looking at
+ * The surface lives in Tools, and Tools is global — a user looking at
  * project A should be able to watch project B's build without leaving their
  * session. So every route takes an OPTIONAL `projectId` and falls back to the
  * connection's current one, rather than reading the connection and nothing else.

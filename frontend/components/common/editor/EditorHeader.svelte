@@ -19,8 +19,8 @@
 	import ChangeToolbar from './ChangeToolbar.svelte';
 	import OverflowActions from './OverflowActions.svelte';
 	import { HEADER_ICON } from './header-styles';
-	import { folderOf, headerLayout } from './header-layout';
-	import type { HeaderAction } from './header-actions';
+	import { DIVIDER_WIDTH, folderOf, headerLayout } from './header-layout';
+	import { ACTION_SLOT, type HeaderAction } from './header-actions';
 	import type { ChangeControls, ChangeState } from './editor-changes';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -35,6 +35,8 @@
 		/** A fact after the folder, e.g. the file's size. */
 		detail?: string;
 		titleId?: string;
+		/** The bar at the top of a compact screen already names the file: only the controls are left. */
+		titleShown?: boolean;
 		/** Before the icon, e.g. a back button on a phone. */
 		leading?: Snippet;
 		/** Small facts beside the controls: a turn, a status badge. */
@@ -45,7 +47,7 @@
 		onClose?: () => void;
 	}
 
-	const { icon, title, path, detail, titleId, leading, meta, actions = [], changes, onClose }: Props = $props();
+	const { icon, title, path, detail, titleId, titleShown = false, leading, meta, actions = [], changes, onClose }: Props = $props();
 
 	const subtitle = $derived.by(() => {
 		// A file at the root still gets a line, so the header keeps its height
@@ -62,7 +64,9 @@
 	// is brought to that scale, and the bar splits its actions on it too.
 	const scale = $derived(rem(1) / BASE_FONT_SIZE);
 	const layout = $derived(
-		headerLayout({ width: width / scale, leadingWidth: leadingWidth / scale, leadWidth: leadWidth / scale, actions, hasClose: !!onClose })
+		titleShown
+			? { stacked: false, room: Math.max(ACTION_SLOT, (width - leadWidth) / scale - (leadWidth > 0 ? DIVIDER_WIDTH : 0)) }
+			: headerLayout({ width: width / scale, leadingWidth: leadingWidth / scale, leadWidth: leadWidth / scale, actions, hasClose: !!onClose })
 	);
 
 	const gridClass = $derived(
@@ -72,31 +76,33 @@
 	);
 </script>
 
-<div class="flex-shrink-0 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-4 py-2.5">
+<div class="flex-shrink-0 border-b border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 {titleShown ? 'px-2 py-1' : 'px-4 py-2.5'}">
 	<div class="grid items-center gap-x-2 gap-y-2 {gridClass}" bind:clientWidth={width}>
-		<div class="col-start-1 row-start-1 flex items-center gap-3 min-w-0">
-			<div class="flex items-center shrink-0 -mr-1 empty:hidden" bind:clientWidth={leadingWidth}>
-				{@render leading?.()}
+		{#if !titleShown}
+			<div class="col-start-1 row-start-1 flex items-center gap-3 min-w-0">
+				<div class="flex items-center shrink-0 -mr-1 empty:hidden" bind:clientWidth={leadingWidth}>
+					{@render leading?.()}
+				</div>
+				<Icon name={icon} class="w-7 h-7 shrink-0" />
+				<div class="min-w-0 flex-1">
+					<h3 id={titleId} class="text-sm font-bold text-slate-900 dark:text-slate-100 truncate" title={title}>
+						{title}
+					</h3>
+					{#if subtitle}
+						<p class="text-xs text-slate-600 dark:text-slate-400 truncate mt-0.5" title={path ?? subtitle}>
+							{subtitle}
+						</p>
+					{/if}
+				</div>
 			</div>
-			<Icon name={icon} class="w-7 h-7 shrink-0" />
-			<div class="min-w-0 flex-1">
-				<h3 id={titleId} class="text-sm font-bold text-slate-900 dark:text-slate-100 truncate" title={title}>
-					{title}
-				</h3>
-				{#if subtitle}
-					<p class="text-xs text-slate-600 dark:text-slate-400 truncate mt-0.5" title={path ?? subtitle}>
-						{subtitle}
-					</p>
-				{/if}
-			</div>
-		</div>
+		{/if}
 
 		<!-- One cluster: what is happening, then what can be done. -->
 		<div
 			class="flex items-center gap-1 min-w-0
 				{layout.stacked
 					? 'col-span-full row-start-2 -mx-4 px-4 pt-2 border-t border-slate-100 dark:border-slate-800'
-					: 'col-start-2 row-start-1 justify-end'}"
+					: titleShown ? 'col-span-full justify-between' : 'col-start-2 row-start-1 justify-end'}"
 		>
 			<div class="flex items-center gap-1 shrink-0 empty:hidden" bind:clientWidth={leadWidth}>
 				{@render meta?.()}
@@ -105,7 +111,7 @@
 				{/if}
 			</div>
 			{#if actions.length > 0}
-				{#if leadWidth > 0 && !layout.stacked}
+				{#if leadWidth > 0 && !layout.stacked && !titleShown}
 					<span class="w-px h-5 mx-2 shrink-0 bg-slate-200 dark:bg-slate-700" aria-hidden="true"></span>
 				{/if}
 				<OverflowActions {actions} room={layout.room} class={layout.stacked ? 'ml-auto' : ''} />

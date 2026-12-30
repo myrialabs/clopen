@@ -1,5 +1,5 @@
 /**
- * Permission resolution — the pure decision logic behind Settings → Permissions.
+ * Permission resolution — the pure decision logic behind Library → Permissions.
  *
  * A permission set is a pair of tool-pattern lists (`allow` + `deny`) stored per
  * `(scope, project, engine)`. This module answers one question: *is this tool

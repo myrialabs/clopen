@@ -1,7 +1,7 @@
 /**
  * Permission Set Queries
  *
- * CRUD for per-engine tool allow/deny rules (Settings → Permissions). Each row
+ * CRUD for per-engine tool allow/deny rules (Library → Permissions). Each row
  * carries the `allow` + `deny` tool-pattern lists for one
  * `(scope, project_id, engine)` combination — see migration 049 for the resolved
  * semantics. Instance-global (no `user_id`), mirroring

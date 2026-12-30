@@ -1,5 +1,6 @@
 /**
- * Library Modal Store: what the user builds and reuses with any engine.
+ * Library Modal Store: what the user builds and reuses with any engine, and what
+ * each engine may do with it.
  *
  * Kept apart from Settings: Settings is how Clopen behaves, the Library is what
  * the engines work with. One list mixing both had grown to 27 entries.
@@ -8,7 +9,7 @@
 import type { IconName } from '$shared/types/ui/icons';
 import { closeSettingsModal } from './settings-modal.svelte';
 
-export type LibrarySection = 'skills' | 'subagents' | 'instructions' | 'integrations' | 'profiles';
+export type LibrarySection = 'skills' | 'subagents' | 'instructions' | 'integrations' | 'permissions' | 'profiles';
 
 export interface LibrarySectionMeta {
 	id: LibrarySection;
@@ -53,6 +54,13 @@ export const librarySections: LibrarySectionMeta[] = [
 		// connect a service means two tokens in two tables.
 		description: 'Connected services and tools',
 		keywords: ['mcp', 'server', 'connector', 'connect', 'tools', 'oauth', 'github', 'slack', 'notion', 'linear', 'jira', 'api']
+	},
+	{
+		id: 'permissions',
+		label: 'Permissions',
+		icon: 'lucide:shield-check',
+		description: 'Per-agent tool allow/deny',
+		keywords: ['allow', 'deny', 'tools', 'approve', 'block', 'allowlist', 'security', 'sandbox']
 	},
 	{
 		id: 'profiles',

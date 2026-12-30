@@ -7,6 +7,8 @@
  */
 
 interface QuickPanelsState {
+	/** The project list of a compact screen; a wide one has the sidebar. */
+	projectsOpen: boolean;
 	newProjectOpen: boolean;
 	/** The sidebar group the new project goes into; null leaves it ungrouped. */
 	newProjectGroupId: string | null;
@@ -22,6 +24,7 @@ interface QuickPanelsState {
 }
 
 export const quickPanelsState = $state<QuickPanelsState>({
+	projectsOpen: false,
 	newProjectOpen: false,
 	newProjectGroupId: null,
 	remoteAccessOpen: false,
@@ -34,6 +37,14 @@ export const quickPanelsState = $state<QuickPanelsState>({
 	notesOpen: false,
 	deploymentsOpen: false
 });
+
+export function openProjectsSheet() {
+	quickPanelsState.projectsOpen = true;
+}
+
+export function closeProjectsSheet() {
+	quickPanelsState.projectsOpen = false;
+}
 
 export function openNewProjectDialog() {
 	quickPanelsState.newProjectGroupId = null;

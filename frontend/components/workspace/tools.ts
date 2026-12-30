@@ -1,6 +1,6 @@
 /**
  * The tools that are not panels, and whether any of them is doing something —
- * one list for the desktop's More Tools and the phone's ⋯ menu.
+ * one list for the desktop's Tools and the phone's ⋯ menu.
  */
 
 import { tunnelStore } from '$frontend/stores/features/tunnel.svelte';

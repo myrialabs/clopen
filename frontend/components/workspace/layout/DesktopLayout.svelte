@@ -9,7 +9,7 @@
 	<DesktopNavigator />
 
 	<!-- Main Workspace with Split Pane Layout -->
-	<main id="workspace-main" class="flex-1 h-full min-w-0 relative overflow-hidden p-3 box-border">
+	<main id="workspace-main" class="flex-1 h-full min-w-0 relative overflow-hidden py-3 pr-3 box-border">
 		<Layout node={workspaceState.layout} />
 	</main>
 </div>

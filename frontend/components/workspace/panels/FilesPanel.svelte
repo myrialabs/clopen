@@ -65,6 +65,9 @@
 	import FileTree from '$frontend/components/files/FileTree.svelte';
 	import FileViewer from '$frontend/components/files/FileViewer.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
+	import { viewport } from '$frontend/stores/ui/viewport.svelte';
+	import { getRelativePath } from '$shared/utils/path';
+	import { folderOf } from '$frontend/components/common/editor/header-layout';
 	import Alert from '$frontend/components/common/feedback/Alert.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
 	import type { FileNode } from '$shared/types/filesystem';
@@ -4727,6 +4730,11 @@
 		},
 		getViewMode: () => viewMode,
 		canShowViewer: () => openTabs.length > 0,
+		getOpenFile: () => {
+			if (!activeTab) return null;
+			const { name, path } = activeTab.file;
+			return { name, folder: isUntitledPath(path) ? 'Not saved yet' : folderOf(getRelativePath(path, projectPath)) };
+		},
 		isTwoColumnMode: () => isTwoColumnMode,
 		collapseAllFolders: () => { expandedFolders = new Set(); }
 	};
@@ -4958,6 +4966,7 @@
 						<FileViewer
 							bind:this={fileViewerRef}
 							file={displayFile}
+							titleShown={viewport.isCompact && !isTwoColumnMode}
 							content={displayContent}
 							savedContent={displaySavedContent}
 							isLoading={displayLoading}
