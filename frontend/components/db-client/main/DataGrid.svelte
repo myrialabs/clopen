@@ -21,7 +21,7 @@
 	import PanelLoader from '../shared/PanelLoader.svelte';
 	import { dbClientStore } from '$frontend/stores/features/db-client.svelte';
 	import { openRowMenu, rowContextMenu, type RowAction, type RowActionEntry } from '$frontend/stores/ui/row-menu.svelte';
-	import { showError, showInfo, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess, showWarning, showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import { debug } from '$shared/utils/logger';
 	import { buildXlsx, downloadFile, toCsv, toTsv } from './export-utils';
@@ -165,8 +165,8 @@
 	}
 
 	async function copy(text: string, what: string): Promise<void> {
-		if (await copyText(text)) showInfo('Copied', `${what} copied to the clipboard.`, 2500);
-		else showError('Copy failed', 'The clipboard is not available here.');
+		if (await copyText(text)) showCopied(what);
+		else showCopied(what, false);
 	}
 
 	// ── Building the query ───────────────────────────────────────────────
@@ -697,7 +697,7 @@
 			else downloadFile(await buildXlsx(columns, rowsAsMatrix(rows, columns)), `${base}.xlsx`, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 			showSuccess('Exported', `${rows.length.toLocaleString()} row${rows.length === 1 ? '' : 's'} saved as ${format.toUpperCase()}.`);
 		} catch (e) {
-			showError('Export failed', errorText(e));
+			showError('Could not export', errorText(e));
 		} finally {
 			exporting = false;
 		}

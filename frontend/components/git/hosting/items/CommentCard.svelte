@@ -12,7 +12,7 @@
 	import MarkdownComposer from './MarkdownComposer.svelte';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
 	import type { HostComment } from '$shared/types/git-hosting';
 
@@ -73,7 +73,7 @@
 		menuOpen = false;
 		if (!comment.url) return;
 		const ok = await copyText(comment.url);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Link copied.' : 'The clipboard refused the request.');
+		showCopied('Link', ok);
 	}
 
 	/**
@@ -88,7 +88,7 @@
 	async function copyMarkdown() {
 		menuOpen = false;
 		const ok = await copyText(comment.body);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Markdown copied.' : 'The clipboard refused the request.');
+		showCopied('Markdown', ok);
 	}
 </script>
 

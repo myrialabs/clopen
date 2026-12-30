@@ -143,10 +143,10 @@
 			if (result.ok) {
 				showSuccess('Connection works', result.latencyMs != null ? `"${connection.name}" answered in ${result.latencyMs} ms.` : `"${connection.name}" answered.`);
 			} else {
-				showError('Connection failed', result.error ?? `"${connection.name}" did not answer.`);
+				showError('Could not connect', result.error ?? `"${connection.name}" did not answer.`);
 			}
 		} catch (e) {
-			showError('Connection failed', e instanceof Error ? e.message : String(e));
+			showError('Could not connect', e instanceof Error ? e.message : String(e));
 		}
 	}
 

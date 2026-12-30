@@ -25,7 +25,7 @@
 		type FileShare,
 		type FileShareDefaults
 	} from '$frontend/stores/features/file-shares.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 
 	const shares = $derived(fileSharesStore.shares);
@@ -101,10 +101,10 @@
 		if (!shareToRevoke) return;
 		try {
 			await fileSharesStore.revoke(shareToRevoke.id);
-			addNotification({ type: 'success', title: 'Revoked', message: 'The link no longer opens the file' });
+			showSuccess('Link revoked', 'It no longer opens the file.');
 		} catch (error) {
 			debug.error('file', 'Failed to revoke file share:', error);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to revoke the link' });
+			showError('Could not revoke the link');
 		} finally {
 			showRevokeConfirm = false;
 			shareToRevoke = null;

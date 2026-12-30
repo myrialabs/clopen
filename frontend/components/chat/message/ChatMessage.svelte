@@ -276,7 +276,7 @@
 		if (!messageId) {
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
+				title: 'Could not restore',
 				message: 'Message ID not found',
 				duration: 3000
 			});
@@ -297,8 +297,8 @@
 			debug.error('chat', 'Restore error:', error);
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not restore',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {
@@ -320,7 +320,7 @@
 		if (!messageId) {
 			addNotification({
 				type: 'error',
-				title: 'Edit Failed',
+				title: 'Could not edit the message',
 				message: 'Message ID not found',
 				duration: 3000
 			});

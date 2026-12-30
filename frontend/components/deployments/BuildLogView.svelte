@@ -25,7 +25,7 @@
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { processAnsiCodes } from '$frontend/utils/terminal-formatter';
 
 	interface Props {
@@ -62,7 +62,7 @@
 
 	async function copy() {
 		const ok = await copyText(trimmed);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Build log copied.' : 'The clipboard refused the request.');
+		showCopied('Build log', ok);
 	}
 </script>
 

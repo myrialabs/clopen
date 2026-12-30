@@ -27,7 +27,7 @@ export async function startNewChat(projectId: string): Promise<void> {
 
 	const session = await createNewChatSession(projectId);
 	if (session) await setCurrentSession(session);
-	else showError('Failed to Create Session', 'Could not create a new chat session', 5000);
+	else showError('Could not start a chat');
 }
 
 /** Whether `project` ended up open: false when the user picked another one meanwhile. */
@@ -55,7 +55,7 @@ export async function newChatIn(project: Project): Promise<void> {
 		if (wasOpen || !isBlankChatOpen(project.id)) await startNewChat(project.id);
 	} catch (error) {
 		debug.error('project', 'Failed to start a chat in project:', error);
-		showError('Could Not Start Chat', `"${project.name}" could not be opened`);
+		showError('Could not start a chat', `"${project.name}" could not be opened`);
 	}
 }
 
@@ -64,6 +64,6 @@ export async function openTerminalIn(project: Project): Promise<void> {
 		if (await switchTo(project)) openPanel('terminal');
 	} catch (error) {
 		debug.error('project', 'Failed to open terminal in project:', error);
-		showError('Could Not Open Terminal', `"${project.name}" could not be opened`);
+		showError('Could not open a terminal', `"${project.name}" could not be opened`);
 	}
 }

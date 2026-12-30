@@ -143,7 +143,7 @@ export function useChatActions(params: ChatActionsParams) {
 			cancelEdit();
 			addNotification({
 				type: 'warning',
-				title: 'Edit Ended',
+				title: 'This message can\'t be edited any more',
 				message: 'The message being edited is no longer in this chat. Your text was kept — send it as a new message.',
 				duration: 6000
 			});
@@ -163,8 +163,8 @@ export function useChatActions(params: ChatActionsParams) {
 		debug.error('chat', 'Submit error:', error);
 		addNotification({
 			type: 'error',
-			title: editModeState.isEditing ? 'Edit Failed' : 'Send Failed',
-			message: error instanceof Error ? error.message : 'Unknown error',
+			title: editModeState.isEditing ? 'Could not edit the message' : 'Could not send the message',
+			message: error instanceof Error ? error.message : undefined,
 			duration: 5000
 		});
 	}

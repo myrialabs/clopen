@@ -17,7 +17,8 @@
 	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ConsoleValue from './ConsoleValue.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
+	import { copyText } from '$frontend/utils/clipboard';
 	import type { BrowserConsoleMessage, BrowserConsoleType } from '$frontend/utils/native-ui';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -215,12 +216,7 @@
 
 	async function copyMessage(entry: BrowserConsoleMessage) {
 		const text = entry.stackTrace ? `${entry.text}\n${entry.stackTrace}` : entry.text;
-		try {
-			await navigator.clipboard.writeText(text);
-			addNotification({ type: 'success', title: 'Copied', message: 'Console message copied to clipboard' });
-		} catch {
-			addNotification({ type: 'error', title: 'Copy failed', message: 'Could not access the clipboard' });
-		}
+		showCopied('Message', await copyText(text));
 	}
 
 	// Follow the tail only while the user is already at the bottom — yanking the

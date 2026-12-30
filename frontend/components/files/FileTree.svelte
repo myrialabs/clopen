@@ -514,7 +514,7 @@
 
 			addNotification({
 				type: 'success',
-				title: 'Replace Complete',
+				title: 'Replaced',
 				message: `Replaced ${result.totalReplacements} occurrences in ${result.totalFiles} files`,
 				duration: 5000
 			});
@@ -524,8 +524,8 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Replace Failed',
-				message: error instanceof Error ? error.message : 'Replace failed',
+				title: 'Could not replace',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		} finally {

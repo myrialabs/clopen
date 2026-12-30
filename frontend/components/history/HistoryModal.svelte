@@ -9,7 +9,7 @@
 		reloadSessionsForProject
 	} from '$frontend/stores/core/sessions.svelte';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import ws from '$frontend/utils/ws';
 	import type { ChatSession } from '$shared/types/database/schema';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
@@ -269,12 +269,7 @@
 			applySessionLabel(updated.id, { title: updated.title, pinnedAt: updated.pinned_at ?? null });
 		} catch (error) {
 			debug.error('session', 'Failed to pin session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: pinned ? 'Failed to pin chat' : 'Failed to unpin chat',
-				duration: 5000
-			});
+			showError(pinned ? 'Could not pin the chat' : 'Could not unpin the chat');
 		}
 	}
 
@@ -312,7 +307,7 @@
 		} catch (error) {
 			// The dialog stays open, so the typed name is not lost.
 			debug.error('session', 'Failed to rename session:', error);
-			addNotification({ type: 'error', title: 'Error', message: 'Failed to rename chat', duration: 5000 });
+			showError('Could not rename the chat');
 		} finally {
 			renaming = false;
 		}
@@ -342,12 +337,7 @@
 			onClose();
 		} catch (error) {
 			debug.error('session', 'Error resuming session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Resume Failed',
-				message: 'Failed to resume chat',
-				duration: 5000
-			});
+			showError('Could not open the chat');
 		}
 	}
 
@@ -368,23 +358,13 @@
 			await ws.http('sessions:delete', { id: deleteId });
 			removeSession(deleteId);
 
-			addNotification({
-				type: 'success',
-				title: 'Chat Deleted',
-				message: 'Chat and related data have been deleted',
-				duration: 3000
-			});
+			showSuccess('Chat deleted');
 
 			showDeleteDialog = false;
 			sessionToDelete = null;
 		} catch (error) {
 			debug.error('session', 'Failed to delete session:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to delete chat',
-				duration: 5000
-			});
+			showError('Could not delete the chat');
 		}
 	}
 
@@ -412,22 +392,12 @@
 
 			for (const id of result.deletedIds) removeSession(id);
 
-			addNotification({
-				type: 'success',
-				title: 'Chats Deleted',
-				message: `${result.deletedCount} chats and related data have been deleted`,
-				duration: 3000
-			});
+			showSuccess(`${result.deletedCount} chats deleted`);
 
 			showDeleteAllDialog = false;
 		} catch (error) {
 			debug.error('session', 'Failed to delete all sessions:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to delete all chats',
-				duration: 5000
-			});
+			showError('Could not delete the chats');
 		} finally {
 			deletingAll = false;
 		}

@@ -407,7 +407,7 @@ class ChatService {
 
       addNotification({
         type: 'error',
-        title: 'AI Agent Error',
+        title: 'The agent reported an error',
         message: data.error,
         duration: 5000
       });
@@ -498,7 +498,7 @@ class ChatService {
     debug.warn('chat', `${lost.length} message(s) never reached the server; returned to the composer`);
     addNotification({
       type: 'warning',
-      title: 'Message Not Sent',
+      title: 'Message not sent',
       message: 'It never reached the server. Its text is back in the message box.',
       duration: 6000
     });
@@ -663,7 +663,7 @@ class ChatService {
     if (!projectState.currentProject) {
       addNotification({
         type: 'warning',
-        title: 'No Project Selected',
+        title: 'No project open',
         message: 'Please select a project from the sidebar before sending messages',
         duration: 3000
       });
@@ -1154,7 +1154,7 @@ class ChatService {
 
     addNotification({
       type: 'error',
-      title: 'Chat Error',
+      title: 'Something went wrong in this chat',
       message: errorMessage,
       duration: 5000
     });

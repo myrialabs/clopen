@@ -42,7 +42,7 @@
 			addNotification({ type: 'success', title: 'Passkey added', message: 'Use it next time you sign in' });
 			await load();
 		} catch (error) {
-			addNotification({ type: 'error', title: 'No passkey added', message: error instanceof Error ? error.message : 'The passkey could not be added' });
+			addNotification({ type: 'error', title: 'No passkey added', message: error instanceof Error ? error.message : undefined });
 		} finally {
 			isAdding = false;
 		}
@@ -53,7 +53,7 @@
 			await ws.http('auth:delete-passkey', { id: passkey.id });
 			passkeys = passkeys.filter((p) => p.id !== passkey.id);
 		} catch (error) {
-			addNotification({ type: 'error', title: 'Not removed', message: error instanceof Error ? error.message : 'The passkey could not be removed' });
+			addNotification({ type: 'error', title: 'Not removed', message: error instanceof Error ? error.message : undefined });
 		}
 	}
 

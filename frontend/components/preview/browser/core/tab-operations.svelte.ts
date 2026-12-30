@@ -95,7 +95,7 @@ export async function launchBrowser(
 		debug.error('preview', '❌ launchBrowser: No URL provided');
 		addNotification({
 			type: 'error',
-			title: 'URL Required',
+			title: 'No address',
 			message: 'Please enter a URL to launch browser preview'
 		});
 		return { success: false, error: 'URL is required' };
@@ -105,7 +105,7 @@ export async function launchBrowser(
 		debug.error('preview', '❌ launchBrowser: No projectId provided');
 		addNotification({
 			type: 'error',
-			title: 'Project Required',
+			title: 'No project open',
 			message: 'Please select a project first'
 		});
 		return { success: false, error: 'Project ID is required' };
@@ -149,8 +149,8 @@ export async function launchBrowser(
 		debug.error('preview', '💥 Error launching browser:', error);
 		addNotification({
 			type: 'error',
-			title: 'Launch Failed',
-			message: error instanceof Error ? error.message : 'Failed to launch browser preview'
+			title: 'Could not open the preview',
+			message: error instanceof Error ? error.message : undefined
 		});
 		return {
 			success: false,
@@ -196,8 +196,8 @@ export async function navigateBrowser(newUrl: string, projectId: string, tabId?:
 	} catch (error) {
 		addNotification({
 			type: 'error',
-			title: 'Navigation Failed',
-			message: error instanceof Error ? error.message : 'Failed to navigate'
+			title: 'Could not open the page',
+			message: error instanceof Error ? error.message : undefined
 		});
 		return {
 			success: false,

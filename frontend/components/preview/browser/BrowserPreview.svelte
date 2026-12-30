@@ -333,7 +333,7 @@
 				if (event.state === 'failed') {
 					addNotification({
 						type: 'error',
-						title: 'Download failed',
+						title: 'Could not download',
 						message: event.error || `Could not download ${event.filename}`
 					});
 				} else if (event.state === 'completed') {

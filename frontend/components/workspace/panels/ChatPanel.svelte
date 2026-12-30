@@ -109,7 +109,7 @@
 		if (!messageId) {
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
+				title: 'Could not restore',
 				message: 'Message ID not found',
 				duration: 3000
 			});
@@ -133,7 +133,7 @@
 
 			addNotification({
 				type: 'success',
-				title: 'Project Restored',
+				title: 'Restored',
 				message: `Successfully restored to checkpoint at ${new Date(messageTimestamp).toLocaleTimeString()}`,
 				duration: 5000
 			});
@@ -141,8 +141,8 @@
 			debug.error('chat', 'Restore error:', error);
 			addNotification({
 				type: 'error',
-				title: 'Restore Failed',
-				message: error instanceof Error ? error.message : 'Unknown error',
+				title: 'Could not restore',
+				message: error instanceof Error ? error.message : undefined,
 				duration: 5000
 			});
 		}
@@ -152,7 +152,7 @@
 		if (!hasActiveProject || !projectState.currentProject) {
 			addNotification({
 				type: 'warning',
-				title: 'No Project Selected',
+				title: 'No project open',
 				message: 'Please select a project first',
 				duration: 3000
 			});

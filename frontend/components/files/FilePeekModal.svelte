@@ -109,7 +109,7 @@
 			addNotification({ type: 'success', title: 'Extracted', message: `Extracted "${archive.name}" to "${name}".` });
 		} catch (error) {
 			debug.error('file', 'Failed to extract archive:', error);
-			addNotification({ type: 'error', title: 'Extract Failed', message: error instanceof Error ? error.message : 'Extract failed' });
+			addNotification({ type: 'error', title: 'Could not extract', message: error instanceof Error ? error.message : undefined });
 		}
 	}
 

@@ -13,7 +13,7 @@
 		reorderProjects
 	} from '$frontend/stores/core/projects.svelte';
 	import { NAVIGATOR_DEFAULT_WIDTH, saveWorkspaceState, setNavigatorWidth, toggleNavigator, workspaceState } from '$frontend/stores/ui/workspace.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { addNotification, showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
 	import { openSettingsModal } from '$frontend/stores/ui/settings-modal.svelte';
 	import { openLibrary } from '$frontend/stores/ui/library-modal.svelte';
 	import { openRenameProject } from '$frontend/stores/ui/project-move.svelte';
@@ -296,12 +296,7 @@
 			projectToDelete = null;
 		} catch (error) {
 			debug.error('workspace', 'Failed to delete project:', error);
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: 'Failed to delete project',
-				duration: 5000
-			});
+			showError('Could not delete the project');
 		} finally {
 			deletingProject = false;
 		}
@@ -374,20 +369,10 @@
 
 		const failed = ids.length - deleted;
 		if (deleted > 0) {
-			addNotification({
-				type: 'success',
-				title: 'Projects deleted',
-				message: `${deleted} project${deleted === 1 ? '' : 's'} deleted`,
-				duration: 4000
-			});
+			showSuccess(`${deleted} project${deleted === 1 ? '' : 's'} deleted`);
 		}
 		if (failed > 0) {
-			addNotification({
-				type: 'error',
-				title: 'Error',
-				message: `Failed to delete ${failed} project${failed === 1 ? '' : 's'}`,
-				duration: 5000
-			});
+			showError(`Could not delete ${failed} project${failed === 1 ? '' : 's'}`);
 			return;
 		}
 		showBulkDeleteDialog = false;

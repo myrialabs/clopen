@@ -20,7 +20,7 @@
 	import RefreshButton from '$frontend/components/common/display/RefreshButton.svelte';
 	import { hostItemsStore } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import type { CheckRun } from '$shared/types/git-hosting';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -100,7 +100,7 @@
 	async function copyLogs() {
 		if (!logs) return;
 		const ok = await copyText(logs.text);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? 'Logs copied.' : 'The clipboard refused the request.');
+		showCopied('Log', ok);
 	}
 </script>
 

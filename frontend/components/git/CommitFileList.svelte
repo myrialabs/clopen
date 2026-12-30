@@ -4,7 +4,7 @@
 	import { copyText } from '$frontend/utils/clipboard';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { getGitStatusLabel, getGitStatusColor } from '$frontend/utils/git-status';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import type { GitFileDiff } from '$shared/types/git';
 	import type { IconName } from '$shared/types/ui/icons';
 
@@ -52,9 +52,9 @@
 
 	async function copyCommitHash() {
 		if (await copyText(commitHash)) {
-			addNotification({ type: 'success', title: 'Copied', message: `Commit ${commitHashShort} copied to clipboard`, duration: 2000 });
+			showCopied('Commit hash');
 		} else {
-			addNotification({ type: 'error', title: 'Failed', message: 'Could not copy to clipboard', duration: 3000 });
+			showCopied('Commit hash', false);
 		}
 	}
 </script>

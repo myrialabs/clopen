@@ -14,7 +14,7 @@
 	import { tick } from 'svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import { containersStore } from '$frontend/stores/features/containers.svelte';
-	import { showSuccess } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 
 	interface Props {
 		onBack: () => void;
@@ -61,7 +61,7 @@
 
 	async function copyAll(): Promise<void> {
 		await navigator.clipboard.writeText(visible.join('\n'));
-		showSuccess('Copied', `${visible.length} lines copied to the clipboard.`);
+		showCopied(`${visible.length} lines`);
 	}
 </script>
 

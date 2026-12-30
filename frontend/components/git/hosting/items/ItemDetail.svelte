@@ -26,7 +26,7 @@
 	import TimelineEvent from './TimelineEvent.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { hostItemsStore, type DetailTab } from '$frontend/stores/features/git-hosting-items.svelte';
 	import { gitHostingStore } from '$frontend/stores/features/git-hosting.svelte';
 	import type { IconName } from '$shared/types/ui/icons';
@@ -200,7 +200,7 @@
 		menuOpen = false;
 		if (!detail) return;
 		const ok = await copyText(detail.url);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? detail.url : 'The clipboard refused the request.');
+		showCopied('Link', ok);
 	}
 
 </script>

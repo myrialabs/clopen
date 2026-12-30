@@ -93,6 +93,7 @@ env -u CLAUDE_CONFIG_DIR HOME=$T/home CLOPEN_DATA_DIR=$T/data CLOPEN_PORT=9461 b
 - Form controls have one look, set in `app.css`: write a plain `<input type="checkbox">`, `<input type="radio">` or `<select>` without styling it, and give text fields the `field` class. Use `Switch` for a setting that applies at once, `Slider` for a range, `SearchField` above a list and `Tabs` for the parts of a page
 - A full view sizes itself with Modal's `frame` (`compact`, `narrow`, `page`, `wide`), not with classes of its own
 - A full view starts with `ViewHeader`: ✕ on the right of a desktop, one step back on the left of a phone. Give Modal an `onBack` when the view has pages of its own, and use `SideMenuModal` for a menu beside its content
+- Something that just happened is a toast (`showSuccess`, `showError`, `showCopied`): "Branch created", "Could not push" with the reason as the message, never "Error" or "Failed". Something that is true right now is a banner: one entry in `stores/ui/app-banners.svelte.ts`
 - What the code calls an engine (Claude Code, OpenCode, Codex…) is an **agent** in everything a user reads: labels, errors, README. Code, database and folder names keep `engine`
 - Ask `$frontend/stores/ui/viewport.svelte` whether this is a phone, a compact screen or touch; do not read `innerWidth` or `matchMedia` in a component
 - Size text and spacing in `rem` (Tailwind's scale), not `px`, so Settings → Font Size applies; lint rejects pixel sizes. A size the code has to calculate with goes through `rem()` from `$frontend/utils/rem`

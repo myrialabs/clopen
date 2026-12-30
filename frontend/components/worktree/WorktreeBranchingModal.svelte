@@ -290,7 +290,7 @@
 		} catch (error) {
 			addNotification({
 				type: 'error',
-				title: 'Delete failed',
+				title: 'Could not delete the worktree',
 				message: error instanceof Error ? error.message : String(error),
 				duration: 5000
 			});

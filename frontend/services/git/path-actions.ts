@@ -76,15 +76,15 @@ async function ignorePath(
 		});
 		const entry = `"${result.entry}"`;
 		if (!result.added && !result.untracked) {
-			showInfo('Already Ignored', `${entry} is already in ${result.file}.`);
+			showInfo('Already ignored', `${entry} is already in ${result.file}.`);
 		} else if (result.untracked) {
 			showSuccess(
-				'Stopped Tracking',
+				'No longer tracked',
 				`${result.added ? `Added ${entry} to` : `${entry} was already in`} ${result.file}. Git no longer tracks it: the files stay on disk, and your next commit removes them from the repository.`
 			);
 		} else if (result.stillTracked) {
 			showWarning(
-				'Ignored, Still Tracked',
+				'Ignored, but still tracked',
 				`Added ${entry} to ${result.file}, but git already tracks this path, so it keeps showing changes. Use "Stop tracking & ignore" to take it out of the repository.`
 			);
 		} else {
@@ -93,7 +93,7 @@ async function ignorePath(
 		await refreshAfterChange(onDone);
 	} catch (err) {
 		debug.error('git', 'Failed to ignore path:', err);
-		showError(untrack ? 'Stop Tracking Failed' : 'Ignore Failed', errorMessage(err));
+		showError(untrack ? 'Could not stop tracking' : 'Could not ignore', errorMessage(err));
 	}
 }
 
@@ -179,14 +179,14 @@ export async function stopIgnoring(target: GitPathTarget, onDone?: AfterChange):
 		const { removed, stillIgnoredBy } = await ws.http('git:unignore-path', { projectId: target.projectId, filePath: target.path });
 		const done = `Removed "${removed.pattern}" from ${removed.source}.`;
 		if (stillIgnoredBy) {
-			showWarning('Still Ignored', `${done} "${stillIgnoredBy.pattern}" in ${stillIgnoredBy.source}:${stillIgnoredBy.line} still ignores it.`);
+			showWarning('Still ignored', `${done} "${stillIgnoredBy.pattern}" in ${stillIgnoredBy.source}:${stillIgnoredBy.line} still ignores it.`);
 		} else {
-			showSuccess('No Longer Ignored', done);
+			showSuccess('No longer ignored', done);
 		}
 		await refreshAfterChange(onDone);
 	} catch (err) {
 		debug.error('git', 'Failed to remove ignore rule:', err);
-		showError('Could Not Remove Rule', errorMessage(err));
+		showError('Could not remove the rule', errorMessage(err));
 	}
 }
 
@@ -264,10 +264,10 @@ export function openIgnoreChoices(info: FilesGitInfo, title: string, x: number, 
 export async function stopTracking(target: GitPathTarget, onDone?: AfterChange): Promise<void> {
 	try {
 		await ws.http('git:untrack-path', { projectId: target.projectId, filePath: target.path });
-		showSuccess('Stopped Tracking', 'Git no longer tracks it: the files stay on disk, and your next commit removes them from the repository.');
+		showSuccess('No longer tracked', 'Git no longer tracks it: the files stay on disk, and your next commit removes them from the repository.');
 		await refreshAfterChange(onDone);
 	} catch (err) {
 		debug.error('git', 'Failed to stop tracking:', err);
-		showError('Stop Tracking Failed', errorMessage(err));
+		showError('Could not stop tracking', errorMessage(err));
 	}
 }

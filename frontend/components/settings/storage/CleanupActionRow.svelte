@@ -9,7 +9,7 @@
 	 * reading "Clean".
 	 */
 	import Icon from '$frontend/components/common/display/Icon.svelte';
-	import { addNotification } from '$frontend/stores/ui/notification.svelte';
+	import { showError } from '$frontend/stores/ui/notification.svelte';
 	import { debug } from '$shared/utils/logger';
 	import type { CleanupActionId, CleanupEstimate } from '$shared/types/storage';
 	import { estimateCleanup, formatBytes, isSpent, runCleanup, storageStore } from '$frontend/stores/features/storage.svelte';
@@ -87,7 +87,7 @@
 			notifyResult(copy.label, await runCleanup({ action, projectId }));
 			void refreshEstimate();
 		} catch (error) {
-			addNotification({ type: 'error', title: copy.label, message: error instanceof Error ? error.message : 'Cleanup failed', duration: 6000 });
+			showError(`Could not finish: ${copy.label}`, error instanceof Error ? error.message : undefined);
 		}
 	}
 

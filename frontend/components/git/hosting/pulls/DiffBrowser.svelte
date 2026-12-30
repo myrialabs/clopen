@@ -24,7 +24,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { getFileIcon } from '$frontend/utils/file-icon-mappings';
 	import { copyText } from '$frontend/utils/clipboard';
-	import { showInfo } from '$frontend/stores/ui/notification.svelte';
+	import { showCopied } from '$frontend/stores/ui/notification.svelte';
 	import { settings, updateSettings } from '$frontend/stores/features/settings.svelte';
 	import { splitUnifiedPatch } from '$frontend/utils/unified-patch';
 	import FileContentModal from './FileContentModal.svelte';
@@ -132,7 +132,7 @@
 
 	async function copyPath(path: string) {
 		const ok = await copyText(path);
-		showInfo(ok ? 'Copied' : 'Could not copy', ok ? path : 'The clipboard refused the request.');
+		showCopied('Path', ok);
 	}
 
 	const headerActions = $derived.by<HeaderAction[]>(() => {
