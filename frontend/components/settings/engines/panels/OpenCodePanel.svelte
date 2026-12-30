@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import AccountQuotaBadge from '$frontend/components/usage/AccountQuotaBadge.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import Dialog from '$frontend/components/common/overlay/Dialog.svelte';
@@ -740,12 +741,7 @@
 									</button>
 								</div>
 
-								<input
-									type="text"
-									bind:value={ocCatalogSearch}
-									placeholder="Search providers..."
-									class="field"
-								/>
+								<SearchField bind:value={ocCatalogSearch} placeholder="Search providers..." />
 
 								<div class="max-h-48 overflow-y-auto space-y-1">
 									{#if ocFilteredCatalog.length === 0}

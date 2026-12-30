@@ -19,7 +19,7 @@
  * action only writes top/bottom/left/max-height/transform-origin.
  */
 
-import { isBehindOverlay } from './overlay-layers';
+import { clearsSearch, isBehindOverlay } from './overlay-layers';
 
 export interface AnchoredPopoverOptions {
 	/** The trigger the popover hangs off. */
@@ -92,6 +92,7 @@ export function anchoredPopover(node: HTMLElement, options: AnchoredPopoverOptio
 		// A dialog opened over the picker has the keyboard now.
 		if (isBehindOverlay(node)) return;
 		if (event.key === 'Escape') {
+			if (clearsSearch(event)) return;
 			// Capture phase + stop: Escape must close the picker, not reach the
 			// chat input (where it would cancel a turn) or an enclosing modal.
 			event.preventDefault();

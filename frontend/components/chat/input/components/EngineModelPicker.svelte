@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import { untrack } from 'svelte';
 	import { settings, togglePinnedModel, setReasoningDefault } from '$frontend/stores/features/settings.svelte';
 	import { modelStore } from '$frontend/stores/features/models.svelte';
@@ -950,15 +951,7 @@
 		</div>
 		{#if accountsForEngine.length > 5}
 			<div class="px-2 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
-				<div class="relative">
-					<Icon name="lucide:search" class="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
-					<input
-						type="text"
-						bind:value={accountSearchQuery}
-						placeholder="Search accounts..."
-						class="w-full pl-6 pr-2 py-1 text-xs bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 rounded-md outline-none focus:ring-1 focus:ring-violet-500/40 focus:border-violet-500 transition-colors text-slate-800 dark:text-slate-200 placeholder-slate-400"
-					/>
-				</div>
+				<SearchField bind:value={accountSearchQuery} placeholder="Search accounts..." />
 			</div>
 		{/if}
 		<div class="overflow-y-auto py-1" role="listbox" aria-label={accountPickerLabel}>
@@ -1095,15 +1088,7 @@
 
 		<!-- Search -->
 		<div class="px-2 py-2 border-b border-slate-200 dark:border-slate-700 flex-shrink-0">
-			<div class="relative">
-				<Icon name="lucide:search" class="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-slate-400 pointer-events-none" />
-				<input
-					type="text"
-					bind:value={searchQuery}
-					placeholder="Search models..."
-					class="w-full pl-6 pr-2 py-1 text-xs bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-600 rounded-md outline-none focus:ring-1 focus:ring-violet-500/40 focus:border-violet-500 transition-colors text-slate-800 dark:text-slate-200 placeholder-slate-400"
-				/>
-			</div>
+			<SearchField bind:value={searchQuery} placeholder="Search models..." />
 		</div>
 
 		<!-- Model list -->

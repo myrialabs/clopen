@@ -181,3 +181,8 @@ export function openOverlayLayer(element: HTMLElement, options: OverlayLayerOpti
 		}
 	};
 }
+
+/** Escape in a search with text in it empties the search; what the search is in stays open. */
+export function clearsSearch(event: KeyboardEvent): boolean {
+	return event.target instanceof Element && event.target.matches('[data-escape-clears]');
+}

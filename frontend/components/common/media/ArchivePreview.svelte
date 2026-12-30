@@ -6,6 +6,7 @@
   for a ZIP.
 -->
 <script lang="ts">
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import LoadingSpinner from '$frontend/components/common/feedback/LoadingSpinner.svelte';
 	import MediaPreview from './MediaPreview.svelte';
@@ -187,14 +188,8 @@
 			<span class="text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
 				{entries.length.toLocaleString()} {entries.length === 1 ? 'file' : 'files'} · {formatFileSize(totalSize)}
 			</span>
-			<div class="relative ml-auto w-full min-w-0 max-w-56 basis-40 grow">
-				<Icon name="lucide:search" class="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-400" />
-				<input
-					type="search"
-					bind:value={query}
-					placeholder="Filter files"
-					class="w-full h-7 pl-7 pr-2 text-xs rounded-md bg-slate-100 dark:bg-slate-900 border border-transparent focus:border-violet-500 outline-none text-slate-800 dark:text-slate-200"
-				/>
+			<div class="ml-auto w-full min-w-0 max-w-56 basis-40 grow">
+				<SearchField bind:value={query} placeholder="Filter files" compact />
 			</div>
 		</div>
 		<div class="flex-1 overflow-auto">

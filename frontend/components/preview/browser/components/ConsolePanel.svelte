@@ -14,6 +14,7 @@
 	 *   panel is wide enough to make a side dock usable — the same
 	 *   width-driven rule the Files panel uses for its second column.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import ConsoleValue from './ConsoleValue.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
@@ -327,18 +328,7 @@
 			{/each}
 		</div>
 
-		<div class="relative min-w-20 flex-1">
-			<Icon
-				name="lucide:search"
-				class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
-			/>
-			<input
-				type="text"
-				bind:value={searchTerm}
-				placeholder="Filter"
-				class="w-full rounded-md border border-slate-200 bg-transparent py-1 pl-7 pr-2 text-xs text-slate-700 placeholder:text-slate-400 focus:border-violet-500 focus:outline-none dark:border-slate-700 dark:text-slate-200"
-			/>
-		</div>
+		<div class="min-w-20 flex-1"><SearchField bind:value={searchTerm} placeholder="Filter" compact /></div>
 
 		{#if !isMobile}
 			<button

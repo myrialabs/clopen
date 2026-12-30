@@ -8,6 +8,7 @@
 	 * permanently-expanded filter panel would cost more rows than the list it is
 	 * filtering.
 	 */
+	import SearchField from '$frontend/components/common/form/SearchField.svelte';
 	import Icon from '$frontend/components/common/display/Icon.svelte';
 	import RefreshButton from '$frontend/components/common/display/RefreshButton.svelte';
 	import { clickOutside } from '$frontend/utils/click-outside';
@@ -135,13 +136,7 @@
 								This repository defines no labels.
 							</span>
 						{:else}
-							<input
-								type="search"
-								class="field"
-								placeholder="Filter labels…"
-								value={labelFilter}
-								oninput={(event) => (labelFilter = event.currentTarget.value)}
-							/>
+							<SearchField bind:value={labelFilter} placeholder="Filter labels…" />
 							<div class="flex flex-wrap gap-1 max-h-32 overflow-y-auto">
 								{#each visibleLabels as label (label)}
 									<button
@@ -202,11 +197,5 @@
 		{@render trailing?.()}
 	</div>
 
-	<input
-		type="search"
-		class="field"
-		placeholder="Search…"
-		value={hostItemsStore.search}
-		oninput={(event) => onSearchInput(event.currentTarget.value)}
-	/>
+	<SearchField bind:value={() => hostItemsStore.search, onSearchInput} placeholder="Search…" />
 </div>
