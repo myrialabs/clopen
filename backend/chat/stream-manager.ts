@@ -41,6 +41,8 @@ import { initializeProjectEngine, type AIEngine } from '../engine';
 import type { SteerDelivery } from '../engine/types';
 import { messageQueries, projectQueries, sessionQueries } from '../database/queries';
 import { snapshotService } from '../snapshot/snapshot-service';
+import { fileWatcher } from '../files/file-watcher';
+import { makeScopeKey } from '$shared/utils/workspace-scope';
 import { agentProcesses } from '../agent-processes/manager';
 import { detachGuidance } from '../agent-processes/launcher';
 import { shortenDetachCommand } from '$shared/utils/detach-command';
@@ -1094,6 +1096,7 @@ class StreamManager extends EventEmitter {
 				requestData.chatSessionId
 			).catch(err => debug.error('snapshot', 'Failed to begin snapshot turn:', err));
 		}
+		const stopWatchingFiles = this.watchTurnFiles(streamState.streamId, requestData);
 
 		try {
 			const { projectPath, prompt: rawPrompt, chatSessionId, engine: requestEngine } = requestData;
@@ -1914,14 +1917,31 @@ class StreamManager extends EventEmitter {
 			if (projectPath && projectId && chatSessionId && snapshotMessageId) {
 				this.settleTurn(
 					snapshotService.captureSnapshot(projectPath, projectId, chatSessionId, snapshotMessageId),
-					{ projectPath, projectId, chatSessionId, messageId: snapshotMessageId }
+					{ projectPath, projectId, chatSessionId, messageId: snapshotMessageId },
+					stopWatchingFiles
 				);
-			} else if (chatSessionId) {
+			} else {
+				stopWatchingFiles();
 				// No user message was saved, so there is nothing to capture against —
 				// but the turn was opened and must not stay "running".
-				void snapshotService.endTurn(chatSessionId);
+				if (chatSessionId) void snapshotService.endTurn(chatSessionId);
 			}
 		}
+	}
+
+	/**
+	 * Keep the workspace's files watched for as long as a turn runs, whatever is
+	 * on screen. What a running turn changed is read from the watcher, and the
+	 * panels only hold one while they are open — with just the chat on screen
+	 * (every phone) nothing would be reported until the turn ends.
+	 */
+	private watchTurnFiles(streamId: string, requestData: StreamRequest): () => void {
+		const { projectPath, projectId, chatSessionId } = requestData;
+		if (!projectPath || !projectId || !chatSessionId) return () => {};
+		const viewer = `turn:${streamId}`;
+		const scopeKey = makeScopeKey(projectId, sessionQueries.getById(chatSessionId)?.worktree_id);
+		const started = fileWatcher.addViewer(viewer, scopeKey, projectPath);
+		return () => void started.finally(() => fileWatcher.removeViewer(viewer, scopeKey));
 	}
 
 	/**
@@ -1944,10 +1964,12 @@ class StreamManager extends EventEmitter {
 	 */
 	private settleTurn(
 		capture: Promise<MessageSnapshot>,
-		turn: { projectPath: string; projectId: string; chatSessionId: string; messageId: string }
+		turn: { projectPath: string; projectId: string; chatSessionId: string; messageId: string },
+		onCaptured?: () => void
 	): void {
 		const { projectPath, projectId, chatSessionId, messageId } = turn;
 		capture
+			.finally(() => onCaptured?.())
 			.then(snapshot => {
 				debug.log('chat', `Turn snapshot captured for message: ${messageId}`);
 				this.emit('snapshot:captured', { projectId, chatSessionId });

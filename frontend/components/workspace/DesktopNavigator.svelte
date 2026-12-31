@@ -813,11 +813,11 @@
 				<!-- Same pinned-first order and groups as the expanded list: width never reorders. -->
 				{#snippet collapsedProject(project: Project)}
 				{@const isOpen = currentProjectId === project.id}
-				<div class="flex flex-col items-center w-10 rounded-xl transition-colors {isOpen ? 'pb-1 bg-violet-500/10 dark:bg-violet-500/20' : ''}">
+				<div class="flex flex-col items-center w-9 rounded-lg transition-colors {isOpen ? 'pb-1 bg-violet-500/10 dark:bg-violet-500/20' : ''}">
 				<button
 					type="button"
 					data-project-id={project.id}
-					class="flex items-center justify-center w-10 h-10 shrink-0 bg-transparent border-none rounded-xl cursor-pointer transition-all duration-150
+					class="flex items-center justify-center w-9 h-8 pointer-coarse:h-10 shrink-0 bg-transparent border-none rounded-lg cursor-pointer transition-all duration-150
 						{draggedProjectId === project.id ? 'opacity-50' : ''}
 						{dragOverProjectId === project.id ? 'ring-1 ring-inset ring-violet-400/60' : ''}
 						{isOpen ? '' : 'hover:bg-violet-500/10'}"
@@ -869,7 +869,7 @@
 						</button>
 					{/if}
 					{#each sectionRows(section) as project (project.id)}
-						<div class="shrink-0 pt-2" transition:slide={{ duration: groupRowDuration() }}>
+						<div class="shrink-0 pt-1" transition:slide={{ duration: groupRowDuration() }}>
 							{@render collapsedProject(project)}
 						</div>
 					{/each}

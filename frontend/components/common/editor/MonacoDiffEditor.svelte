@@ -14,6 +14,7 @@
 		ChangeNavigator,
 		changeMarkerDecorations,
 		editorHistory,
+		changedStretch,
 		redoIn,
 		undoIn,
 		NO_CHANGES,
@@ -39,6 +40,11 @@
 		hideUnchangedRegions?: boolean;
 		/** Scroll to the first change once the diff is computed. */
 		revealFirstChange?: boolean;
+		/**
+		 * New content for the same file is the same diff moving on (a file still
+		 * being written): swap the text and keep the reader where they are.
+		 */
+		keepPlace?: boolean;
 		onEditorMount?: (editor: editor.IDiffEditor) => void;
 		/** Fired whenever the changes, the reader's place among them or the edit history move. */
 		onChangesUpdate?: (state: ChangeState) => void;
@@ -85,6 +91,7 @@
 		renderSideBySide = true,
 		hideUnchangedRegions = false,
 		revealFirstChange = false,
+		keepPlace = false,
 		onEditorMount,
 		onChangesUpdate,
 		onDiscardChange,
@@ -124,6 +131,8 @@
 	let ownedModels: editor.ITextModel[] = [];
 	/** Language the current models were built for. */
 	let builtLanguage = '';
+	/** File the current models were built for. */
+	let builtPath: string | undefined;
 	let editorDisposables: Array<{ dispose(): void }> = [];
 	/** How to send each pane's selection to the chat, while it has one. */
 	let mentionSides = $state<{ modified: (() => void) | null; original: (() => void) | null }>({ modified: null, original: null });
@@ -329,6 +338,7 @@
 			const modifiedModel = createModel(monaco, modified, language, modifiedPath);
 			ownedModels = [originalModel, modifiedModel];
 			builtLanguage = language;
+			builtPath = modifiedPath;
 
 			lineChanges = [];
 			revealPending = revealFirstChange && scrollTop === 0;
@@ -519,9 +529,38 @@
 			) {
 				return;
 			}
+			if (keepPlace && diffEditor && builtLanguage === language && builtPath === modifiedPath) {
+				replaceContent(nextOriginal, nextModified);
+				return;
+			}
 			initDiffEditor();
 		});
 	});
+
+	/**
+	 * Put new text in both panes, touching only the stretch that differs:
+	 * replacing all of it would unfold every folded stretch and lose the place.
+	 */
+	function replaceContent(nextOriginal: string, nextModified: string) {
+		[nextOriginal, nextModified].forEach((next, side) => {
+			const model = ownedModels[side];
+			if (!model) return;
+			const current = model.getValue();
+			if (current === next) return;
+			const { start, end, text } = changedStretch(current, next);
+			const from = model.getPositionAt(start);
+			const to = model.getPositionAt(end);
+			model.applyEdits([
+				{
+					range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
+					text
+				}
+			]);
+			// Line endings the model holds one way and the file another.
+			if (model.getValue() !== next) model.setValue(next);
+		});
+		findSecrets();
+	}
 
 	function disposeEditor() {
 		markers = null;

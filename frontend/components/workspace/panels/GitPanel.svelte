@@ -102,11 +102,15 @@
 
 	// Git state
 	let isRepo = $state(false);
+	/** The project's folder is a repository itself, not just the parent of some. */
+	let rootIsRepo = $state(false);
 	// Whether `git:status` has answered for the CURRENT project. `isRepo` alone
 	// can't distinguish "not a repo" from "not asked yet", so the panel used to
 	// flash "Not a git repository" on every switch — and, coming from a repo,
 	// keep showing the previous project's repo UI until the answer arrived.
 	let statusLoaded = $state(false);
+	/** An ordinary folder: every repository in the panel sits inside it. */
+	const isPlainParent = $derived(statusLoaded && isRepo && !rootIsRepo);
 	let isLoading = $state(false);
 	let gitStatus = $state<GitStatus>({ staged: [], unstaged: [], untracked: [], conflicted: [] });
 	let branchInfo = $state<GitBranchInfo | null>(null);
@@ -486,6 +490,26 @@
 			mainTagsHeight = undefined;
 			mainContributorsHeight = undefined;
 		}
+	});
+
+	/** An open sub-repo's height. With no repo above it, it is as tall as its content. */
+	function nestedBlockHeight(relPath: string, isCollapsed: boolean): string {
+		if (isCollapsed || isPlainParent) return 'auto';
+		if (nestedReposHeights[relPath]) return `${nestedReposHeights[relPath]}px`;
+		return branchInfo?.nested?.length === 1 ? 'auto' : '260px';
+	}
+
+	// A folder that only holds repositories has nothing of its own to show, so
+	// one of them starts open: the first with changes, or the first.
+	$effect(() => {
+		const nested = branchInfo?.nested;
+		if (!isPlainParent || !nested?.length) return;
+		if (nested.some((repo) => nestedReposCollapsed[repo.relPath] !== undefined)) return;
+		untrack(() => {
+			const changed = [...gitStatus.conflicted, ...gitStatus.staged, ...allChanges].map((file) => file.path);
+			const first = nested.find((repo) => changed.some((path) => path.startsWith(`${repo.relPath}/`))) ?? nested[0];
+			toggleNestedRepoCollapsed(first.relPath);
+		});
 	});
 
 	function toggleNestedRepoCollapsed(relPath: string) {
@@ -1569,6 +1593,7 @@
 			// project's changes render under the new project's header.
 			if (requestProjectId !== projectId) return;
 			isRepo = data.isRepo;
+			rootIsRepo = data.rootIsRepo;
 			statusLoaded = true;
 			if (data.isRepo) {
 				gitStatus = {
@@ -1637,7 +1662,8 @@
 	}
 
 	async function loadLog(reset = false, limit = 50) {
-		if (!projectId) return;
+		// Each repository inside a plain folder loads a log of its own.
+		if (!projectId || isPlainParent) return;
 		// Guard against concurrent loads. On restore both the explicit load and the
 		// reactive view effect can fire for the same view; without this they'd
 		// double-fetch (and a failed first attempt is what intermittently left the
@@ -1868,7 +1894,7 @@
 		if (!projectId) return;
 		const requestProjectId = projectId;
 		try {
-			const outer = await ws.http('git:operation-state', { projectId });
+			const outer = isPlainParent ? null : await ws.http('git:operation-state', { projectId });
 			if (requestProjectId !== projectId) return;
 			operationState = outer;
 		} catch (err) {
@@ -1904,7 +1930,7 @@
 		if (!projectId) return;
 		const requestProjectId = projectId;
 		try {
-			const target = await ws.http('git:push-target', { projectId });
+			const target = isPlainParent ? null : await ws.http('git:push-target', { projectId });
 			if (requestProjectId !== projectId) return;
 			pushTarget = target;
 		} catch (err) {
@@ -3212,7 +3238,7 @@
 		if (!projectId || isContributorsLoading) return;
 		isContributorsLoading = true;
 		try {
-			const data = await ws.http('git:list-contributors', { projectId });
+			const data = isPlainParent ? { total: 0, contributors: [] } : await ws.http('git:list-contributors', { projectId });
 			contributorTotal = data.total;
 			contributors = data.contributors;
 
@@ -5089,6 +5115,7 @@
 					// previous project would be visible (and stageable).
 					statusLoaded = false;
 					isRepo = false;
+					rootIsRepo = false;
 					gitStatus = { staged: [], unstaged: [], untracked: [], conflicted: [] };
 					branchInfo = null;
 					commits = [];
@@ -5267,6 +5294,10 @@
 	// Whether the pending refresh must also re-read the slow, rarely-changing
 	// data (stash/tags/contributors/log) — set by `git:changed` only.
 	let pendingFullRefresh = false;
+	// One refresh at a time: while files keep changing they come every second,
+	// and on a large repository each one may take longer than that.
+	let gitRefreshing = false;
+	let gitRefreshAgain = false;
 
 	/**
 	 * Shared, debounced refresh for both file changes and git state changes.
@@ -5288,56 +5319,73 @@
 		if (changeDebounce) clearTimeout(changeDebounce);
 		changeDebounce = setTimeout(async () => {
 			changeDebounce = null;
-			const isFull = pendingFullRefresh;
-			pendingFullRefresh = false;
-
-			// Refresh git status and branches (branch switch also modifies working tree)
-			const previousBranch = branchInfo?.current;
-			clearGitSectionStale('status', 'branches');
-			await Promise.all([loadStatus({ force: false }), loadBranches()]);
-
-			// A branch switch can change the remote set; so can an out-of-band git
-			// operation. Either way, re-read it at most once.
-			if (isFull || branchInfo?.current !== previousBranch) {
-				clearGitSectionStale('remotes');
-				await loadRemotes();
-				await refreshNestedRemotes();
+			if (gitRefreshing) {
+				gitRefreshAgain = true;
+				return;
 			}
-
-			if (isFull) {
-				// Keep the Stash/Tags badge counts live when git changes out-of-band
-				// (e.g. `git stash` / `git tag` run from the terminal). These feed
-				// badges that are visible from every tab, so they are never deferred.
-				clearGitSectionStale('stash', 'tags', 'contributors');
-				await Promise.all([loadStash(), loadTags(), loadContributors()]);
-				await refreshExpandedStashFiles();
-
-				// Refresh the log if History was ever visited; when it is not the
-				// active view this only marks it stale for the next visit.
-				if (commits.length > 0) await refreshAllLogs();
-
-				// Views nested inside the active one. Each of these was previously
-				// fetched once and never revisited, so they outlived every change.
-				if (activeView === 'branches') await refreshExpandedBranchCommits();
-				if (selectedCommit) await refreshSelectedCommit();
-
-				// An external merge or rebase can raise (or resolve) conflicts while
-				// the resolver is open on screen — and can start or finish an
-				// operation the banner is describing.
-				await loadOperationState();
-				if (conflictFiles.length > 0 || branchInfo?.operation || operationState?.operation) {
-					clearGitSectionStale('conflicts');
-					await loadConflicts();
+			gitRefreshing = true;
+			try {
+				await runGitRefresh();
+			} finally {
+				gitRefreshing = false;
+				if (gitRefreshAgain) {
+					gitRefreshAgain = false;
+					scheduleGitRefresh();
 				}
 			}
-
-			// Refresh the active diff tab if currently viewing one. The file may
-			// have moved between staged/unstaged/untracked since the last view —
-			// migrate the section so we don't render an empty diff.
-			if (activeTab && !activeTab.isLoading && activeTab.section !== 'commit') {
-				await migrateActiveTabAfterStatusChange(activeTab.filePath);
-			}
 		}, 400);
+	}
+
+	async function runGitRefresh() {
+		const isFull = pendingFullRefresh;
+		pendingFullRefresh = false;
+
+		// Refresh git status and branches (branch switch also modifies working tree)
+		const previousBranch = branchInfo?.current;
+		clearGitSectionStale('status', 'branches');
+		await Promise.all([loadStatus({ force: false }), loadBranches()]);
+
+		// A branch switch can change the remote set; so can an out-of-band git
+		// operation. Either way, re-read it at most once.
+		if (isFull || branchInfo?.current !== previousBranch) {
+			clearGitSectionStale('remotes');
+			await loadRemotes();
+			await refreshNestedRemotes();
+		}
+
+		if (isFull) {
+			// Keep the Stash/Tags badge counts live when git changes out-of-band
+			// (e.g. `git stash` / `git tag` run from the terminal). These feed
+			// badges that are visible from every tab, so they are never deferred.
+			clearGitSectionStale('stash', 'tags', 'contributors');
+			await Promise.all([loadStash(), loadTags(), loadContributors()]);
+			await refreshExpandedStashFiles();
+
+			// Refresh the log if History was ever visited; when it is not the
+			// active view this only marks it stale for the next visit.
+			if (commits.length > 0) await refreshAllLogs();
+
+			// Views nested inside the active one. Each of these was previously
+			// fetched once and never revisited, so they outlived every change.
+			if (activeView === 'branches') await refreshExpandedBranchCommits();
+			if (selectedCommit) await refreshSelectedCommit();
+
+			// An external merge or rebase can raise (or resolve) conflicts while
+			// the resolver is open on screen — and can start or finish an
+			// operation the banner is describing.
+			await loadOperationState();
+			if (conflictFiles.length > 0 || branchInfo?.operation || operationState?.operation) {
+				clearGitSectionStale('conflicts');
+				await loadConflicts();
+			}
+		}
+
+		// Refresh the active diff tab if currently viewing one. The file may
+		// have moved between staged/unstaged/untracked since the last view —
+		// migrate the section so we don't render an empty diff.
+		if (activeTab && !activeTab.isLoading && activeTab.section !== 'commit') {
+			await migrateActiveTabAfterStatusChange(activeTab.filePath);
+		}
 	}
 
 	// Subscribe to file change events (working tree changes)
@@ -5684,7 +5732,7 @@
 		init: handleInit,
 		openBranches: (sub: 'local' | 'remote') => { setBranchesSubTab(sub); switchToView('branches'); },
 		getBranchInfo: () => branchInfo,
-		getIsRepo: () => isRepo,
+		getIsRepo: () => rootIsRepo,
 		setViewMode: (mode: 'list' | 'diff') => {
 			if (!isTwoColumnMode) viewMode = mode;
 		},
@@ -5793,15 +5841,14 @@
 	{@const nestedAllChanges = nestedRepoFiles(nested.relPath, allChanges)}
 	{@const nestedConflicted = nestedRepoFiles(nested.relPath, gitStatus.conflicted)}
 	{@const nestedTotalChanges = nestedStaged.length + nestedAllChanges.length + nestedConflicted.length}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none border-t border-slate-200/60 dark:border-slate-800/60"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
 		<!-- Header -->
@@ -5824,7 +5871,7 @@
 			</div>
 		</div>
 
-		{#if nested.canJoinParent}
+		{#if nested.canJoinParent && !isPlainParent}
 			{@const joinBlocked = busyReason('isConfiguring', nested.path)}
 			<div class="mx-2 mb-2 flex flex-wrap items-center gap-2 px-2.5 py-2 rounded-lg bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 flex-shrink-0">
 				<span class="flex-1 min-w-40">This folder has its own git repository with no commits, so its files are not saved with the project.</span>
@@ -5838,7 +5885,7 @@
 			</div>
 		{/if}
 
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -5852,6 +5899,8 @@
 					style:background-color={isNestedRepoResizing[nested.relPath] ? '#A683FF' : undefined}
 				></span>
 			</div>
+		{/if}
+		{#if !isCollapsed}
 			<!-- Nested repo changes content -->
 			{#if !nested.error}
 				{#if nestedOperations[nested.relPath]}
@@ -5973,18 +6022,17 @@
 	{@const localBranches = filteredNestedLocalBranches(nested)}
 	{@const remoteBranches = filteredNestedRemoteBranches(nested)}
 	{@const nestedRemotes = nestedRemotesList[nested.relPath] ?? []}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none {isCollapsed ? 'border-b border-slate-200/50 dark:border-slate-800/50' : ''}"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -6138,19 +6186,18 @@
 <!-- Nested repo log block snippet -->
 {#snippet nestedLogBlock(nested: GitNestedRepoInfo)}
 	{@const commitsList = nestedCommits[nested.relPath] || []}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	{@const filteredNested = filteredNestedCommits(nested)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none {isCollapsed ? 'border-b border-slate-200/50 dark:border-slate-800/50' : ''}"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -6214,18 +6261,17 @@
 <!-- Nested repo stash block snippet -->
 {#snippet nestedStashBlock(nested: GitNestedRepoInfo)}
 	{@const nestedStashes = stashEntries.filter(e => e.repoPath === nested.path)}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none border-t border-slate-200/60 dark:border-slate-800/60 {isCollapsed ? 'border-b border-slate-200/50 dark:border-slate-800/50' : ''}"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -6347,18 +6393,17 @@
 <!-- Nested repo tags block snippet -->
 {#snippet nestedTagBlock(nested: GitNestedRepoInfo)}
 	{@const nestedTags = tags.filter(t => t.repoPath === nested.path)}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none border-t border-slate-200/60 dark:border-slate-800/60 {isCollapsed ? 'border-b border-slate-200/50 dark:border-slate-800/50' : ''}"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -6492,18 +6537,17 @@
 	{@const nestedContribs = nestedContributors[nested.relPath] ?? []}
 	{@const nestedTotal = nestedContributorTotal[nested.relPath] ?? 0}
 	{@const isLoadingNested = nestedIsContributorsLoading[nested.relPath] ?? false}
-	{@const isCollapsed = nestedReposCollapsed[nested.relPath] !== undefined
-		? nestedReposCollapsed[nested.relPath]
-		: true}
-	{@const defaultHeight = (branchInfo?.nested && branchInfo.nested.length === 1) ? 'auto' : '260px'}
-	{@const currentHeight = isCollapsed ? 'auto' : (nestedReposHeights[nested.relPath] ? `${nestedReposHeights[nested.relPath]}px` : defaultHeight)}
+	{@const isCollapsed = nestedReposCollapsed[nested.relPath] ?? true}
+	{@const currentHeight = nestedBlockHeight(nested.relPath, isCollapsed)}
 	<div
 		class="relative flex flex-col min-h-0 bg-slate-50 dark:bg-slate-900 select-none border-t border-slate-200/60 dark:border-slate-800/60 {isCollapsed ? 'border-b border-slate-200/50 dark:border-slate-800/50' : ''}"
 		class:flex-none={isCollapsed || currentHeight !== 'auto'}
-		class:flex-auto={!isCollapsed && currentHeight === 'auto'}
+		class:flex-auto={!isCollapsed && currentHeight === 'auto' && !isPlainParent}
+		class:flex-initial={!isCollapsed && isPlainParent}
+		class:min-h-60={!isCollapsed && isPlainParent}
 		style="height: {currentHeight}"
 	>
-		{#if !isCollapsed}
+		{#if !isCollapsed && !isPlainParent}
 			<!-- Drag handle -->
 			<div
 				class="group absolute top-0 left-0 right-0 h-1.5 -translate-y-1/2 cursor-ns-resize border-none bg-transparent p-0 z-10"
@@ -6792,7 +6836,29 @@
 
 <!-- Changes list snippet -->
 {#snippet changesList()}
-	{#if activeView === 'changes'}
+	{#if isPlainParent && (activeView === 'changes' || activeView === 'branches')}
+		<div class="flex-1 flex flex-col min-h-0 overflow-y-auto">
+			{#if activeView === 'changes'}
+				<div class="flex flex-wrap items-center gap-2 px-3 py-2 shrink-0 text-xs text-slate-500 dark:text-slate-400">
+					<span class="flex-1 min-w-40">This folder is not a repository itself. {branchInfo?.nested?.length === 1 ? 'It holds one:' : 'These are the ones inside it:'}</span>
+					<button
+						type="button"
+						class="shrink-0 px-2 py-1 pointer-coarse:py-2 rounded-md border-none bg-transparent text-violet-600 dark:text-violet-400 font-medium cursor-pointer hover:bg-violet-500/10 disabled:opacity-50 disabled:cursor-not-allowed"
+						onclick={handleInit}
+						disabled={isInitializing}
+						title="Make this folder a repository too"
+					>{isInitializing ? 'Initializing...' : 'Initialize here'}</button>
+				</div>
+			{/if}
+			{#each branchInfo?.nested ?? [] as nested (nested.path)}
+				{#if activeView === 'changes'}
+					{@render nestedChangesBlock(nested)}
+				{:else}
+					{@render nestedRepoBlock(nested)}
+				{/if}
+			{/each}
+		</div>
+	{:else if activeView === 'changes'}
 		<div class="flex-1 flex flex-col min-h-0 overflow-hidden">
 		{#if operationState && (operationState.operation || operationState.stashConflict)}
 			<!-- The panel already knew about this state; it just never said so.
@@ -7020,7 +7086,7 @@
 				onViewFile={viewCommitFileDiff}
 			/>
 		{:else}
-			<div class="flex-1 flex flex-col min-h-0">
+			<div class="flex-1 flex flex-col min-h-0" class:overflow-y-auto={isPlainParent}>
 				<!-- History search & filter bar -->
 				<div class="px-2 pt-2 pb-2 space-y-2 flex-shrink-0 border-b border-slate-200/50 dark:border-slate-800/50 bg-white/50 dark:bg-slate-900/50">
 					<div class="flex items-center gap-2">
@@ -7063,7 +7129,7 @@
 											onchange={(e) => (historyBranchFilter = e.currentTarget.value)}
 											class="w-full px-2.5 py-1.5 text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 outline-none focus:border-violet-500/40"
 										>
-											<option value="current">Current branch ({branchInfo?.current ?? 'HEAD'})</option>
+											<option value="current">Current branch{isPlainParent ? '' : ` (${branchInfo?.current ?? 'HEAD'})`}</option>
 											<option value="all">All branches</option>
 											{#each historyBranchOptions as bName (bName)}
 												<option value={bName}>{bName}</option>
@@ -7113,6 +7179,7 @@
 						</div>
 					{/if}
 				</div>
+				{#if !isPlainParent}
 				<div
 					class="min-h-0 flex flex-col"
 					class:flex-none={mainLogHeight !== undefined}
@@ -7148,6 +7215,7 @@
 						/>
 					{/if}
 				</div>
+				{/if}
 				{#if branchInfo?.nested && branchInfo.nested.length > 0}
 					{#each branchInfo.nested as nested (nested.path)}
 						{@render nestedLogBlock(nested)}
@@ -7407,7 +7475,8 @@
 
 			{#if moreSubTab === 'tags'}
 			<!-- Tags -->
-			<div class="flex-1 flex flex-col min-h-0">
+			<div class="flex-1 flex flex-col min-h-0" class:overflow-y-auto={isPlainParent}>
+				{#if !isPlainParent}
 				<div
 					class="overflow-y-auto px-2"
 					class:flex-none={mainTagsHeight !== undefined}
@@ -7505,6 +7574,7 @@
 						{/if}
 					{/if}
 				</div>
+				{/if}
 				{#if branchInfo?.nested && branchInfo.nested.length > 0}
 					{#each branchInfo.nested as nested (nested.path)}
 						{@render nestedTagBlock(nested)}
@@ -7513,7 +7583,8 @@
 			</div>
 			{:else if moreSubTab === 'stash'}
 			<!-- Stash -->
-			<div class="flex-1 flex flex-col min-h-0">
+			<div class="flex-1 flex flex-col min-h-0" class:overflow-y-auto={isPlainParent}>
+				{#if !isPlainParent}
 				<div
 					class="overflow-y-auto px-2"
 					class:flex-none={mainStashHeight !== undefined}
@@ -7592,6 +7663,7 @@
 						{/if}
 					{/if}
 				</div>
+				{/if}
 				{#if branchInfo?.nested && branchInfo.nested.length > 0}
 					{#each branchInfo.nested as nested (nested.path)}
 						{@render nestedStashBlock(nested)}
@@ -7600,7 +7672,8 @@
 			</div>
 			{:else}
 			<!-- Contributors -->
-			<div class="flex-1 flex flex-col min-h-0">
+			<div class="flex-1 flex flex-col min-h-0" class:overflow-y-auto={isPlainParent}>
+				{#if !isPlainParent}
 				<div
 					class="overflow-y-auto px-2"
 					class:flex-none={mainContributorsHeight !== undefined}
@@ -7702,6 +7775,7 @@
 						</div>
 					{/if}
 				</div>
+				{/if}
 				{#if branchInfo?.nested && branchInfo.nested.length > 0}
 					{#each branchInfo.nested as nested (nested.path)}
 						{@render nestedContributorBlock(nested)}

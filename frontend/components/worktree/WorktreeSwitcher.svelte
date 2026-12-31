@@ -210,7 +210,7 @@
 		<button
 			type="button"
 			class="flex items-center border-none cursor-pointer transition-colors hover:bg-violet-500/15
-				{collapsed ? 'justify-center w-9 h-9 rounded-lg' : 'gap-1.5 w-full h-6 pointer-coarse:h-9 px-2 rounded-md text-xs pointer-coarse:text-sm font-medium'}
+				{collapsed ? 'justify-center w-7 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md' : 'gap-1.5 w-full h-6 pointer-coarse:h-9 px-2 rounded-md text-xs pointer-coarse:text-sm font-medium'}
 				{isOpen ? 'bg-violet-500/15' : 'bg-transparent'}
 				{inWorktree ? 'text-amber-700 dark:text-amber-400' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'}"
 			onclick={toggleMenu}
@@ -218,7 +218,7 @@
 			aria-expanded={isOpen}
 			title="Worktree: {contextName}"
 		>
-			<Icon name="lucide:git-fork" class="shrink-0 {collapsed ? 'w-5 h-5' : 'w-4 h-4'}" />
+			<Icon name="lucide:git-fork" class="shrink-0 {collapsed ? 'w-3.5 h-3.5' : 'w-4 h-4'}" />
 			{#if !collapsed}
 				<!-- A worktree's own name says enough; "Main" alone does not say what it is. -->
 				<span class="truncate">{inWorktree ? contextName : `Worktree: ${contextName}`}</span>

@@ -31,10 +31,10 @@
 
 {#if home}
 	{#if collapsed}
-		<div class="flex flex-col items-center w-10 shrink-0 rounded-xl transition-colors {isCurrent ? 'pb-1 bg-violet-500/10 dark:bg-violet-500/20' : ''}">
+		<div class="flex flex-col items-center w-9 shrink-0 rounded-lg transition-colors {isCurrent ? 'pb-1 bg-violet-500/10 dark:bg-violet-500/20' : ''}">
 			<button
 				type="button"
-				class="flex items-center justify-center w-10 h-10 shrink-0 bg-transparent border-none rounded-xl cursor-pointer transition-colors {isCurrent ? '' : 'hover:bg-violet-500/10'}"
+				class="flex items-center justify-center w-9 h-8 pointer-coarse:h-10 shrink-0 bg-transparent border-none rounded-lg cursor-pointer transition-colors {isCurrent ? '' : 'hover:bg-violet-500/10'}"
 				onclick={() => onSelect(home)}
 				title="Home: chat without a project"
 				aria-label="Home: chat without a project"
