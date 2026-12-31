@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import { mkdtemp, rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile, chmod, mkdir, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -213,7 +213,7 @@ describe('scan failures', () => {
 
 		await tick();
 		await write('a.ts', 'a\nfrom the turn\n');
-		await write('b.ts', 'x'.repeat(5 * 1024 * 1024 + 1));
+		await truncate(path.join(root, 'b.ts'), 50 * 1024 * 1024 + 1);
 		const changes = await capture(session);
 
 		expect(Object.keys(changes)).toEqual(['a.ts']);

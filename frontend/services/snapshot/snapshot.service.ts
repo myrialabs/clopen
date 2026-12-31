@@ -42,8 +42,13 @@ class SnapshotService {
 	}
 
 	/** Restore to a checkpoint; `choice` picks which listed files go back (their defaults without it). */
-	async restore(messageId: string, sessionId: string, choice?: RestoreChoice): Promise<RestoreResult> {
-		return ws.http('snapshot:restore', { messageId, sessionId, choice });
+	async restore(messageId: string, sessionId: string, choice?: RestoreChoice, kind: 'restore' | 'undo' = 'restore'): Promise<RestoreResult> {
+		return ws.http('snapshot:restore', { messageId, sessionId, choice, kind });
+	}
+
+	/** The session's last restore while it can be taken back, or null. */
+	async pendingUndo(sessionId: string): Promise<{ kind: 'restore' | 'undo'; at: number } | null> {
+		return (await ws.http('snapshot:pending-undo', { sessionId })).pending;
 	}
 
 	/** Take the session's last restore back; `kept` names files changed since, which stay. */

@@ -17,7 +17,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { createRouter } from '$shared/utils/ws-server';
 import { debug } from '$shared/utils/logger';
-import { previewSessionRestore, restoreSessionTo, undoSessionRestore } from '../../snapshot/restore';
+import { pendingSessionUndo, previewSessionRestore, restoreSessionTo, undoSessionRestore } from '../../snapshot/restore';
 import { blobStore } from '../../snapshot/blob-store';
 import { isBinaryBuffer } from '../../snapshot/turn-changes';
 import { resolveSessionRoot } from '../../worktrees';
@@ -66,6 +66,10 @@ export const restoreHandler = createRouter()
 				unavailable: t.Number()
 			}),
 			tooMany: t.Boolean(),
+			uncovered: t.Array(t.Object({
+				path: t.String(),
+				change: t.Union([t.Literal('added'), t.Literal('edited'), t.Literal('deleted')])
+			})),
 			historyCleared: t.Boolean()
 		})
 	}, async ({ data }) => {
@@ -77,6 +81,8 @@ export const restoreHandler = createRouter()
 		data: t.Object({
 			messageId: t.String(),
 			sessionId: t.String(),
+			/** What the user did: taking back a message, or going to a point. */
+			kind: t.Optional(t.Union([t.Literal('restore'), t.Literal('undo')])),
 			choice: t.Optional(t.Object({
 				paths: t.Optional(t.Array(t.String())),
 				groups: t.Optional(t.Partial(t.Object({
@@ -101,7 +107,21 @@ export const restoreHandler = createRouter()
 		})
 	}, async ({ data }) => {
 		requireSessionAccess(data.sessionId);
-		return restoreSessionTo(data.sessionId, data.messageId, data.choice);
+		return restoreSessionTo(data.sessionId, data.messageId, data.choice, data.kind);
+	})
+
+	/** The last restore, while it can be taken back: offered again after a reload. */
+	.http('snapshot:pending-undo', {
+		data: t.Object({ sessionId: t.String() }),
+		response: t.Object({
+			pending: t.Union([
+				t.Object({ kind: t.Union([t.Literal('restore'), t.Literal('undo')]), at: t.Number() }),
+				t.Null()
+			])
+		})
+	}, async ({ data }) => {
+		requireSessionAccess(data.sessionId);
+		return { pending: pendingSessionUndo(data.sessionId) };
 	})
 
 	.http('snapshot:undo-restore', {
@@ -145,7 +165,11 @@ export const restoreHandler = createRouter()
 			}
 		};
 		const before = data.targetHash ? await read(() => blobStore.readBlob(data.targetHash)) : null;
-		const after = await read(() => fs.readFile(fullPath));
+		const after = await read(async () => {
+			// A link is compared as what it is: the path it points to.
+			const link = await fs.readlink(fullPath).catch(() => null);
+			return link === null ? fs.readFile(fullPath) : Buffer.from(link);
+		});
 		const binary = [before, after].some((buffer) => buffer && isBinaryBuffer(buffer));
 		const tooLarge = [before, after].some((buffer) => buffer && buffer.length > MAX_COMPARE_BYTES);
 		const text = (buffer: Buffer | null) => (buffer && !binary && !tooLarge ? buffer.toString('utf8') : null);

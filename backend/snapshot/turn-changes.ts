@@ -23,6 +23,14 @@ import { detectRenames, type FingerprintSource, type PathChange } from './rename
 
 export { isBinaryBuffer };
 
+/** Past this a file is kept but not compared: counting or showing its lines helps nobody. */
+export const MAX_COMPARED_BYTES = 5 * 1024 * 1024;
+
+/** Whether content is not to be compared line by line: binary, or too long to. */
+export function isOpaque(buffer: Buffer): boolean {
+	return buffer.length > MAX_COMPARED_BYTES || isBinaryBuffer(buffer);
+}
+
 export type TurnFileStatus = 'added' | 'modified' | 'deleted' | 'renamed';
 
 export interface TurnFileChange {
@@ -97,7 +105,7 @@ export async function countPairFromBlobs(
 	}
 
 	const isBinary =
-		(oldBuf !== null && isBinaryBuffer(oldBuf)) || (newBuf !== null && isBinaryBuffer(newBuf));
+		(oldBuf !== null && isOpaque(oldBuf)) || (newBuf !== null && isOpaque(newBuf));
 
 	let insertions = 0;
 	let deletions = 0;

@@ -164,7 +164,13 @@ export interface SessionFileChange {
 	 * its tools ran, or while another chat's did too. An undo asks about it.
 	 */
 	unsure?: true;
+	/** What the file was and is, when that is more than a plain file (see backend/snapshot/file-entry.ts). */
+	oldMode?: FileMode;
+	newMode?: FileMode;
 }
+
+/** A symbolic link, or a file's permission bits. */
+export type FileMode = number | 'link';
 
 /**
  * Session-scoped changes map: filepath → { oldHash, newHash }

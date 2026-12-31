@@ -11,6 +11,8 @@ import { snapshotService, type RestoreResult } from './snapshot.service';
 import { askRestore, type RestoreKind } from '$frontend/stores/ui/restore-dialog.svelte';
 import { withdrawUndone } from '$frontend/stores/ui/chat-input.svelte';
 import { addNotification, removeNotification, showError, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
+import { sessionState } from '$frontend/stores/core/sessions.svelte';
+import { debug } from '$shared/utils/logger';
 import type { RestoreChoice } from '$shared/types/restore';
 
 /**
@@ -29,7 +31,7 @@ export async function reviewRestore(
 	const preview = await snapshotService.previewRestore(messageId, sessionId, kind === 'restore');
 	const { ready, ...staying } = preview.counts;
 	// Every file simply goes back: the defaults are the answer.
-	const plain = Object.values(staying).every((count) => count === 0) && !preview.historyCleared;
+	const plain = Object.values(staying).every((count) => count === 0) && preview.uncovered.length === 0 && !preview.historyCleared;
 	if (plain && !options.alwaysAsk) return {};
 	return askRestore(sessionId, preview, kind, options.quote);
 }
@@ -82,15 +84,43 @@ export function announceRestore(sessionId: string, result: RestoreResult, kind: 
 		showSuccess(title, message);
 		return;
 	}
+	offerUndo(sessionId, title, message, kind);
+}
+
+/** A notification with the way back. Stays until the chat moves on, the user takes it, or closes it. */
+function offerUndo(sessionId: string, title: string, message: string, kind: RestoreKind): void {
 	const notice = addNotification({
 		type: 'success',
 		title,
 		message,
-		// Stays until the chat moves on, the user undoes it, or dismisses it.
 		duration: 0,
-		actions: [{ label: undoing ? 'Redo' : 'Undo', action: () => void undoRestore(sessionId, kind) }]
+		actions: [{ label: kind === 'undo' ? 'Redo' : 'Undo', action: () => void undoRestore(sessionId, kind) }],
+		onDismiss: () => {
+			undoNotices.delete(sessionId);
+			localStorage.setItem(DISMISSED_KEY + sessionId, String(Date.now()));
+		}
 	});
 	undoNotices.set(sessionId, notice.id);
+}
+
+/** Remembers when the way back of a chat was closed, so a reload does not bring it up again. */
+const DISMISSED_KEY = 'clopen-restore-undo-dismissed:';
+
+/**
+ * Offer the way back again on opening a chat whose last restore can still be
+ * taken back: the page was reloaded, or the server restarted, since.
+ */
+export async function resumeRestoreUndo(sessionId: string): Promise<void> {
+	if (undoNotices.has(sessionId)) return;
+	try {
+		const pending = await snapshotService.pendingUndo(sessionId);
+		if (!pending || undoNotices.has(sessionId) || sessionState.currentSession?.id !== sessionId) return;
+		if (Number(localStorage.getItem(DISMISSED_KEY + sessionId)) > pending.at) return;
+		if (pending.kind === 'undo') offerUndo(sessionId, 'Message undone', 'You can still bring it back, with its file changes.', 'undo');
+		else offerUndo(sessionId, 'Restored', 'You can still go back to how it was before.', 'restore');
+	} catch (error) {
+		debug.warn('snapshot', 'Could not check for a restore to take back:', error);
+	}
 }
 
 async function undoRestore(sessionId: string, kind: RestoreKind): Promise<void> {

@@ -1,5 +1,5 @@
 import { getDatabase } from '../index';
-import type { SessionScopedChanges } from '$shared/types/database/schema';
+import type { FileMode, SessionScopedChanges } from '$shared/types/database/schema';
 
 /**
  * Each chat's last view of the files and what changed outside its turns (see
@@ -13,6 +13,8 @@ export interface SessionFileTree {
 	heads: Array<[string, string]>;
 	/** ISO time the view was taken. */
 	takenAt: string;
+	/** Path → what the file is, where not plain; null when the view predates it. */
+	modes: Record<string, FileMode> | null;
 }
 
 /** A turn that was running when it was last written down (migration 105). */
@@ -45,14 +47,22 @@ const treeHashes = (parsed: unknown) => Object.values(parsed as Record<string, s
 const changeHashes = (parsed: unknown) =>
 	Object.values(parsed as SessionScopedChanges).flatMap((change) => [change.oldHash, change.newHash]);
 
+const undoHashes = (parsed: unknown) =>
+	(parsed as { files: Array<[string, { before: string; after: string }]> }).files.flatMap(([, write]) => [write.before, write.after]);
+
 export const fileHistoryQueries = {
 	getTree(sessionId: string): SessionFileTree | null {
 		const row = getDatabase()
-			.prepare('SELECT tree, heads, taken_at FROM session_file_trees WHERE session_id = ?')
-			.get(sessionId) as { tree: string; heads: string; taken_at: string } | undefined;
+			.prepare('SELECT tree, heads, taken_at, modes FROM session_file_trees WHERE session_id = ?')
+			.get(sessionId) as { tree: string; heads: string; taken_at: string; modes: string | null } | undefined;
 		if (!row) return null;
 		try {
-			return { tree: JSON.parse(row.tree), heads: JSON.parse(row.heads), takenAt: row.taken_at };
+			return {
+				tree: JSON.parse(row.tree),
+				heads: JSON.parse(row.heads),
+				takenAt: row.taken_at,
+				modes: row.modes ? JSON.parse(row.modes) : null
+			};
 		} catch {
 			return null;
 		}
@@ -61,10 +71,10 @@ export const fileHistoryQueries = {
 	saveTree(sessionId: string, view: SessionFileTree): void {
 		getDatabase()
 			.prepare(`
-				INSERT INTO session_file_trees (session_id, tree, heads, taken_at) VALUES (?, ?, ?, ?)
-				ON CONFLICT(session_id) DO UPDATE SET tree = excluded.tree, heads = excluded.heads, taken_at = excluded.taken_at
+				INSERT INTO session_file_trees (session_id, tree, heads, taken_at, modes) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT(session_id) DO UPDATE SET tree = excluded.tree, heads = excluded.heads, taken_at = excluded.taken_at, modes = excluded.modes
 			`)
-			.run(sessionId, JSON.stringify(view.tree), JSON.stringify(view.heads), view.takenAt);
+			.run(sessionId, JSON.stringify(view.tree), JSON.stringify(view.heads), view.takenAt, view.modes && JSON.stringify(view.modes));
 	},
 
 	addOutsideChanges(sessionId: string, since: string, changes: SessionScopedChanges): void {
@@ -86,6 +96,20 @@ export const fileHistoryQueries = {
 			} catch { /* skip malformed */ }
 		}
 		return result;
+	},
+
+	/** What the chat's last restore replaced, as the snapshot service wrote it. */
+	saveRestoreUndo(sessionId: string, record: string): void {
+		getDatabase().prepare('INSERT OR REPLACE INTO session_restore_undos (session_id, record) VALUES (?, ?)').run(sessionId, record);
+	},
+
+	getRestoreUndo(sessionId: string): string | null {
+		const row = getDatabase().prepare('SELECT record FROM session_restore_undos WHERE session_id = ?').get(sessionId) as { record: string } | null;
+		return row?.record ?? null;
+	},
+
+	removeRestoreUndo(sessionId: string): void {
+		getDatabase().prepare('DELETE FROM session_restore_undos WHERE session_id = ?').run(sessionId);
 	},
 
 	saveRunningTurn(row: RunningTurnRow): void {
@@ -127,10 +151,12 @@ export const fileHistoryQueries = {
 		for (const row of db.prepare('SELECT changes FROM session_outside_changes WHERE session_id = ?').all(sessionId) as { changes: string }[]) {
 			addHashes(row.changes, hashes, changeHashes);
 		}
+		const undo = db.prepare('SELECT record FROM session_restore_undos WHERE session_id = ?').get(sessionId) as { record: string } | null;
+		if (undo) addHashes(undo.record, hashes, undoHashes);
 		return hashes;
 	},
 
-	/** Every blob any chat's history still names — the cleanup must keep these. */
+	/** Every blob something still needs besides the snapshots — the cleanup must keep these. */
 	addAllReferencedBlobHashes(into: Set<string>): void {
 		const db = getDatabase();
 		for (const row of db.prepare('SELECT tree FROM session_file_trees').all() as { tree: string }[]) {
@@ -139,6 +165,13 @@ export const fileHistoryQueries = {
 		for (const row of db.prepare('SELECT changes FROM session_outside_changes').all() as { changes: string }[]) {
 			addHashes(row.changes, into, changeHashes);
 		}
+		for (const row of db.prepare('SELECT record FROM session_restore_undos').all() as { record: string }[]) {
+			addHashes(row.record, into, undoHashes);
+		}
+		// A worktree is merged back against the files as they were when it was made.
+		for (const row of db.prepare('SELECT base_tree FROM worktrees').all() as { base_tree: string }[]) {
+			addHashes(row.base_tree, into, treeHashes);
+		}
 	},
 
 	removeSession(sessionId: string): void {
@@ -146,6 +179,7 @@ export const fileHistoryQueries = {
 		db.prepare('DELETE FROM session_outside_changes WHERE session_id = ?').run(sessionId);
 		db.prepare('DELETE FROM session_file_trees WHERE session_id = ?').run(sessionId);
 		db.prepare('DELETE FROM session_running_turns WHERE session_id = ?').run(sessionId);
+		db.prepare('DELETE FROM session_restore_undos WHERE session_id = ?').run(sessionId);
 	},
 
 	removeProject(projectId: string): void {
@@ -153,5 +187,6 @@ export const fileHistoryQueries = {
 		db.prepare('DELETE FROM session_outside_changes WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 		db.prepare('DELETE FROM session_file_trees WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 		db.prepare('DELETE FROM session_running_turns WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
+		db.prepare('DELETE FROM session_restore_undos WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 	}
 };

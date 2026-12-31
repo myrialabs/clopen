@@ -15,8 +15,8 @@
  * database, which keeps every decision here testable on its own.
  */
 
-import type { SessionScopedChanges } from '$shared/types/database/schema';
-import type { DeletedItem, RestoreChoice, RestoreEffect, RestoreItem, RestorePreview, RestoreState } from '$shared/types/restore';
+import type { FileMode, SessionScopedChanges } from '$shared/types/database/schema';
+import type { DeletedItem, RestoreChoice, RestoreEffect, RestoreItem, RestorePreview, RestoreState, UncoveredChange } from '$shared/types/restore';
 import { RESTORE_LIST_LIMIT, RESTORE_STATES } from '$shared/types/restore';
 
 /** One file the move from one point to another involves. */
@@ -25,6 +25,9 @@ export interface FileMove {
 	target: string;
 	/** The file as this chat's turns left it. */
 	expected: string;
+	/** What the file was and is besides its content, where recorded. */
+	targetMode?: FileMode;
+	expectedMode?: FileMode;
 	/** The turns' records of the file follow on from each other: nobody wrote it in between. */
 	unbroken: boolean;
 	/** A record says it may not have been this chat's AI. */
@@ -49,6 +52,8 @@ export function fileMoves(leaving: SessionScopedChanges[], entering: SessionScop
 		moves.set(path, {
 			target,
 			expected,
+			targetMode: entered.length > 0 ? entered[entered.length - 1].newMode : left[0].oldMode,
+			expectedMode: left.length > 0 ? left[left.length - 1].newMode : entered[0].oldMode,
 			unbroken: follows(left) && follows(entered)
 				&& (left.length === 0 || entered.length === 0 || left[0].oldHash === entered[0].oldHash),
 			unsure: [...left, ...entered].some((change) => change.unsure === true),
@@ -98,11 +103,14 @@ export function planRestore(input: RestorePlanInput): RestoreItem[] {
 }
 
 /** The dialog's view of a plan: counts always, the list unless it is too long. */
-export function previewOf(items: RestoreItem[], deleted: DeletedItem[] = [], historyCleared = false): RestorePreview {
+export function previewOf(
+	items: RestoreItem[],
+	{ deleted = [], uncovered = [], historyCleared = false }: { deleted?: DeletedItem[]; uncovered?: UncoveredChange[]; historyCleared?: boolean } = {}
+): RestorePreview {
 	const counts = Object.fromEntries(RESTORE_STATES.map((state) => [state, 0])) as RestorePreview['counts'];
 	for (const item of items) counts[item.state]++;
 	const tooMany = items.length > RESTORE_LIST_LIMIT;
-	return { items: tooMany ? [] : items, deleted: deleted.slice(0, RESTORE_LIST_LIMIT), counts, tooMany, historyCleared };
+	return { items: tooMany ? [] : items, deleted: deleted.slice(0, RESTORE_LIST_LIMIT), counts, tooMany, uncovered, historyCleared };
 }
 
 /** Whether one of the AI's changes goes back under `choice` (see RestoreChoice). */

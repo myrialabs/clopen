@@ -77,7 +77,7 @@ export async function previewSessionRestore(sessionId: string, messageId: string
 	const session = await settledSession(sessionId);
 	const target = restoreTarget(session, messageId);
 	const projectPath = resolveSessionRoot(sessionId)?.path;
-	if (!projectPath) return previewOf([], [], target.historyCleared);
+	if (!projectPath) return previewOf([], { historyCleared: target.historyCleared });
 	return snapshotService.previewRestore(projectPath, sessionId, target, withDeleted);
 }
 
@@ -270,13 +270,15 @@ function moveHead(session: ChatSessionRow, messageId: string): { restoredTo: { m
 export async function restoreSessionTo(
 	sessionId: string,
 	messageId: string,
-	choice?: RestoreChoice
+	choice?: RestoreChoice,
+	kind: 'restore' | 'undo' = 'restore'
 ): Promise<RestoreResult> {
 	const session = await settledSession(sessionId);
 	debug.log('snapshot', `RESTORE - ${messageId === INITIAL_NODE_ID ? 'Restoring to initial state' : 'Moving HEAD to checkpoint'} (${messageId}) in ${sessionId}`);
 
 	const target = restoreTarget(session, messageId);
 	const previousHead = sessionQueries.getHead(sessionId);
+	const startedAt = Date.now();
 
 	let outcome: RestoreOutcome = { filesRestored: 0, broughtBack: 0, kept: 0, failed: [] };
 	let canUndo = false;
@@ -284,7 +286,7 @@ export async function restoreSessionTo(
 	if (projectPath) {
 		const result = await snapshotService.restoreSessionScoped(projectPath, sessionId, target, choice);
 		outcome = result.outcome;
-		snapshotService.rememberUndo(sessionId, { previousHead, files: result.previous });
+		snapshotService.rememberUndo(sessionId, { previousHead, files: result.previous, kind, at: startedAt });
 		canUndo = true;
 	}
 	const { restoredTo } = moveHead(session, messageId);
@@ -310,4 +312,16 @@ export async function undoSessionRestore(sessionId: string): Promise<{ filesRest
 
 	broadcastRestored(sessionId);
 	return result;
+}
+
+/** How long after a restore its undo is still offered on opening the chat. */
+const OFFER_UNDO_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * The restore of this chat that can still be taken back, for a page that was
+ * reloaded, or a server restarted, since it was announced.
+ */
+export function pendingSessionUndo(sessionId: string): { kind: 'restore' | 'undo'; at: number } | null {
+	const record = snapshotService.peekUndo(sessionId);
+	return record && Date.now() - record.at < OFFER_UNDO_MS ? { kind: record.kind, at: record.at } : null;
 }

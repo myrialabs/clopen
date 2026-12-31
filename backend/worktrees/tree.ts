@@ -12,7 +12,7 @@ import { blobStore, type TreeMap } from '../snapshot/blob-store';
 import { getSnapshotFiles } from '../snapshot/gitignore';
 import { debug } from '$shared/utils/logger';
 
-/** Mirrors the snapshot service cap — larger files are never tracked. */
+/** Larger files are left out of a transfer between a worktree and its project. */
 export const MAX_TRACKED_FILE_SIZE = 5 * 1024 * 1024;
 
 /**

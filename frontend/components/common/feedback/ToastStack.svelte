@@ -24,6 +24,7 @@
 
 	function dismiss(id: string, direction?: SwipeDirection) {
 		if (direction) thrown.set(id, direction);
+		notificationStore.notifications.find((toast) => toast.id === id)?.onDismiss?.();
 		removeNotification(id);
 	}
 

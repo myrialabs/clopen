@@ -8,12 +8,15 @@
  * writes under a running turn.
  */
 
-import type { SessionScopedChanges } from '$shared/types/database/schema';
+import type { FileMode, SessionScopedChanges } from '$shared/types/database/schema';
 
 /** One write to a file: its content before and after ('' = absent). */
 export interface OwnWrite {
 	before: string;
 	after: string;
+	/** What the file was besides its content, where not plain. */
+	beforeMode?: FileMode;
+	afterMode?: FileMode;
 }
 
 /**

@@ -45,6 +45,12 @@ export interface DeletedItem {
 	targetHash: string;
 }
 
+/** A change to a file that is too large for a checkpoint, or a database git ignores. */
+export interface UncoveredChange {
+	path: string;
+	change: 'added' | 'edited' | 'deleted';
+}
+
 /** Above this many, files are not listed one by one — only whole groups are offered. */
 export const RESTORE_LIST_LIMIT = 10_000;
 
@@ -55,6 +61,8 @@ export interface RestorePreview {
 	deleted: DeletedItem[];
 	counts: Record<RestoreState, number>;
 	tooMany: boolean;
+	/** What the AI did to files no checkpoint keeps; it stays as it is. */
+	uncovered: UncoveredChange[];
 	/** Storage cleanup removed the file records of turns being undone: their changes stay. */
 	historyCleared: boolean;
 }

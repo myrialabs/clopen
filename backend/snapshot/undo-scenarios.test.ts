@@ -15,7 +15,7 @@ import { execGit } from '../git/git-executor';
 import { getClopenDir } from '../utils/paths';
 import { blobStore } from './blob-store';
 import { snapshotService } from './snapshot-service';
-import { previewSessionRestore, restoreSessionTo, undoSessionRestore } from './restore';
+import { pendingSessionUndo, previewSessionRestore, restoreSessionTo, undoSessionRestore } from './restore';
 import { INITIAL_NODE_ID } from './helpers';
 import type { RestoreChoice } from '$shared/types/restore';
 import type { SessionScopedChanges } from '$shared/types/database/schema';
@@ -156,24 +156,25 @@ describe('files that were there all along are not the AI\'s', () => {
 		expect(await read('private/key.txt')).toBe('mine');
 	});
 
-	it('keeps build/ and vendor/ after the AI runs git init', async () => {
+	it('keeps a large build/ after the AI runs git init', async () => {
 		await fs.rm(at('.git'), { recursive: true });
+		for (let i = 0; i < 301; i++) await write(`build/${i}.js`, 'output');
 		await write('build/webpack.js', 'source');
-		await write('vendor/lib.php', 'source');
 		const chat = newChat();
 		const message = await turn(chat, () => git('init', '.'));
 		await undo(chat, message);
 		expect(await read('build/webpack.js')).toBe('source');
-		expect(await read('vendor/lib.php')).toBe('source');
 	});
 
 	it('does not delete a file that was too large to keep and got small', async () => {
+		await write('.gitignore', 'data.json\n');
 		await write('data.json', Buffer.alloc(6_000_000, 65));
 		const chat = newChat();
 		const message = await turn(chat, () => write('data.json', 'small'));
 		await undo(chat, message);
 		expect(await read('data.json')).toBe('small');
 	});
+
 });
 
 describe('names and folders', () => {
@@ -480,6 +481,170 @@ describe('when a file cannot be put back', () => {
 		const later = await turn(chat, () => write('b.ts', 'ai\n'));
 		expect((await previewSessionRestore(chat, before(message))).historyCleared).toBe(true);
 		expect((await previewSessionRestore(chat, before(later))).historyCleared).toBe(false);
+	});
+});
+
+describe('what a file is besides its content', () => {
+	const mode = async (file: string) => ((await fs.lstat(at(file))).mode & 0o777).toString(8);
+
+	it.skipIf(process.platform === 'win32')('keeps a script runnable and a private file private', async () => {
+		await write('.gitignore', '.env\n');
+		await write('run.sh', '#!/bin/sh\n');
+		await fs.chmod(at('run.sh'), 0o755);
+		await commit();
+		await write('.env', 'KEY=1');
+		await fs.chmod(at('.env'), 0o600);
+		const chat = newChat();
+		const message = await turn(chat, async () => { await fs.rm(at('run.sh')); await fs.rm(at('.env')); });
+		await undo(chat, message);
+		expect([await mode('run.sh'), await mode('.env')]).toEqual(['755', '600']);
+		await undoSessionRestore(chat);
+		expect([await read('run.sh'), await read('.env')]).toEqual([null, null]);
+	});
+
+	it.skipIf(process.platform === 'win32')('takes permissions back that came with new content', async () => {
+		const chat = newChat();
+		const message = await turn(chat, async () => { await write('a.ts', '#!/bin/sh\n'); await fs.chmod(at('a.ts'), 0o755); });
+		await undo(chat, message);
+		expect([await read('a.ts'), await mode('a.ts')]).toEqual(['a1\n', '644']);
+		await undoSessionRestore(chat);
+		expect([await read('a.ts'), await mode('a.ts')]).toEqual(['#!/bin/sh\n', '755']);
+	});
+
+	it.skipIf(process.platform === 'win32')('brings a deleted link back as a link, broken or not', async () => {
+		await fs.symlink('a.ts', at('link.ts'));
+		await fs.symlink('nowhere', at('broken'));
+		await commit();
+		const chat = newChat();
+		const message = await turn(chat, async () => { await fs.rm(at('link.ts')); await fs.rm(at('broken')); });
+		await undo(chat, message);
+		expect([await fs.readlink(at('link.ts')), await fs.readlink(at('broken'))]).toEqual(['a.ts', 'nowhere']);
+	});
+
+	it.skipIf(process.platform === 'win32')('never writes through a link to a file outside the project', async () => {
+		const outside = `${root}-outside.txt`;
+		await fs.writeFile(outside, 'not ours');
+		try {
+			const chat = newChat();
+			const message = await turn(chat, async () => { await fs.rm(at('a.ts')); await fs.symlink(outside, at('a.ts')); });
+			await undo(chat, message);
+			expect((await fs.lstat(at('a.ts'))).isSymbolicLink()).toBe(false);
+			expect(await read('a.ts')).toBe('a1\n');
+			expect(await fs.readFile(outside, 'utf8')).toBe('not ours');
+		} finally {
+			await fs.rm(outside, { force: true });
+		}
+	});
+
+	it.skipIf(process.platform === 'win32')('knows a committed link', async () => {
+		const chat = newChat();
+		const message = await turn(chat, () => fs.symlink('a.ts', at('link.ts')));
+		await commit();
+		expect(await listed(chat, message)).toEqual(['link.ts committed']);
+	});
+
+	it.skipIf(process.platform !== 'darwin')('keeps a folder that was there empty, not one the AI made', async () => {
+		await fs.mkdir(at('uploads'));
+		await apart();
+		const chat = newChat();
+		const message = await turn(chat, async () => { await write('uploads/x.png', 'x'); await write('made/y.ts', 'y'); });
+		await undo(chat, message);
+		expect((await fs.readdir(root)).filter((name) => ['uploads', 'made'].includes(name))).toEqual(['uploads']);
+	});
+});
+
+describe('what checkpoints cover', () => {
+	const uncovered = async (chat: string, message: string) =>
+		(await previewSessionRestore(chat, before(message))).uncovered.map((file) => `${file.path} ${file.change}`);
+
+	it('brings back a file of 6 MB', async () => {
+		await write('data.csv', Buffer.alloc(6_000_000, 65));
+		const chat = newChat();
+		const message = await turn(chat, () => fs.rm(at('data.csv')));
+		await undo(chat, message);
+		expect((await fs.stat(at('data.csv'))).size).toBe(6_000_000);
+	});
+
+	it('names what it can not bring back', async () => {
+		await write('.gitignore', '*.db\n*.log\n');
+		await commit();
+		await write('dev.db', 'data');
+		await write('other.db', 'data');
+		await write('server.log', 'log');
+		await fs.writeFile(at('video.mp4'), '');
+		await fs.truncate(at('video.mp4'), 51 * 1024 * 1024);
+		const chat = newChat();
+		const message = await turn(chat, async () => {
+			await fs.rm(at('dev.db'));
+			await write('other.db', 'written by a server');
+			await fs.rm(at('server.log'));
+			await fs.rm(at('video.mp4'));
+			await fs.writeFile(at('new.mp4'), '');
+			await fs.truncate(at('new.mp4'), 51 * 1024 * 1024);
+			await fs.truncate(at('b.ts'), 51 * 1024 * 1024);
+		});
+		expect(await uncovered(chat, message)).toEqual(['b.ts edited', 'dev.db deleted', 'new.mp4 added', 'video.mp4 deleted']);
+	});
+
+	it('keeps small build/ and vendor/ folders of a project without git', async () => {
+		await fs.rm(at('.git'), { recursive: true });
+		await write('build/webpack.js', 'v1');
+		await write('vendor/lib.php', 'v1');
+		const chat = newChat();
+		const message = await turn(chat, async () => { await write('build/webpack.js', 'v2'); await write('vendor/lib.php', 'v2'); });
+		expect(await listed(chat, message)).toEqual(['build/webpack.js ready', 'vendor/lib.php ready']);
+	});
+
+	it('ticks a deleted file whose last version was never committed', async () => {
+		await write('b.ts', 'hours of work\n');
+		const chat = newChat();
+		const first = await turn(chat, () => write('c.ts', 'c'));
+		await fs.rm(at('a.ts'));
+		await fs.rm(at('b.ts'));
+		const { deleted } = await previewSessionRestore(chat, first, true);
+		expect(deleted.map((file) => [file.path, file.checked])).toEqual([['a.ts', false], ['b.ts', true]]);
+	});
+});
+
+describe('after a restart', () => {
+	it('can still take an undo back', async () => {
+		const chat = newChat();
+		const message = await turn(chat, () => write('a.ts', 'ai\n'));
+		await restoreSessionTo(chat, before(message), undefined, 'undo');
+		snapshotService.clearSessionBaseline(chat);
+		expect(pendingSessionUndo(chat)?.kind).toBe('undo');
+		await undoSessionRestore(chat);
+		expect(await read('a.ts')).toBe('ai\n');
+		expect(pendingSessionUndo(chat)).toBeNull();
+	});
+
+	it('no longer offers it once the chat went on', async () => {
+		const chat = newChat();
+		const message = await turn(chat, () => write('a.ts', 'ai\n'));
+		await undo(chat, message);
+		await turn(chat, () => write('b.ts', 'ai\n'));
+		expect(pendingSessionUndo(chat)).toBeNull();
+	});
+
+	it('protects what an undo and a worktree still need from the cleanup', async () => {
+		const chat = newChat();
+		const message = await turn(chat, () => write('a.ts', `only in the undo ${root}`));
+		const hash = recorded(message)['a.ts'].newHash;
+		await undo(chat, message);
+		snapshotQueries.deleteBySessionId(chat);
+		snapshotService.clearSessionBaseline(chat);
+		expect(snapshotQueries.getAllReferencedBlobHashes().has(hash)).toBe(true);
+
+		const base = await blobStore.storeBlob(Buffer.from(`worktree base ${root}`));
+		const id = crypto.randomUUID();
+		const now = new Date().toISOString();
+		getDatabase().prepare(`
+			INSERT INTO worktrees (id, project_id, name, slug, path, status, clone_mode, base_tree, created_at)
+			VALUES (?, ?, 'w', ?, '/nowhere', 'active', 'copy', ?, ?)
+		`).run(id, projectId, id, JSON.stringify({ 'a.ts': base }), now);
+		expect(snapshotQueries.getAllReferencedBlobHashes().has(base)).toBe(true);
+		getDatabase().prepare('DELETE FROM worktrees WHERE id = ?').run(id);
+		await blobStore.deleteBlobs([base]);
 	});
 });
 

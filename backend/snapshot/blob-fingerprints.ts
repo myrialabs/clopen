@@ -9,6 +9,7 @@
  */
 
 import { blobStore } from './blob-store';
+import { MAX_COMPARED_BYTES } from './turn-changes';
 import { fingerprint, type Fingerprint, type FingerprintSource } from './rename-detection';
 
 const MAX_CACHED_BYTES = 32 * 1024 * 1024;
@@ -34,7 +35,9 @@ export const blobFingerprints: FingerprintSource = async (hash) => {
 	const cached = cache.get(hash);
 	if (cached) return cached;
 	try {
-		const print = fingerprint(await blobStore.readBlob(hash));
+		const content = await blobStore.readBlob(hash);
+		if (content.length > MAX_COMPARED_BYTES) return null;
+		const print = fingerprint(content);
 		remember(hash, print);
 		return print;
 	} catch {

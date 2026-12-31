@@ -181,6 +181,13 @@ async function treeBlobs(repoDir: string, sha: string, paths: string[]): Promise
 	return blobs;
 }
 
+/** The id git gives `content`; as the file `repoPath` when named, with its filters applied. */
+async function blobIdOf(repoDir: string, content: string | Uint8Array, repoPath?: string): Promise<string> {
+	const result = await execGit(['hash-object', '--stdin', ...(repoPath ? ['--path', repoPath] : [])], repoDir, { stdin: content });
+	if (result.exitCode !== 0) throw new Error(`git hash-object failed: ${result.stderr.trim()}`);
+	return result.stdout.trim();
+}
+
 /**
  * Git's blob id for each file as it is on disk now, with the repository's
  * clean filters applied — the id `git add` would give it. Comparing this with
@@ -190,7 +197,14 @@ async function treeBlobs(repoDir: string, sha: string, paths: string[]): Promise
 async function diskBlobs(repoDir: string, paths: string[]): Promise<Map<string, string>> {
 	const blobs = new Map<string, string>();
 	// --stdin-paths is newline-separated; a name containing one cannot be sent.
-	const sendable = paths.filter((p) => !p.includes('\n'));
+	const sendable: string[] = [];
+	for (const p of paths) {
+		if (p.includes('\n')) continue;
+		// Git keeps a link as the path it points to; hash-object would follow it.
+		const target = await fs.readlink(path.join(repoDir, p)).catch(() => null);
+		if (target === null) sendable.push(p);
+		else blobs.set(p, await blobIdOf(repoDir, target));
+	}
 	for (let i = 0; i < sendable.length; i += PATH_BATCH) {
 		const batch = sendable.slice(i, i + PATH_BATCH);
 		const result = await execGit(['hash-object', '--stdin-paths'], repoDir, {
@@ -369,26 +383,36 @@ export async function committedPaths(root: string, current: Map<string, string>,
 	return committed;
 }
 
-/**
- * Which of `paths` (project-relative) a repository in the project tracks — the
- * files git itself could bring back. A git failure leaves a path out, so the
- * caller errs towards treating the file as irreplaceable.
- */
-export async function trackedPaths(root: string, paths: string[]): Promise<Set<string>> {
-	const tracked = new Set<string>();
-	if (paths.length === 0) return tracked;
+/** Files compared one by one below; beyond, being in the last commit has to do. */
+const MAX_EXACT_VERSIONS = 200;
 
-	for (const [prefix, repoPaths] of await byRepository(root, paths)) {
+/**
+ * Which of the files git could bring back exactly as they were: the last commit
+ * holds this very content (`files`: project-relative path → snapshot hash). A
+ * file with work that was never committed is not among them, even though git
+ * knows an older version. A git failure leaves a file out, so the caller errs
+ * towards treating it as irreplaceable.
+ */
+export async function pathsGitCanRestore(root: string, files: Map<string, string>): Promise<Set<string>> {
+	const restorable = new Set<string>();
+	if (files.size === 0) return restorable;
+
+	let compared = 0;
+	for (const [prefix, repoPaths] of await byRepository(root, files.keys())) {
 		const repoDir = path.join(root, prefix);
-		for (let i = 0; i < repoPaths.length; i += PATH_BATCH) {
-			try {
-				const result = await execGit(['ls-files', '-z', '--', ...repoPaths.slice(i, i + PATH_BATCH)], repoDir, { env: LITERAL });
-				if (result.exitCode !== 0) continue;
-				for (const file of result.stdout.split('\0')) if (file) tracked.add(prefix + file);
-			} catch (error) {
-				debug.warn('snapshot', `git ls-files failed in ${repoDir}:`, error);
+		try {
+			const head = await readHead(repoDir);
+			if (!head) continue;
+			for (const [repoPath, committed] of await treeBlobs(repoDir, head, repoPaths)) {
+				if (compared++ < MAX_EXACT_VERSIONS) {
+					const content = await blobStore.readBlob(files.get(prefix + repoPath)!).catch(() => null);
+					if (!content || await blobIdOf(repoDir, content, repoPath) !== committed) continue;
+				}
+				restorable.add(prefix + repoPath);
 			}
+		} catch (error) {
+			debug.warn('snapshot', `Could not compare with the last commit in ${repoDir}:`, error);
 		}
 	}
-	return tracked;
+	return restorable;
 }

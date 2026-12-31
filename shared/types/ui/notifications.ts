@@ -15,4 +15,6 @@ export interface ToastNotification {
 	/** How often it was reported while on screen. */
 	count: number;
 	actions?: ButtonAction[];
+	/** Called when the user closes it, not when it is taken away or runs out. */
+	onDismiss?: () => void;
 }
