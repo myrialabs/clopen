@@ -139,6 +139,9 @@ export async function loadAiChanges(sessionId: string | null): Promise<void> {
 		return;
 	}
 
+	// Another chat's files must not stay on screen while these load.
+	if (aiChangesState.sessionId !== sessionId) clearAiChanges();
+
 	const mine = ++generation;
 	aiChangesState.sessionId = sessionId;
 	aiChangesState.loading = true;
