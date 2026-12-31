@@ -15,7 +15,10 @@ export const statusHandler = createRouter()
 			projectId: t.String()
 		}),
 		response: t.Object({
+			/** There is at least one repository: the folder itself, or one inside it. */
 			isRepo: t.Boolean(),
+			/** The project's own folder is a repository, not just a parent of some. */
+			rootIsRepo: t.Boolean(),
 			staged: t.Array(t.Object({
 				path: t.String(),
 				indexStatus: t.String(),
@@ -44,19 +47,7 @@ export const statusHandler = createRouter()
 	}, async ({ data, conn }) => {
 		const { root } = requireProjectWorkspace(conn, data.projectId);
 
-		const isRepo = await gitService.isRepo(root);
-		if (!isRepo) {
-			return {
-				isRepo: false,
-				staged: [],
-				unstaged: [],
-				untracked: [],
-				conflicted: []
-			};
-		}
-
-		const status = await gitService.getProjectStatus(root);
-		return { isRepo: true, ...status };
+		return gitService.getProjectStatus(root);
 	})
 
 	.http('git:init', {

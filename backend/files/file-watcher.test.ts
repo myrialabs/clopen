@@ -239,6 +239,18 @@ describe('FileWatcherManager', () => {
 		expect(empties).toHaveLength(0);
 	});
 
+	test('reports changes while files are still being written', async () => {
+		const root = await makeProject();
+		expect(await fileWatcher.startWatching('p-steady', root)).toBe(true);
+
+		// Closer together than the debounce, so things never go quiet.
+		for (let i = 0; i < 20; i++) {
+			await writeFile(join(root, `step-${i}.txt`), String(i));
+			await new Promise((resolve) => setTimeout(resolve, 150));
+		}
+		expect(changesFor('p-steady').length).toBeGreaterThan(0);
+	}, 10000);
+
 	test('tracks dirty files for the snapshot system', async () => {
 		const root = await makeProject();
 		expect(await fileWatcher.startWatching('p5', root)).toBe(true);

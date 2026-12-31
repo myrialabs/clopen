@@ -10,7 +10,7 @@
 import { describe, it, expect } from 'bun:test';
 import type { editor } from 'monaco-editor';
 
-import { ChangeNavigator, type ChangeSpan } from './editor-changes';
+import { ChangeNavigator, changedStretch, type ChangeSpan } from './editor-changes';
 
 type Listener<T> = (event: T) => void;
 
@@ -106,5 +106,28 @@ describe('ChangeNavigator', () => {
 		nav.setChanges([]);
 		expect(nav.index).toBe(-1);
 		expect(nav.count).toBe(0);
+	});
+});
+
+describe('changedStretch', () => {
+	const cases: Array<[string, string, string]> = [
+		['lines added at the end', 'a\nb\n', 'a\nb\nc\nd\n'],
+		['a line changed in the middle', 'a\nb\nc\n', 'a\nx\nc\n'],
+		['repeated text shortened', 'aaaa', 'aa'],
+		['everything replaced', 'abc', 'xyz'],
+		['emptied', 'abc', ''],
+		['filled', '', 'abc'],
+		['Windows line breaks', 'a\r\nb\r\n', 'a\r\nc\r\nb\r\n'],
+		['an emoji swapped for its neighbour', 'x\u{1F600}y', 'x\u{1F601}y']
+	];
+	for (const [name, current, next] of cases) {
+		it(`turns one text into the other: ${name}`, () => {
+			const { start, end, text } = changedStretch(current, next);
+			expect(current.slice(0, start) + text + current.slice(end)).toBe(next);
+		});
+	}
+
+	it('leaves the text before an addition alone', () => {
+		expect(changedStretch('a\nb\n', 'a\nb\nc\n')).toMatchObject({ start: 4, text: 'c\n' });
 	});
 });

@@ -59,6 +59,13 @@ import {
 const DEBOUNCE_MS = 300; // Debounce file change events
 
 /**
+ * The longest a change waits for things to go quiet. Without it, an agent or a
+ * build writing a file every few hundred milliseconds is only ever reported
+ * once it stops.
+ */
+const MAX_WAIT_MS = 1000;
+
+/**
  * Hard ceiling on directory watches per project (Linux manual recursion only).
  * Even with ignored directories pruned, a pathological tree (generated code, a
  * huge monorepo) could still exhaust `max_user_watches`. Stop adding watches
@@ -160,6 +167,8 @@ interface ProjectWatcher {
 	projectPath: string;
 	projectId: string;
 	debounceTimer: ReturnType<typeof setTimeout> | null;
+	/** When the oldest change still waiting to be sent came in. */
+	pendingSince: number | null;
 	pendingChanges: Map<string, FileChange>;
 	/** Absolute directory path -> its (non-recursive) watcher. Includes the root. */
 	dirWatchers: Map<string, FSWatcher>;
@@ -338,6 +347,7 @@ class FileWatcherManager {
 				projectPath: normalizedPath,
 				projectId,
 				debounceTimer: null,
+				pendingSince: null,
 				pendingChanges: new Map(),
 				dirWatchers: new Map(),
 				truncated: false,
@@ -712,14 +722,17 @@ class FileWatcherManager {
 		// Add to pending changes (using path as key to dedupe)
 		projectWatcher.pendingChanges.set(fullPath, fileChange);
 
-		// Debounce: clear existing timer and set new one
+		// Debounce, but never past MAX_WAIT_MS from the first change waiting.
 		if (projectWatcher.debounceTimer) {
 			clearTimeout(projectWatcher.debounceTimer);
 		}
+		const now = Date.now();
+		projectWatcher.pendingSince ??= now;
+		const wait = Math.max(0, Math.min(DEBOUNCE_MS, projectWatcher.pendingSince + MAX_WAIT_MS - now));
 
 		projectWatcher.debounceTimer = setTimeout(() => {
 			this.flushPendingChanges(projectId);
-		}, DEBOUNCE_MS);
+		}, wait);
 	}
 
 	/**
@@ -781,6 +794,7 @@ class FileWatcherManager {
 
 		// Clear pending changes
 		projectWatcher.pendingChanges.clear();
+		projectWatcher.pendingSince = null;
 		projectWatcher.debounceTimer = null;
 
 		// A burst this large (an install, a build writing its output, a checkout)

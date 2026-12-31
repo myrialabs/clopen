@@ -10,7 +10,7 @@
 	import { clickOutside } from '$frontend/utils/click-outside';
 	import MenuSurface from '$frontend/components/common/overlay/MenuSurface.svelte';
 
-	/** The narrow sidebar, where every button has the size of the footer's. */
+	/** The narrow sidebar, where it stays smaller than the project tile above it. */
 	const { collapsed = false }: { collapsed?: boolean } = $props();
 
 	let isOpen = $state(false);
@@ -61,14 +61,14 @@
 <div class="relative" use:clickOutside={handleClickOutside}>
 	<button
 		type="button"
-		class="flex items-center justify-center {collapsed ? 'w-9 h-9 rounded-lg' : 'w-7 h-6 rounded-md'} border-none cursor-pointer transition-colors hover:bg-violet-500/15 hover:text-slate-900 dark:hover:text-slate-100
+		class="flex items-center justify-center {collapsed ? 'w-7 h-6 pointer-coarse:w-9 pointer-coarse:h-9 rounded-md' : 'w-7 h-6 rounded-md'} border-none cursor-pointer transition-colors hover:bg-violet-500/15 hover:text-slate-900 dark:hover:text-slate-100
 			{isOpen ? 'bg-violet-500/15 text-slate-900 dark:text-slate-100' : 'bg-transparent text-slate-500 dark:text-slate-400'}"
 		onclick={toggleMenu}
 		aria-label="Layout presets"
 		aria-expanded={isOpen}
 		title="Layout presets"
 	>
-		<Icon name="lucide:layout-template" class={collapsed ? 'w-5 h-5' : 'w-4 h-4'} />
+		<Icon name="lucide:layout-template" class={collapsed ? 'w-3.5 h-3.5' : 'w-4 h-4'} />
 	</button>
 
 	{#if isOpen}

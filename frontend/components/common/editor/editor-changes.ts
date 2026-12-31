@@ -219,3 +219,16 @@ export class ChangeNavigator {
 		this.options.onUpdate();
 	}
 }
+
+/** The one stretch of `current` to replace, and with what, to turn it into `next`. */
+export function changedStretch(current: string, next: string): { start: number; end: number; text: string } {
+	const shortest = Math.min(current.length, next.length);
+	let start = 0;
+	while (start < shortest && current[start] === next[start]) start++;
+	// Never between the two halves of a line break or of one character.
+	while (start > 0 && /[\r\uD800-\uDBFF]/.test(current[start - 1])) start--;
+	let tail = 0;
+	while (tail < shortest - start && current[current.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+	while (tail > 0 && /[\n\uDC00-\uDFFF]/.test(current[current.length - tail])) tail--;
+	return { start, end: current.length - tail, text: next.slice(start, next.length - tail) };
+}

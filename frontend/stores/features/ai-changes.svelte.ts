@@ -113,6 +113,13 @@ export function turnsForPath(absolutePath: string): TurnChanges[] {
  */
 let generation = 0;
 let pendingTimer: ReturnType<typeof setTimeout> | null = null;
+/** Counts reads of the running turn, so a slow one never replaces a newer one. */
+let pendingReads = 0;
+let pendingReading = false;
+/** A file moved while the running turn was being read. */
+let pendingAgain = false;
+/** When the last read of the running turn ended, and how long it took. */
+let lastPendingRead = { endedAt: 0, took: 0 };
 
 /** Drop everything. Called when there is no session to describe. */
 export function clearAiChanges(): void {
@@ -171,40 +178,52 @@ export async function loadAiChanges(sessionId: string | null): Promise<void> {
 		if (mine === generation) aiChangesState.loading = false;
 	}
 
-	await refreshPendingChanges();
+	await readPendingChanges();
 }
 
 /**
- * Re-read the running turn's changes.
+ * Re-read the running turn's changes soon.
  *
- * Debounced, because the trigger is the file watcher and a build step can emit
- * hundreds of events in a second. The reply replaces the in-flight turn
- * wholesale — it is a delta against the same baseline every time, so merging
- * would only let a reverted file linger.
+ * A read already on its way is never pushed back: the trigger is the file
+ * watcher, and an agent that keeps writing would keep postponing it until the
+ * turn ends. One read runs at a time, and a slow one (a large project) is
+ * followed by a pause in proportion, so following a turn stays cheap.
  */
-function refreshPendingChanges(delay = 0): Promise<void> {
-	if (pendingTimer) {
-		clearTimeout(pendingTimer);
-		pendingTimer = null;
+function schedulePendingRead(): void {
+	if (pendingTimer) return;
+	if (pendingReading) {
+		pendingAgain = true;
+		return;
 	}
-	if (delay === 0) return readPendingChanges();
-
-	return new Promise((resolve) => {
-		pendingTimer = setTimeout(() => {
-			pendingTimer = null;
-			void readPendingChanges().then(resolve);
-		}, delay);
-	});
+	const rest = lastPendingRead.endedAt + lastPendingRead.took * PENDING_REST_FACTOR - Date.now();
+	pendingTimer = setTimeout(() => {
+		pendingTimer = null;
+		pendingReading = true;
+		const startedAt = Date.now();
+		void readPendingChanges().finally(() => {
+			const endedAt = Date.now();
+			lastPendingRead = { endedAt, took: endedAt - startedAt };
+			pendingReading = false;
+			if (!pendingAgain) return;
+			pendingAgain = false;
+			schedulePendingRead();
+		});
+	}, Math.min(PENDING_REST_MAX_MS, Math.max(PENDING_DELAY_MS, rest)));
 }
 
+/**
+ * The reply replaces the in-flight turn wholesale — it is a delta against the
+ * same baseline every time, so merging would only let a reverted file linger.
+ */
 async function readPendingChanges(): Promise<void> {
 	const sessionId = aiChangesState.sessionId;
 	if (!sessionId) return;
 
 	const mine = generation;
+	const read = ++pendingReads;
 	try {
 		const response = await ws.http('snapshot:get-pending-changes', { sessionId });
-		if (mine !== generation) return;
+		if (mine !== generation || read !== pendingReads) return;
 
 		const settled = aiChangesState.turns.filter((turn) => turn.checkpointMessageId !== null);
 		aiChangesState.net = response.net ?? settledNet;
@@ -235,8 +254,11 @@ async function readPendingChanges(): Promise<void> {
 // LIVE UPDATES
 // ========================================
 
-/** How long to let file events settle before asking for the running turn. */
-const PENDING_DEBOUNCE_MS = 600;
+/** Lets the events of one write arrive together before the running turn is read. */
+const PENDING_DELAY_MS = 250;
+/** How long to rest after a read, as a multiple of how long it took. */
+const PENDING_REST_FACTOR = 3;
+const PENDING_REST_MAX_MS = 15_000;
 
 let initialized = false;
 
@@ -267,7 +289,7 @@ export function initAiChanges(): void {
 		if (payload.changes.length === 0) return;
 		const sessionId = aiChangesState.sessionId;
 		if (!sessionId || !getSessionProcessState(sessionId).isLoading) return;
-		void refreshPendingChanges(PENDING_DEBOUNCE_MS);
+		schedulePendingRead();
 	});
 
 	// A burst too large to list (or a rebuilt watcher) arrives as a resync.
@@ -275,7 +297,7 @@ export function initAiChanges(): void {
 		if (payload.projectId !== currentScopeKey()) return;
 		const sessionId = aiChangesState.sessionId;
 		if (!sessionId || !getSessionProcessState(sessionId).isLoading) return;
-		void refreshPendingChanges(PENDING_DEBOUNCE_MS);
+		schedulePendingRead();
 	});
 
 	// A checkpoint left out an ignored folder too big to keep (uploads, a

@@ -330,7 +330,8 @@
 			for (const turn of all) {
 				const file = turn.files.find((candidate) => candidate.path === current.file.path);
 				if (file) {
-					select(turn, file);
+					selected = { turn, file };
+					untrack(() => loadDiff(turn, file, true));
 					return;
 				}
 			}
@@ -349,7 +350,7 @@
 		const current = untrack(() => selected);
 		if (!current || !untrack(() => live) || untrack(() => dirty)) return;
 		if (untrack(() => findLaterTurn(current.turn, current.file.path))) {
-			untrack(() => loadDiff(current.turn, current.file));
+			untrack(() => loadDiff(current.turn, current.file, true));
 		}
 	});
 
@@ -362,8 +363,34 @@
 		if (!running || !current || current.turn.checkpointMessageId !== null) return;
 
 		const file = running.files.find((candidate) => candidate.path === current.file.path);
-		if (file) untrack(() => loadDiff(running, file));
+		if (!file) return;
+		selected = { turn: running, file };
+		untrack(() => void followRunning());
 	});
+
+	/** Turn and path of the running file being re-read, and whether it moved meanwhile. */
+	let following: string | null = null;
+	let followAgain = false;
+
+	/**
+	 * Re-read the selected file of the running turn, one read at a time. On a slow
+	 * connection the file moves again before a read is back, and starting over
+	 * each time would never show anything.
+	 */
+	async function followRunning() {
+		if (!selected) return;
+		const { turn, file } = selected;
+		if (following === file.path) {
+			followAgain = true;
+			return;
+		}
+		following = file.path;
+		followAgain = false;
+		await loadDiff(turn, file, true);
+		if (following !== file.path) return;
+		following = null;
+		if (followAgain && selected?.turn.checkpointMessageId === null && selected.file.path === file.path) void followRunning();
+	}
 
 	function toggleTurn(id: string) {
 		const next = new Set(expandedTurns);
@@ -446,33 +473,34 @@
 		return null;
 	}
 
+	/** What the diff's right side shows, and whether it can be edited. */
+	interface RightSide {
+		after: string;
+		live?: { content: string; modified: string };
+		reason?: ReadOnlyReason;
+		later?: { turn: TurnChanges; file: TurnFileChange } | null;
+	}
+
 	/**
 	 * Decide whether the diff can be edited, by comparing what the turn left
-	 * with what is on disk now. Returns the text the right side should show.
+	 * with what is on disk now.
 	 */
 	async function resolveLive(
 		turn: TurnChanges,
 		file: TurnFileChange,
-		after: string,
-		token: number
-	): Promise<string> {
-		if (!canReadWorkingTree || file.status === 'deleted') return after;
-		if (turn.checkpointMessageId === null) {
-			readOnlyReason = 'running';
-			return after;
-		}
+		after: string
+	): Promise<RightSide> {
+		if (!canReadWorkingTree || file.status === 'deleted') return { after };
+		if (turn.checkpointMessageId === null) return { after, reason: 'running' };
 
 		const disk = await ws.http('files:read-file', { file_path: absolutePathOf(file.path) });
-		if (token !== loadToken) return after;
 		const content = disk.content ?? '';
 		if (!disk.isBinary && (content === after || content === savedHere.get(file.path))) {
-			live = { content, modified: disk.modified };
-			return content;
+			return { after: content, live: { content, modified: disk.modified } };
 		}
 
-		laterTurn = findLaterTurn(turn, file.path);
-		readOnlyReason = laterTurn ? 'changed-later' : 'changed-since';
-		return after;
+		const later = findLaterTurn(turn, file.path);
+		return { after, later, reason: later ? 'changed-later' : 'changed-since' };
 	}
 
 	async function saveDraft() {
@@ -502,22 +530,28 @@
 		}
 	}
 
-	/** Read both sides of one file's change. Split out so the running turn, whose
-	 *  content is still moving, can be re-read without re-selecting anything. */
-	async function loadDiff(turn: TurnChanges, file: TurnFileChange) {
+	/**
+	 * Read both sides of one file's change. `update` re-reads the diff already on
+	 * screen, whose file is still moving: it stays there until the new version
+	 * arrives, so following a running turn never blinks or loses the place.
+	 */
+	async function loadDiff(turn: TurnChanges, file: TurnFileChange, update = false) {
 		// A late reply for a file or turn the user has moved off must not land on
 		// the diff they are looking at now.
 		const token = ++loadToken;
-		diff = null;
-		diffError = null;
-		resetEditing();
+		const keep = update && !!diff && !file.isBinary && file.contentAvailable;
+		if (!keep) {
+			diff = null;
+			diffError = null;
+			resetEditing();
+		}
 
 		if (file.isBinary || !file.contentAvailable) {
 			diffLoading = false;
 			return;
 		}
 
-		diffLoading = true;
+		diffLoading = !keep;
 		try {
 			const response = await ws.http('snapshot:read-turn-file', {
 				filePath: file.path,
@@ -528,20 +562,29 @@
 			});
 			if (token !== loadToken) return;
 			if (response.before === null && response.after === null) {
+				diff = null;
+				resetEditing();
 				diffError = 'This version is no longer stored.';
 				return;
 			}
 			const before = response.before ?? '';
-			const after = await resolveLive(turn, file, response.after ?? '', token).catch((error) => {
+			const right = await resolveLive(turn, file, response.after ?? '').catch((error): RightSide => {
 				// Not being able to read the disk costs the editing, not the diff.
 				debug.warn('snapshot', 'Could not compare with the file on disk:', error);
-				return response.after ?? '';
+				return { after: response.after ?? '' };
 			});
-			if (token !== loadToken) return;
-			diff = { before, after, isBinary: response.isBinary };
+			// Edits typed while the new version was on its way are not thrown away.
+			if (token !== loadToken || (keep && dirty)) return;
+			live = right.live ?? null;
+			readOnlyReason = right.reason ?? null;
+			laterTurn = right.later ?? null;
+			draft = null;
+			diff = { before, after: right.after, isBinary: response.isBinary };
 		} catch (error) {
 			if (token !== loadToken) return;
 			debug.error('snapshot', 'Failed to read turn file:', error);
+			// The version on screen is still the last one that could be read.
+			if (keep) return;
 			diffError = 'Could not read this version.';
 		} finally {
 			if (token === loadToken) diffLoading = false;
@@ -994,6 +1037,7 @@
 						renderSideBySide={!isNarrow && settings.gitDiffSideBySide}
 						hideUnchangedRegions={settings.diffChangesOnly}
 						revealFirstChange
+						keepPlace
 						onChangesUpdate={(state) => (changeState = state)}
 						onModifiedChange={(value) => (draft = value)}
 						height="100%"

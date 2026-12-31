@@ -151,15 +151,17 @@ export class GitService {
 	 * single untracked entry, or file by file when it tracked them before the
 	 * inner repo existed), and those views would show up as duplicates.
 	 */
-	async getProjectStatus(root: string): Promise<GitStatus> {
+	async getProjectStatus(root: string): Promise<GitStatus & { isRepo: boolean; rootIsRepo: boolean }> {
+		const rootIsRepo = await this.isRepo(root);
 		// The walk does not depend on the status, and on Windows it is the
 		// dominant cost, so the two run together. A failed discovery must not
 		// cost the user the outer repo's status.
 		const [outer, nestedPaths] = await Promise.all([
-			this.getStatus(root),
+			rootIsRepo ? this.getStatus(root) : null,
 			findNestedRepoPaths(root).catch(() => [] as string[])
 		]);
-		if (nestedPaths.length === 0) return outer;
+		const isRepo = rootIsRepo || nestedPaths.length > 0;
+		if (outer && nestedPaths.length === 0) return { isRepo, rootIsRepo, ...outer };
 
 		const prefixes = nestedPaths.map((repoPath) => `${path.relative(root, repoPath).replace(/\\/g, '/')}/`);
 		const statuses = await Promise.all(nestedPaths.map((repoPath) => this.getStatus(repoPath).catch(() => null)));
@@ -175,9 +177,9 @@ export class GitService {
 				}
 			}
 		};
-		add(outer, '');
+		if (outer) add(outer, '');
 		statuses.forEach((status, i) => status && add(status, prefixes[i]));
-		return merged;
+		return { isRepo, rootIsRepo, ...merged };
 	}
 
 	// ============================================

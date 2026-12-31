@@ -95,6 +95,33 @@ describe('which repositories the panel sees', () => {
 	});
 });
 
+describe('a project folder that only holds repositories', () => {
+	let api: string;
+
+	beforeEach(async () => {
+		await rm(path.join(root, '.git'), { recursive: true, force: true });
+		api = path.join(root, 'api');
+		await mkdir(api);
+		await git(api, 'init', '-b', 'main', '.');
+		await writeFile(path.join(api, 'index.ts'), 'api\n');
+		clearNestedRepoCache(root);
+	});
+
+	test('reports the changes of every repository inside it, and none of its own', async () => {
+		const status = await gitService.getProjectStatus(root);
+		expect(status).toMatchObject({ isRepo: true, rootIsRepo: false });
+		expect(pathsOf(status.untracked)).toEqual(['api/index.ts', 'server/app.ex']);
+		expect(await nestedOf()).toEqual(['api', 'server']);
+	});
+
+	test('is not a repository once nothing inside it is one', async () => {
+		await rm(path.join(api, '.git'), { recursive: true, force: true });
+		await rm(path.join(server, '.git'), { recursive: true, force: true });
+		clearNestedRepoCache(root);
+		expect(await gitService.getProjectStatus(root)).toMatchObject({ isRepo: false, rootIsRepo: false, untracked: [] });
+	});
+});
+
 describe('joinParentRepo', () => {
 	test('turns an empty repo into an ordinary folder and keeps its git data', async () => {
 		expect((await gitService.getBranches(root)).nested?.[0].canJoinParent).toBe(true);
