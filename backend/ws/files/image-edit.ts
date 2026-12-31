@@ -19,6 +19,7 @@ import type { ImageEditRecipe } from '$shared/types/filesystem';
 import { processImageEdit } from '../../files/image-processing';
 import { resolveFilePath } from './path-access';
 import { ensureDiskSpace } from '../../files/disk-space';
+import { snapshotService } from '../../snapshot/snapshot-service';
 
 const cropSchema = t.Object({
 	left: t.Number(),
@@ -146,7 +147,7 @@ export const imageEditHandler = createRouter()
 
 	const result = await processImageEdit(sourcePath, recipe);
 	ensureDiskSpace(targetPath, result.data.length);
-	await Bun.write(targetPath, result.data);
+	await snapshotService.asUser([targetPath], () => Bun.write(targetPath, result.data));
 
 	const stats = await fsStat(targetPath);
 	return {

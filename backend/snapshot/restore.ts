@@ -13,6 +13,7 @@ import { messageQueries, sessionQueries, checkpointQueries } from '../database/q
 import { getDatabase } from '../database';
 import { snapshotService, type RestoreTarget } from './snapshot-service';
 import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import { previewOf } from './restore-plan';
 import { streamManager } from '../chat/stream-manager';
 import { debug } from '$shared/utils/logger';
 import type { UnifiedMessage } from '$shared/types/unified';
@@ -32,46 +33,52 @@ export interface RestoreResult extends RestoreOutcome {
 	canUndo: boolean;
 }
 
-/** The checkpoint a target resolves to, and the checkpoint path for branch-aware file work. */
-function resolveCheckpoint(sessionId: string, messageId: string): { checkpointId: string | null; path: string[] | undefined } {
-	if (messageId === INITIAL_NODE_ID) return { checkpointId: null, path: undefined };
-	const allMessages = messageQueries.getAllBySessionId(sessionId);
-	const { checkpoints, parentMap } = buildCheckpointTree(allMessages);
-	const checkpointIdSet = new Set(checkpoints.map((c) => c.id));
-	const resolvedId = checkpointIdSet.has(messageId) ? messageId : findCheckpointForHead(messageId, allMessages, checkpointIdSet);
-	return resolvedId
-		? { checkpointId: resolvedId, path: getCheckpointPathToRoot(resolvedId, parentMap) }
-		// No checkpoint at or before it: the restore goes to before the first one.
-		: { checkpointId: null, path: undefined };
+/** Ids of a branch of the chat, first message to `endId`; empty for before the first one. */
+function branchTo(endId: string | null, parents: Map<string, string | null>): string[] {
+	const ids: string[] = [];
+	const seen = new Set<string>();
+	for (let id = endId; id && parents.has(id) && !seen.has(id); id = parents.get(id) ?? null) {
+		seen.add(id);
+		ids.push(id);
+	}
+	return ids.reverse();
 }
 
-/** When a message's turn ended — the moment its checkpoint describes. */
-function turnEndTime(sessionId: string, messageId: string | null): string {
-	if (!messageId || messageId === INITIAL_NODE_ID) return '';
-	const message = messageQueries.getById(messageId);
-	if (!message || message.session_id !== sessionId) return '';
-	return findSessionEnd(message, messageQueries.getAllBySessionId(sessionId)).created_at;
-}
+/** The way from where the chat is to the end of `messageId`'s turn, before anything moves. */
+function restoreTarget(session: ChatSessionRow, messageId: string): RestoreTarget {
+	const messages = messageQueries.getAllBySessionId(session.id);
+	const parents = new Map(messages.map((message) => [message.id, message.parent_message_id ?? null]));
+	const wanted = messageId === INITIAL_NODE_ID ? null : messages.find((message) => message.id === messageId);
+	if (wanted === undefined) throw new Error('Checkpoint message not found');
+	const end = wanted ? findSessionEnd(wanted, messages) : null;
 
-/** Where restoring to `messageId` goes, before anything moves. */
-function restoreTarget(sessionId: string, messageId: string): RestoreTarget {
-	const { checkpointId, path } = resolveCheckpoint(sessionId, messageId);
+	const from = branchTo(sessionQueries.getHead(session.id), parents);
+	const to = branchTo(end?.id ?? null, parents);
+	let common = 0;
+	while (common < from.length && common < to.length && from[common] === to[common]) common++;
+
+	const leaving = from.slice(common);
+	const clearedAt = session.file_history_cleared_at;
+	const writtenAt = new Map(messages.map((message) => [message.id, message.created_at]));
 	return {
-		checkpointId,
-		path: path && path.length > 0 ? path : undefined,
-		time: turnEndTime(sessionId, messageId),
-		headTime: turnEndTime(sessionId, sessionQueries.getHead(sessionId))
+		leaving,
+		entering: to.slice(common),
+		time: end?.created_at ?? '',
+		historyCleared: !!clearedAt && [...leaving, ...to.slice(common)].some((id) => writtenAt.get(id)! < clearedAt)
 	};
 }
 
 /**
- * What restoring to `messageId` would ask about: the files that changed
- * since then without this chat's AI doing it, with their defaults.
+ * What restoring to `messageId` does to the files: which of the AI's changes
+ * go back and which stay, with the reason. `withDeleted` adds the files
+ * deleted outside the chat since, which the timeline offers to bring back.
  */
-export async function previewSessionRestore(sessionId: string, messageId: string): Promise<RestorePreview> {
+export async function previewSessionRestore(sessionId: string, messageId: string, withDeleted = false): Promise<RestorePreview> {
+	const session = await settledSession(sessionId);
+	const target = restoreTarget(session, messageId);
 	const projectPath = resolveSessionRoot(sessionId)?.path;
-	if (!projectPath) return { items: [], counts: { deleted: { total: 0, checked: 0 }, edited: { total: 0, checked: 0 }, added: { total: 0, checked: 0 }, 'other-chat': { total: 0, checked: 0 } }, tooMany: false };
-	return snapshotService.previewRestore(projectPath, sessionId, restoreTarget(sessionId, messageId));
+	if (!projectPath) return previewOf([], [], target.historyCleared);
+	return snapshotService.previewRestore(projectPath, sessionId, target, withDeleted);
 }
 
 /**
@@ -106,6 +113,17 @@ function refuseWhileGenerating(sessionId: string): ChatSessionRow {
 		throw new Error('Cannot restore while the chat is still generating. Stop the stream first, then try again.');
 	}
 	return session;
+}
+
+/**
+ * The session, once its last turn is fully over. Stop ends a turn at once for
+ * the user, but its agent may still be writing and its changes are recorded a
+ * moment later; going back before that would leave them on disk unrecorded.
+ */
+async function settledSession(sessionId: string): Promise<ChatSessionRow> {
+	refuseWhileGenerating(sessionId);
+	await snapshotService.whenSettled(sessionId);
+	return refuseWhileGenerating(sessionId);
 }
 
 type ChatSessionRow = NonNullable<ReturnType<typeof sessionQueries.getById>>;
@@ -241,9 +259,10 @@ function moveHead(session: ChatSessionRow, messageId: string): { restoredTo: { m
 
 /**
  * Move a session back to `messageId` (or to before its first message, with
- * `INITIAL_NODE_ID`) and restore its files to match: the AI's changes since
- * are undone, and of the files changed outside the chat, those `choice`
- * picks — their defaults without one. Refuses while the session is
+ * `INITIAL_NODE_ID`) and restore its files to match: of the AI's changes
+ * since, those `choice` picks are undone — their defaults without one. The
+ * files go first: when they can't be restored the chat stays where it is,
+ * instead of moving on without them. Refuses while the session is
  * generating: restore rewrites the working tree and resets the in-memory
  * baseline, and doing that mid-stream would corrupt the end-of-turn snapshot
  * and race the engine's own writes.
@@ -253,15 +272,13 @@ export async function restoreSessionTo(
 	messageId: string,
 	choice?: RestoreChoice
 ): Promise<RestoreResult> {
-	const session = refuseWhileGenerating(sessionId);
+	const session = await settledSession(sessionId);
 	debug.log('snapshot', `RESTORE - ${messageId === INITIAL_NODE_ID ? 'Restoring to initial state' : 'Moving HEAD to checkpoint'} (${messageId}) in ${sessionId}`);
 
-	// Read before HEAD moves: the target's time and HEAD's are both "before".
-	const target = restoreTarget(sessionId, messageId);
+	const target = restoreTarget(session, messageId);
 	const previousHead = sessionQueries.getHead(sessionId);
-	const { restoredTo } = moveHead(session, messageId);
 
-	let outcome: RestoreOutcome = { filesRestored: 0, filesSkipped: 0, broughtBack: 0, removed: 0, reverted: 0 };
+	let outcome: RestoreOutcome = { filesRestored: 0, broughtBack: 0, kept: 0, failed: [] };
 	let canUndo = false;
 	const projectPath = resolveSessionRoot(sessionId)?.path;
 	if (projectPath) {
@@ -270,6 +287,7 @@ export async function restoreSessionTo(
 		snapshotService.rememberUndo(sessionId, { previousHead, files: result.previous });
 		canUndo = true;
 	}
+	const { restoredTo } = moveHead(session, messageId);
 
 	broadcastRestored(sessionId);
 	return { restoredTo, canUndo, ...outcome };
@@ -277,19 +295,19 @@ export async function restoreSessionTo(
 
 /**
  * Take the last restore back: HEAD returns to where it was and every file
- * the restore touched gets the content it had before. Possible until the
- * session's next turn begins.
+ * the restore touched gets the content it had before, except those changed
+ * since (`kept`). Possible until the session's next turn begins.
  */
-export async function undoSessionRestore(sessionId: string): Promise<{ filesRestored: number }> {
-	const session = refuseWhileGenerating(sessionId);
+export async function undoSessionRestore(sessionId: string): Promise<{ filesRestored: number; kept: string[] }> {
+	const session = await settledSession(sessionId);
 	const record = snapshotService.peekUndo(sessionId);
 	if (!record) throw new Error('The chat has moved on since, so this can no longer be taken back.');
 
-	moveHead(session, record.previousHead ?? INITIAL_NODE_ID);
-	let filesRestored = 0;
+	let result: { filesRestored: number; kept: string[] } = { filesRestored: 0, kept: [] };
 	const projectPath = resolveSessionRoot(sessionId)?.path;
-	if (projectPath) filesRestored = await snapshotService.undoRestoreFiles(projectPath, sessionId, record);
+	if (projectPath) result = await snapshotService.undoRestoreFiles(projectPath, sessionId, record);
+	moveHead(session, record.previousHead ?? INITIAL_NODE_ID);
 
 	broadcastRestored(sessionId);
-	return { filesRestored };
+	return result;
 }

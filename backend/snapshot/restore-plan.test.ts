@@ -1,134 +1,86 @@
 /**
- * What a restore does without asking, and what it asks about.
- *
- * The AI's own changes go back silently. Anything else that changed since —
- * by the user, a script or another chat — is listed, unticked, except a
- * deleted file git cannot bring back.
+ * What an undo does to each file: the AI's changes go back while the file is
+ * as the AI left it, and stay — named, with the reason — once it is not.
  */
 
 import { describe, it, expect } from 'bun:test';
-import { planRestore, previewOf, isChosen, type RestorePlanInput } from './restore-plan';
+import { fileMoves, isChosen, planRestore, previewOf, type RestorePlanInput } from './restore-plan';
 
-function input(overrides: Partial<RestorePlanInput>): RestorePlanInput {
-	return {
-		aiTarget: new Map(),
-		aiContents: new Map(),
-		outsideTarget: new Map(),
-		touchedOutside: new Set(),
-		otherChat: new Set(),
-		current: new Map(),
-		tracked: new Set(),
-		...overrides
-	};
+const move = (oldHash: string, newHash: string, unsure = false) => ({ oldHash, newHash, ...(unsure && { unsure: true as const }) });
+
+function plan(moves: RestorePlanInput['moves'], current: Record<string, string>, extra: Partial<RestorePlanInput> = {}) {
+	return planRestore({ moves, current: new Map(Object.entries(current)), committed: new Set(), unavailable: new Set(), ...extra })
+		.map((item) => [item.path, item.effect, item.state, item.checked, item.targetHash]);
 }
 
-describe('planRestore', () => {
-	it('undoes the AI\'s change without asking', () => {
-		const plan = planRestore(input({
-			aiTarget: new Map([['a.ts', 'old']]),
-			aiContents: new Map([['a.ts', new Set(['old', 'ai'])]]),
-			current: new Map([['a.ts', 'ai']])
-		}));
-		expect([...plan.apply]).toEqual([['a.ts', 'old']]);
-		expect(plan.items).toEqual([]);
-	});
-
-	it('ticks a deleted file git cannot bring back, and not one git has', () => {
-		const plan = planRestore(input({
-			outsideTarget: new Map([['.env', 'env'], ['src/old.ts', 'old']]),
-			current: new Map([['.env', ''], ['src/old.ts', '']]),
-			tracked: new Set(['src/old.ts'])
-		}));
-		expect(plan.apply.size).toBe(0);
-		expect(plan.items.map(({ path, change, group, inGit, checked }) => ({ path, change, group, inGit, checked }))).toEqual([
-			{ path: '.env', change: 'deleted', group: 'deleted', inGit: false, checked: true },
-			{ path: 'src/old.ts', change: 'deleted', group: 'deleted', inGit: true, checked: false }
+describe('undoing the AI\'s changes', () => {
+	it('takes back an edit, a new file and a deletion', () => {
+		const moves = fileMoves([{ 'a.ts': move('old', 'ai'), 'new.ts': move('', 'n'), 'gone.ts': move('g', '') }], []);
+		expect(plan(moves, { 'a.ts': 'ai', 'new.ts': 'n', 'gone.ts': '' })).toEqual([
+			['a.ts', 'edit', 'ready', true, 'old'],
+			['gone.ts', 'bring-back', 'ready', true, 'g'],
+			['new.ts', 'remove', 'ready', true, '']
 		]);
 	});
 
-	it('lists the user\'s edits and new files unticked', () => {
-		const plan = planRestore(input({
-			outsideTarget: new Map([['notes.md', 'v1'], ['new.ts', '']]),
-			current: new Map([['notes.md', 'v2'], ['new.ts', 'n']])
-		}));
-		expect(plan.items.map((item) => [item.path, item.group, item.checked])).toEqual([
-			['new.ts', 'added', false],
-			['notes.md', 'edited', false]
+	it('goes back over several turns to before the first', () => {
+		const moves = fileMoves([{ 'a.ts': move('v0', 'v1') }, { 'a.ts': move('v1', 'v2') }], []);
+		expect(plan(moves, { 'a.ts': 'v2' })).toEqual([['a.ts', 'edit', 'ready', true, 'v0']]);
+	});
+
+	it('leaves a file alone that changed since, or between the turns', () => {
+		expect(plan(fileMoves([{ 'a.ts': move('v0', 'v1') }], []), { 'a.ts': 'mine' })[0]).toEqual(['a.ts', 'edit', 'changed', false, 'v0']);
+		const between = fileMoves([{ 'a.ts': move('v0', 'v1') }, { 'a.ts': move('mine', 'v2') }], []);
+		expect(plan(between, { 'a.ts': 'v2' })[0][2]).toBe('changed');
+	});
+
+	it('leaves committed, doubtful and unavailable files alone', () => {
+		const moves = fileMoves([{ 'c.ts': move('o', 'n'), 'd.ts': move('', 'n', true), 'u.ts': move('o', 'n') }], []);
+		expect(plan(moves, { 'c.ts': 'n', 'd.ts': 'n', 'u.ts': 'n' }, { committed: new Set(['c.ts']), unavailable: new Set(['u.ts']) }).map((row) => [row[0], row[2], row[3]])).toEqual([
+			['c.ts', 'committed', false],
+			['d.ts', 'unsure', false],
+			['u.ts', 'unavailable', false]
 		]);
 	});
 
-	it('asks about an AI file the user edited since, instead of overwriting it', () => {
-		const plan = planRestore(input({
-			aiTarget: new Map([['a.ts', 'old']]),
-			aiContents: new Map([['a.ts', new Set(['old', 'ai'])]]),
-			current: new Map([['a.ts', 'hand-edited']])
-		}));
-		expect(plan.apply.size).toBe(0);
-		expect(plan.items.map((item) => [item.path, item.group, item.checked])).toEqual([['a.ts', 'edited', false]]);
+	it('skips a file that already is as it was', () => {
+		expect(plan(fileMoves([{ 'a.ts': move('old', 'ai') }], []), { 'a.ts': 'old' })).toEqual([]);
+	});
+});
+
+describe('moving through the chat', () => {
+	it('goes forward again, over a version git has', () => {
+		const moves = fileMoves([], [{ 'a.ts': move('v0', 'v1') }, { 'a.ts': move('v1', 'v2') }]);
+		expect(plan(moves, { 'a.ts': 'v0' }, { committed: new Set(['a.ts']) })).toEqual([['a.ts', 'edit', 'ready', true, 'v2']]);
 	});
 
-	it('asks about an AI file the user deleted, even back to content the AI once wrote', () => {
-		const plan = planRestore(input({
-			aiTarget: new Map([['gen.ts', 'ai']]),
-			aiContents: new Map([['gen.ts', new Set(['', 'ai'])]]),
-			touchedOutside: new Set(['gen.ts']),
-			current: new Map([['gen.ts', '']])
-		}));
-		expect(plan.items.map((item) => [item.path, item.change, item.checked])).toEqual([['gen.ts', 'deleted', true]]);
-	});
-
-	it('puts another chat\'s work in its own group, unticked', () => {
-		const plan = planRestore(input({
-			aiTarget: new Map([['shared.ts', 'old']]),
-			aiContents: new Map([['shared.ts', new Set(['old', 'ai'])]]),
-			outsideTarget: new Map([['gone.ts', 'g']]),
-			otherChat: new Set(['shared.ts', 'gone.ts']),
-			current: new Map([['shared.ts', 'ai'], ['gone.ts', '']])
-		}));
-		expect(plan.apply.size).toBe(0);
-		expect(plan.items.map((item) => [item.path, item.group, item.checked])).toEqual([
-			['gone.ts', 'other-chat', false],
-			['shared.ts', 'other-chat', false]
+	it('changes over to another branch of the chat', () => {
+		const moves = fileMoves([{ 'b.ts': move('', 'b'), 'a.ts': move('v0', 'v1') }], [{ 'c.ts': move('', 'c'), 'a.ts': move('v0', 'v9') }]);
+		expect(plan(moves, { 'a.ts': 'v1', 'b.ts': 'b', 'c.ts': '' })).toEqual([
+			['a.ts', 'edit', 'ready', true, 'v9'],
+			['b.ts', 'remove', 'ready', true, ''],
+			['c.ts', 'bring-back', 'ready', true, 'c']
 		]);
-	});
-
-	it('leaves alone a file already as it was, or one it could not read', () => {
-		const plan = planRestore(input({
-			outsideTarget: new Map([['same.ts', 'x'], ['locked.ts', 'y']]),
-			current: new Map([['same.ts', 'x']])
-		}));
-		expect(plan.items).toEqual([]);
 	});
 });
 
 describe('choices', () => {
-	const items = planRestore(input({
-		outsideTarget: new Map([['.env', 'env'], ['a.ts', 'v1']]),
-		current: new Map([['.env', ''], ['a.ts', 'v2']])
-	})).items;
-	const [env, edited] = items;
+	const moves = fileMoves([{ 'a.ts': move('o', 'n'), 'c.ts': move('o', 'n'), 'u.ts': move('o', 'n') }], []);
+	const items = planRestore({ moves, current: new Map([['a.ts', 'n'], ['c.ts', 'n'], ['u.ts', 'n']]), committed: new Set(['c.ts']), unavailable: new Set(['u.ts']) });
+	const picked = (choice?: Parameters<typeof isChosen>[1]) =>
+		items.filter((item) => isChosen(item, choice, choice?.paths ? new Set(choice.paths) : null)).map((item) => item.path);
 
-	it('takes the defaults without a choice', () => {
-		expect(isChosen(env, undefined, null)).toBe(true);
-		expect(isChosen(edited, undefined, null)).toBe(false);
+	it('takes the defaults, the ticked paths, or whole groups', () => {
+		expect(picked()).toEqual(['a.ts']);
+		expect(picked({ paths: ['c.ts'] })).toEqual(['c.ts']);
+		expect(picked({ groups: { committed: true } })).toEqual(['a.ts', 'c.ts']);
 	});
 
-	it('takes exactly the ticked paths', () => {
-		const chosen = new Set(['a.ts']);
-		expect(isChosen(env, { paths: ['a.ts'] }, chosen)).toBe(false);
-		expect(isChosen(edited, { paths: ['a.ts'] }, chosen)).toBe(true);
+	it('never takes a file that cannot be put back', () => {
+		expect(picked({ paths: ['u.ts'] })).toEqual([]);
 	});
 
-	it('takes whole groups, defaults for the rest', () => {
-		expect(isChosen(env, { groups: { edited: true } }, null)).toBe(true);
-		expect(isChosen(edited, { groups: { edited: true } }, null)).toBe(true);
-		expect(isChosen(env, { groups: { deleted: false } }, null)).toBe(false);
-	});
-
-	it('counts each group for the dialog', () => {
-		const preview = previewOf(items);
-		expect(preview.counts.deleted).toEqual({ total: 1, checked: 1 });
-		expect(preview.counts.edited).toEqual({ total: 1, checked: 0 });
-		expect(preview.tooMany).toBe(false);
+	it('counts each state for the dialog', () => {
+		expect(previewOf(items).counts).toEqual({ ready: 1, committed: 1, changed: 0, unsure: 0, unavailable: 1 });
 	});
 });

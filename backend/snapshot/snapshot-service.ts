@@ -5,8 +5,9 @@
  * - Turn baseline: full scan at the start of EVERY turn (blob-stored)
  * - Per-checkpoint delta: files that changed during the turn, minus what git
  *   (see git-attribution.ts) and other chats in the same workspace account for
- * - Session-scoped restore: bidirectional (forward + backward) using session_changes
- * - Cross-session conflict detection: warns when restoring would affect other sessions' changes
+ * - Session-scoped restore: bidirectional (forward + backward) using session_changes,
+ *   only ever of what the chat's own AI changed (see restore-plan.ts)
+ * - A turn cut short by a crash is recorded by the next start (recoverInterrupted)
  *
  * Storage:
  * - Blob store: ~/.clopen/snapshots/blobs/ (content-addressable, deduped, gzipped)
@@ -15,15 +16,17 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import { snapshotQueries, sessionQueries, fileHistoryQueries, type SessionFileTree } from '../database/queries';
+import { snapshotQueries, sessionQueries, messageQueries, fileHistoryQueries, type SessionFileTree } from '../database/queries';
 import { getDatabase } from '../database/index';
 import { blobStore, type TreeMap } from './blob-store';
 import { scanSnapshotFiles } from './gitignore';
 import { CheckpointRules, CLOPENIGNORE_FILE, MAX_IGNORED_FILES } from './checkpoint-rules';
 import { ws } from '$backend/utils/ws';
-import { attributeGitChanges, readRepoHeads, trackedPaths, type RepoHeads } from './git-attribution';
-import { planRestore, previewOf, isChosen, type RestorePlan } from './restore-plan';
-import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import { attributeGitChanges, committedPaths, readRepoHeads, trackedPaths, type RepoHeads } from './git-attribution';
+import { fileMoves, planRestore, previewOf, isChosen } from './restore-plan';
+import { splitOwnWrites, type OwnWrite } from './user-writes';
+import type { DeletedItem, RestoreChoice, RestoreItem, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import { RESTORE_STATES } from '$shared/types/restore';
 import { TurnActivity, type ObservedOutput } from './turn-activity';
 import { fileWatcher } from '../files/file-watcher';
 import type { MessageSnapshot, SessionScopedChanges } from '$shared/types/database/schema';
@@ -45,25 +48,37 @@ interface SnapshotMetadata {
 // Maximum file size to include (5MB)
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-/** Where a restore goes: the checkpoint, its branch path, and when that point was. */
+/** Where a restore goes, as the way there from where the chat is. */
 export interface RestoreTarget {
-	/** Checkpoint message id; null for before the first message. */
-	checkpointId: string | null;
-	/** Checkpoint path root → target, for branch-aware restore. */
-	path?: string[];
-	/** When the target turn ended (ISO); '' for before the first message. */
+	/** Messages of the branch being left, back to where the two points part. */
+	leaving: string[];
+	/** Messages of the branch being entered, from there on. */
+	entering: string[];
+	/** When the turn gone back to ended (ISO); '' for before the first message. */
 	time: string;
-	/** When the turn HEAD sits on ended (ISO); '' when HEAD is at the start. */
-	headTime: string;
+	/** Storage cleanup removed the file records of a turn being left. */
+	historyCleared?: boolean;
 }
 
 /** What the last restore replaced, kept so it can be taken back. */
 export interface RestoreUndo {
 	/** HEAD before the restore; null when it was at the start. */
 	previousHead: string | null;
-	/** Path → content before the restore ('' = the file did not exist). */
-	files: Map<string, string>;
+	/** Path → content before and after the restore ('' = the file did not exist). */
+	files: Map<string, OwnWrite>;
 }
+
+/** How long a restore waits for a stopped turn to finish being recorded. */
+const SETTLE_TIMEOUT_MS = 15_000;
+
+/** How often a working turn is written down as still working. */
+const HEARTBEAT_MS = 2000;
+
+/** Files per restore whose lines are counted for the dialog; a count reads both versions. */
+const MAX_COUNTED_ITEMS = 300;
+
+/** Files looked at below a folder the user deletes or moves while a turn runs. */
+const MAX_OWN_WRITE_FILES = 5000;
 
 /** Files hashed at once during a scan: hides stat/read latency without exhausting handles. */
 const SCAN_CONCURRENCY = 32;
@@ -83,6 +98,32 @@ interface TurnState {
 	heads: RepoHeads;
 	/** When this turn's tools were running. See turn-activity.ts. */
 	activity: TurnActivity;
+	/** What the scan before the turn left out; a file from here was not made by the turn. */
+	unseen: string[];
+	/** Writes by the user during the turn that passed through Clopen, per file. */
+	ownWrites: Map<string, OwnWrite[]>;
+	/** The message the turn answers, once saved. */
+	messageId: string | null;
+	/** Epoch ms the turn was last written down as working. */
+	notedAt: number;
+}
+
+/** Whether `relativePath` is one of `entries`, or inside a folder of them. */
+function coveredBy(entries: ReadonlySet<string>, relativePath: string): boolean {
+	if (entries.has(relativePath)) return true;
+	let end = relativePath.indexOf('/');
+	while (end !== -1) {
+		if (entries.has(relativePath.slice(0, end + 1))) return true;
+		end = relativePath.indexOf('/', end + 1);
+	}
+	return false;
+}
+
+/** A path inside `root` relative to it, or null when it is outside. */
+function relativeInside(root: string, absolutePath: string): string | null {
+	const relative = path.relative(root, absolutePath);
+	if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return null;
+	return relative.replace(/\\/g, '/');
 }
 
 function isMissingFile(error: unknown): boolean {
@@ -160,6 +201,9 @@ export class SnapshotService {
 	/** Ignored folders already announced as too big to keep, keyed by root + folder. */
 	private announcedSkips = new Set<string>();
 
+	/** Writes running turns down as still working, while any is. */
+	private heartbeat: ReturnType<typeof setInterval> | null = null;
+
 	/** Each session's last restore, until its next turn begins. */
 	private undoRecords = new Map<string, RestoreUndo>();
 
@@ -202,13 +246,14 @@ export class SnapshotService {
 	private async scanTree(
 		root: string,
 		previous: TreeMap
-	): Promise<{ tree: TreeMap; skipped: string[] }> {
+	): Promise<{ tree: TreeMap; skipped: string[]; unseen: string[] }> {
 		const scan = await scanSnapshotFiles(root, { pruneGenerated: true, checkpoint: await CheckpointRules.load(root) });
 		if (scan.incomplete.includes('')) {
 			throw new Error(`Could not list the files of ${root}`);
 		}
 
 		const tree: TreeMap = {};
+		const unseen = [...scan.unseen];
 
 		if (scan.incomplete.length > 0) {
 			for (const [filepath, hash] of Object.entries(previous)) {
@@ -223,6 +268,7 @@ export class SnapshotService {
 				if (!stat.isFile()) return;
 				if (stat.size > MAX_FILE_SIZE) {
 					if (previous[relativePath]) tree[relativePath] = previous[relativePath];
+					else unseen.push(relativePath);
 					return;
 				}
 
@@ -235,9 +281,14 @@ export class SnapshotService {
 		});
 
 		const unlisted = Object.keys(previous).filter((relativePath) => !(relativePath in tree));
+		// On a disk that ignores letter case, `Foo.ts` is still found after it was
+		// renamed to `foo.ts` — as the very file listed under its new name.
+		const listedByLowerCase = new Map(unlisted.length > 0 ? Object.keys(tree).map((name) => [name.toLowerCase(), name]) : []);
 		await forEachConcurrently(unlisted, SCAN_CONCURRENCY, async (relativePath) => {
 			try {
 				const stat = await fs.stat(path.join(root, relativePath));
+				const renamedTo = listedByLowerCase.get(relativePath.toLowerCase());
+				if (renamedTo && (await fs.stat(path.join(root, renamedTo))).ino === stat.ino) return;
 				if (stat.isFile()) tree[relativePath] = previous[relativePath];
 			} catch (error) {
 				// Unreadable is not gone.
@@ -245,7 +296,7 @@ export class SnapshotService {
 			}
 		});
 
-		return { tree, skipped: scan.skipped };
+		return { tree, skipped: scan.skipped, unseen };
 	}
 
 	/** Tell the project, once per folder, that an ignored folder is too big to keep. */
@@ -282,11 +333,11 @@ export class SnapshotService {
 		projectPath: string,
 		sessionId: string,
 		recordOutside = false
-	): Promise<{ tree: TreeMap; heads: RepoHeads } | null> {
+	): Promise<{ tree: TreeMap; heads: RepoHeads; unseen: string[] } | null> {
 		try {
 			const known = fileHistoryQueries.getTree(sessionId);
 			const takenAt = new Date().toISOString();
-			const [heads, { tree }] = await Promise.all([
+			const [heads, { tree, unseen }] = await Promise.all([
 				readRepoHeads(projectPath).catch((error) => {
 					debug.warn('snapshot', 'Could not read repository HEADs:', error);
 					return new Map() as RepoHeads;
@@ -296,7 +347,7 @@ export class SnapshotService {
 			if (recordOutside && known) await this.recordOutsideChanges(projectPath, sessionId, known, tree);
 			this.rememberTree(sessionId, tree, heads, takenAt);
 			debug.log('snapshot', `Session baseline taken: ${Object.keys(tree).length} files for session ${sessionId}`);
-			return { tree, heads };
+			return { tree, heads, unseen };
 		} catch (error) {
 			debug.error('snapshot', 'Error taking session baseline:', error);
 			return null;
@@ -378,34 +429,226 @@ export class SnapshotService {
 	 */
 	async beginTurn(projectPath: string, projectId: string, sessionId: string): Promise<void> {
 		await this.enqueue(sessionId, async () => {
+			await this.recoverInterrupted(sessionId);
 			const worktreeId = sessionQueries.getById(sessionId)?.worktree_id ?? null;
 			const startedAt = Date.now();
 			// A new turn moves on from the last restore: undoing it now would
 			// throw away what this turn is about to do.
 			this.undoRecords.delete(sessionId);
-			const view = await this.rescanBaseline(projectPath, sessionId, true);
-			const heads = view?.heads ?? new Map() as RepoHeads;
-			this.activeTurns.set(sessionId, {
+			let view = await this.rescanBaseline(projectPath, sessionId, true);
+			if (!view) {
+				// Usually another program holding the repository for a moment.
+				await new Promise((resolve) => setTimeout(resolve, 300));
+				view = await this.rescanBaseline(projectPath, sessionId, true);
+			}
+			if (!view && !fileHistoryQueries.getTree(sessionId)) this.announceUnrecorded(projectId, sessionId);
+			this.openTurn(sessionId, {
 				root: projectPath,
 				projectId,
 				worktreeId,
 				scopeKey: makeScopeKey(projectId, worktreeId),
 				startedAt,
-				heads,
-				activity: new TurnActivity(startedAt)
+				heads: view?.heads ?? this.savedHeads(sessionId) ?? new Map() as RepoHeads,
+				activity: new TurnActivity(startedAt),
+				unseen: view?.unseen ?? [],
+				ownWrites: new Map(),
+				messageId: null,
+				notedAt: startedAt
 			});
 		});
 	}
 
+	private openTurn(sessionId: string, turn: TurnState): void {
+		this.activeTurns.set(sessionId, turn);
+		try {
+			fileHistoryQueries.saveRunningTurn({
+				session_id: sessionId,
+				project_id: turn.projectId,
+				root: turn.root,
+				message_id: turn.messageId,
+				started_at: turn.startedAt,
+				last_active_at: turn.startedAt,
+				unseen: JSON.stringify(turn.unseen)
+			});
+		} catch (error) {
+			debug.warn('snapshot', 'Could not write the running turn down:', error);
+		}
+		if (!this.heartbeat) {
+			this.heartbeat = setInterval(() => {
+				for (const [id, running] of this.activeTurns) if (running.activity.isBusy) this.noteActive(id, running);
+			}, HEARTBEAT_MS);
+			this.heartbeat.unref?.();
+		}
+	}
+
+	/** Write down that a turn's agent is working, at most every HEARTBEAT_MS. */
+	private noteActive(sessionId: string, turn: TurnState): void {
+		const now = Date.now();
+		if (now - turn.notedAt < HEARTBEAT_MS / 2) return;
+		turn.notedAt = now;
+		try {
+			fileHistoryQueries.touchRunningTurn(sessionId, now);
+		} catch { /* the database is going away with the server */ }
+	}
+
+	/** The message a turn answers was saved: its changes belong to it from here on. */
+	async noteTurnMessage(sessionId: string, messageId: string): Promise<void> {
+		await this.enqueue(sessionId, async () => {
+			const turn = this.activeTurns.get(sessionId);
+			if (!turn) return;
+			turn.messageId = messageId;
+			fileHistoryQueries.setRunningTurnMessage(sessionId, messageId);
+		});
+	}
+
+	/** Tell the project that this turn's file changes can't be recorded. */
+	private announceUnrecorded(projectId: string, chatSessionId: string): void {
+		try {
+			ws.emit.project(projectId, 'snapshot:not-recorded', { projectId, chatSessionId });
+		} catch (error) {
+			debug.warn('snapshot', 'Failed to announce an unrecorded turn:', error);
+		}
+	}
+
+	/**
+	 * Record a turn the server did not live to see the end of. What changed up
+	 * to when its agent was last seen working is the turn's; anything later may
+	 * as well be the user's, and is marked so that an undo asks about it.
+	 *
+	 * Not queued: callers already are.
+	 */
+	private async recoverInterrupted(sessionId: string): Promise<boolean> {
+		if (this.activeTurns.has(sessionId)) return false;
+		const row = fileHistoryQueries.getRunningTurn(sessionId);
+		if (!row) return false;
+		const session = sessionQueries.getById(sessionId);
+		const saved = fileHistoryQueries.getTree(sessionId);
+		// Never got as far as its message, already recorded, or nothing to compare with.
+		if (!session || !row.message_id || !saved || snapshotQueries.getByMessageId(row.message_id)) {
+			fileHistoryQueries.removeRunningTurn(sessionId);
+			return false;
+		}
+		// The folder may be on a drive that is not there right now: keep the row.
+		if (!(await fs.stat(row.root).then((stat) => stat.isDirectory(), () => false))) return false;
+
+		const worktreeId = session.worktree_id ?? null;
+		let unseen: string[] = [];
+		try {
+			unseen = JSON.parse(row.unseen) as string[];
+		} catch { /* judged without it */ }
+		try {
+			this.sessionBaselines.delete(sessionId);
+			await this.captureTurn(row.root, row.project_id, sessionId, row.message_id, {
+				root: row.root,
+				projectId: row.project_id,
+				worktreeId,
+				scopeKey: makeScopeKey(row.project_id, worktreeId),
+				startedAt: row.started_at,
+				heads: new Map(saved.heads) as RepoHeads,
+				activity: TurnActivity.between(row.started_at, row.last_active_at),
+				unseen,
+				ownWrites: new Map(),
+				messageId: row.message_id,
+				notedAt: row.last_active_at
+			});
+			fileHistoryQueries.removeRunningTurn(sessionId);
+			debug.log('snapshot', `Recorded the interrupted turn of session ${sessionId}`);
+			return true;
+		} catch (error) {
+			debug.warn('snapshot', `Could not record the interrupted turn of ${sessionId} yet:`, error);
+			return false;
+		}
+	}
+
+	/** On start: finish the record of every turn the last run left open. */
+	async recoverInterruptedTurns(): Promise<void> {
+		for (const row of fileHistoryQueries.getRunningTurns()) {
+			const recorded = await this.enqueue(row.session_id, () => this.recoverInterrupted(row.session_id));
+			if (!recorded) continue;
+			try {
+				ws.emit.signedIn('snapshot:captured', { projectId: row.project_id, chatSessionId: row.session_id });
+			} catch { /* nobody connected yet */ }
+		}
+	}
+
+	/** Resolves once no turn of the session is open; throws when that takes too long. */
+	async whenSettled(sessionId: string): Promise<void> {
+		const deadline = Date.now() + SETTLE_TIMEOUT_MS;
+		while (this.activeTurns.has(sessionId)) {
+			if (Date.now() > deadline) throw new Error('The agent is still stopping. Try again in a moment.');
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+	}
+
+	/**
+	 * Run something the user does to files (`paths`, absolute; a folder stands
+	 * for what is in it), so a turn running in the same folder does not take it
+	 * for its own work. Costs nothing while no turn runs there.
+	 */
+	async asUser<T>(paths: string[], work: () => Promise<T>): Promise<T> {
+		const turns = [...this.activeTurns.values()].filter((turn) => paths.some((p) => relativeInside(turn.root, p) !== null));
+		if (turns.length === 0) return work();
+		const before = await this.hashesUnder(paths);
+		try {
+			return await work();
+		} finally {
+			const after = await this.hashesUnder(paths);
+			// Past the limit the two lists need not hold the same files, so only
+			// one that is in both says something.
+			const partial = Math.max(before.size, after.size) >= MAX_OWN_WRITE_FILES;
+			for (const file of new Set([...before.keys(), ...after.keys()])) {
+				if (partial && !(before.has(file) && after.has(file))) continue;
+				this.addOwnWrite(turns, file, { before: before.get(file) ?? '', after: after.get(file) ?? '' });
+			}
+		}
+	}
+
+	private addOwnWrite(turns: TurnState[], absolutePath: string, write: OwnWrite): void {
+		if (write.before === write.after) return;
+		for (const turn of turns) {
+			const relativePath = relativeInside(turn.root, absolutePath);
+			if (!relativePath) continue;
+			const list = turn.ownWrites.get(relativePath);
+			if (list) list.push(write);
+			else turn.ownWrites.set(relativePath, [write]);
+		}
+	}
+
+	/** Content hash of each file at or under `paths` (absolute), as far as they can be read. */
+	private async hashesUnder(paths: string[]): Promise<Map<string, string>> {
+		const files: string[] = [];
+		const collect = async (target: string): Promise<void> => {
+			if (files.length >= MAX_OWN_WRITE_FILES) return;
+			const stat = await fs.lstat(target).catch(() => null);
+			if (stat?.isDirectory()) {
+				if (['.git', 'node_modules'].includes(path.basename(target))) return;
+				for (const name of await fs.readdir(target).catch(() => [])) await collect(path.join(target, name));
+			} else if (stat && stat.size <= MAX_FILE_SIZE) {
+				files.push(target);
+			}
+		};
+		for (const target of paths) await collect(target);
+		const hashes = new Map<string, string>();
+		await forEachConcurrently(files, SCAN_CONCURRENCY, async (file) => {
+			const hashed = await blobStore.hashFile(file).catch(() => null);
+			if (hashed) hashes.set(file, hashed.hash);
+		});
+		return hashes;
+	}
+
 	/** Feed a running turn's engine output, to learn when its tools ran. */
 	observeEngineOutput(sessionId: string, output: ObservedOutput): void {
-		this.activeTurns.get(sessionId)?.activity.observe(output);
+		const turn = this.activeTurns.get(sessionId);
+		if (!turn) return;
+		turn.activity.observe(output);
+		this.noteActive(sessionId, turn);
 	}
 
 	/** Close a turn that will not be captured (it failed before it began). */
 	async endTurn(sessionId: string): Promise<void> {
 		await this.enqueue(sessionId, async () => {
 			this.finishTurn(sessionId);
+			fileHistoryQueries.removeRunningTurn(sessionId);
 		});
 	}
 
@@ -413,6 +656,10 @@ export class SnapshotService {
 		const turn = this.activeTurns.get(sessionId);
 		if (!turn) return;
 		this.activeTurns.delete(sessionId);
+		if (this.activeTurns.size === 0 && this.heartbeat) {
+			clearInterval(this.heartbeat);
+			this.heartbeat = null;
+		}
 
 		// The dirty set feeds every running turn's live indicators in this
 		// workspace, so it is only cleared once none is left running.
@@ -421,26 +668,25 @@ export class SnapshotService {
 	}
 
 	/**
-	 * Changes another chat in the same workspace can account for.
+	 * Whose each change is, as far as it can be told.
 	 *
-	 * Two chats running in one folder both see every write. A change is handed
-	 * to the other chat when the other one already recorded the exact same
-	 * result since this turn began, or when it was written while one of the
-	 * other chat's tools was running and none of this turn's was. When both or
-	 * neither were running, the first capture keeps it — there is nothing
-	 * better to go on, and it is still counted only once.
-	 *
-	 * Only consulted when another chat shares the workspace; alone, a turn
-	 * owns everything it sees and this costs nothing.
+	 * `foreign` is another chat's in the same workspace: it already recorded the
+	 * exact same result since this turn began, or one of its tools was running
+	 * when the file was written and none of this turn's was. `unsure` is a change
+	 * nothing ties to this turn: none of its tools was running, so it was the
+	 * user in another program or something left running — or another chat's tool
+	 * ran at the same moment and neither names the file. It stays in the turn's
+	 * record, since it did change while the turn ran, but an undo asks first.
 	 */
-	private async foreignChanges(
+	private async attributeWrites(
 		sessionId: string,
 		turn: TurnState,
 		changes: SessionScopedChanges
-	): Promise<Set<string>> {
+	): Promise<{ foreign: Set<string>; unsure: Set<string> }> {
 		const foreign = new Set<string>();
+		const unsure = new Set<string>();
 		const paths = Object.keys(changes);
-		if (paths.length === 0) return foreign;
+		if (paths.length === 0) return { foreign, unsure };
 
 		const others = Array.from(this.activeTurns.entries())
 			.filter(([id, other]) => id !== sessionId && other.scopeKey === turn.scopeKey)
@@ -448,62 +694,62 @@ export class SnapshotService {
 
 		const claimed = new Map<string, Set<string>>();
 		for (const row of this.getScopeSnapshotsSince(turn, sessionId)) {
-			if (!row.session_changes) continue;
-			try {
-				const settled = JSON.parse(row.session_changes) as SessionScopedChanges;
-				for (const [filepath, change] of Object.entries(settled)) {
-					const hashes = claimed.get(filepath) ?? new Set<string>();
-					hashes.add(change.newHash);
-					claimed.set(filepath, hashes);
-				}
-			} catch { /* skip malformed */ }
+			for (const [filepath, change] of Object.entries(parseChanges(row.session_changes))) {
+				const hashes = claimed.get(filepath) ?? new Set<string>();
+				hashes.add(change.newHash);
+				claimed.set(filepath, hashes);
+			}
 		}
 
-		for (const filepath of paths) {
+		await forEachConcurrently(paths, SCAN_CONCURRENCY, async (filepath) => {
 			if (claimed.get(filepath)?.has(changes[filepath].newHash)) {
 				foreign.add(filepath);
-				continue;
+				return;
 			}
-			if (others.length === 0) continue;
-
-			const writtenAt = await this.changeTime(turn, filepath, changes[filepath]);
-			if (writtenAt === undefined) continue;
-			const mine = turn.activity.wasRunningAt(writtenAt);
-			const theirs = others.some((other) => other.activity.wasRunningAt(writtenAt));
-			if (theirs && !mine) foreign.add(filepath);
-		}
-		return foreign;
+			const times = await this.changeTimes(turn, filepath, changes[filepath]);
+			const during = (activity: TurnActivity) => times.some((time) => activity.wasRunningAt(time));
+			const mine = during(turn.activity);
+			const theirs = others.filter((other) => during(other.activity));
+			if (mine && theirs.length === 0) return;
+			const named = turn.activity.mentions(filepath);
+			if (theirs.length > 0 && (!mine || (!named && theirs.some((other) => other.activity.mentions(filepath))))) {
+				foreign.add(filepath);
+				return;
+			}
+			if (named && !theirs.some((other) => other.activity.mentions(filepath))) return;
+			unsure.add(filepath);
+		});
+		return { foreign, unsure };
 	}
 
 	/**
-	 * When a change happened (epoch ms), or undefined when nothing says.
+	 * When a change may have happened (epoch ms); empty when nothing says.
 	 *
-	 * A file still on disk carries its modification time. A deleted one does
-	 * not, so the watcher's record of the event is used, and failing that the
-	 * nearest surviving directory's mtime — removing an entry updates it.
+	 * A file still on disk carries two times: its modification time, which a
+	 * copy or an unpacked archive brings along from the original, and the time
+	 * the file itself was last touched, which cannot be set. A deleted one has
+	 * neither, so the watcher's record of the event is used, and failing that
+	 * the nearest surviving directory's — removing an entry updates it.
 	 */
-	private async changeTime(
+	private async changeTimes(
 		turn: TurnState,
 		filepath: string,
 		change: SessionScopedChanges[string]
-	): Promise<number | undefined> {
+	): Promise<number[]> {
 		if (change.newHash) {
-			try {
-				return (await fs.stat(path.join(turn.root, filepath))).mtimeMs;
-			} catch {
-				return undefined;
-			}
+			const stat = await fs.stat(path.join(turn.root, filepath)).catch(() => null);
+			return stat ? [stat.mtimeMs, stat.ctimeMs] : [];
 		}
 
 		const seen = fileWatcher.getLastChangeAt(turn.scopeKey, filepath);
-		if (seen !== undefined) return seen;
+		if (seen !== undefined) return [seen];
 
 		let dir = path.dirname(filepath);
 		while (true) {
 			try {
-				return (await fs.stat(path.join(turn.root, dir === '.' ? '' : dir))).mtimeMs;
+				return [(await fs.stat(path.join(turn.root, dir === '.' ? '' : dir))).mtimeMs];
 			} catch {
-				if (dir === '.' || dir === '') return undefined;
+				if (dir === '.' || dir === '') return [];
 				dir = path.dirname(dir);
 			}
 		}
@@ -515,7 +761,7 @@ export class SnapshotService {
 		return db.prepare(`
 			SELECT s.session_changes FROM message_snapshots s
 			JOIN chat_sessions c ON c.id = s.session_id
-			WHERE s.project_id = ? AND s.session_id != ? AND s.created_at >= ?
+			WHERE c.project_id = ? AND s.session_id != ? AND s.created_at >= ?
 				AND (s.is_deleted IS NULL OR s.is_deleted = 0)
 				AND COALESCE(c.worktree_id, '') = ?
 		`).all(
@@ -619,7 +865,12 @@ export class SnapshotService {
 			}
 		}
 
-		for (const filepath of await this.foreignChanges(sessionId, turn, changes)) {
+		const unseen = new Set(turn.unseen);
+		for (const filepath of Object.keys(changes)) {
+			if (!changes[filepath].oldHash && coveredBy(unseen, filepath)) delete changes[filepath];
+		}
+		splitOwnWrites(changes, turn.ownWrites);
+		for (const filepath of (await this.attributeWrites(sessionId, turn, changes)).foreign) {
 			delete changes[filepath];
 		}
 
@@ -641,12 +892,27 @@ export class SnapshotService {
 		messageId: string
 	): Promise<MessageSnapshot> {
 		return this.enqueue(sessionId, async () => {
+			const turn = this.activeTurns.get(sessionId);
 			try {
-				return await this.captureTurn(projectPath, projectId, sessionId, messageId);
+				const snapshot = await this.captureTurn(projectPath, projectId, sessionId, messageId, turn);
+				fileHistoryQueries.removeRunningTurn(sessionId);
+				return snapshot;
+			} catch (error) {
+				// The turn stays written down: whatever needs its record next tries again.
+				this.keepForRecovery(sessionId, messageId, turn);
+				throw error;
 			} finally {
 				this.finishTurn(sessionId);
 			}
 		});
+	}
+
+	private keepForRecovery(sessionId: string, messageId: string, turn: TurnState | undefined): void {
+		if (!turn) return;
+		try {
+			fileHistoryQueries.setRunningTurnMessage(sessionId, messageId);
+			fileHistoryQueries.touchRunningTurn(sessionId, Date.now());
+		} catch { /* the database is going away with the server */ }
 	}
 
 	/**
@@ -666,17 +932,20 @@ export class SnapshotService {
 		return this.enqueue(sessionId, async () => {
 			const turn = this.activeTurns.get(sessionId);
 			try {
-				return await this.captureTurn(projectPath, projectId, sessionId, messageId);
+				return await this.captureTurn(projectPath, projectId, sessionId, messageId, turn);
 			} finally {
 				this.finishTurn(sessionId);
 				if (turn) {
 					const startedAt = Date.now();
 					// The tools still running are the new turn's: the boundary had none.
-					this.activeTurns.set(sessionId, {
+					this.openTurn(sessionId, {
 						...turn,
 						startedAt,
 						heads: this.savedHeads(sessionId) ?? turn.heads,
-						activity: new TurnActivity(startedAt)
+						activity: new TurnActivity(startedAt),
+						ownWrites: new Map(),
+						messageId: null,
+						notedAt: startedAt
 					});
 				}
 			}
@@ -687,7 +956,8 @@ export class SnapshotService {
 		projectPath: string,
 		projectId: string,
 		sessionId: string,
-		messageId: string
+		messageId: string,
+		turn: TurnState | undefined
 	): Promise<MessageSnapshot> {
 		try {
 			const previousSnapshots = snapshotQueries.getBySessionId(sessionId);
@@ -713,7 +983,12 @@ export class SnapshotService {
 			const sessionChanges = diffTrees(previousTree, currentTree);
 
 			// A disk diff sees every writer. Take out what is not this turn's.
-			const turn = this.activeTurns.get(sessionId);
+			if (turn) {
+				const unseen = new Set(turn.unseen);
+				for (const [filepath, change] of Object.entries(sessionChanges)) {
+					if (!change.oldHash && coveredBy(unseen, filepath)) delete sessionChanges[filepath];
+				}
+			}
 			if (turn && Object.keys(sessionChanges).length > 0) {
 				const git = await attributeGitChanges(projectPath, turn.heads, turn.startedAt, sessionChanges);
 				for (const filepath of git.explained) delete sessionChanges[filepath];
@@ -722,14 +997,16 @@ export class SnapshotService {
 					else sessionChanges[filepath].oldHash = oldHash;
 				}
 
-				// Another chat's work is not this turn's, but it did change the files
-				// under this chat: written down as such, a restore can offer it.
-				const foreign: SessionScopedChanges = {};
-				for (const filepath of await this.foreignChanges(sessionId, turn, sessionChanges)) {
-					foreign[filepath] = sessionChanges[filepath];
+				// The user's own writes and another chat's work are not this turn's, but
+				// they did change the files under this chat: written down as such.
+				const outside = splitOwnWrites(sessionChanges, turn.ownWrites);
+				const { foreign, unsure } = await this.attributeWrites(sessionId, turn, sessionChanges);
+				for (const filepath of foreign) {
+					outside[filepath] = sessionChanges[filepath];
 					delete sessionChanges[filepath];
 				}
-				fileHistoryQueries.addOutsideChanges(sessionId, new Date(turn.startedAt).toISOString(), foreign);
+				for (const filepath of unsure) sessionChanges[filepath] = { ...sessionChanges[filepath], unsure: true };
+				fileHistoryQueries.addOutsideChanges(sessionId, new Date(turn.startedAt).toISOString(), outside);
 
 				if (git.explained.size > 0 || git.rebased.size > 0) {
 					debug.log('snapshot', `Git accounts for ${git.explained.size} file(s), ${git.rebased.size} re-based`);
@@ -792,68 +1069,67 @@ export class SnapshotService {
 	// ========================================================================
 
 	/**
-	 * What restoring to `target` would ask the user about: every file that
-	 * changed since then without this chat's AI doing it (restore-plan.ts).
-	 * Whatever changed since the chat last looked is written down first.
+	 * What restoring to `target` does to the files (restore-plan.ts), for the
+	 * dialog. `withDeleted` adds the files deleted outside the chat since.
 	 */
-	previewRestore(projectPath: string, sessionId: string, target: RestoreTarget): Promise<RestorePreview> {
+	previewRestore(projectPath: string, sessionId: string, target: RestoreTarget, withDeleted = false): Promise<RestorePreview> {
 		return this.enqueue(sessionId, async () => {
+			await this.requireFolder(projectPath);
 			await this.catchUpOutside(projectPath, sessionId);
-			return previewOf((await this.planFor(projectPath, sessionId, target)).items);
+			const { items, deleted, current } = await this.planFor(projectPath, sessionId, target, withDeleted);
+			await this.countLines(items.slice(0, MAX_COUNTED_ITEMS), current, target.leaving.length > 0);
+			return previewOf(items, deleted, target.historyCleared === true);
 		});
 	}
 
 	/**
-	 * Restore the files to `target`: the AI's changes since are undone, and of
-	 * the listed files, those `choice` picks (their defaults without one).
-	 * Returns what it did and, for an undo, what every file it touched held.
+	 * Restore the files to `target`: of the AI's changes since, those `choice`
+	 * picks are undone (their defaults without one). Returns what it did and,
+	 * for an undo, what every file it touched held before and after. Throws,
+	 * with nothing changed, when not one of the files could be put back.
 	 */
 	restoreSessionScoped(
 		projectPath: string,
 		sessionId: string,
 		target: RestoreTarget,
 		choice?: RestoreChoice
-	): Promise<{ outcome: RestoreOutcome; previous: Map<string, string> }> {
+	): Promise<{ outcome: RestoreOutcome; previous: Map<string, OwnWrite> }> {
 		// Queued with the session's captures: a restore rewrites the tree a
 		// capture still scanning would otherwise record as the turn's work.
 		return this.enqueue(sessionId, async () => {
-			try {
-				await this.catchUpOutside(projectPath, sessionId);
-				const plan = await this.planFor(projectPath, sessionId, target);
+			await this.requireFolder(projectPath);
+			await this.catchUpOutside(projectPath, sessionId);
+			const chosenPaths = choice?.paths ? new Set(choice.paths) : null;
+			const { items, deleted, current } = await this.planFor(projectPath, sessionId, target, chosenPaths !== null);
 
-				const chosenPaths = choice?.paths ? new Set(choice.paths) : null;
-				const writes = new Map(plan.apply);
-				const outcome: RestoreOutcome = { filesRestored: 0, filesSkipped: 0, broughtBack: 0, removed: 0, reverted: 0 };
-				for (const item of plan.items) {
-					if (!isChosen(item, choice, chosenPaths)) {
-						outcome.filesSkipped++;
-						continue;
-					}
-					writes.set(item.path, item.targetHash);
-					if (item.change === 'deleted') outcome.broughtBack++;
-					else if (item.change === 'added') outcome.removed++;
-					else outcome.reverted++;
-				}
-
-				const previous = new Map<string, string>();
-				for (const filepath of writes.keys()) previous.set(filepath, plan.current.get(filepath) ?? '');
-
-				const { written, failed } = await this.writeFiles(projectPath, writes);
-				outcome.filesRestored = written;
-				outcome.filesSkipped += failed;
-
-				// Re-take the baseline from actual disk state: files already at their
-				// expected state were skipped, and after a server restart there is no
-				// baseline at all. A partial one would compute oldHash='' for every
-				// file it misses, and a later restore would delete those files.
-				await this.rescanBaseline(projectPath, sessionId);
-
-				debug.log('snapshot', `Restore complete: ${written} written, ${outcome.filesSkipped} left as they are`);
-				return { outcome, previous };
-			} catch (error) {
-				debug.error('snapshot', 'Error in session-scoped restore:', error);
-				throw new Error(`Failed to restore: ${error}`);
+			const chosen = items.filter((item) => isChosen(item, choice, chosenPaths));
+			const back = deleted.filter((item) => chosenPaths?.has(item.path));
+			const writes = new Map([...chosen, ...back].map((item) => [item.path, item.targetHash]));
+			const { done, failed } = await this.writeFiles(projectPath, writes);
+			if (writes.size > 0 && done.size === 0) {
+				throw new Error(`Nothing was changed: ${failed.length === 1 ? `${failed[0]} could not be written` : `none of the ${failed.length} files could be written`}.`);
 			}
+
+			const previous = new Map<string, OwnWrite>();
+			for (const filepath of done) previous.set(filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)! });
+			this.announceOwnWrites(projectPath, sessionId, previous);
+
+			// Re-take the baseline from actual disk state: files already at their
+			// expected state were skipped, and after a server restart there is no
+			// baseline at all. A partial one would compute oldHash='' for every
+			// file it misses, and a later restore would delete those files.
+			await this.rescanBaseline(projectPath, sessionId);
+
+			debug.log('snapshot', `Restore complete: ${done.size} written, ${failed.length} failed, ${items.length - chosen.length} left as they are`);
+			return {
+				outcome: {
+					filesRestored: done.size,
+					broughtBack: back.filter((item) => done.has(item.path)).length,
+					kept: items.length - chosen.length,
+					failed
+				},
+				previous
+			};
 		});
 	}
 
@@ -867,61 +1143,120 @@ export class SnapshotService {
 		return this.undoRecords.get(sessionId) ?? null;
 	}
 
-	/** Put back every file the last restore replaced. The caller moves HEAD. */
-	undoRestoreFiles(projectPath: string, sessionId: string, record: RestoreUndo): Promise<number> {
+	/**
+	 * Put back every file the last restore replaced, except one that changed
+	 * since — that is new work, and it stays. The caller moves HEAD.
+	 */
+	undoRestoreFiles(projectPath: string, sessionId: string, record: RestoreUndo): Promise<{ filesRestored: number; kept: string[] }> {
 		return this.enqueue(sessionId, async () => {
+			await this.requireFolder(projectPath);
+			const current = await this.currentHashes(projectPath, new Set(record.files.keys()));
+			const kept: string[] = [];
+			const writes = new Map<string, string>();
+			for (const [filepath, { before, after }] of record.files) {
+				const now = current.get(filepath);
+				if (now === before) continue;
+				if (now === after) writes.set(filepath, before);
+				else kept.push(filepath);
+			}
+			const { done, failed } = await this.writeFiles(projectPath, writes);
 			this.undoRecords.delete(sessionId);
-			const { written } = await this.writeFiles(projectPath, record.files);
+			this.announceOwnWrites(projectPath, sessionId, new Map([...done].map((filepath) =>
+				[filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)! }])));
 			await this.rescanBaseline(projectPath, sessionId);
-			return written;
+			return { filesRestored: done.size, kept: [...kept, ...failed] };
 		});
+	}
+
+	/** Other chats at work in the same folder must not take a restore's writes for theirs. */
+	private announceOwnWrites(projectPath: string, sessionId: string, writes: Map<string, OwnWrite>): void {
+		const turns = [...this.activeTurns.entries()].filter(([id]) => id !== sessionId).map(([, turn]) => turn);
+		if (turns.length === 0) return;
+		for (const [filepath, write] of writes) this.addOwnWrite(turns, path.join(projectPath, filepath), write);
+	}
+
+	/** Without its folder every file of a project looks deleted, and "restoring" them builds a hollow copy. */
+	private async requireFolder(projectPath: string): Promise<void> {
+		const stat = await fs.stat(projectPath).catch(() => null);
+		if (!stat?.isDirectory()) throw new Error(`The project folder is not available: ${projectPath}`);
 	}
 
 	/** Bring the saved view up to the disk, writing down what changed meanwhile. */
 	private async catchUpOutside(projectPath: string, sessionId: string): Promise<void> {
 		// A running turn owns what changes now; its capture sorts it out.
 		if (this.activeTurns.has(sessionId)) return;
+		await this.recoverInterrupted(sessionId);
 		await this.rescanBaseline(projectPath, sessionId, true);
 	}
 
-	private async planFor(projectPath: string, sessionId: string, target: RestoreTarget): Promise<RestorePlan & { current: Map<string, string> }> {
-		const sessionSnapshots = snapshotQueries.getBySessionId(sessionId);
-		const aiTarget = this.buildExpectedState(sessionSnapshots, target.checkpointId, target.path);
+	private async planFor(
+		projectPath: string,
+		sessionId: string,
+		target: RestoreTarget,
+		withDeleted: boolean
+	): Promise<{ items: RestoreItem[]; deleted: DeletedItem[]; current: Map<string, string> }> {
+		const snapshots = snapshotQueries.getBySessionId(sessionId);
+		const changesOf = (messageIds: string[]) => {
+			const order = new Map(messageIds.map((id, i) => [id, i]));
+			return snapshots
+				.filter((snap) => order.has(snap.message_id))
+				.sort((a, b) => order.get(a.message_id)! - order.get(b.message_id)!);
+		};
+		const leaving = changesOf(target.leaving);
+		const moves = fileMoves(
+			leaving.map((snap) => parseChanges(snap.session_changes)),
+			changesOf(target.entering).map((snap) => parseChanges(snap.session_changes))
+		);
 
-		const aiContents = new Map<string, Set<string>>();
-		for (const snap of sessionSnapshots) {
-			for (const [filepath, change] of Object.entries(parseChanges(snap.session_changes))) {
-				const contents = aiContents.get(filepath) ?? new Set<string>();
-				contents.add(change.oldHash);
-				contents.add(change.newHash);
-				aiContents.set(filepath, contents);
+		const gone = new Map<string, string>();
+		if (withDeleted) {
+			for (const row of fileHistoryQueries.getOutsideChangesFrom(sessionId, target.time)) {
+				for (const [filepath, change] of Object.entries(row.changes)) {
+					// The first change from the target on says what the file was then.
+					if (!moves.has(filepath) && !gone.has(filepath)) gone.set(filepath, change.oldHash);
+				}
 			}
 		}
 
-		// Changes are judged from the earlier of the target and HEAD, so going
-		// forward again (redo) still notices what was done to the AI's files.
-		const reference = target.time < target.headTime ? target.time : target.headTime;
-		const outsideTarget = new Map<string, string>();
-		const touchedOutside = new Set<string>();
-		for (const row of fileHistoryQueries.getOutsideChangesFrom(sessionId, reference)) {
-			for (const [filepath, change] of Object.entries(row.changes)) {
-				touchedOutside.add(filepath);
-				// The first change from the target on says what the file was then.
-				// A view is taken after its turn's last message, so `since` equal to
-				// the target's time (same millisecond) still comes after it.
-				if (row.since >= target.time && !outsideTarget.has(filepath)) outsideTarget.set(filepath, change.oldHash);
-			}
-		}
+		const current = await this.currentHashes(projectPath, new Set([...moves.keys(), ...gone.keys()]));
 
-		const candidates = new Set([...aiTarget.keys(), ...outsideTarget.keys()]);
-		const otherChat = this.otherChatPaths(sessionId, reference, candidates);
-		const current = await this.currentHashes(projectPath, candidates);
-		const missing = [...candidates].filter((filepath) => current.get(filepath) === '');
+		const unavailable = new Set<string>();
+		await forEachConcurrently([...moves], SCAN_CONCURRENCY, async ([filepath, move]) => {
+			if (current.get(filepath) === move.target) return;
+			if (move.target && !(await blobStore.isReadable(move.target))) unavailable.add(filepath);
+			else if (!(await this.isWritable(projectPath, filepath))) unavailable.add(filepath);
+		});
+
+		const asLeft = new Map([...moves]
+			.filter(([filepath, move]) => !move.forward && current.get(filepath) === move.expected)
+			.map(([filepath, move]) => [filepath, move.expected]));
+		const since = leaving.length > 0 ? messageQueries.getById(leaving[0].message_id)?.created_at ?? leaving[0].created_at : new Date().toISOString();
+		const committed = asLeft.size > 0 ? await committedPaths(projectPath, asLeft, Date.parse(since)) : new Set<string>();
+		const items = planRestore({ moves, current, committed, unavailable });
+
+		const missing = [...gone].filter(([filepath, hash]) => hash && current.get(filepath) === '').map(([filepath]) => filepath);
+		const byOthers = this.otherChatPaths(sessionId, target.time, new Set(missing));
 		const tracked = await trackedPaths(projectPath, missing);
+		const deleted = missing.filter((filepath) => !byOthers.has(filepath)).sort((a, b) => a.localeCompare(b)).map((filepath) => ({
+			path: filepath,
+			inGit: tracked.has(filepath),
+			checked: !tracked.has(filepath),
+			targetHash: gone.get(filepath)!
+		}));
+		debug.log('snapshot', `Restore plan: ${RESTORE_STATES.map((state) => `${items.filter((item) => item.state === state).length} ${state}`).join(', ')}`);
+		return { items, deleted, current };
+	}
 
-		const plan = planRestore({ aiTarget, aiContents, outsideTarget, touchedOutside, otherChat, current, tracked });
-		debug.log('snapshot', `Restore plan: ${plan.apply.size} AI change(s) to undo, ${plan.items.length} file(s) to ask about`);
-		return { ...plan, current };
+	/** Fill in what the AI's change of each file added and removed. */
+	private async countLines(items: RestoreItem[], current: Map<string, string>, undoing: boolean): Promise<void> {
+		await forEachConcurrently(items, 8, async (item) => {
+			const now = current.get(item.path);
+			if (now === undefined) return;
+			const stats = await (undoing ? blobLineStats(item.targetHash, now) : blobLineStats(now, item.targetHash)).catch(() => null);
+			if (!stats || stats.isBinary || !stats.contentAvailable) return;
+			item.insertions = stats.insertions;
+			item.deletions = stats.deletions;
+		});
 	}
 
 	/** Files another chat in the same copy of the project changed after `since`. */
@@ -941,10 +1276,25 @@ export class SnapshotService {
 	/** Each file's content hash on disk now; '' when absent, left out when unreadable. */
 	private async currentHashes(projectPath: string, paths: Set<string>): Promise<Map<string, string>> {
 		const current = new Map<string, string>();
+		// Two names that differ only in letter case are one file on many disks:
+		// which of them exists is then a question for the folder's listing.
+		const spellings = new Map<string, number>();
+		for (const filepath of paths) spellings.set(filepath.toLowerCase(), (spellings.get(filepath.toLowerCase()) ?? 0) + 1);
+
 		await forEachConcurrently([...paths], SCAN_CONCURRENCY, async (filepath) => {
+			const fullPath = path.join(projectPath, filepath);
 			try {
+				if ((spellings.get(filepath.toLowerCase()) ?? 0) > 1 && !(await this.isSpelledSo(projectPath, filepath))) {
+					current.set(filepath, '');
+					return;
+				}
+				// A folder where the file was: the file itself is gone.
+				if ((await fs.stat(fullPath)).isDirectory()) {
+					current.set(filepath, '');
+					return;
+				}
 				// Through the blob store, so the content is kept for an undo.
-				current.set(filepath, (await blobStore.hashFile(path.join(projectPath, filepath))).hash);
+				current.set(filepath, (await blobStore.hashFile(fullPath)).hash);
 			} catch (error) {
 				if (isMissingFile(error)) current.set(filepath, '');
 				else debug.warn('snapshot', `Could not read ${filepath}; leaving it as it is:`, error);
@@ -953,11 +1303,41 @@ export class SnapshotService {
 		return current;
 	}
 
-	/** Write each file's content ('' = remove it, and any folder that leaves empty). */
-	private async writeFiles(projectPath: string, writes: Map<string, string>): Promise<{ written: number; failed: number }> {
-		let written = 0;
-		let failed = 0;
-		for (const [filepath, hash] of writes) {
+	/** Whether every part of the path exists under exactly this spelling. */
+	private async isSpelledSo(projectPath: string, filepath: string): Promise<boolean> {
+		let dir = projectPath;
+		for (const part of filepath.split('/')) {
+			if (!(await fs.readdir(dir).catch(() => [] as string[])).includes(part)) return false;
+			dir = path.join(dir, part);
+		}
+		return true;
+	}
+
+	/** Whether a file can be replaced, created or removed where it is. */
+	private async isWritable(projectPath: string, filepath: string): Promise<boolean> {
+		const fullPath = path.join(projectPath, filepath);
+		const can = (target: string) => fs.access(target, fs.constants.W_OK).then(() => true, () => false);
+		const stat = await fs.stat(fullPath).catch(() => null);
+		if (stat?.isFile() && !(await can(fullPath))) return false;
+		let dir = path.dirname(fullPath);
+		while (dir !== projectPath && dir.startsWith(projectPath + path.sep)) {
+			// A file standing where a folder has to go is dealt with when writing.
+			if ((await fs.stat(dir).catch(() => null))?.isDirectory()) break;
+			dir = path.dirname(dir);
+		}
+		return can(dir);
+	}
+
+	/**
+	 * Write each file's content ('' = remove it, and any folder that leaves
+	 * empty). Removals go first: a file may have to go back where a folder is
+	 * now, or under a name that differs only in letter case.
+	 */
+	private async writeFiles(projectPath: string, writes: Map<string, string>): Promise<{ done: Set<string>; failed: string[] }> {
+		const done = new Set<string>();
+		const failed: string[] = [];
+		const ordered = [...writes].sort(([, a], [, b]) => Number(!!a) - Number(!!b));
+		for (const [filepath, hash] of ordered) {
 			const fullPath = path.join(projectPath, filepath);
 			try {
 				if (hash) {
@@ -968,13 +1348,13 @@ export class SnapshotService {
 					await fs.rm(fullPath, { force: true });
 					await removeEmptyParents(projectPath, path.dirname(fullPath));
 				}
-				written++;
+				done.add(filepath);
 			} catch (error) {
 				debug.warn('snapshot', `Could not restore ${filepath}:`, error);
-				failed++;
+				failed.push(filepath);
 			}
 		}
-		return { written, failed };
+		return { done, failed };
 	}
 
 	private getAllProjectSnapshots(projectId: string, worktreeId: string | null): MessageSnapshot[] {
@@ -982,7 +1362,7 @@ export class SnapshotService {
 		return db.prepare(`
 			SELECT s.* FROM message_snapshots s
 			JOIN chat_sessions c ON c.id = s.session_id
-			WHERE s.project_id = ? AND (s.is_deleted IS NULL OR s.is_deleted = 0)
+			WHERE c.project_id = ? AND (s.is_deleted IS NULL OR s.is_deleted = 0)
 				AND COALESCE(c.worktree_id, '') = ?
 			ORDER BY s.created_at ASC
 		`).all(projectId, worktreeId ?? '') as MessageSnapshot[];
@@ -992,124 +1372,6 @@ export class SnapshotService {
 	// ========================================================================
 	// Helpers
 	// ========================================================================
-
-	/**
-	 * Build the expected file state map for a restore operation.
-	 *
-	 * Branch-aware algorithm (when targetPath is provided):
-	 * 1. Separate snapshots into path (root→target) vs non-path
-	 * 2. Forward walk: only apply newHash from snapshots on the path (in path order)
-	 * 3. Revert walk: revert ALL non-path snapshots using oldHash (first-wins)
-	 *
-	 * This correctly handles multi-branch checkpoint trees by NOT including
-	 * changes from other branches in the forward walk.
-	 *
-	 * Fallback linear algorithm (when targetPath is not provided):
-	 * Walks all snapshots chronologically — only correct for single-branch paths.
-	 */
-	private buildExpectedState(
-		sessionSnapshots: MessageSnapshot[],
-		targetCheckpointMessageId: string | null,
-		targetPath?: string[]
-	): Map<string, string> {
-		const expectedState = new Map<string, string>();
-		const isInitialRestore = targetCheckpointMessageId === null;
-
-		if (isInitialRestore) {
-			// Revert ALL snapshots → everything goes back to oldHash (first-wins)
-			for (const snap of sessionSnapshots) {
-				if (!snap.session_changes) continue;
-				try {
-					const changes = JSON.parse(snap.session_changes as string) as SessionScopedChanges;
-					for (const [filepath, change] of Object.entries(changes)) {
-						if (!expectedState.has(filepath)) {
-							expectedState.set(filepath, change.oldHash);
-						}
-					}
-				} catch { /* skip malformed */ }
-			}
-		} else if (targetPath && targetPath.length > 0) {
-			// Branch-aware restore: only include snapshots on the path from root to target
-			const pathSet = new Set(targetPath);
-
-			// Separate snapshots into path vs non-path
-			const snapshotByMsgId = new Map<string, MessageSnapshot>();
-			const nonPathSnapshots: MessageSnapshot[] = [];
-
-			for (const snap of sessionSnapshots) {
-				if (pathSet.has(snap.message_id)) {
-					snapshotByMsgId.set(snap.message_id, snap);
-				} else {
-					nonPathSnapshots.push(snap);
-				}
-			}
-
-			// Forward walk: apply path snapshots in path order (root → target)
-			// Later path snapshots overwrite earlier ones for the same file (correct)
-			for (const cpId of targetPath) {
-				const snap = snapshotByMsgId.get(cpId);
-				if (!snap?.session_changes) continue;
-				try {
-					const changes = JSON.parse(snap.session_changes as string) as SessionScopedChanges;
-					for (const [filepath, change] of Object.entries(changes)) {
-						expectedState.set(filepath, change.newHash);
-					}
-				} catch { /* skip malformed */ }
-			}
-
-			// Revert all non-path snapshots (changes on other branches)
-			// Process in chronological order with first-wins semantics:
-			// if two non-path snapshots change the same file, the earliest one's
-			// oldHash is used (state before any branch diverged)
-			for (const snap of nonPathSnapshots) {
-				if (!snap.session_changes) continue;
-				try {
-					const changes = JSON.parse(snap.session_changes as string) as SessionScopedChanges;
-					for (const [filepath, change] of Object.entries(changes)) {
-						if (!expectedState.has(filepath)) {
-							expectedState.set(filepath, change.oldHash);
-						}
-					}
-				} catch { /* skip malformed */ }
-			}
-		} else {
-			// Fallback: linear algorithm (no path info available)
-			const targetIndex = sessionSnapshots.findIndex(
-				s => s.message_id === targetCheckpointMessageId
-			);
-
-			if (targetIndex === -1) {
-				debug.warn('snapshot', 'Target checkpoint snapshot not found (linear fallback)');
-				return expectedState;
-			}
-
-			for (let i = 0; i <= targetIndex; i++) {
-				const snap = sessionSnapshots[i];
-				if (!snap.session_changes) continue;
-				try {
-					const changes = JSON.parse(snap.session_changes as string) as SessionScopedChanges;
-					for (const [filepath, change] of Object.entries(changes)) {
-						expectedState.set(filepath, change.newHash);
-					}
-				} catch { /* skip malformed */ }
-			}
-
-			for (let i = targetIndex + 1; i < sessionSnapshots.length; i++) {
-				const snap = sessionSnapshots[i];
-				if (!snap.session_changes) continue;
-				try {
-					const changes = JSON.parse(snap.session_changes as string) as SessionScopedChanges;
-					for (const [filepath, change] of Object.entries(changes)) {
-						if (!expectedState.has(filepath)) {
-							expectedState.set(filepath, change.oldHash);
-						}
-					}
-				} catch { /* skip malformed */ }
-			}
-		}
-
-		return expectedState;
-	}
 
 	/**
 	 * Line-level change stats for a turn's changed files.
@@ -1148,7 +1410,7 @@ export class SnapshotService {
 		}
 		// What an undo would put back.
 		for (const record of this.undoRecords.values()) {
-			for (const hash of record.files.values()) if (hash) hashes.add(hash);
+			for (const { before } of record.files.values()) if (before) hashes.add(before);
 		}
 		return hashes;
 	}

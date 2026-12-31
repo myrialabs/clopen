@@ -21,6 +21,7 @@ import { link, mkdir, stat, unlink } from 'node:fs/promises';
 import { debug } from '$shared/utils/logger';
 import { fileAuditLogQueries } from '../database/queries';
 import { findContainingProjectId, resolveFilePath } from '../ws/files/path-access';
+import { snapshotService } from '../snapshot/snapshot-service';
 import { clientIpFromRequest } from '../utils/client-ip';
 import { ensureDiskSpace } from '../files/disk-space';
 import { uploadTempCleanup } from './upload-temp-cleanup';
@@ -160,7 +161,7 @@ export const filesUploadRoute = new Elysia().post('/api/files/upload', async ({ 
 
 		// Atomic exclusive link — fails with EEXIST if final already exists
 		try {
-			await link(tempPath, resolvedFinal);
+			await snapshotService.asUser([resolvedFinal], () => link(tempPath, resolvedFinal));
 		} catch (error: unknown) {
 			if (error && typeof error === 'object' && 'code' in error && error.code === 'EEXIST') {
 				uploadTempCleanup.deregister(tempPath);

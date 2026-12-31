@@ -305,6 +305,70 @@ export async function attributeGitChanges(
 	return attribution;
 }
 
+/** Split project-relative paths over the repositories they belong to, by prefix. */
+async function byRepository(root: string, paths: Iterable<string>): Promise<Map<string, string[]>> {
+	const prefixes: string[] = [];
+	if (await isRepo(root)) prefixes.push('');
+	try {
+		for (const dir of await findNestedRepoPaths(root)) {
+			prefixes.push(`${path.relative(root, dir).replace(/\\/g, '/')}/`);
+		}
+	} catch (error) {
+		debug.warn('snapshot', 'Nested repo discovery failed:', error);
+	}
+	// Longest prefix first, so a file inside a nested repo is asked of that repo.
+	prefixes.sort((a, b) => b.length - a.length);
+
+	const byRepo = new Map<string, string[]>();
+	for (const file of paths) {
+		const prefix = prefixes.find((p) => file.startsWith(p));
+		if (prefix === undefined) continue;
+		const list = byRepo.get(prefix);
+		if (list) list.push(file.slice(prefix.length));
+		else byRepo.set(prefix, [file.slice(prefix.length)]);
+	}
+	return byRepo;
+}
+
+/**
+ * Which files are on disk exactly as the last commit has them — for a file
+ * that is gone, whether a commit since `sinceMs` removed it. Undoing such a
+ * change would take committed work out of the tree, whatever branch it has
+ * reached meanwhile. A git failure answers "committed" for the files it was
+ * asked about: leaving a file alone is the mistake that loses nothing.
+ */
+export async function committedPaths(root: string, current: Map<string, string>, sinceMs: number): Promise<Set<string>> {
+	const committed = new Set<string>();
+	for (const [prefix, repoPaths] of await byRepository(root, current.keys())) {
+		const repoDir = path.join(root, prefix);
+		try {
+			const head = await readHead(repoDir);
+			if (!head) continue;
+			const present = repoPaths.filter((p) => current.get(prefix + p));
+			const inHead = await treeBlobs(repoDir, head, repoPaths);
+			const onDisk = await diskBlobs(repoDir, present);
+			for (const p of present) {
+				if (inHead.has(p) && inHead.get(p) === onDisk.get(p)) committed.add(prefix + p);
+			}
+
+			const gone = repoPaths.filter((p) => !current.get(prefix + p) && !inHead.has(p));
+			for (let i = 0; i < gone.length; i += PATH_BATCH) {
+				const result = await execGit(
+					['log', '--no-renames', '--diff-filter=D', '--name-only', '--format=', '-z', `--since=${new Date(sinceMs).toISOString()}`, 'HEAD', '--', ...gone.slice(i, i + PATH_BATCH)],
+					repoDir,
+					{ env: LITERAL }
+				);
+				if (result.exitCode !== 0) throw new Error(`git log failed: ${result.stderr.trim()}`);
+				for (const p of result.stdout.split('\0')) if (p.trim()) committed.add(prefix + p.trim());
+			}
+		} catch (error) {
+			debug.warn('snapshot', `Could not tell what is committed in ${repoDir}:`, error);
+			for (const p of repoPaths) committed.add(prefix + p);
+		}
+	}
+	return committed;
+}
+
 /**
  * Which of `paths` (project-relative) a repository in the project tracks — the
  * files git itself could bring back. A git failure leaves a path out, so the
@@ -314,28 +378,7 @@ export async function trackedPaths(root: string, paths: string[]): Promise<Set<s
 	const tracked = new Set<string>();
 	if (paths.length === 0) return tracked;
 
-	const prefixes: string[] = [];
-	if (await isRepo(root)) prefixes.push('');
-	try {
-		for (const dir of await findNestedRepoPaths(root)) {
-			prefixes.push(`${path.relative(root, dir).replace(/\\/g, '/')}/`);
-		}
-	} catch (error) {
-		debug.warn('snapshot', 'Nested repo discovery failed while checking tracked files:', error);
-	}
-	// Longest prefix first, so a file inside a nested repo is asked of that repo.
-	prefixes.sort((a, b) => b.length - a.length);
-
-	const byRepo = new Map<string, string[]>();
-	for (const file of paths) {
-		const prefix = prefixes.find((p) => file.startsWith(p));
-		if (prefix === undefined) continue;
-		const list = byRepo.get(prefix) ?? [];
-		list.push(file.slice(prefix.length));
-		byRepo.set(prefix, list);
-	}
-
-	for (const [prefix, repoPaths] of byRepo) {
+	for (const [prefix, repoPaths] of await byRepository(root, paths)) {
 		const repoDir = path.join(root, prefix);
 		for (let i = 0; i < repoPaths.length; i += PATH_BATCH) {
 			try {

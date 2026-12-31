@@ -19,6 +19,7 @@ import { debug } from '$shared/utils/logger';
 import { ws } from '$backend/utils/ws';
 import { requireWorkspaceRoot } from './path-access';
 import { ensureDiskSpace } from '../../files/disk-space';
+import { snapshotService } from '../../snapshot/snapshot-service';
 import { getProjectIndex, rankPaths } from '$backend/files/project-index';
 import { basename, join } from 'path';
 import { stat } from 'fs/promises';
@@ -420,13 +421,13 @@ export const fileSearchHandler = createRouter()
 			return { results: [], totalReplacements: 0, totalFiles: 0 };
 		}
 
-		const results = await replaceInProject(root, search_query, replace_with, {
+		const results = await snapshotService.asUser([root], () => replaceInProject(root, search_query, replace_with, {
 			caseSensitive: case_sensitive,
 			wholeWord: whole_word,
 			useRegex: use_regex,
 			includePattern: include_pattern,
 			excludePattern: exclude_pattern
-		});
+		}));
 
 		const totalReplacements = results.reduce((sum, r) => sum + r.replacements, 0);
 

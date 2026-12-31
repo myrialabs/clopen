@@ -182,7 +182,7 @@ export const changesHandler = createRouter()
 				promptText: excerptPrompt(
 					extractMessageText(loadMessage(checkpoint)),
 					PROMPT_EXCERPT_LENGTH
-				),
+				) || 'Files only',
 				files
 			});
 		}
@@ -358,6 +358,12 @@ export const changesHandler = createRouter()
 			return { files: [], net: null };
 		}
 	})
+
+	// A turn whose file changes can't be recorded: its files could not be listed.
+	.emit('snapshot:not-recorded', t.Object({
+		projectId: t.String(),
+		chatSessionId: t.String()
+	}))
 
 	// Ignored folders too big to keep in checkpoints, announced once per folder.
 	.emit('snapshot:folders-skipped', t.Object({

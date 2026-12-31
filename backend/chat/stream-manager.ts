@@ -1174,6 +1174,7 @@ class StreamManager extends EventEmitter {
 			userMessageId = savedMessage?.id;
 			streamState.turnMessageId = userMessageId;
 			if (savedMessage) {
+				void this.noteTurnMessage(chatSessionId, savedMessage.id);
 				this.emit('session:message-sent', { chatSessionId, content: userMessage.content });
 				this.emit('session:turn-started', chatSessionId);
 			}
@@ -2018,6 +2019,12 @@ class StreamManager extends EventEmitter {
 		return { streamId, queueIds: items.map((item) => item.queueId), messages, prompt };
 	}
 
+	/** So a server that dies mid-turn can still record what the turn changed. */
+	private noteTurnMessage(chatSessionId: string, messageId: string): Promise<void> {
+		return snapshotService.noteTurnMessage(chatSessionId, messageId)
+			.catch((error) => debug.warn('snapshot', 'Could not note the running turn\'s message:', error));
+	}
+
 	/**
 	 * Hand prepared messages to the running turn's engine (see AIEngine.steer).
 	 * The caller does so at a step boundary only. They are saved to the chat
@@ -2088,6 +2095,7 @@ class StreamManager extends EventEmitter {
 			const saved = await this.saveMessage(placed, chatSessionId, timestamp, message.messageId);
 			if (saved) {
 				streamState.turnMessageId = saved.id;
+				void this.noteTurnMessage(chatSessionId, saved.id);
 				this.emit('session:message-sent', { chatSessionId, content: placed.content });
 			}
 			const entry = {
@@ -2579,7 +2587,10 @@ class StreamManager extends EventEmitter {
 		try {
 			const { getDatabase } = require('../database');
 			const db = getDatabase();
-			const updateStmt = db.prepare('UPDATE messages SET data = ? WHERE id = ?');
+			// Only the usage is written, into the row as it was saved. The message
+			// held here is the engine's own copy: storing that replaced the row's id
+			// with the engine's, and the chat could no longer page back past it.
+			const updateStmt = db.prepare(`UPDATE messages SET data = json_set(data, '$.usage', json(?)) WHERE id = ?`);
 
 			// The turn's own messages: those after its prompt. A stream that took a
 			// message in mid-turn holds earlier turns too, which this total is not
@@ -2601,7 +2612,7 @@ class StreamManager extends EventEmitter {
 
 				const patched: AssistantMessage = { ...(msg as AssistantMessage), usage };
 				try {
-					updateStmt.run(JSON.stringify(patched), entry.message_id);
+					updateStmt.run(JSON.stringify(usage), entry.message_id);
 				} catch (err) {
 					debug.error('chat', 'Failed to UPDATE usage row:', err);
 					continue;

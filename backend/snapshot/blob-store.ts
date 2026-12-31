@@ -102,20 +102,43 @@ class BlobStore {
 		const prefixDir = join(BLOBS_DIR, hash.substring(0, 2));
 		await fs.mkdir(prefixDir, { recursive: true });
 
-		// Compress and write (Buffer directly, no encoding conversion)
+		// Compress and write (Buffer directly, no encoding conversion). Under a
+		// temporary name first: a server killed halfway would otherwise leave half
+		// a blob under the right name, which every later save takes for the whole.
 		const compressed = gzipSync(content);
-		await fs.writeFile(this.getBlobPath(hash), compressed);
+		const target = this.getBlobPath(hash);
+		const partial = `${target}.${crypto.randomUUID()}.partial`;
+		try {
+			await fs.writeFile(partial, compressed);
+			await fs.rename(partial, target);
+		} catch (error) {
+			await fs.rm(partial, { force: true }).catch(() => {});
+			throw error;
+		}
 
 		return hash;
 	}
 
 	/**
 	 * Read blob content by hash. Returns Buffer to safely handle binary files.
+	 * A damaged blob is removed, so the next save of the same content writes a
+	 * good one instead of trusting the broken file for good.
 	 */
 	async readBlob(hash: string): Promise<Buffer> {
 		const blobPath = this.getBlobPath(hash);
 		const compressed = await fs.readFile(blobPath);
-		return gunzipSync(compressed);
+		try {
+			return gunzipSync(compressed);
+		} catch (error) {
+			debug.warn('snapshot', `Stored copy ${hash} is damaged, removing it:`, error);
+			await fs.rm(blobPath, { force: true }).catch(() => {});
+			throw error;
+		}
+	}
+
+	/** Whether a blob's content can really be read back, not just that a file is there. */
+	async isReadable(hash: string): Promise<boolean> {
+		return this.readBlob(hash).then(() => true, () => false);
 	}
 
 	/**

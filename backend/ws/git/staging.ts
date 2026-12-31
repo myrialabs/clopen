@@ -8,6 +8,8 @@ import { gitService } from '../../git/git-service';
 import { findRepoForFile } from '../../git/nested-repos';
 import { requireProjectWorkspace } from '../access';
 import { gitRepoContext, withRepoLock } from './repo-context';
+import { snapshotService } from '../../snapshot/snapshot-service';
+import { join } from 'node:path';
 
 // Index writes queue behind each other rather than refusing: three files staged
 // in quick succession are three requests the user meant.
@@ -85,7 +87,7 @@ export const stagingHandler = createRouter()
 		const repo = await findRepoForFile(root, data.filePath);
 		const ctx = gitRepoContext(conn, data.projectId, undefined, repo?.repoPath ?? root);
 		const filePath = repo?.relativeFilePath ?? data.filePath;
-		await withRepoLock(ctx, DISCARD, () => gitService.discardFile(ctx.cwd, filePath));
+		await withRepoLock(ctx, DISCARD, () => snapshotService.asUser([join(ctx.cwd, filePath)], () => gitService.discardFile(ctx.cwd, filePath)));
 		return { ok: true };
 	})
 
@@ -97,6 +99,6 @@ export const stagingHandler = createRouter()
 		response: t.Object({ ok: t.Boolean() })
 	}, async ({ data, conn }) => {
 		const ctx = gitRepoContext(conn, data.projectId, data.repoPath);
-		await withRepoLock(ctx, DISCARD, () => gitService.discardAll(ctx.cwd));
+		await withRepoLock(ctx, DISCARD, () => snapshotService.asUser([ctx.cwd], () => gitService.discardAll(ctx.cwd)));
 		return { ok: true };
 	});

@@ -48,6 +48,13 @@ export interface SnapshotScan {
 	 * project-relative with a trailing slash. Only filled for checkpoint scans.
 	 */
 	skipped: string[];
+	/**
+	 * Everything that is on disk but left out of a checkpoint scan, as
+	 * project-relative files and folders (trailing slash). A file that turns up
+	 * in a later scan because an ignore rule went away, or because `git init`
+	 * changed who decides, was here all along: nobody created it.
+	 */
+	unseen: string[];
 }
 
 export interface SnapshotScanOptions {
@@ -111,12 +118,12 @@ async function scanWithGit(dirPath: string, checkpoint?: CheckpointRules): Promi
 		// differ from git's, so switching strategy mid-session would report
 		// every file the two disagree on as added or deleted.
 		debug.warn('snapshot', 'git ls-files failed for the project root:', err);
-		return { files: [], incomplete: [''], skipped: [] };
+		return { files: [], incomplete: [''], skipped: [], unseen: [] };
 	}
 
-	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [] };
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
 	if (checkpoint) {
-		files = files.filter((file) => !checkpoint.excludesKept(toRelative(dirPath, file)));
+		files = withoutUserExcluded(dirPath, files, checkpoint, scan);
 		await addIgnoredFiles(dirPath, dirPath, checkpoint, scan);
 	}
 
@@ -134,7 +141,8 @@ async function scanWithGit(dirPath: string, checkpoint?: CheckpointRules): Promi
 	return {
 		files: allFiles,
 		incomplete: [...scan.incomplete, ...nested.incomplete],
-		skipped: [...scan.skipped, ...nested.skipped]
+		skipped: [...scan.skipped, ...nested.skipped],
+		unseen: [...scan.unseen, ...nested.unseen]
 	};
 }
 
@@ -169,6 +177,16 @@ async function scanSingleGitRepo(dirPath: string): Promise<string[]> {
 		files.push(path.join(dirPath, relativePath));
 	}
 	return files;
+}
+
+/** `files` without those `.clopenignore` leaves out, which are noted as unseen. */
+function withoutUserExcluded(rootPath: string, files: string[], rules: CheckpointRules, scan: SnapshotScan): string[] {
+	return files.filter((file) => {
+		const relativePath = toRelative(rootPath, file);
+		if (!rules.excludesKept(relativePath)) return true;
+		scan.unseen.push(relativePath);
+		return false;
+	});
 }
 
 /** A directory as an `incomplete` entry: project-relative, trailing slash. */
@@ -215,6 +233,7 @@ async function addIgnoredFiles(
 
 		if (!isDirectory) {
 			if (rules.keepsIgnored(relativePath, false)) scan.files.push(fullPath);
+			else scan.unseen.push(relativePath);
 			continue;
 		}
 
@@ -226,6 +245,8 @@ async function addIgnoredFiles(
 		}
 		if (rules.keepsIgnored(relativePath, true, names)) {
 			await addIgnoredDirectory(projectRoot, fullPath, rules, scan);
+		} else {
+			scan.unseen.push(`${relativePath}/`);
 		}
 	}
 }
@@ -242,6 +263,7 @@ async function addIgnoredDirectory(
 	scan: SnapshotScan
 ): Promise<void> {
 	const found: string[] = [];
+	const unseen: string[] = [];
 	const incomplete: string[] = [];
 	let overflow = false;
 
@@ -260,7 +282,10 @@ async function addIgnoredDirectory(
 		if (names.includes('.git')) return;
 		// A folder that declares itself generated goes, unless the user kept it.
 		const relativeDir = toRelative(projectRoot, currentPath);
-		if (hasGeneratedSignature(names) && rules.userVerdict(relativeDir, true) !== false) return;
+		if (hasGeneratedSignature(names) && rules.userVerdict(relativeDir, true) !== false) {
+			unseen.push(`${relativeDir}/`);
+			return;
+		}
 
 		for (const entry of entries) {
 			if (overflow) return;
@@ -269,7 +294,10 @@ async function addIgnoredDirectory(
 			const relativePath = toRelative(projectRoot, fullPath);
 			if (entry.isDirectory()) {
 				if (rules.keepsIgnored(relativePath, true, names)) await walk(fullPath);
-			} else if (entry.isFile() && rules.keepsIgnored(relativePath, false)) {
+				else unseen.push(`${relativePath}/`);
+			} else if (entry.isFile() && !rules.keepsIgnored(relativePath, false)) {
+				unseen.push(relativePath);
+			} else if (entry.isFile()) {
 				found.push(fullPath);
 				if (found.length > MAX_IGNORED_FILES) {
 					overflow = true;
@@ -285,9 +313,11 @@ async function addIgnoredDirectory(
 		const entry = incompleteEntry(projectRoot, dirPath);
 		debug.warn('snapshot', `Leaving ${entry} out of checkpoints: more than ${MAX_IGNORED_FILES} ignored files`);
 		scan.skipped.push(entry);
+		scan.unseen.push(entry);
 		return;
 	}
 	scan.files.push(...found);
+	scan.unseen.push(...unseen);
 	scan.incomplete.push(...incomplete);
 }
 
@@ -300,7 +330,7 @@ async function addIgnoredDirectory(
  * that repo's .gitignore rules.
  */
 async function findAndScanNestedRepos(rootPath: string, checkpoint?: CheckpointRules): Promise<SnapshotScan> {
-	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [] };
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
 	for (const repoPath of await findNestedRepoPaths(rootPath)) {
 		let files: string[];
 		try {
@@ -311,7 +341,7 @@ async function findAndScanNestedRepos(rootPath: string, checkpoint?: CheckpointR
 			continue;
 		}
 		if (checkpoint) {
-			files = files.filter((file) => !checkpoint.excludesKept(toRelative(rootPath, file)));
+			files = withoutUserExcluded(rootPath, files, checkpoint, scan);
 			await addIgnoredFiles(rootPath, repoPath, checkpoint, scan);
 		}
 		scan.files.push(...files);
@@ -522,7 +552,7 @@ async function scanWithGitignoreParsing(
 	projectPath: string,
 	options: SnapshotScanOptions
 ): Promise<SnapshotScan> {
-	const result: SnapshotScan = { files: [], incomplete: [], skipped: [] };
+	const result: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
 	const { files, incomplete } = result;
 	const checkpoint = options.checkpoint;
 	const filter = new GitignoreFilter();
@@ -549,7 +579,10 @@ async function scanWithGitignoreParsing(
 
 		// A directory that declares itself generated (a virtualenv, a cache
 		// with CACHEDIR.TAG) is skipped whole, whatever it is called.
-		if (relativeDir && hasGeneratedSignature(names) && prunes(relativeDir, true)) return;
+		if (relativeDir && hasGeneratedSignature(names) && prunes(relativeDir, true)) {
+			result.unseen.push(`${relativeDir}/`);
+			return;
+		}
 
 		// Load .gitignore in this directory (if not root - root already loaded)
 		if (relativeDir) {
@@ -578,7 +611,7 @@ async function scanWithGitignoreParsing(
 					try {
 						let repoFiles = await scanSingleGitRepo(fullPath);
 						if (checkpoint) {
-							repoFiles = repoFiles.filter((file) => !checkpoint.excludesKept(toRelative(projectPath, file)));
+							repoFiles = withoutUserExcluded(projectPath, repoFiles, checkpoint, result);
 							await addIgnoredFiles(projectPath, fullPath, checkpoint, result);
 						}
 						files.push(...repoFiles);
@@ -590,21 +623,26 @@ async function scanWithGitignoreParsing(
 				}
 
 				if ((isIgnoredName(entry.name) || isMarkedOutputDir(entry.name, names)) && prunes(relativePath, true)) {
+					result.unseen.push(`${relativePath}/`);
 					continue;
 				}
 
 				if (!filter.isIgnored(relativePath, true)) {
 					if (checkpoint?.userVerdict(relativePath, true) !== true) await scan(fullPath);
+					else result.unseen.push(`${relativePath}/`);
 				} else if (checkpoint?.keepsIgnored(relativePath, true, names)) {
 					await addIgnoredDirectory(projectPath, fullPath, checkpoint, result);
+				} else {
+					result.unseen.push(`${relativePath}/`);
 				}
 			} else if (entry.isFile()) {
-				if (isIgnoredName(entry.name) && prunes(relativePath, false)) continue;
-				if (!filter.isIgnored(relativePath, false)) {
-					if (!checkpoint?.excludesKept(relativePath)) files.push(fullPath);
-				} else if (checkpoint?.keepsIgnored(relativePath, false)) {
-					files.push(fullPath);
-				}
+				const kept = isIgnoredName(entry.name) && prunes(relativePath, false)
+					? false
+					: !filter.isIgnored(relativePath, false)
+						? !checkpoint?.excludesKept(relativePath)
+						: checkpoint?.keepsIgnored(relativePath, false) === true;
+				if (kept) files.push(fullPath);
+				else result.unseen.push(relativePath);
 			}
 		}
 	};

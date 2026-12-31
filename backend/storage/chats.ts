@@ -147,7 +147,7 @@ export async function slimSession(sessionId: string): Promise<SlimResult> {
 	const snapshots = snapshotQueries.deleteBySessionId(sessionId);
 	await collectOrphanBlobs(snapshotQueries.collectBlobHashes(snapshots));
 
-	db.prepare('UPDATE chat_sessions SET slimmed_at = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
+	db.prepare('UPDATE chat_sessions SET slimmed_at = ?1, file_history_cleared_at = ?1 WHERE id = ?2').run(new Date().toISOString(), sessionId);
 	reindexSession(sessionId);
 	const after = measureSession(sessionId);
 	if (before.refs.length > 0) await releaseTranscripts(before.refs as EngineRef[]);

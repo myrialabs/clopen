@@ -35,10 +35,13 @@ async function say(type: 'user' | 'assistant', text: string): Promise<string> {
 	return last;
 }
 
+/** Work of the turn's agent, as one tool call. */
 async function change(name: string): Promise<void> {
 	await tick();
+	snapshotService.observeEngineOutput(sessionId, { type: 'assistant', content: [{ type: 'tool_use', id: name }] });
 	await writeFile(path.join(root, 'app.ts'), `after ${name}\n`);
 	await writeFile(path.join(root, `${name}.ts`), `${name}\n`);
+	snapshotService.observeEngineOutput(sessionId, { type: 'user', content: [{ type: 'tool_result', toolUseId: name }] });
 	await tick();
 }
 

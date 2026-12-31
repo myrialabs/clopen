@@ -3,7 +3,7 @@ import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sess
 import { chatService } from '$frontend/services/chat/chat.service';
 import { snapshotService } from '$frontend/services/snapshot/snapshot.service';
 import type { RestoreChoice } from '$frontend/services/snapshot/snapshot.service';
-import { dismissRestoreUndo, reviewRestore } from '$frontend/services/snapshot/restore-flow';
+import { dismissRestoreUndo, reviewRestore, warnFailedFiles } from '$frontend/services/snapshot/restore-flow';
 import { soundNotification } from '$frontend/services/notification';
 import { addNotification } from '$frontend/stores/ui/notification.svelte';
 import { editModeState, cancelEdit, finishEdit } from '$frontend/stores/ui/edit-mode.svelte';
@@ -109,7 +109,7 @@ export function useChatActions(params: ChatActionsParams) {
 
 	/** Rewind to before the edited message, then send the new version. */
 	async function completeEdit(edit: PendingEdit, choice: RestoreChoice) {
-		await snapshotService.restore(edit.targetId, edit.chatSessionId, choice);
+		warnFailedFiles(await snapshotService.restore(edit.targetId, edit.chatSessionId, choice));
 		// The rewind happened, so the edit is over — for its own session, even if
 		// the user has switched away while it ran.
 		finishEdit(edit.chatSessionId);
@@ -151,9 +151,9 @@ export function useChatActions(params: ChatActionsParams) {
 		}
 		const edit: PendingEdit = { chatSessionId, targetId, text, files };
 
-		// The edit is its own confirmation: the dialog only opens when files
-		// changed outside the chat since, to ask what happens to them.
-		const choice = await reviewRestore(chatSessionId, targetId, { alwaysAsk: false });
+		// The edit is its own confirmation: the dialog only opens when some of the
+		// AI's changes would stay, because they were committed or built on since.
+		const choice = await reviewRestore(chatSessionId, targetId, { alwaysAsk: false, kind: 'edit' });
 		// Cancelled: nothing is restored, the edit stays in the box.
 		if (!choice) return;
 		await completeEdit(edit, choice);

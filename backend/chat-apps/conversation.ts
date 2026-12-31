@@ -465,16 +465,11 @@ async function askRewind(
 		return;
 	}
 	// From a phone there is no dialog to ask, so the restore takes the defaults:
-	// deleted files git cannot bring back come back, everything else changed
-	// outside the chat stays as it is. Say so before asking.
-	let broughtBack = 0;
+	// changes committed or built on since stay as they are. Say so before asking.
 	let leftAlone = 0;
 	try {
-		const preview = await previewSessionRestore(target.session.id, payload.restoreTo);
-		for (const count of Object.values(preview.counts)) {
-			broughtBack += count.checked;
-			leftAlone += count.total - count.checked;
-		}
+		const { counts } = await previewSessionRestore(target.session.id, payload.restoreTo);
+		leftAlone = counts.committed + counts.changed + counts.unsure + counts.unavailable;
 	} catch (error) {
 		debug.warn('chat-apps', 'Previewing the restore failed:', error);
 	}
@@ -482,11 +477,9 @@ async function askRewind(
 	const quoted = payload.text.length > 160 ? `${payload.text.slice(0, 159)}…` : payload.text;
 	const files = attachments.length ? ` (with ${attachments.length} file${attachments.length === 1 ? '' : 's'})` : '';
 	const plural = (count: number) => `${count} file${count === 1 ? '' : 's'}`;
-	const notes = [
-		broughtBack > 0 ? `${plural(broughtBack)} deleted outside the chat will be brought back` : '',
-		leftAlone > 0 ? `${plural(leftAlone)} changed outside the chat will be left as ${leftAlone === 1 ? 'it is' : 'they are'}` : ''
-	].filter(Boolean);
-	const kept = notes.length > 0 ? ` (${notes.join('; ')})` : '';
+	const kept = leftAlone > 0
+		? ` (${plural(leftAlone)} already committed or changed since will be left as ${leftAlone === 1 ? 'it is' : 'they are'})`
+		: '';
 	const detail =
 		payload.action === 'undo'
 			? `Clopen goes back to before the last message in ${where}. Like Restore in Clopen, files it changed are restored${kept}. Nothing is sent.`

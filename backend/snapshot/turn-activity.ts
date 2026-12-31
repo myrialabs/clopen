@@ -1,16 +1,17 @@
 /**
  * When a turn's tools were running.
  *
- * The disk says WHAT changed (turn-changes.ts). It cannot say which chat
- * changed it, and that only matters when two chats run in the same folder at
- * once and both see the same file move. Naming files per tool could never
- * settle it: a shell command, a build script, an MCP tool or a tool that does
- * not exist yet writes files no tool input names.
+ * The disk says WHAT changed (turn-changes.ts). It cannot say who changed it,
+ * and an undo must know: the user may save a file while the AI works, and two
+ * chats may run in the same folder at once and both see the same file move.
+ * Naming files per tool could never settle it: a shell command, a build
+ * script, an MCP tool or a tool that does not exist yet writes files no tool
+ * input names.
  *
  * Time can. Every tool call, whatever it is, runs between its call and its
- * result, and a file written by it carries a modification time inside that
- * span. So the question "which chat wrote this" becomes "whose tool was
- * running when it was written" — one rule for every tool.
+ * result, and a file written by it carries a time inside that span. So the
+ * question "did this turn write it" becomes "was one of its tools running when
+ * it was written" — one rule for every tool.
  *
  * A window opens at the engine's LAST output before the call, not at the call
  * itself. Some engines (Codex) only report a command once it has finished, so
@@ -21,16 +22,24 @@
 /** Filesystem timestamps are coarse on some volumes; a write this close counts. */
 const WINDOW_SLACK_MS = 1000;
 
+/** How much of a turn's tool inputs is kept to look file names up in. */
+const MAX_INPUT_CHARS = 2_000_000;
+
+/** The window of work the engine runs in the background, beside any call's. */
+const BACKGROUND = Symbol('background');
+
 interface ContentBlock {
 	type?: string;
 	id?: string;
 	toolUseId?: string;
+	input?: unknown;
 }
 
-/** The part of an engine output this reads: its type and content blocks. */
+/** The part of an engine output this reads: its type, content blocks and background tasks. */
 export interface ObservedOutput {
 	type: string;
 	content?: unknown;
+	tasks?: unknown;
 }
 
 function blocksOf(output: ObservedOutput): ContentBlock[] {
@@ -39,31 +48,55 @@ function blocksOf(output: ObservedOutput): ContentBlock[] {
 
 export class TurnActivity {
 	private lastOutputAt: number;
-	private readonly open = new Map<string, number>();
+	private readonly open = new Map<string | symbol, number>();
 	private readonly windows: Array<{ start: number; end: number }> = [];
+	private inputs = '';
 
 	constructor(startedAt: number) {
 		this.lastOutputAt = startedAt;
+	}
+
+	/** A turn known only from when it began to when it was last seen working. */
+	static between(start: number, end: number): TurnActivity {
+		const activity = new TurnActivity(start);
+		activity.windows.push({ start, end });
+		return activity;
 	}
 
 	/** Feed every engine output of the turn, in order. */
 	observe(output: ObservedOutput, now = Date.now()): void {
 		if (output.type === 'assistant') {
 			for (const block of blocksOf(output)) {
-				if (block.type === 'tool_use' && block.id && !this.open.has(block.id)) {
-					this.open.set(block.id, this.lastOutputAt);
+				if (block.type !== 'tool_use' || !block.id || this.open.has(block.id)) continue;
+				this.open.set(block.id, this.lastOutputAt);
+				if (block.input !== undefined && this.inputs.length < MAX_INPUT_CHARS) {
+					this.inputs += `${JSON.stringify(block.input)}\n`;
 				}
 			}
 		} else if (output.type === 'user') {
 			for (const block of blocksOf(output)) {
-				if (block.type !== 'tool_result' || !block.toolUseId) continue;
-				const start = this.open.get(block.toolUseId);
-				if (start === undefined) continue;
-				this.windows.push({ start, end: now });
-				this.open.delete(block.toolUseId);
+				if (block.type === 'tool_result' && block.toolUseId) this.close(block.toolUseId, now);
+			}
+		} else if (output.type === 'background_work') {
+			if (Array.isArray(output.tasks) && output.tasks.length > 0) {
+				if (!this.open.has(BACKGROUND)) this.open.set(BACKGROUND, this.lastOutputAt);
+			} else {
+				this.close(BACKGROUND, now);
 			}
 		}
 		this.lastOutputAt = now;
+	}
+
+	private close(key: string | symbol, now: number): void {
+		const start = this.open.get(key);
+		if (start === undefined) return;
+		this.windows.push({ start, end: now });
+		this.open.delete(key);
+	}
+
+	/** Whether a tool, or background work, is running right now. */
+	get isBusy(): boolean {
+		return this.open.size > 0;
 	}
 
 	/**
@@ -79,5 +112,10 @@ export class TurnActivity {
 			if (time >= start - WINDOW_SLACK_MS) return true;
 		}
 		return false;
+	}
+
+	/** Whether one of this turn's tool calls names the file. */
+	mentions(relativePath: string): boolean {
+		return this.inputs.includes(relativePath) || this.inputs.includes(relativePath.replaceAll('/', '\\\\'));
 	}
 }

@@ -58,6 +58,7 @@ import { securityMiddleware } from './middleware/security';
 // Database initialization
 import { initializeDatabase, closeDatabase } from './database';
 import { bootstrapAfterDbInit } from './bootstrap';
+import { snapshotService } from './snapshot/snapshot-service';
 import { sshAgent } from './ssh-keys/agent';
 import { installDetach } from './agent-processes/launcher';
 import { agentProcesses } from './agent-processes/manager';
@@ -447,6 +448,9 @@ async function startServer() {
 		// up what an earlier run was keeping (backend/agent-processes).
 		installDetach();
 		void agentProcesses.restore();
+		// What the last run's unfinished turns changed, if it was cut short.
+		void snapshotService.recoverInterruptedTurns()
+			.catch((error) => debug.warn('snapshot', 'Recording interrupted turns failed:', error));
 		// SSH_AUTH_SOCK for terminals, engines and git: stored keys plus the
 		// machine's own agent, forwarded.
 		void sshAgent.start();

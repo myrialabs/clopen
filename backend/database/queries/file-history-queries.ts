@@ -15,6 +15,21 @@ export interface SessionFileTree {
 	takenAt: string;
 }
 
+/** A turn that was running when it was last written down (migration 105). */
+export interface RunningTurnRow {
+	session_id: string;
+	project_id: string;
+	root: string;
+	/** The message the turn answers; null until it is saved. */
+	message_id: string | null;
+	/** Epoch ms. */
+	started_at: number;
+	/** Epoch ms the turn's agent was last seen working. */
+	last_active_at: number;
+	/** JSON list of what the scan before the turn left out (see SnapshotScan.unseen). */
+	unseen: string;
+}
+
 export interface OutsideChangeRow {
 	since: string;
 	changes: SessionScopedChanges;
@@ -73,6 +88,36 @@ export const fileHistoryQueries = {
 		return result;
 	},
 
+	saveRunningTurn(row: RunningTurnRow): void {
+		getDatabase()
+			.prepare(`
+				INSERT OR REPLACE INTO session_running_turns
+					(session_id, project_id, root, message_id, started_at, last_active_at, unseen)
+				VALUES (?, ?, ?, ?, ?, ?, ?)
+			`)
+			.run(row.session_id, row.project_id, row.root, row.message_id, row.started_at, row.last_active_at, row.unseen);
+	},
+
+	setRunningTurnMessage(sessionId: string, messageId: string): void {
+		getDatabase().prepare('UPDATE session_running_turns SET message_id = ? WHERE session_id = ?').run(messageId, sessionId);
+	},
+
+	touchRunningTurn(sessionId: string, at: number): void {
+		getDatabase().prepare('UPDATE session_running_turns SET last_active_at = ? WHERE session_id = ?').run(at, sessionId);
+	},
+
+	getRunningTurn(sessionId: string): RunningTurnRow | null {
+		return getDatabase().prepare('SELECT * FROM session_running_turns WHERE session_id = ?').get(sessionId) as RunningTurnRow | null;
+	},
+
+	getRunningTurns(): RunningTurnRow[] {
+		return getDatabase().prepare('SELECT * FROM session_running_turns').all() as RunningTurnRow[];
+	},
+
+	removeRunningTurn(sessionId: string): void {
+		getDatabase().prepare('DELETE FROM session_running_turns WHERE session_id = ?').run(sessionId);
+	},
+
 	/** Every blob a chat's history names — for cleanup when the chat goes. */
 	collectSessionBlobHashes(sessionId: string): Set<string> {
 		const db = getDatabase();
@@ -100,11 +145,13 @@ export const fileHistoryQueries = {
 		const db = getDatabase();
 		db.prepare('DELETE FROM session_outside_changes WHERE session_id = ?').run(sessionId);
 		db.prepare('DELETE FROM session_file_trees WHERE session_id = ?').run(sessionId);
+		db.prepare('DELETE FROM session_running_turns WHERE session_id = ?').run(sessionId);
 	},
 
 	removeProject(projectId: string): void {
 		const db = getDatabase();
 		db.prepare('DELETE FROM session_outside_changes WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 		db.prepare('DELETE FROM session_file_trees WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
+		db.prepare('DELETE FROM session_running_turns WHERE session_id IN (SELECT id FROM chat_sessions WHERE project_id = ?)').run(projectId);
 	}
 };

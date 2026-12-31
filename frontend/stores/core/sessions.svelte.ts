@@ -14,6 +14,7 @@ import { projectState } from './projects.svelte';
 import { resetEditModeQuietly } from '$frontend/stores/ui/edit-mode.svelte';
 import { setupMessageQueueListener } from '$frontend/stores/ui/message-queue.svelte';
 import { markSessionUnread, markSessionRead, clearSessionState, syncGlobalStateFromSession, appState } from '$frontend/stores/core/app.svelte';
+import { showError } from '$frontend/stores/ui/notification.svelte';
 import { debug } from '$shared/utils/logger';
 import { aiChangesState, loadAiChanges, clearAiChanges } from '$frontend/stores/features/ai-changes.svelte';
 
@@ -449,6 +450,7 @@ export function fetchOlderPage(untilId?: string): Promise<OlderPage | null> {
 		})
 		.catch((error) => {
 			debug.error('session', 'Error loading older messages:', error);
+			if (generation === messagesGeneration) showError('Could not load older messages', 'Scroll up or pick a message again to retry.');
 			return null;
 		})
 		.finally(() => {

@@ -121,7 +121,7 @@ export const timelineHandler = createRouter()
 
 		for (const cp of checkpoints) {
 			const msg = loadMessage(cp);
-			const messageText = extractMessageText(msg).trim().slice(0, 100);
+			const messageText = extractMessageText(msg).trim().slice(0, 100) || 'Files only';
 			const parentCpId = parentMap.get(cp.id) || null;
 			const activeChildId = activeChildrenMap.get(cp.id) || null;
 			const isOnActivePath = activePathIds.has(cp.id);

@@ -495,8 +495,9 @@
 	async function loadOlderAtTop() {
 		isEdgeBusy = true;
 		isLoadingOlder = true;
+		let loaded = false;
 		try {
-			await loadOlderPage();
+			loaded = (await loadOlderPage()) !== null;
 			await tick();
 		} catch {
 			// fetchOlderPage already logged it; the next scroll retries.
@@ -504,7 +505,8 @@
 			isLoadingOlder = false;
 			isEdgeBusy = false;
 		}
-		checkEdges();
+		// After a failure the next scroll retries, not this: it would ask nonstop.
+		if (loaded) checkEdges();
 	}
 
 	/**
