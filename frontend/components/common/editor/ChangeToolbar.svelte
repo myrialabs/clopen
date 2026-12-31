@@ -41,11 +41,13 @@
 				<button
 					type="button"
 					onclick={controls.discard}
-					title="Discard this change"
-					aria-label="Discard this change"
-					class="flex p-2 rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 transition-all duration-200"
+					title={controls.discardLabel ? 'Put this change back to how it was' : 'Discard this change'}
+					aria-label={controls.discardLabel ? `${controls.discardLabel} this change` : 'Discard this change'}
+					class="flex rounded-lg transition-all duration-200 {controls.discardLabel
+						? 'px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-600 dark:text-slate-300 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30'
+						: 'p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30'}"
 				>
-					<Icon name="lucide:circle-x" class={HEADER_ICON} />
+					{#if controls.discardLabel}{controls.discardLabel}{:else}<Icon name="lucide:circle-x" class={HEADER_ICON} />{/if}
 				</button>
 			{/if}
 		{/if}

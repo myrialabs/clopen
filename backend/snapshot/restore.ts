@@ -12,7 +12,7 @@
 import { messageQueries, sessionQueries, checkpointQueries } from '../database/queries';
 import { getDatabase } from '../database';
 import { snapshotService, type RestoreTarget } from './snapshot-service';
-import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import type { FileUndoResult, RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
 import { previewOf } from './restore-plan';
 import { streamManager } from '../chat/stream-manager';
 import { debug } from '$shared/utils/logger';
@@ -312,6 +312,29 @@ export async function undoSessionRestore(sessionId: string): Promise<{ filesRest
 
 	broadcastRestored(sessionId);
 	return result;
+}
+
+function sessionFolder(sessionId: string): string {
+	const projectPath = resolveSessionRoot(sessionId)?.path;
+	if (!projectPath) throw new Error('Project folder not found');
+	return projectPath;
+}
+
+/**
+ * Take files back to before this chat changed them, without undoing any
+ * message. `paths` are the two ends of a move, or one file. The files and the
+ * AI's record of them part here, so what was undone is kept as a step of its
+ * own (`session_file_undos`).
+ */
+export async function undoSessionFiles(sessionId: string, paths: string[], confirmed: boolean): Promise<FileUndoResult> {
+	const session = await settledSession(sessionId);
+	const target = { ...restoreTarget(session, INITIAL_NODE_ID), only: new Set(paths) };
+	return snapshotService.undoFiles(sessionFolder(sessionId), sessionId, target, confirmed);
+}
+
+export async function redoSessionFiles(sessionId: string, paths: string[]): Promise<{ kept: string[] }> {
+	await settledSession(sessionId);
+	return snapshotService.redoFiles(sessionFolder(sessionId), sessionId, new Set(paths));
 }
 
 /** How long after a restore its undo is still offered on opening the chat. */

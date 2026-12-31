@@ -7,7 +7,7 @@
 
 import ws from '$frontend/utils/ws';
 import type { TimelineResponse } from '$frontend/components/checkpoint/timeline/types';
-import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import type { RestoreChoice, RestoreOutcome, RestorePreview, RestoreState } from '$shared/types/restore';
 
 export type { RestoreItem, RestorePreview, RestoreChoice, RestoreState } from '$shared/types/restore';
 
@@ -54,6 +54,15 @@ class SnapshotService {
 	/** Take the session's last restore back; `kept` names files changed since, which stay. */
 	async undoRestore(sessionId: string): Promise<{ filesRestored: number; kept: string[] }> {
 		return ws.http('snapshot:undo-restore', { sessionId });
+	}
+
+	/** Put one file, or both ends of a move, back to before the chat; `reason` says why it needs a yes first. */
+	async undoFiles(sessionId: string, paths: string[], confirmed = false): Promise<{ done: boolean; reason?: RestoreState }> {
+		return ws.http('snapshot:undo-files', { sessionId, paths, confirmed });
+	}
+
+	async redoFiles(sessionId: string, paths: string[]): Promise<{ kept: string[] }> {
+		return ws.http('snapshot:redo-files', { sessionId, paths });
 	}
 
 	async readRestoreFile(sessionId: string, path: string, targetHash: string): Promise<RestoreFileCompare> {

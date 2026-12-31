@@ -15,7 +15,8 @@ import { execGit } from '../git/git-executor';
 import { getClopenDir } from '../utils/paths';
 import { blobStore } from './blob-store';
 import { snapshotService } from './snapshot-service';
-import { pendingSessionUndo, previewSessionRestore, restoreSessionTo, undoSessionRestore } from './restore';
+import { pendingSessionUndo, previewSessionRestore, redoSessionFiles, restoreSessionTo, undoSessionFiles, undoSessionRestore } from './restore';
+import { netChangeRuns, withoutUndoneFiles } from './turn-changes';
 import { INITIAL_NODE_ID } from './helpers';
 import type { RestoreChoice } from '$shared/types/restore';
 import type { SessionScopedChanges } from '$shared/types/database/schema';
@@ -723,5 +724,121 @@ describe('a turn that does not end normally', () => {
 		await tool(chat, () => write('a.ts', 'ai\n'));
 		await finish(chat, message);
 		expect(Object.keys(recorded(message))).toEqual(['a.ts']);
+	});
+});
+
+describe('undoing one file', () => {
+	/** What the chat's list of changes shows: each file once, without the undone ones. */
+	const standing = (chat: string, messages: string[]) => {
+		const undos = snapshotService.fileUndosByMessage(chat);
+		return [...netChangeRuns(withoutUndoneFiles(messages.map(recorded), messages.map((id) => undos.get(id)))).keys()].sort();
+	};
+
+	it('goes back to before the chat, leaves the other files, and can be taken back', async () => {
+		await write('a.ts', 'mine');
+		await write('b.ts', 'mine');
+		const chat = newChat();
+		const one = await turn(chat, async () => { await write('a.ts', 'ai 1'); await write('b.ts', 'ai'); });
+		const two = await turn(chat, () => write('a.ts', 'ai 2'));
+
+		expect(await undoSessionFiles(chat, ['a.ts'], false)).toEqual({ done: true });
+		expect([await read('a.ts'), await read('b.ts')]).toEqual(['mine', 'ai']);
+		expect(standing(chat, [one, two])).toEqual(['b.ts']);
+
+		expect(await redoSessionFiles(chat, ['a.ts'])).toEqual({ kept: [] });
+		expect(await read('a.ts')).toBe('ai 2');
+		expect(standing(chat, [one, two])).toEqual(['a.ts', 'b.ts']);
+	});
+
+	it('removes a file the chat created, and brings back one it deleted', async () => {
+		await write('old.ts', 'mine');
+		const chat = newChat();
+		await turn(chat, async () => { await write('deep/new.ts', 'ai'); await fs.rm(at('old.ts')); });
+
+		await undoSessionFiles(chat, ['deep/new.ts'], false);
+		await undoSessionFiles(chat, ['old.ts'], false);
+		expect(await read('deep/new.ts')).toBeNull();
+		expect(await read('old.ts')).toBe('mine');
+	});
+
+	it('undoes both ends of a move', async () => {
+		await write('from.ts', 'the same content here');
+		const chat = newChat();
+		await turn(chat, () => fs.rename(at('from.ts'), at('to.ts')));
+		await undoSessionFiles(chat, ['to.ts', 'from.ts'], false);
+		expect([await read('from.ts'), await read('to.ts')]).toEqual(['the same content here', null]);
+	});
+
+	it('asks before touching a file the user edited since', async () => {
+		await write('a.ts', 'mine');
+		const chat = newChat();
+		const one = await turn(chat, () => write('a.ts', 'ai'));
+		await apart();
+		await write('a.ts', 'ai and me');
+
+		expect(await undoSessionFiles(chat, ['a.ts'], false)).toEqual({ done: false, reason: 'changed' });
+		expect(await read('a.ts')).toBe('ai and me');
+		expect(await undoSessionFiles(chat, ['a.ts'], true)).toEqual({ done: true });
+		expect(await read('a.ts')).toBe('mine');
+		expect(standing(chat, [one])).toEqual([]);
+
+		await redoSessionFiles(chat, ['a.ts']);
+		expect(await read('a.ts')).toBe('ai and me');
+	});
+
+	it('asks before undoing committed work', async () => {
+		await write('a.ts', 'mine');
+		await git('init', '-q');
+		await commit();
+		const chat = newChat();
+		await turn(chat, () => write('a.ts', 'ai'));
+		await commit('ai work');
+		expect(await undoSessionFiles(chat, ['a.ts'], false)).toEqual({ done: false, reason: 'committed' });
+		expect(await read('a.ts')).toBe('ai');
+	});
+
+	it('does not put new content over what came after the undo', async () => {
+		await write('a.ts', 'mine');
+		const chat = newChat();
+		await turn(chat, () => write('a.ts', 'ai'));
+		await undoSessionFiles(chat, ['a.ts'], false);
+		await write('a.ts', 'my new work');
+		expect(await redoSessionFiles(chat, ['a.ts'])).toEqual({ kept: ['a.ts'] });
+		expect(await read('a.ts')).toBe('my new work');
+	});
+
+	it('counts what the AI does to the file afterwards, and undoes that too', async () => {
+		await write('a.ts', 'mine');
+		const chat = newChat();
+		const one = await turn(chat, () => write('a.ts', 'ai 1'));
+		await undoSessionFiles(chat, ['a.ts'], false);
+		const two = await turn(chat, () => write('a.ts', 'ai 2'));
+
+		expect(standing(chat, [one, two])).toEqual(['a.ts']);
+		expect(await undoSessionFiles(chat, ['a.ts'], false)).toEqual({ done: true });
+		expect(await read('a.ts')).toBe('mine');
+		expect(standing(chat, [one, two])).toEqual([]);
+	});
+
+	it('undoing messages later does not bring an undone change back', async () => {
+		await write('a.ts', 'mine');
+		const chat = newChat();
+		await turn(chat, () => write('a.ts', 'ai 1'));
+		const two = await turn(chat, async () => { await write('a.ts', 'ai 2'); await write('new.ts', 'ai'); });
+		await undoSessionFiles(chat, ['a.ts'], false);
+
+		await undo(chat, two);
+		expect([await read('a.ts'), await read('new.ts')]).toEqual(['mine', null]);
+	});
+
+	it('undoes a message whole when it built on an undone file', async () => {
+		await write('a.ts', 'mine');
+		const chat = newChat();
+		const one = await turn(chat, () => write('a.ts', 'ai 1'));
+		await undoSessionFiles(chat, ['a.ts'], false);
+		await turn(chat, () => write('a.ts', 'ai 2'));
+		expect(await listed(chat, one)).toEqual(['a.ts ready']);
+		await undo(chat, one);
+		expect(await read('a.ts')).toBe('mine');
 	});
 });

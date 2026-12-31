@@ -23,10 +23,10 @@ import { scanSnapshotFiles } from './gitignore';
 import { CheckpointRules, CLOPENIGNORE_FILE, MAX_IGNORED_FILES } from './checkpoint-rules';
 import { ws } from '$backend/utils/ws';
 import { attributeGitChanges, committedPaths, pathsGitCanRestore, readRepoHeads, type RepoHeads } from './git-attribution';
-import { fileMoves, planRestore, previewOf, isChosen, type FileMove } from './restore-plan';
+import { fileMoves, planRestore, previewOf, isChosen, withFileUndos, type FileMove } from './restore-plan';
 import { splitOwnWrites, type OwnWrite } from './user-writes';
 import { readEntry, writeEntry, type EntryWrite, type FileModes } from './file-entry';
-import type { DeletedItem, RestoreChoice, RestoreItem, RestoreOutcome, RestorePreview, UncoveredChange } from '$shared/types/restore';
+import type { DeletedItem, FileUndoResult, RestoreChoice, RestoreItem, RestoreOutcome, RestorePreview, UncoveredChange } from '$shared/types/restore';
 import { RESTORE_STATES } from '$shared/types/restore';
 import { TurnActivity, type ObservedOutput } from './turn-activity';
 import { fileWatcher } from '../files/file-watcher';
@@ -70,6 +70,8 @@ export interface RestoreTarget {
 	time: string;
 	/** Storage cleanup removed the file records of a turn being left. */
 	historyCleared?: boolean;
+	/** Only these files; every file of those turns without it. */
+	only?: Set<string>;
 }
 
 /** What the last restore replaced, kept so it can be taken back. */
@@ -1275,6 +1277,96 @@ export class SnapshotService {
 		});
 	}
 
+	/** Files taken back on their own, by the last message that had changed them. */
+	fileUndosByMessage(sessionId: string): Map<string, SessionScopedChanges> {
+		const byMessage = new Map<string, SessionScopedChanges>();
+		for (const row of fileHistoryQueries.getFileUndos(sessionId)) {
+			const changes = byMessage.get(row.message_id) ?? {};
+			changes[row.path] = { oldHash: row.expected, newHash: row.target, ...(row.target_mode !== null && { newMode: row.target_mode }) };
+			byMessage.set(row.message_id, changes);
+		}
+		return byMessage;
+	}
+
+	/**
+	 * Put single files back to before the turns in `target`, leaving the chat
+	 * where it is, by the same rules as a restore: a file that is no longer as
+	 * the AI left it is only touched once `confirmed`.
+	 */
+	undoFiles(projectPath: string, sessionId: string, target: RestoreTarget & { only: Set<string> }, confirmed: boolean): Promise<FileUndoResult> {
+		return this.enqueue(sessionId, async () => {
+			await this.requireFolder(projectPath);
+			await this.catchUpOutside(projectPath, sessionId);
+			const { items, moves, current, modes, since } = await this.planFor(projectPath, sessionId, target, false);
+			if (moves.size === 0) throw new Error('This chat has no record of that file any more.');
+			if (items.some((item) => item.state === 'unavailable')) {
+				throw new Error('Its earlier version is no longer stored, or the file cannot be written.');
+			}
+			const reason = items.find((item) => item.state !== 'ready')?.state;
+			if (reason && !confirmed) return { done: false, reason };
+
+			const writes = new Map<string, EntryWrite>();
+			for (const { path: filepath, targetHash: hash } of items) {
+				const move = moves.get(filepath);
+				writes.set(filepath, { hash, mode: move?.targetMode, replaces: modes.get(filepath) ?? move?.expectedMode });
+			}
+			const { done, failed } = await this.writeFiles(projectPath, writes, since);
+			this.announceOwnWrites(projectPath, sessionId, new Map([...done].map((filepath) =>
+				[filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)!.hash }])));
+
+			const changedBy = new Map<string, string>();
+			const order = new Map(target.leaving.map((id, i) => [id, i]));
+			for (const snap of snapshotQueries.getBySessionId(sessionId)) {
+				if (!order.has(snap.message_id)) continue;
+				for (const filepath of Object.keys(parseChanges(snap.session_changes))) {
+					const last = changedBy.get(filepath);
+					if (!last || order.get(last)! < order.get(snap.message_id)!) changedBy.set(filepath, snap.message_id);
+				}
+			}
+			const undoneAt = Date.now();
+			fileHistoryQueries.saveFileUndos(sessionId, [...moves].filter(([filepath]) => !failed.includes(filepath)).map(([filepath, move]) => ({
+				message_id: changedBy.get(filepath)!,
+				path: filepath,
+				expected: move.expected,
+				target: move.target,
+				target_mode: move.targetMode ?? null,
+				replaced: current.get(filepath) ?? '',
+				replaced_mode: modes.get(filepath) ?? null,
+				undone_at: undoneAt
+			})));
+			await this.rescanBaseline(projectPath, sessionId);
+			if (failed.length > 0) throw new Error(`${failed.join(' and ')} could not be written.`);
+			return { done: true };
+		});
+	}
+
+	/** Take back undoing single files. One that changed since keeps its new content. */
+	redoFiles(projectPath: string, sessionId: string, paths: Set<string>): Promise<{ kept: string[] }> {
+		return this.enqueue(sessionId, async () => {
+			await this.requireFolder(projectPath);
+			await this.catchUpOutside(projectPath, sessionId);
+			// The latest undo of each file; rows come oldest first.
+			const rows = new Map(fileHistoryQueries.getFileUndos(sessionId).filter((row) => paths.has(row.path)).map((row) => [row.path, row]));
+			const { hashes: current } = await this.currentEntries(projectPath, new Set(rows.keys()));
+			const kept: string[] = [];
+			const writes = new Map<string, EntryWrite>();
+			let since = Date.now();
+			for (const [filepath, row] of rows) {
+				if (current.get(filepath) === row.replaced) continue;
+				if (current.get(filepath) !== row.target) kept.push(filepath);
+				else writes.set(filepath, { hash: row.replaced, mode: row.replaced_mode ?? undefined, replaces: row.target_mode ?? undefined });
+				since = Math.min(since, row.undone_at);
+			}
+			const { done, failed } = await this.writeFiles(projectPath, writes, since);
+			this.announceOwnWrites(projectPath, sessionId, new Map([...done].map((filepath) =>
+				[filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)!.hash }])));
+			const left = new Set([...kept, ...failed]);
+			for (const [filepath, row] of rows) if (!left.has(filepath)) fileHistoryQueries.removeFileUndo(sessionId, row.message_id, filepath);
+			await this.rescanBaseline(projectPath, sessionId);
+			return { kept: [...left] };
+		});
+	}
+
 	/** Keep what a restore replaced, so the user can take the restore back — after a restart too. */
 	rememberUndo(sessionId: string, record: RestoreUndo): void {
 		this.undoRecords.set(sessionId, record);
@@ -1375,10 +1467,14 @@ export class SnapshotService {
 				.sort((a, b) => order.get(a.message_id)! - order.get(b.message_id)!);
 		};
 		const leaving = changesOf(target.leaving);
-		const moves = fileMoves(
-			leaving.map((snap) => parseChanges(snap.session_changes)),
-			changesOf(target.entering).map((snap) => parseChanges(snap.session_changes))
+		const undos = this.fileUndosByMessage(sessionId);
+		const steps = (snaps: typeof leaving, onlyBetween: boolean) => withFileUndos(
+			snaps.map((snap) => parseChanges(snap.session_changes)),
+			snaps.map((snap) => undos.get(snap.message_id)),
+			onlyBetween
 		);
+		const moves = fileMoves(steps(leaving, true), steps(changesOf(target.entering), false));
+		if (target.only) for (const filepath of [...moves.keys()]) if (!target.only.has(filepath)) moves.delete(filepath);
 
 		const gone = new Map<string, string>();
 		const goneModes = new Map<string, FileMode>();

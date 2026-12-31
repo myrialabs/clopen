@@ -105,6 +105,7 @@ import * as migration103 from './103_access_ends_with_session';
 import * as migration104 from './104_pin_and_rename_sessions';
 import * as migration105 from './105_track_running_turns';
 import * as migration106 from './106_checkpoint_file_modes_and_redo';
+import * as migration107 from './107_file_undos';
 
 // Export all migrations in order
 export const migrations = [
@@ -745,6 +746,12 @@ export const migrations = [
 		description: migration106.description,
 		up: migration106.up,
 		down: migration106.down
+	},
+	{
+		id: '107',
+		description: migration107.description,
+		up: migration107.up,
+		down: migration107.down
 	}
 ];
 

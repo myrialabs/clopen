@@ -32,6 +32,7 @@ import {
 	turnIdOf,
 	PENDING_TURN_ID,
 	type TurnChanges,
+	type NetFileChange,
 	type TurnFileChange,
 	type PathChanges
 } from '$frontend/utils/ai-change-index';
@@ -40,6 +41,7 @@ export {
 	PENDING_TURN_ID,
 	turnIdOf as turnId,
 	type TurnChanges,
+	type NetFileChange,
 	type TurnFileChange,
 	type TurnFileStatus,
 	type PathChanges,
@@ -59,6 +61,10 @@ interface AiChangesState {
 	 * turn is no change. Includes the running turn while there is one.
 	 */
 	net: ChangeTotals;
+	/** The files behind `net`, each once. */
+	netFiles: NetFileChange[];
+	/** Files the user took back on their own, which can still be redone. */
+	undone: string[];
 	loading: boolean;
 }
 
@@ -75,11 +81,14 @@ export const aiChangesState = $state<AiChangesState>({
 	turns: [],
 	byPath: new Map(),
 	net: NO_CHANGES,
+	netFiles: [],
+	undone: [],
 	loading: false
 });
 
 /** Net of the settled turns alone; the running turn's net replaces it while it runs. */
 let settledNet: ChangeTotals = NO_CHANGES;
+let settledFiles: NetFileChange[] = [];
 
 // ========================================
 // DERIVED INDEX
@@ -132,7 +141,10 @@ export function clearAiChanges(): void {
 	aiChangesState.turns = [];
 	aiChangesState.byPath = new Map();
 	aiChangesState.net = NO_CHANGES;
+	aiChangesState.netFiles = [];
+	aiChangesState.undone = [];
 	settledNet = NO_CHANGES;
+	settledFiles = [];
 	aiChangesState.loading = false;
 }
 
@@ -165,7 +177,10 @@ export async function loadAiChanges(sessionId: string | null): Promise<void> {
 			files: turn.files as TurnFileChange[]
 		}));
 		settledNet = response.net;
+		settledFiles = response.netFiles;
 		aiChangesState.net = settledNet;
+		aiChangesState.netFiles = settledFiles;
+		aiChangesState.undone = response.undone;
 		reindex();
 	} catch (error) {
 		if (mine !== generation) return;
@@ -173,7 +188,9 @@ export async function loadAiChanges(sessionId: string | null): Promise<void> {
 		aiChangesState.turns = [];
 		aiChangesState.byPath = new Map();
 		settledNet = NO_CHANGES;
+		settledFiles = [];
 		aiChangesState.net = NO_CHANGES;
+		aiChangesState.netFiles = [];
 	} finally {
 		if (mine === generation) aiChangesState.loading = false;
 	}
@@ -227,6 +244,7 @@ async function readPendingChanges(): Promise<void> {
 
 		const settled = aiChangesState.turns.filter((turn) => turn.checkpointMessageId !== null);
 		aiChangesState.net = response.net ?? settledNet;
+		aiChangesState.netFiles = response.net ? response.netFiles : settledFiles;
 		if (response.files.length === 0) {
 			aiChangesState.turns = settled;
 		} else {
@@ -279,6 +297,11 @@ export function initAiChanges(): void {
 	ws.on('snapshot:captured', (payload: { chatSessionId: string }) => {
 		if (payload.chatSessionId !== aiChangesState.sessionId) return;
 		void loadAiChanges(aiChangesState.sessionId);
+	});
+
+	// A single file was undone or redone, here or on another device.
+	ws.on('snapshot:file-undone', (payload: { chatSessionId: string }) => {
+		if (payload.chatSessionId === aiChangesState.sessionId) void loadAiChanges(aiChangesState.sessionId);
 	});
 
 	// Files moved on disk. Only worth a request while this session is actually
