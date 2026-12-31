@@ -103,6 +103,7 @@ import * as migration101 from './101_notes_as_tasks';
 import * as migration102 from './102_create_auth_security';
 import * as migration103 from './103_access_ends_with_session';
 import * as migration104 from './104_pin_and_rename_sessions';
+import * as migration105 from './105_track_running_turns';
 
 // Export all migrations in order
 export const migrations = [
@@ -731,6 +732,12 @@ export const migrations = [
 		description: migration104.description,
 		up: migration104.up,
 		down: migration104.down
+	},
+	{
+		id: '105',
+		description: migration105.description,
+		up: migration105.up,
+		down: migration105.down
 	}
 ];
 

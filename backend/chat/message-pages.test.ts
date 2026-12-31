@@ -5,7 +5,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
-import { initializeDatabase, closeDatabase } from '$backend/database';
+import { initializeDatabase, closeDatabase, getDatabase } from '$backend/database';
 import { messageQueries, projectQueries, sessionQueries } from '$backend/database/queries';
 import type { UnifiedMessage } from '$shared/types/unified';
 
@@ -66,6 +66,29 @@ afterAll(() => {
 });
 
 describe('getMessagePage', () => {
+	it('pages back over messages saved under another id', () => {
+		const session = newSession();
+		const ids = buildBranch(session, 3, 60);
+		// What the usage backfill used to leave behind: the engine's own id.
+		getDatabase().prepare(`UPDATE messages SET data = json_set(data, '$.messageId', 'engine-' || id) WHERE session_id = ?`).run(session);
+
+		const seen: string[] = [];
+		let before: string | undefined;
+		for (let guard = 0; guard < 50; guard++) {
+			const page = getMessagePage(session, { beforeId: before, minCount: 40 });
+			seen.unshift(...page.messages.map((message) => message.messageId));
+			before = page.messages[0].messageId;
+			if (!page.hasMore) break;
+		}
+		expect(seen).toEqual(ids);
+	});
+
+	it('refuses to page back from a message it does not know', () => {
+		const session = newSession();
+		buildBranch(session, 1, 1);
+		expect(() => getMessagePage(session, { beforeId: 'unknown' })).toThrow('not in this chat');
+	});
+
 	it('never splits a tool call from its result, even inside a long turn', () => {
 		const session = newSession();
 		buildBranch(session, 2, 60); // two turns of 122 messages each
@@ -137,12 +160,10 @@ describe('getMessagePage', () => {
 		expect(page.hasMore).toBe(true);
 	});
 
-	it('answers an empty page for a session with no messages, or an unknown cursor', () => {
-		const session = newSession();
-		expect(getMessagePage(session)).toEqual({ messages: [], hasMore: false });
-		buildBranch(session, 1, 0);
-		expect(getMessagePage(session, { beforeId: 'not-a-message' })).toEqual({ messages: [], hasMore: false });
+	it('answers an empty page for a session with no messages', () => {
+		expect(getMessagePage(newSession())).toEqual({ messages: [], hasMore: false });
 	});
+
 });
 
 describe('getPromptIndex', () => {

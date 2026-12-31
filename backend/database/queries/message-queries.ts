@@ -1,6 +1,7 @@
 import { getDatabase } from '../index';
 import type { DatabaseMessage } from '$shared/types/database/schema';
 import type { UnifiedMessage } from '$shared/types/unified';
+import { loadMessage } from '$shared/utils/message-formatter';
 import { debug } from '$shared/utils/logger';
 import { trimSubAgentForWire } from '$shared/utils/subagent-wire-trim';
 
@@ -9,7 +10,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 /** Parse message JSON from a DB row. */
 function parseMessage(row: DatabaseMessage): UnifiedMessage {
-	return JSON.parse(row.data) as UnifiedMessage;
+	return loadMessage(row);
 }
 
 /**

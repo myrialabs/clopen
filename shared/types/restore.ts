@@ -1,29 +1,47 @@
 /**
- * What a restore asks the user about: the files that changed since the point
- * it goes back to WITHOUT this chat's AI doing it. The AI's own changes are
- * always undone and never listed.
+ * What going back to a point of a chat does to the files.
+ *
+ * Only what this chat's own AI changed is ever undone. The user's files and
+ * another chat's work are neither touched nor listed. Of the AI's changes,
+ * those that are plainly safe to undo are ticked; one that has been built on
+ * since is listed unticked with the reason, so nothing disappears unnamed.
  */
 
-/** What happened to the file since the restore point. */
-export type RestoreChange = 'added' | 'edited' | 'deleted';
+/** What restoring the file does to it. */
+export type RestoreEffect = 'edit' | 'remove' | 'bring-back';
 
 /**
- * The dialog's rows. The user's own changes are grouped by what happened;
- * another chat's work is one group whatever it did.
+ * Why a file is ticked or not:
+ * - `ready`: exactly as this chat's AI left it — undone unless unticked.
+ * - `committed`: the AI's version is in a commit by now.
+ * - `changed`: something else changed the file since the AI did.
+ * - `unsure`: nothing shows it was this chat's AI that changed it.
+ * - `unavailable`: it can't be put back (no stored copy, or not writable).
  */
-export type RestoreGroup = 'deleted' | 'edited' | 'added' | 'other-chat';
+export type RestoreState = 'ready' | 'committed' | 'changed' | 'unsure' | 'unavailable';
 
-export const RESTORE_GROUPS: readonly RestoreGroup[] = ['deleted', 'edited', 'added', 'other-chat'];
+export const RESTORE_STATES: readonly RestoreState[] = ['ready', 'committed', 'changed', 'unsure', 'unavailable'];
 
 export interface RestoreItem {
 	path: string;
-	change: RestoreChange;
-	group: RestoreGroup;
+	effect: RestoreEffect;
+	state: RestoreState;
+	/** The default tick. */
+	checked: boolean;
+	/** The file at the point gone back to; '' when it did not exist. */
+	targetHash: string;
+	/** Lines the AI's change added and removed; null when not counted. */
+	insertions: number | null;
+	deletions: number | null;
+}
+
+/** A file deleted outside the chat since, which the timeline offers to bring back. */
+export interface DeletedItem {
+	path: string;
 	/** Git has the file, so it can be brought back without Clopen too. */
 	inGit: boolean;
-	/** Ticked by default: only a deleted file git cannot bring back. */
+	/** The default tick: only a file git cannot bring back. */
 	checked: boolean;
-	/** The file at the restore point; '' when it did not exist. */
 	targetHash: string;
 }
 
@@ -31,28 +49,34 @@ export interface RestoreItem {
 export const RESTORE_LIST_LIMIT = 10_000;
 
 export interface RestorePreview {
-	/** Empty when `tooMany`. */
+	/** The AI's changes. Empty when `tooMany`. */
 	items: RestoreItem[];
-	counts: Record<RestoreGroup, { total: number; checked: number }>;
+	/** Files deleted outside the chat; only filled when asked for. */
+	deleted: DeletedItem[];
+	counts: Record<RestoreState, number>;
 	tooMany: boolean;
+	/** Storage cleanup removed the file records of turns being undone: their changes stay. */
+	historyCleared: boolean;
 }
 
 /**
- * Which listed files go back. `paths` is the dialog's checkboxes, exactly.
- * `groups` is for a list too long to send: a group set to true or false goes
- * back whole or not at all, one left out keeps its defaults. Without either,
- * every file keeps its default.
+ * Which listed files go back. `paths` is the dialog's checkboxes, exactly —
+ * AI changes and deleted files alike. `groups` is for a list too long to
+ * send: a state set to true or false goes back whole or not at all. Without
+ * either, every AI change keeps its default and no deleted file comes back.
  */
 export interface RestoreChoice {
 	paths?: string[];
-	groups?: Partial<Record<RestoreGroup, boolean>>;
+	groups?: Partial<Record<RestoreState, boolean>>;
 }
 
 export interface RestoreOutcome {
+	/** Files written or removed. */
 	filesRestored: number;
-	filesSkipped: number;
-	/** Of the listed files: deleted ones brought back, added ones removed, edits undone. */
+	/** Of those, files deleted outside the chat that came back. */
 	broughtBack: number;
-	removed: number;
-	reverted: number;
+	/** The AI's changes that were left as they are. */
+	kept: number;
+	/** Files that were to go back and could not. */
+	failed: string[];
 }

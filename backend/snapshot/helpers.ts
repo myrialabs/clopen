@@ -70,15 +70,22 @@ export function extractMessageText(msg: UnifiedMessage): string {
 	return '';
 }
 
+/** Whether a user message carries files, pictures or documents. */
+function hasAttachments(msg: UnifiedMessage): boolean {
+	return msg.type === 'user' && msg.content.some(block => block.type === 'image' || block.type === 'document' || block.type === 'file');
+}
+
 /**
- * Check if a database message is a checkpoint (real user message with text)
+ * Check if a database message is a checkpoint: a real user message, with text
+ * or with only files. The agent works on those as well, so its changes need a
+ * point of their own to go back to.
  */
 export function isCheckpointMessage(row: DatabaseMessage): boolean {
 	try {
 		const msg = loadMessage(row);
 		if (msg.type !== 'user') return false;
 		if (isInternalToolMessage(msg)) return false;
-		return extractMessageText(msg).trim() !== '';
+		return extractMessageText(msg).trim() !== '' || hasAttachments(msg);
 	} catch {
 		return false;
 	}

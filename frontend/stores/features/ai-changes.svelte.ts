@@ -291,6 +291,17 @@ export function initAiChanges(): void {
 		);
 	});
 
+	// The files could not be listed when the turn began (another program held
+	// the repository, a folder is unreadable), so there is nothing to undo to.
+	ws.on('snapshot:not-recorded', (payload: { projectId: string }) => {
+		if (payload.projectId !== projectState.currentProject?.id) return;
+		showWarning(
+			'File changes of this message are not recorded',
+			'The project files could not be read when it started. Undo will not bring them back.',
+			12000
+		);
+	});
+
 	// Events sent while the socket was down reached nobody, so re-read rather
 	// than waiting for the next unrelated write.
 	onWsReconnect(() => {

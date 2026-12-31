@@ -9,7 +9,7 @@ import ws from '$frontend/utils/ws';
 import type { TimelineResponse } from '$frontend/components/checkpoint/timeline/types';
 import type { RestoreChoice, RestoreOutcome, RestorePreview } from '$shared/types/restore';
 
-export type { RestoreItem, RestorePreview, RestoreChoice, RestoreGroup } from '$shared/types/restore';
+export type { RestoreItem, RestorePreview, RestoreChoice, RestoreState } from '$shared/types/restore';
 
 /** What a restore did, and whether it can be taken back. */
 export interface RestoreResult extends RestoreOutcome {
@@ -34,11 +34,11 @@ class SnapshotService {
 	}
 
 	/**
-	 * The files restoring to `messageId` would ask about: everything changed
-	 * since then without this chat's AI doing it.
+	 * What restoring to `messageId` does to the files the AI changed since.
+	 * `withDeleted` adds the files deleted outside the chat.
 	 */
-	async previewRestore(messageId: string, sessionId: string): Promise<RestorePreview> {
-		return ws.http('snapshot:preview-restore', { messageId, sessionId });
+	async previewRestore(messageId: string, sessionId: string, withDeleted = false): Promise<RestorePreview> {
+		return ws.http('snapshot:preview-restore', { messageId, sessionId, withDeleted });
 	}
 
 	/** Restore to a checkpoint; `choice` picks which listed files go back (their defaults without it). */
@@ -46,8 +46,8 @@ class SnapshotService {
 		return ws.http('snapshot:restore', { messageId, sessionId, choice });
 	}
 
-	/** Take the session's last restore back. */
-	async undoRestore(sessionId: string): Promise<{ filesRestored: number }> {
+	/** Take the session's last restore back; `kept` names files changed since, which stay. */
+	async undoRestore(sessionId: string): Promise<{ filesRestored: number; kept: string[] }> {
 		return ws.http('snapshot:undo-restore', { sessionId });
 	}
 

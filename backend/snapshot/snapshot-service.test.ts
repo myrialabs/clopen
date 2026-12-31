@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'bun:test';
-import { mkdtemp, rm, writeFile, readFile, chmod, mkdir, access } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile, chmod, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -19,7 +19,7 @@ import { initializeDatabase, closeDatabase, getDatabase } from '../database/inde
 import { projectQueries, sessionQueries, messageQueries } from '../database/queries';
 import { execGit } from '../git/git-executor';
 import { blobStore } from './blob-store';
-import { snapshotService, type RestoreTarget } from './snapshot-service';
+import { snapshotService } from './snapshot-service';
 import type { SessionScopedChanges } from '$shared/types/database/schema';
 import type { UnifiedMessage } from '$shared/types/unified';
 
@@ -278,7 +278,7 @@ describe('files git ignores', () => {
 		await git('commit', '-m', 'ignore');
 	});
 
-	it('brings back a deleted .env on restore', async () => {
+	it('records a deleted .env with the content to bring back', async () => {
 		await write('.env', 'API_KEY=secret\n');
 		const session = newSession();
 		await snapshotService.beginTurn(root, projectId, session);
@@ -287,9 +287,7 @@ describe('files git ignores', () => {
 		await rm(path.join(root, '.env'));
 		const changes = await capture(session);
 		expect(Object.keys(changes)).toEqual(['.env']);
-
-		await snapshotService.restoreSessionScoped(root, session, { checkpointId: null, time: '', headTime: '' });
-		expect(await readFile(path.join(root, '.env'), 'utf8')).toBe('API_KEY=secret\n');
+		expect((await blobStore.readBlob(changes['.env'].oldHash)).toString('utf8')).toBe('API_KEY=secret\n');
 	});
 
 	it('leaves out logs and dependencies a turn writes', async () => {
@@ -315,137 +313,5 @@ describe('files git ignores', () => {
 		const changes = await capture(session);
 
 		expect(Object.keys(changes).sort()).toEqual(['.clopenignore', 'a.ts']);
-	});
-});
-
-describe('restoring what changed outside the chat', () => {
-	const exists = (file: string) => access(path.join(root, file)).then(() => true, () => false);
-
-	/** One turn: its work, then the capture. Returns its checkpoint and when it ended. */
-	async function turn(session: string, work: () => Promise<void> = async () => {}): Promise<{ id: string; end: string }> {
-		const id = userMessage(session);
-		await snapshotService.beginTurn(root, projectId, session);
-		await tick();
-		await work();
-		const end = new Date().toISOString();
-		await snapshotService.captureSnapshot(root, projectId, session, id);
-		await tick();
-		return { id, end };
-	}
-
-	/** Going back to the end of `point` from the end of `head`. */
-	const to = (point: { id: string; end: string }, head: { end: string }): RestoreTarget =>
-		({ checkpointId: point.id, time: point.end, headTime: head.end });
-
-	beforeEach(async () => {
-		await write('.gitignore', '.env\n');
-		await git('add', '.gitignore');
-		await git('commit', '-m', 'ignore');
-		await write('.env', 'API_KEY=secret\n');
-	});
-
-	it('brings back a .env deleted between turns, by default', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		await rm(path.join(root, '.env'));
-		const second = await turn(session);
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, second));
-		expect(preview.items.map((item) => [item.path, item.group, item.checked])).toEqual([['.env', 'deleted', true]]);
-
-		const { outcome } = await snapshotService.restoreSessionScoped(root, session, to(first, second));
-		expect(outcome.broughtBack).toBe(1);
-		expect(await readFile(path.join(root, '.env'), 'utf8')).toBe('API_KEY=secret\n');
-	});
-
-	it('notices a deletion made after the last turn, with no turn since', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		await rm(path.join(root, '.env'));
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, first));
-		expect(preview.items.map((item) => item.path)).toEqual(['.env']);
-	});
-
-	it('keeps a file deleted on purpose when it is unticked', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		await rm(path.join(root, '.env'));
-		const second = await turn(session);
-
-		await snapshotService.restoreSessionScoped(root, session, to(first, second), { paths: [] });
-		expect(await exists('.env')).toBe(false);
-	});
-
-	it('removes a file the user added only when ticked, with the folder it leaves empty', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		await write('drafts/new.md', 'mine\n');
-		const second = await turn(session);
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, second));
-		expect(preview.items.map((item) => [item.path, item.group, item.checked])).toEqual([['drafts/new.md', 'added', false]]);
-
-		await snapshotService.restoreSessionScoped(root, session, to(first, second));
-		expect(await exists('drafts/new.md')).toBe(true);
-
-		await snapshotService.restoreSessionScoped(root, session, to(first, second), { paths: ['drafts/new.md'] });
-		expect(await exists('drafts')).toBe(false);
-	});
-
-	it('leaves out what a branch switch changed', async () => {
-		await git('checkout', '-b', 'feature');
-		await write('feature-only.ts', 'f\n');
-		await git('add', '.');
-		await git('commit', '-m', 'feature');
-
-		const session = newSession();
-		const first = await turn(session);
-		await git('checkout', 'main');
-		const second = await turn(session);
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, second));
-		expect(preview.items).toEqual([]);
-	});
-
-	it('still knows after a restart', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		await rm(path.join(root, '.env'));
-		snapshotService.clearSessionBaseline(session);
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, first));
-		expect(preview.items.map((item) => item.path)).toEqual(['.env']);
-	});
-
-	it('undoes the AI\'s change silently and keeps the user\'s edit unless asked', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		const second = await turn(session, () => write('a.ts', 'a\nfrom the AI\n'));
-		await write('b.ts', 'b\nby hand\n');
-
-		const preview = await snapshotService.previewRestore(root, session, to(first, second));
-		expect(preview.items.map((item) => [item.path, item.group])).toEqual([['b.ts', 'edited']]);
-
-		await snapshotService.restoreSessionScoped(root, session, to(first, second));
-		expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a\n');
-		expect(await readFile(path.join(root, 'b.ts'), 'utf8')).toBe('b\nby hand\n');
-	});
-
-	it('puts every file back on undo', async () => {
-		const session = newSession();
-		const first = await turn(session);
-		const second = await turn(session, () => write('a.ts', 'a\nfrom the AI\n'));
-		await rm(path.join(root, '.env'));
-		await write('new.md', 'mine\n');
-
-		const { previous } = await snapshotService.restoreSessionScoped(root, session, to(first, second), { paths: ['.env', 'new.md'] });
-		expect(await exists('new.md')).toBe(false);
-		expect(await exists('.env')).toBe(true);
-
-		await snapshotService.undoRestoreFiles(root, session, { previousHead: null, files: previous });
-		expect(await readFile(path.join(root, 'a.ts'), 'utf8')).toBe('a\nfrom the AI\n');
-		expect(await readFile(path.join(root, 'new.md'), 'utf8')).toBe('mine\n');
-		expect(await exists('.env')).toBe(false);
 	});
 });

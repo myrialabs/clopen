@@ -2,9 +2,9 @@
  * Snapshot Restore Handler
  *
  * Two steps, and a way back:
- * 1. Preview: the files that changed since the restore point without this
- *    chat's AI doing it, for the restore dialog to ask about
- * 2. Restore: undo the AI's changes, and the listed files the user ticked
+ * 1. Preview: what the AI changed since the restore point, and which of it
+ *    goes back, for the restore dialog
+ * 2. Restore: undo the listed files the user ticked, and move the chat
  * 3. Undo: take the last restore back, until the chat's next turn
  *
  * The logic lives in `backend/snapshot/restore.ts` so a chat channel can go
@@ -23,14 +23,13 @@ import { isBinaryBuffer } from '../../snapshot/turn-changes';
 import { resolveSessionRoot } from '../../worktrees';
 import { requireSessionAccess } from '../access';
 
-const RestoreGroupSchema = t.Union([
-	t.Literal('deleted'),
-	t.Literal('edited'),
-	t.Literal('added'),
-	t.Literal('other-chat')
+const RestoreStateSchema = t.Union([
+	t.Literal('ready'),
+	t.Literal('committed'),
+	t.Literal('changed'),
+	t.Literal('unsure'),
+	t.Literal('unavailable')
 ]);
-
-const GroupCount = t.Object({ total: t.Number(), checked: t.Number() });
 
 /** Above this, a side of the comparison is not sent: the dialog says so instead. */
 const MAX_COMPARE_BYTES = 1024 * 1024;
@@ -39,30 +38,39 @@ export const restoreHandler = createRouter()
 	.http('snapshot:preview-restore', {
 		data: t.Object({
 			messageId: t.String(),
-			sessionId: t.String()
+			sessionId: t.String(),
+			/** Also list the files deleted outside the chat since. */
+			withDeleted: t.Optional(t.Boolean())
 		}),
 		response: t.Object({
 			items: t.Array(t.Object({
 				path: t.String(),
-				change: t.Union([t.Literal('added'), t.Literal('edited'), t.Literal('deleted')]),
-				group: RestoreGroupSchema,
+				effect: t.Union([t.Literal('edit'), t.Literal('remove'), t.Literal('bring-back')]),
+				state: RestoreStateSchema,
+				checked: t.Boolean(),
+				targetHash: t.String(),
+				insertions: t.Union([t.Number(), t.Null()]),
+				deletions: t.Union([t.Number(), t.Null()])
+			})),
+			deleted: t.Array(t.Object({
+				path: t.String(),
 				inGit: t.Boolean(),
 				checked: t.Boolean(),
 				targetHash: t.String()
 			})),
 			counts: t.Object({
-				deleted: GroupCount,
-				edited: GroupCount,
-				added: GroupCount,
-				'other-chat': GroupCount
+				ready: t.Number(),
+				committed: t.Number(),
+				changed: t.Number(),
+				unsure: t.Number(),
+				unavailable: t.Number()
 			}),
-			tooMany: t.Boolean()
+			tooMany: t.Boolean(),
+			historyCleared: t.Boolean()
 		})
 	}, async ({ data }) => {
 		requireSessionAccess(data.sessionId);
-		const preview = await previewSessionRestore(data.sessionId, data.messageId);
-		debug.log('snapshot', `Restore preview: ${preview.tooMany ? 'too many to list' : `${preview.items.length} file(s) to ask about`}`);
-		return preview;
+		return previewSessionRestore(data.sessionId, data.messageId, data.withDeleted);
 	})
 
 	.http('snapshot:restore', {
@@ -72,10 +80,11 @@ export const restoreHandler = createRouter()
 			choice: t.Optional(t.Object({
 				paths: t.Optional(t.Array(t.String())),
 				groups: t.Optional(t.Partial(t.Object({
-					deleted: t.Boolean(),
-					edited: t.Boolean(),
-					added: t.Boolean(),
-					'other-chat': t.Boolean()
+					ready: t.Boolean(),
+					committed: t.Boolean(),
+					changed: t.Boolean(),
+					unsure: t.Boolean(),
+					unavailable: t.Boolean()
 				})))
 			}))
 		}),
@@ -85,10 +94,9 @@ export const restoreHandler = createRouter()
 				timestamp: t.String()
 			}),
 			filesRestored: t.Number(),
-			filesSkipped: t.Number(),
 			broughtBack: t.Number(),
-			removed: t.Number(),
-			reverted: t.Number(),
+			kept: t.Number(),
+			failed: t.Array(t.String()),
 			canUndo: t.Boolean()
 		})
 	}, async ({ data }) => {
@@ -98,7 +106,7 @@ export const restoreHandler = createRouter()
 
 	.http('snapshot:undo-restore', {
 		data: t.Object({ sessionId: t.String() }),
-		response: t.Object({ filesRestored: t.Number() })
+		response: t.Object({ filesRestored: t.Number(), kept: t.Array(t.String()) })
 	}, async ({ data }) => {
 		requireSessionAccess(data.sessionId);
 		return undoSessionRestore(data.sessionId);

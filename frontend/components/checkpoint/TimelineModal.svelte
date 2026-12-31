@@ -192,6 +192,14 @@
 				alwaysAsk: true,
 				quote: node.checkpoint.isInitial ? undefined : getTruncatedMessage(node.checkpoint.messageText)
 			});
+		} catch (error) {
+			debug.error('snapshot', 'Restore preview failed:', error);
+			addNotification({
+				type: 'error',
+				title: 'Could not restore',
+				message: error instanceof Error ? error.message : undefined,
+				duration: 5000
+			});
 		} finally {
 			processingAction = false;
 		}

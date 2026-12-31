@@ -25,6 +25,7 @@
 import { getDatabase } from '../database';
 import type { DatabaseMessage } from '$shared/types/database/schema';
 import type { UnifiedMessage } from '$shared/types/unified';
+import { loadMessage } from '$shared/utils/message-formatter';
 import { trimSubAgentForWire } from '$shared/utils/subagent-wire-trim';
 import { isCheckpointMessage, extractMessageText } from '../snapshot/helpers';
 
@@ -101,7 +102,8 @@ export function getMessagePage(
 	let cursor: string | null;
 	if (options.beforeId) {
 		const anchor = byId.get(options.beforeId, sessionId) as DatabaseMessage | null;
-		if (!anchor) return { messages: [], hasMore: false };
+		// Not "nothing older": the client would believe it and stop asking for good.
+		if (!anchor) throw new Error(`Message ${options.beforeId} is not in this chat`);
 		cursor = anchor.parent_message_id ?? null;
 	} else {
 		cursor = headOf(sessionId);
@@ -116,7 +118,7 @@ export function getMessagePage(
 			cursor = null;
 			break;
 		}
-		const message = JSON.parse(row.data) as UnifiedMessage;
+		const message = loadMessage(row);
 		messages.push(message);
 		cursor = row.parent_message_id ?? null;
 		if (row.id === options.untilId) reachedUntil = true;
@@ -202,7 +204,7 @@ export function getTaskHistory(sessionId: string, beforeId: string): UnifiedMess
 	const calls = new Map<string, UnifiedMessage>();
 	for (const row of branch) {
 		if (!row.data) continue;
-		const message = JSON.parse(row.data) as UnifiedMessage;
+		const message = loadMessage(row as DatabaseMessage);
 		if (message.type !== 'assistant') continue;
 		let hasTaskCall = false;
 		for (const block of message.content) {
@@ -220,12 +222,12 @@ export function getTaskHistory(sessionId: string, beforeId: string): UnifiedMess
 	const ids = [...taskCallIds];
 	const answerRows = getDatabase()
 		.prepare(
-			`SELECT id, data FROM messages WHERE session_id = ? AND (${ids.map(() => 'instr(data, ?) > 0').join(' OR ')})`
+			`SELECT id, parent_message_id, data FROM messages WHERE session_id = ? AND (${ids.map(() => 'instr(data, ?) > 0').join(' OR ')})`
 		)
-		.all(sessionId, ...ids.map((id) => `"toolUseId":"${id}"`)) as Array<{ id: string; data: string }>;
+		.all(sessionId, ...ids.map((id) => `"toolUseId":"${id}"`)) as DatabaseMessage[];
 	const answers = new Map<string, UnifiedMessage>();
 	for (const row of answerRows) {
-		const message = JSON.parse(row.data) as UnifiedMessage;
+		const message = loadMessage(row as DatabaseMessage);
 		if (message.type !== 'user') continue;
 		const answersTask = message.content.some(
 			(block) => block.type === 'tool_result' && taskCallIds.has((block as { toolUseId: string }).toolUseId)

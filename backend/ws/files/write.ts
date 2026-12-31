@@ -24,6 +24,7 @@ import {
 } from '../../files/file-operations';
 import { createArchiveOperation, extractArchiveOperation } from '../../files/file-archive';
 import { stat as fsStat, readdir as fsReaddir, rename as fsRename } from 'node:fs/promises';
+import { snapshotService } from '../../snapshot/snapshot-service';
 import { resolveFilePath } from './path-access';
 import { projectAtFolder, protectedFolderReason } from '../../projects/folder-guard';
 import { moveProject } from '../../projects/move';
@@ -51,7 +52,7 @@ export const writeHandler = createRouter()
 			filePath,
 			contentLength: data.content.length
 		});
-		return await writeFileOperation(filePath, data.content, data.baseModified);
+		return await snapshotService.asUser([filePath], () => writeFileOperation(filePath, data.content, data.baseModified));
 	})
 
 	// Create file operation
@@ -68,7 +69,7 @@ export const writeHandler = createRouter()
 		})
 	}, async ({ data }) => {
 		const filePath = await resolveFilePath(data.filePath);
-		return await createFileOperation(filePath, data.content);
+		return await snapshotService.asUser([filePath], () => createFileOperation(filePath, data.content));
 	})
 
 	// Create directory operation
@@ -103,7 +104,7 @@ export const writeHandler = createRouter()
 	}, async ({ data }) => {
 		const oldPath = await resolveFilePath(data.oldPath);
 		const newPath = await resolveFilePath(data.newPath);
-		return await renameOperation(oldPath, newPath);
+		return await snapshotService.asUser([oldPath, newPath], () => renameOperation(oldPath, newPath));
 	})
 
 	// Duplicate operation
@@ -122,7 +123,7 @@ export const writeHandler = createRouter()
 	}, async ({ data }) => {
 		const sourcePath = await resolveFilePath(data.sourcePath);
 		const targetPath = await resolveFilePath(data.targetPath);
-		return await duplicateOperation(sourcePath, targetPath);
+		return await snapshotService.asUser([targetPath], () => duplicateOperation(sourcePath, targetPath));
 	})
 
 	// Uploads moved to the HTTP route POST /api/files/upload — the WS path
@@ -160,12 +161,12 @@ export const writeHandler = createRouter()
 			resolvedSources.push(await resolveFilePath(p));
 		}
 		const resolvedTarget = await resolveFilePath(data.targetPath);
-		return await createArchiveOperation(resolvedSources, resolvedTarget, {
+		return await snapshotService.asUser([resolvedTarget], () => createArchiveOperation(resolvedSources, resolvedTarget, {
 			format: data.format,
 			method: data.method,
 			level: data.level,
 			password: data.password
-		});
+		}));
 	})
 
 	// Extract operation — extract any supported archive into a target directory
@@ -184,7 +185,7 @@ export const writeHandler = createRouter()
 	}, async ({ data }) => {
 		const archivePath = await resolveFilePath(data.archivePath);
 		const targetDir = await resolveFilePath(data.targetDir);
-		return await extractArchiveOperation(archivePath, targetDir, data.password);
+		return await snapshotService.asUser([targetDir], () => extractArchiveOperation(archivePath, targetDir, data.password));
 	})
 
 	// Delete operation
@@ -199,7 +200,7 @@ export const writeHandler = createRouter()
 		})
 	}, async ({ data }) => {
 		const filePath = await resolveFilePath(data.filePath);
-		return await deleteOperation(filePath, data.force);
+		return await snapshotService.asUser([filePath], () => deleteOperation(filePath, data.force));
 	})
 
 	// Delete an empty directory from FolderBrowser. Restricted to:
@@ -300,7 +301,7 @@ export const writeHandler = createRouter()
 			// fsStat threw because newPath does not exist — that is what we want.
 		}
 
-		await fsRename(oldPath, newPath);
+		await snapshotService.asUser([oldPath, newPath], () => fsRename(oldPath, newPath));
 		const newStats = await fsStat(newPath);
 
 		return {

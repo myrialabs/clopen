@@ -1,104 +1,113 @@
 /**
- * What a restore does to each file, and which files it asks about.
+ * What going back does to each file.
  *
- * The rule: the AI's own changes after the restore point are undone without
- * asking — that is what restore means. Everything else that changed since —
- * the user's edits, deletions and new files, another chat's work — is listed,
- * and goes back only if ticked. One default is ticked: a file the user deleted
- * that git cannot bring back (`.env`, an ignored or uncommitted file), because
- * leaving it out loses it for good while bringing it back costs a delete.
+ * The rule: only what this chat's AI changed in the turns being left goes
+ * back, and only while the file still is as the AI left it. A file someone
+ * built on since — the user's edit, another chat, a commit — is listed and
+ * left alone unless ticked. Everything the AI did not change is not this
+ * module's business at all.
  *
- * Changes git made (pull, checkout, merge) never reach this module: they are
- * left out when the outside changes are recorded.
+ * It works from the turns actually being left and entered, not from the
+ * chat's whole history: a file an earlier turn changed is not involved in
+ * undoing a later one.
  *
  * Pure: the snapshot service gathers the inputs from disk, git and the
  * database, which keeps every decision here testable on its own.
  */
 
-import type { RestoreChange, RestoreGroup, RestoreItem, RestoreChoice, RestorePreview } from '$shared/types/restore';
-import { RESTORE_GROUPS, RESTORE_LIST_LIMIT } from '$shared/types/restore';
+import type { SessionScopedChanges } from '$shared/types/database/schema';
+import type { DeletedItem, RestoreChoice, RestoreEffect, RestoreItem, RestorePreview, RestoreState } from '$shared/types/restore';
+import { RESTORE_LIST_LIMIT, RESTORE_STATES } from '$shared/types/restore';
+
+/** One file the move from one point to another involves. */
+export interface FileMove {
+	/** The file at the point gone to; '' when it did not exist. */
+	target: string;
+	/** The file as this chat's turns left it. */
+	expected: string;
+	/** The turns' records of the file follow on from each other: nobody wrote it in between. */
+	unbroken: boolean;
+	/** A record says it may not have been this chat's AI. */
+	unsure: boolean;
+	/** The move only goes forward again: there is no later work of the AI to lose. */
+	forward: boolean;
+}
+
+/**
+ * Every file the turns in `leaving` and `entering` changed (both oldest
+ * first; they part at the same point of the chat) and where it has to go.
+ */
+export function fileMoves(leaving: SessionScopedChanges[], entering: SessionScopedChanges[]): Map<string, FileMove> {
+	const paths = new Set([...leaving, ...entering].flatMap((changes) => Object.keys(changes)));
+	const moves = new Map<string, FileMove>();
+	for (const path of paths) {
+		const left = leaving.flatMap((changes) => changes[path] ?? []);
+		const entered = entering.flatMap((changes) => changes[path] ?? []);
+		const follows = (list: typeof left) => list.every((change, i) => i === 0 || list[i - 1].newHash === change.oldHash);
+		const target = entered.length > 0 ? entered[entered.length - 1].newHash : left[0].oldHash;
+		const expected = left.length > 0 ? left[left.length - 1].newHash : entered[0].oldHash;
+		moves.set(path, {
+			target,
+			expected,
+			unbroken: follows(left) && follows(entered)
+				&& (left.length === 0 || entered.length === 0 || left[0].oldHash === entered[0].oldHash),
+			unsure: [...left, ...entered].some((change) => change.unsure === true),
+			forward: left.length === 0
+		});
+	}
+	return moves;
+}
 
 export interface RestorePlanInput {
-	/** Files this chat's AI changed, as they were at the restore point ('' = absent). */
-	aiTarget: Map<string, string>;
-	/** Every content this chat's AI is known to have left each file in ('' included). */
-	aiContents: Map<string, Set<string>>;
-	/** Files changed outside this chat's turns after the restore point, as they were at it. */
-	outsideTarget: Map<string, string>;
-	/** Files changed outside this chat's turns since the earlier of the restore point and HEAD. */
-	touchedOutside: Set<string>;
-	/** Files another chat changed since then. */
-	otherChat: Set<string>;
-	/** Each candidate file on disk now ('' = absent). A file missing here could not be read and is left alone. */
+	moves: Map<string, FileMove>;
+	/** Each file on disk now ('' = absent). A file missing here could not be read. */
 	current: Map<string, string>;
-	/** Files a repository tracks. */
-	tracked: Set<string>;
+	/** Files whose version on disk is in a commit. */
+	committed: Set<string>;
+	/** Files that could not be put back: no readable copy, or no right to write. */
+	unavailable: Set<string>;
 }
 
-export interface RestorePlan {
-	/** The AI's changes: always undone. Path → content to put back ('' = remove). */
-	apply: Map<string, string>;
-	/** Everything else that differs from the restore point, for the user to decide. */
-	items: RestoreItem[];
+function effectOf(target: string, current: string): RestoreEffect {
+	if (!target) return 'remove';
+	return current ? 'edit' : 'bring-back';
 }
 
-function changeOf(target: string, current: string): RestoreChange {
-	if (!target) return 'added';
-	if (!current) return 'deleted';
-	return 'edited';
-}
-
-export function planRestore(input: RestorePlanInput): RestorePlan {
-	const apply = new Map<string, string>();
+/** The AI's changes as the dialog lists them, line counts left to the caller. */
+export function planRestore(input: RestorePlanInput): RestoreItem[] {
 	const items: RestoreItem[] = [];
-
-	const ask = (path: string, target: string, current: string, aiFile: boolean) => {
-		let change = changeOf(target, current);
-		// A file the AI created after the restore point and the user then edited:
-		// what the user did was edit it, whatever undoing that takes.
-		if (aiFile && change === 'added') change = 'edited';
-		const group: RestoreGroup = input.otherChat.has(path) ? 'other-chat' : change;
-		const inGit = input.tracked.has(path);
-		items.push({ path, change, group, inGit, checked: group === 'deleted' && !inGit, targetHash: target });
-	};
-
-	for (const [path, target] of input.aiTarget) {
+	for (const [path, move] of input.moves) {
 		const current = input.current.get(path);
-		if (current === undefined || current === target) continue;
-		// Still as the AI left it, and nobody else touched it since: undo it.
-		const aiLeftIt = input.aiContents.get(path)?.has(current) ?? false;
-		if (aiLeftIt && !input.touchedOutside.has(path) && !input.otherChat.has(path)) {
-			apply.set(path, target);
-		} else {
-			ask(path, target, current, true);
-		}
+		if (current === move.target) continue;
+		let state: RestoreState = 'ready';
+		if (current === undefined || input.unavailable.has(path)) state = 'unavailable';
+		else if (current !== move.expected || !move.unbroken) state = 'changed';
+		else if (move.unsure) state = 'unsure';
+		else if (!move.forward && input.committed.has(path)) state = 'committed';
+		items.push({
+			path,
+			effect: effectOf(move.target, current ?? move.expected),
+			state,
+			checked: state === 'ready',
+			targetHash: move.target,
+			insertions: null,
+			deletions: null
+		});
 	}
-
-	for (const [path, target] of input.outsideTarget) {
-		if (input.aiTarget.has(path)) continue;
-		const current = input.current.get(path);
-		if (current === undefined || current === target) continue;
-		ask(path, target, current, false);
-	}
-
-	items.sort((a, b) => a.path.localeCompare(b.path));
-	return { apply, items };
+	return items.sort((a, b) => a.path.localeCompare(b.path));
 }
 
 /** The dialog's view of a plan: counts always, the list unless it is too long. */
-export function previewOf(items: RestoreItem[]): RestorePreview {
-	const counts = Object.fromEntries(RESTORE_GROUPS.map((group) => [group, { total: 0, checked: 0 }])) as RestorePreview['counts'];
-	for (const item of items) {
-		counts[item.group].total++;
-		if (item.checked) counts[item.group].checked++;
-	}
+export function previewOf(items: RestoreItem[], deleted: DeletedItem[] = [], historyCleared = false): RestorePreview {
+	const counts = Object.fromEntries(RESTORE_STATES.map((state) => [state, 0])) as RestorePreview['counts'];
+	for (const item of items) counts[item.state]++;
 	const tooMany = items.length > RESTORE_LIST_LIMIT;
-	return { items: tooMany ? [] : items, counts, tooMany };
+	return { items: tooMany ? [] : items, deleted: deleted.slice(0, RESTORE_LIST_LIMIT), counts, tooMany, historyCleared };
 }
 
-/** Whether `item` goes back under `choice` (see RestoreChoice). */
+/** Whether one of the AI's changes goes back under `choice` (see RestoreChoice). */
 export function isChosen(item: RestoreItem, choice: RestoreChoice | undefined, chosenPaths: Set<string> | null): boolean {
+	if (item.state === 'unavailable') return false;
 	if (chosenPaths) return chosenPaths.has(item.path);
-	const whole = choice?.groups?.[item.group];
-	return whole ?? item.checked;
+	return choice?.groups?.[item.state] ?? item.checked;
 }

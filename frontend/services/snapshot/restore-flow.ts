@@ -1,47 +1,37 @@
 /**
  * Restore, start to finish, the same from every button that offers it.
  *
- * 1. Ask the server what changed since the restore point without this chat's
- *    AI doing it.
- * 2. Ask the user — always from an Undo or the timeline, only when there is
- *    something to decide when editing a message (the edit itself is the
- *    confirmation).
+ * 1. Ask the server which of the AI's changes go back and which stay.
+ * 2. Ask the user — always from an Undo or the timeline, only when some
+ *    file stays when editing a message (the edit itself is the confirmation).
  * 3. Restore, then say what happened with a way back (Undo, or Redo after
  *    an undone message) that stays until the chat moves on.
  */
 import { snapshotService, type RestoreResult } from './snapshot.service';
 import { askRestore, type RestoreKind } from '$frontend/stores/ui/restore-dialog.svelte';
 import { withdrawUndone } from '$frontend/stores/ui/chat-input.svelte';
-import { addNotification, removeNotification, showError, showSuccess } from '$frontend/stores/ui/notification.svelte';
-import { debug } from '$shared/utils/logger';
-import type { RestoreChoice, RestorePreview } from '$shared/types/restore';
-
-const EMPTY_PREVIEW: RestorePreview = {
-	items: [],
-	counts: { deleted: { total: 0, checked: 0 }, edited: { total: 0, checked: 0 }, added: { total: 0, checked: 0 }, 'other-chat': { total: 0, checked: 0 } },
-	tooMany: false
-};
+import { addNotification, removeNotification, showError, showSuccess, showWarning } from '$frontend/stores/ui/notification.svelte';
+import type { RestoreChoice } from '$shared/types/restore';
 
 /**
  * What the user wants restored, or null when they cancelled. `alwaysAsk`
  * shows the dialog even with nothing to decide, as a plain confirmation;
- * `quote` is the message being gone back to (or undone), shown in it.
+ * `quote` is the message being gone back to (or undone), shown in it. Throws
+ * when the server can't tell what would happen to the files — going ahead
+ * without knowing is how work got lost.
  */
 export async function reviewRestore(
 	sessionId: string,
 	messageId: string,
 	options: { alwaysAsk: boolean; quote?: string; kind?: RestoreKind }
 ): Promise<RestoreChoice | null> {
-	let preview = EMPTY_PREVIEW;
-	try {
-		preview = await snapshotService.previewRestore(messageId, sessionId);
-	} catch (error) {
-		debug.warn('snapshot', 'Restore preview failed; asking without the file list:', error);
-	}
-	const listed = Object.values(preview.counts).reduce((sum, count) => sum + count.total, 0);
-	// Nothing to decide: the defaults are the answer.
-	if (listed === 0 && !options.alwaysAsk) return {};
-	return askRestore(sessionId, preview, options.kind ?? 'restore', options.quote);
+	const kind = options.kind ?? 'restore';
+	const preview = await snapshotService.previewRestore(messageId, sessionId, kind === 'restore');
+	const { ready, ...staying } = preview.counts;
+	// Every file simply goes back: the defaults are the answer.
+	const plain = Object.values(staying).every((count) => count === 0) && !preview.historyCleared;
+	if (plain && !options.alwaysAsk) return {};
+	return askRestore(sessionId, preview, kind, options.quote);
 }
 
 /** Each session's open "Restored · Undo" or "Message undone · Redo" notification. */
@@ -59,21 +49,34 @@ function plural(count: number, one: string, many: string): string {
 	return `${count} ${count === 1 ? one : many}`;
 }
 
+/** File names for a notification: the first few, then how many more. */
+function someNames(paths: string[]): string {
+	const names = paths.slice(0, 3).map((path) => path.split('/').pop());
+	return paths.length > 3 ? `${names.join(', ')} and ${paths.length - 3} more` : names.join(', ');
+}
+
+/** Name the files a restore was to put back and could not. */
+export function warnFailedFiles(result: RestoreResult): void {
+	if (result.failed.length === 0) return;
+	showWarning(
+		`Could not put back ${plural(result.failed.length, 'file', 'files')}`,
+		`Still as before: ${someNames(result.failed)}. Check that you can write to them.`,
+		12000
+	);
+}
+
 /** Say what a restore did, with a way back while it can be taken back. */
 export function announceRestore(sessionId: string, result: RestoreResult, kind: RestoreKind = 'restore'): void {
 	const undoing = kind === 'undo';
 	const title = undoing ? 'Message undone' : 'Restored';
-	const parts = [
+	const wentBack = result.filesRestored - result.broughtBack;
+	const message = [
+		wentBack > 0 ? `${plural(wentBack, 'file', 'files')} went back` : '',
 		result.broughtBack > 0 ? `${plural(result.broughtBack, 'deleted file', 'deleted files')} brought back` : '',
-		result.removed > 0 ? `${plural(result.removed, 'file', 'files')} removed` : '',
-		result.reverted > 0 ? `${plural(result.reverted, 'edit', 'edits')} undone` : ''
-	].filter(Boolean);
-	const message = parts.length > 0
-		? parts.join(' · ')
-		: undoing
-			? 'The chat and the AI\'s file changes went back to before it.'
-			: 'The chat and the AI\'s file changes went back to this point.';
+		result.kept > 0 ? `${plural(result.kept, 'file', 'files')} kept` : ''
+	].filter(Boolean).join(' · ') || 'No files were changed.';
 
+	warnFailedFiles(result);
 	dismissRestoreUndo(sessionId);
 	if (!result.canUndo) {
 		showSuccess(title, message);
@@ -93,14 +96,15 @@ export function announceRestore(sessionId: string, result: RestoreResult, kind: 
 async function undoRestore(sessionId: string, kind: RestoreKind): Promise<void> {
 	undoNotices.delete(sessionId);
 	try {
-		await snapshotService.undoRestore(sessionId);
+		const { kept } = await snapshotService.undoRestore(sessionId);
+		const stayed = kept.length > 0 ? ` Kept, because you changed them since: ${someNames(kept)}.` : '';
 		if (kind === 'undo') {
 			// The message is in the chat again; its copy leaves the box.
 			withdrawUndone(sessionId);
-			showSuccess('Message is back', 'The chat and the files are as they were before the undo.');
+			showSuccess('Message is back', kept.length > 0 ? stayed.trim() : 'The chat and the files are as they were before the undo.');
 			return;
 		}
-		showSuccess('Restore undone', 'The chat and the files are back to how they were before the restore.');
+		showSuccess('Restore undone', kept.length > 0 ? stayed.trim() : 'The chat and the files are back to how they were before the restore.');
 	} catch (error) {
 		showError(kind === 'undo' ? 'Could not redo' : 'Could not undo', error instanceof Error ? error.message : undefined);
 	}

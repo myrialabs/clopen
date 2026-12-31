@@ -9,9 +9,10 @@ import type { RestoreChoice, RestorePreview } from '$shared/types/restore';
 
 /**
  * How the user got here, which decides the words: `restore` goes back TO a
- * point picked in the timeline, `undo` takes back a message and what follows.
+ * point picked in the timeline, `undo` takes back a message and what follows,
+ * `edit` replaces a message with its new version.
  */
-export type RestoreKind = 'restore' | 'undo';
+export type RestoreKind = 'restore' | 'undo' | 'edit';
 
 interface RestoreRequest {
 	sessionId: string;
