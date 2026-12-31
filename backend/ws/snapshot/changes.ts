@@ -32,14 +32,19 @@ import { blobStore } from '../../snapshot/blob-store';
 import { blobLineStats } from '../../snapshot/line-stats';
 import { blobFingerprints } from '../../snapshot/blob-fingerprints';
 import { snapshotService } from '../../snapshot/snapshot-service';
+import { redoSessionFiles, undoSessionFiles } from '../../snapshot/restore';
+import { ws } from '$backend/utils/ws';
 import { resolveSessionRoot } from '../../worktrees';
 import { makeScopeKey } from '$shared/utils/workspace-scope';
 import {
 	buildTurnFiles,
 	excerptPrompt,
 	isOpaque,
+	netChangeRuns,
+	netFileChanges,
 	statusOf,
-	summariseNetChanges
+	summariseTurnFiles,
+	withoutUndoneFiles
 } from '../../snapshot/turn-changes';
 import type { TurnFileStatus } from '../../snapshot/turn-changes';
 import {
@@ -133,11 +138,42 @@ export function activeCheckpoints(sessionId: string): DatabaseMessage[] {
 		.filter((cp): cp is DatabaseMessage => cp !== undefined);
 }
 
+const NET_FILE_SCHEMA = t.Composite([
+	TURN_FILE_SCHEMA,
+	t.Object({
+		/** Names what the chat made of the file; another value once it changes again. */
+		version: t.String()
+	})
+]);
+
+/** The active path's changes, oldest first, without files the user took back on their own. */
+function standingChanges(sessionId: string): SessionScopedChanges[] {
+	const path = activeCheckpoints(sessionId);
+	const undos = snapshotService.fileUndosByMessage(sessionId);
+	return withoutUndoneFiles(
+		path.map((checkpoint) => parseSessionChanges(snapshotQueries.getByMessageId(checkpoint.id)?.session_changes)),
+		path.map((checkpoint) => undos.get(checkpoint.id))
+	);
+}
+
+/** What the chat changed overall: its files, and the totals over them. */
+async function netOf(changes: SessionScopedChanges[]) {
+	const files = (await netFileChanges(changes, blobLineStats, blobFingerprints)).map(({ oldHash, newHash, ...file }) => ({
+		...file,
+		version: `${oldHash}:${newHash}`
+	}));
+	return { net: summariseTurnFiles(files), netFiles: files };
+}
+
 const NET_SCHEMA = t.Object({
 	filesChanged: t.Number(),
 	insertions: t.Number(),
 	deletions: t.Number()
 });
+
+function announceFileUndo(sessionId: string): void {
+	ws.emit.signedIn('snapshot:file-undone', { chatSessionId: sessionId });
+}
 
 export const changesHandler = createRouter()
 	/**
@@ -159,7 +195,11 @@ export const changesHandler = createRouter()
 				})
 			),
 			/** Net over the whole active path — what the chat changed, not the sum of its turns. */
-			net: NET_SCHEMA
+			net: NET_SCHEMA,
+			/** The files behind `net`, each once. */
+			netFiles: t.Array(NET_FILE_SCHEMA),
+			/** Files taken back on their own that nothing changed since; `snapshot:redo-files` returns them. */
+			undone: t.Array(t.String())
 		})
 	}, async ({ data }) => {
 		requireSessionAccess(data.sessionId);
@@ -167,12 +207,10 @@ export const changesHandler = createRouter()
 		const activePath = activeCheckpoints(data.sessionId);
 
 		const turns = [];
-		const settled: SessionScopedChanges[] = [];
 		for (let i = 0; i < activePath.length; i++) {
 			const checkpoint = activePath[i];
 			const snapshot = snapshotQueries.getByMessageId(checkpoint.id);
 			const changes = parseSessionChanges(snapshot?.session_changes);
-			settled.push(changes);
 			const files = await buildTurnFiles(changes, blobLineStats, blobFingerprints);
 
 			turns.push({
@@ -187,12 +225,15 @@ export const changesHandler = createRouter()
 			});
 		}
 
-		const net = await summariseNetChanges(settled, blobLineStats, blobFingerprints);
-
 		// Newest first: the turn a user wants to review is almost always the last
 		// one, and scrolling to reach it is a tax on the common case.
 		turns.reverse();
-		return { turns, net };
+		const standing = standingChanges(data.sessionId);
+		const undos = snapshotService.fileUndosByMessage(data.sessionId);
+		const undone = activePath
+			.flatMap((checkpoint) => Object.keys(undos.get(checkpoint.id) ?? {}))
+			.filter((path) => !standing.some((changes) => path in changes));
+		return { turns, ...(await netOf(standing)), undone: [...new Set(undone)] };
 	})
 
 	/**
@@ -313,6 +354,82 @@ export const changesHandler = createRouter()
 	})
 
 	/**
+	 * One file over the whole chat: before its first change, and as the chat
+	 * left it — or as it is right now while the running turn is changing it.
+	 */
+	.http('snapshot:read-net-file', {
+		data: t.Object({
+			sessionId: t.String({ minLength: 1 }),
+			path: t.String({ minLength: 1 }),
+			oldPath: t.Optional(t.String({ minLength: 1 }))
+		}),
+		response: t.Object({
+			/** Null when that side is not text, or no longer stored. */
+			before: t.Union([t.String(), t.Null()]),
+			after: t.Union([t.String(), t.Null()]),
+			/** The running turn is changing the file. */
+			running: t.Boolean()
+		})
+	}, async ({ data }) => {
+		requireSessionAccess(data.sessionId);
+		const changes = standingChanges(data.sessionId);
+		const session = sessionQueries.getById(data.sessionId);
+		const root = resolveSessionRoot(data.sessionId)?.path;
+		const pending = session && root
+			? await snapshotService.getPendingChanges(root, makeScopeKey(session.project_id, session.worktree_id ?? null), data.sessionId)
+			: {};
+		const running = data.path in pending;
+		const runs = netChangeRuns([...changes, pending]);
+		const last = runs.get(data.path)?.at(-1);
+		const first = runs.get(data.oldPath ?? data.path)?.[0];
+		if (!first || !last) return { before: null, after: null, running };
+		return {
+			before: first.oldHash ? await readTextBlob(first.oldHash) : '',
+			after: last.newHash ? await readTextBlob(last.newHash) : '',
+			running
+		};
+	})
+
+	/** Put one file (or both ends of a move) back to before this chat changed it. */
+	.http('snapshot:undo-files', {
+		data: t.Object({
+			sessionId: t.String({ minLength: 1 }),
+			paths: t.Array(t.String({ minLength: 1 }), { minItems: 1, maxItems: 2 }),
+			/** The user said yes to undoing a file that is no longer as the AI left it. */
+			confirmed: t.Optional(t.Boolean())
+		}),
+		response: t.Object({
+			done: t.Boolean(),
+			reason: t.Optional(t.Union([
+				t.Literal('ready'),
+				t.Literal('committed'),
+				t.Literal('changed'),
+				t.Literal('unsure'),
+				t.Literal('unavailable')
+			]))
+		})
+	}, async ({ data }) => {
+		requireSessionAccess(data.sessionId);
+		const result = await undoSessionFiles(data.sessionId, data.paths, data.confirmed === true);
+		if (result.done) announceFileUndo(data.sessionId);
+		return result;
+	})
+
+	/** Take back `snapshot:undo-files`; `kept` names files changed since, which stay. */
+	.http('snapshot:redo-files', {
+		data: t.Object({
+			sessionId: t.String({ minLength: 1 }),
+			paths: t.Array(t.String({ minLength: 1 }), { minItems: 1, maxItems: 2 })
+		}),
+		response: t.Object({ kept: t.Array(t.String()) })
+	}, async ({ data }) => {
+		requireSessionAccess(data.sessionId);
+		const result = await redoSessionFiles(data.sessionId, data.paths);
+		announceFileUndo(data.sessionId);
+		return result;
+	})
+
+	/**
 	 * Changes made so far by a turn that is still running.
 	 *
 	 * Returns an empty list rather than an error whenever it cannot answer — no
@@ -327,17 +444,18 @@ export const changesHandler = createRouter()
 		response: t.Object({
 			files: t.Array(TURN_FILE_SCHEMA),
 			/** Net over the active path including the running turn; null when it adds nothing. */
-			net: t.Union([NET_SCHEMA, t.Null()])
+			net: t.Union([NET_SCHEMA, t.Null()]),
+			netFiles: t.Array(NET_FILE_SCHEMA)
 		})
 	}, async ({ data }) => {
 		requireSessionAccess(data.sessionId);
 
 		const session = sessionQueries.getById(data.sessionId);
-		if (!session) return { files: [], net: null };
+		if (!session) return { files: [], net: null, netFiles: [] };
 
 		const root = resolveSessionRoot(data.sessionId)?.path
 			|| projectQueries.getById(session.project_id)?.path;
-		if (!root) return { files: [], net: null };
+		if (!root) return { files: [], net: null, netFiles: [] };
 
 		try {
 			const changes = await snapshotService.getPendingChanges(
@@ -345,19 +463,20 @@ export const changesHandler = createRouter()
 				makeScopeKey(session.project_id, session.worktree_id ?? null),
 				data.sessionId
 			);
-			if (Object.keys(changes).length === 0) return { files: [], net: null };
+			if (Object.keys(changes).length === 0) return { files: [], net: null, netFiles: [] };
 
 			const files = await buildTurnFiles(changes, blobLineStats, blobFingerprints);
-			const settled = activeCheckpoints(data.sessionId).map((checkpoint) =>
-				parseSessionChanges(snapshotQueries.getByMessageId(checkpoint.id)?.session_changes)
-			);
-			const net = await summariseNetChanges([...settled, changes], blobLineStats, blobFingerprints);
-			return { files, net };
+			return { files, ...(await netOf([...standingChanges(data.sessionId), changes])) };
 		} catch (error) {
 			debug.warn('snapshot', 'Failed to read pending changes:', error);
-			return { files: [], net: null };
+			return { files: [], net: null, netFiles: [] };
 		}
 	})
+
+	// The user undid or redid single files of a chat: other devices read them again.
+	.emit('snapshot:file-undone', t.Object({
+		chatSessionId: t.String()
+	}))
 
 	// A turn whose file changes can't be recorded: its files could not be listed.
 	.emit('snapshot:not-recorded', t.Object({

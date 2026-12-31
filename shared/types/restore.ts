@@ -78,6 +78,9 @@ export interface RestoreChoice {
 	groups?: Partial<Record<RestoreState, boolean>>;
 }
 
+/** Undoing one file: done, or why it needs a yes first. */
+export type FileUndoResult = { done: true } | { done: false; reason: RestoreState };
+
 export interface RestoreOutcome {
 	/** Files written or removed. */
 	filesRestored: number;

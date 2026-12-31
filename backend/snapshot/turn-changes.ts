@@ -260,26 +260,74 @@ export function netChangeRuns(turns: SessionScopedChanges[]): Map<string, Change
 }
 
 /**
- * The chat-level numbers: net files changed, and net lines in and out.
+ * A chat's turns without what the user took back on their own: once a file is
+ * back to before the chat, only what later turns did to it still counts.
+ */
+export function withoutUndoneFiles(turns: SessionScopedChanges[], undos: Array<SessionScopedChanges | undefined>): SessionScopedChanges[] {
+	const undone = new Set<string>();
+	const result: SessionScopedChanges[] = [];
+	for (let i = turns.length - 1; i >= 0; i--) {
+		for (const path of Object.keys(undos[i] ?? {})) undone.add(path);
+		result.unshift(Object.fromEntries(Object.entries(turns[i]).filter(([path]) => !undone.has(path))));
+	}
+	return result;
+}
+
+/** One file over a whole chat: before its first change against after its last. */
+export interface NetFileChange extends TurnFileChange {
+	oldHash: string;
+	newHash: string;
+}
+
+/**
+ * What the chat changed, file by file.
  *
  * Renames are paired over the net, not per turn, so a file deleted in one turn
  * and recreated elsewhere in a later one is one move — as `git diff -M` from
  * before the first turn would report it.
  */
+export async function netFileChanges(
+	turns: SessionScopedChanges[],
+	statsFor: LineStatsSource,
+	fingerprintOf: FingerprintSource
+): Promise<NetFileChange[]> {
+	const runs = netChangeRuns(turns);
+	const changes: PathChange[] = [];
+	for (const [path, list] of runs) {
+		// Each run is counted on its own, so a broken history adds up its parts.
+		for (const run of list) changes.push({ path, ...run });
+	}
+
+	// A path with several runs is still one file, and a rename's old path is
+	// not a file of its own.
+	const byPath = new Map<string, NetFileChange>();
+	for (const file of await buildFiles(changes, statsFor, fingerprintOf)) {
+		const known = byPath.get(file.path);
+		if (known) {
+			known.oldPath ??= file.oldPath;
+			known.insertions += file.insertions;
+			known.deletions += file.deletions;
+			known.isBinary ||= file.isBinary;
+			known.contentAvailable &&= file.contentAvailable;
+		} else {
+			byPath.set(file.path, { ...file, oldHash: '', newHash: '' });
+		}
+	}
+	for (const file of byPath.values()) {
+		file.oldHash = runs.get(file.oldPath ?? file.path)![0].oldHash;
+		file.newHash = runs.get(file.path)!.at(-1)!.newHash;
+		if (!file.newHash) file.status = 'deleted';
+		else if (file.oldPath) file.status = 'renamed';
+		else file.status = statusOf(file.oldHash, file.newHash);
+	}
+	return [...byPath.values()];
+}
+
+/** The chat-level numbers: net files changed, and net lines in and out. */
 export async function summariseNetChanges(
 	turns: SessionScopedChanges[],
 	statsFor: LineStatsSource,
 	fingerprintOf: FingerprintSource
 ): Promise<{ filesChanged: number; insertions: number; deletions: number }> {
-	const changes: PathChange[] = [];
-	for (const [path, list] of netChangeRuns(turns)) {
-		// Each run is counted on its own, so a broken history adds up its parts.
-		for (const run of list) changes.push({ path, ...run });
-	}
-
-	const files = await buildFiles(changes, statsFor, fingerprintOf);
-	const { insertions, deletions } = summariseTurnFiles(files);
-	// A path with several runs is still one file, and a rename's old path is
-	// not a file of its own.
-	return { filesChanged: new Set(files.map((file) => file.path)).size, insertions, deletions };
+	return summariseTurnFiles(await netFileChanges(turns, statsFor, fingerprintOf));
 }

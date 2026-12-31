@@ -18,7 +18,9 @@ import {
 	summariseTurnFiles,
 	excerptPrompt,
 	netChangeRuns,
+	netFileChanges,
 	summariseNetChanges,
+	withoutUndoneFiles,
 	statsFromBlobs
 } from './turn-changes';
 import type { LineStatsSource } from './turn-changes';
@@ -364,5 +366,36 @@ describe('rename detection', () => {
 		);
 
 		expect(files.map((file) => file.status)).toEqual(['modified', 'added']);
+	});
+});
+
+describe('netFileChanges', () => {
+	it('lists a file once, from before the chat to its last change', async () => {
+		const files = await netFileChanges(
+			[
+				{ 'a.ts': { oldHash: '1', newHash: '2' }, 'gone.ts': { oldHash: '', newHash: '1' } },
+				{ 'a.ts': { oldHash: '2', newHash: '3' }, 'gone.ts': { oldHash: '1', newHash: '' } }
+			],
+			...readerFor({ 1: 'a\n', 2: 'a\nb\n', 3: 'a\nb\nc\n' })
+		);
+		expect(files).toMatchObject([{ path: 'a.ts', status: 'modified', oldHash: '1', newHash: '3', insertions: 2, deletions: 0 }]);
+	});
+
+	it('keeps one row for a file someone else edited in between', async () => {
+		const files = await netFileChanges(
+			[{ 'a.ts': { oldHash: '', newHash: '1' } }, { 'a.ts': { oldHash: '2', newHash: '3' } }],
+			...readerFor({ 1: 'a\n', 2: 'a\nb\n', 3: 'a\nb\nc\n' })
+		);
+		expect(files).toMatchObject([{ path: 'a.ts', status: 'added', oldHash: '', newHash: '3', insertions: 2 }]);
+	});
+});
+
+describe('withoutUndoneFiles', () => {
+	it('drops a file up to its undo and keeps what came after', () => {
+		const change = (oldHash: string, newHash: string) => ({ oldHash, newHash });
+		expect(withoutUndoneFiles(
+			[{ a: change('1', '2'), b: change('1', '2') }, { a: change('2', '3') }, { a: change('1', '4') }],
+			[undefined, { a: change('3', '1') }, undefined]
+		)).toEqual([{ b: change('1', '2') }, {}, { a: change('1', '4') }]);
 	});
 });

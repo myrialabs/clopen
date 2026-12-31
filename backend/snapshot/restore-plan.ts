@@ -36,6 +36,26 @@ export interface FileMove {
 	forward: boolean;
 }
 
+/** What the user took back on their own after one turn: path → what the turn left, what the file went back to. */
+export type FileUndos = SessionScopedChanges;
+
+/**
+ * A chat's turns, oldest first, with the files taken back on their own as steps
+ * between them: what a later turn did to such a file starts from there.
+ *
+ * `undos` is by turn, and only counts for a file that turn did change (storage
+ * cleanup drops a turn's record). With `onlyBetween`, one that no later turn
+ * built on is left out: undoing the turn then finds the file already changed
+ * by the user, instead of putting an earlier change of the AI back.
+ */
+export function withFileUndos(turns: SessionScopedChanges[], undos: Array<FileUndos | undefined>, onlyBetween = false): SessionScopedChanges[] {
+	return turns.flatMap((changes, i) => {
+		const kept = Object.entries(undos[i] ?? {}).filter(([path]) =>
+			path in changes && (!onlyBetween || turns.slice(i + 1).some((later) => path in later)));
+		return kept.length > 0 ? [changes, Object.fromEntries(kept)] : [changes];
+	});
+}
+
 /**
  * Every file the turns in `leaving` and `entering` changed (both oldest
  * first; they part at the same point of the chat) and where it has to go.

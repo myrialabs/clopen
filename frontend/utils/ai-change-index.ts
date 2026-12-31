@@ -22,6 +22,12 @@ export interface TurnFileChange {
 	contentAvailable: boolean;
 }
 
+/** One file over the whole chat: before its first change against after its last. */
+export interface NetFileChange extends TurnFileChange {
+	/** Names what the chat made of the file; another value once it changes again. */
+	version: string;
+}
+
 /** One turn of the conversation and everything it changed. */
 export interface TurnChanges {
 	/** Checkpoint message id, or null for the turn that is still running. */

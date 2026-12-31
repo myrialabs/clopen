@@ -39,6 +39,8 @@ export interface ChangeControls {
 	previous: () => void;
 	next: () => void;
 	discard?: () => void;
+	/** Say what discarding does in words, instead of an icon. */
+	discardLabel?: string;
 	undo?: () => void;
 	redo?: () => void;
 }
