@@ -283,7 +283,7 @@
 			if (!choice) return;
 			// Read before the files go back: an attachment may be one of them.
 			const content = await readContentBack("won't be back in the message box");
-			const result = await snapshotService.restore(targetId, sessionId, choice);
+			const result = await snapshotService.restore(targetId, sessionId, choice, 'undo');
 			// An edit of a message that is gone has nothing left to replace; its
 			// text stays in the box.
 			if (editModeState.chatSessionId === sessionId) cancelEdit();

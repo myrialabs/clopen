@@ -31,7 +31,7 @@ export interface GitExecOptions {
 	/** Milliseconds before the process is killed. */
 	timeout?: number;
 	/** Piped to the command's stdin (e.g. `check-ignore --stdin` path lists). */
-	stdin?: string;
+	stdin?: string | Uint8Array;
 	/**
 	 * Exit codes that are a normal answer rather than a failure, so they are
 	 * not logged as one — `check-ignore` exits 1 to say "nothing matched".
@@ -82,7 +82,7 @@ export async function execGit(
 		cwd,
 		// Commands that read a path list (`check-ignore --stdin`) get it here —
 		// far safer than argv, which has a length limit and quoting pitfalls.
-		stdin: stdin === undefined ? 'ignore' : new TextEncoder().encode(stdin),
+		stdin: stdin === undefined ? 'ignore' : typeof stdin === 'string' ? new TextEncoder().encode(stdin) : stdin,
 		stdout: 'pipe',
 		stderr: 'pipe',
 		env: {

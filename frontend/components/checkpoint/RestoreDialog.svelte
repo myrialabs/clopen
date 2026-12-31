@@ -52,6 +52,8 @@
 		unavailable: "Can't be put back"
 	};
 
+	const UNCOVERED_LABEL = { added: 'Added by the AI', edited: 'Edited by the AI', deleted: 'Deleted by the AI' } as const;
+
 	/** One line of the list, whichever kind it is. */
 	interface Row {
 		path: string;
@@ -64,6 +66,7 @@
 	const words = $derived(WORDS[request?.kind ?? 'restore']);
 	const preview = $derived(request?.preview ?? null);
 	const tooMany = $derived(preview?.tooMany ?? false);
+	const uncovered = $derived(preview?.uncovered ?? []);
 	const aiRows = $derived<Row[]>(
 		(preview?.items ?? [])
 			.map((item) => ({ path: item.path, targetHash: item.targetHash, checked: item.checked, item }))
@@ -74,7 +77,7 @@
 		(preview?.deleted ?? []).map((file) => ({ path: file.path, targetHash: file.targetHash, checked: file.checked, item: null }))
 	);
 	const groups = $derived(tooMany ? RESTORE_STATES.filter((state) => (preview?.counts[state] ?? 0) > 0) : []);
-	const hasList = $derived(aiRows.length + deletedRows.length + groups.length > 0);
+	const hasList = $derived(aiRows.length + deletedRows.length + groups.length + uncovered.length > 0);
 
 	let selected = $state<Set<string>>(new Set());
 	let groupAnswers = $state<Partial<Record<RestoreState, boolean>>>({});
@@ -332,8 +335,28 @@
 			<p class="mt-2 text-xs text-slate-500 dark:text-slate-400">Too many files to list one by one. Each group goes back whole or not at all.</p>
 		{:else if aiRows.length > 0}
 			{@render fileList('Files that go back', aiRows, 'ai')}
-		{:else if !preview?.historyCleared}
+		{:else if !preview?.historyCleared && uncovered.length === 0}
 			<p class="mt-4 text-sm text-slate-500 dark:text-slate-400">No files change.</p>
+		{/if}
+
+		{#if uncovered.length > 0}
+			<div class="mt-5">
+				<h3 class="text-sm font-semibold text-slate-900 dark:text-slate-100">Can't be undone</h3>
+				<p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+					Checkpoints don't keep very large files or ignored databases. These stay as they are now.
+				</p>
+				<div class="mt-2 rounded-lg border border-slate-200 dark:border-slate-800 px-3 md:px-4">
+					{#each uncovered.slice(0, PAGE) as file (file.path)}
+						<div class="flex items-center gap-3 min-h-11 md:min-h-9 border-b last:border-b-0 border-slate-100 dark:border-slate-800">
+							<PathLabel path={file.path} nameClass="font-medium text-slate-500 dark:text-slate-400" />
+							<span class="shrink-0 text-xs text-slate-500 dark:text-slate-400">{UNCOVERED_LABEL[file.change]}</span>
+						</div>
+					{/each}
+					{#if uncovered.length > PAGE}
+						<p class="py-2 text-xs text-slate-500 dark:text-slate-400">and {uncovered.length - PAGE} more</p>
+					{/if}
+				</div>
+			</div>
 		{/if}
 
 		{#if deletedRows.length > 0}

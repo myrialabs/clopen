@@ -11,13 +11,19 @@
 
 import { join } from 'path';
 import fs from 'fs/promises';
-import { gzipSync, gunzipSync } from 'zlib';
+import { promisify } from 'util';
+import { gzip, gunzip, gzipSync, gunzipSync } from 'zlib';
 import { debug } from '$shared/utils/logger';
 import { getClopenDir } from '../utils/index.js';
 import { blobLineStatsQueries } from '../database/queries/blob-line-stats-queries';
 
 const SNAPSHOTS_DIR = join(getClopenDir(), 'snapshots');
 const BLOBS_DIR = join(SNAPSHOTS_DIR, 'blobs');
+
+/** From here on compressing takes long enough to hold everybody else up. */
+const ASYNC_FROM_BYTES = 1024 * 1024;
+const gzipAsync = promisify(gzip);
+const gunzipAsync = promisify(gunzip);
 
 export interface TreeMap {
 	[filepath: string]: string; // filepath -> blob hash
@@ -105,7 +111,7 @@ class BlobStore {
 		// Compress and write (Buffer directly, no encoding conversion). Under a
 		// temporary name first: a server killed halfway would otherwise leave half
 		// a blob under the right name, which every later save takes for the whole.
-		const compressed = gzipSync(content);
+		const compressed = content.length < ASYNC_FROM_BYTES ? gzipSync(content) : await gzipAsync(content);
 		const target = this.getBlobPath(hash);
 		const partial = `${target}.${crypto.randomUUID()}.partial`;
 		try {
@@ -128,7 +134,7 @@ class BlobStore {
 		const blobPath = this.getBlobPath(hash);
 		const compressed = await fs.readFile(blobPath);
 		try {
-			return gunzipSync(compressed);
+			return compressed.length < ASYNC_FROM_BYTES ? gunzipSync(compressed) : await gunzipAsync(compressed);
 		} catch (error) {
 			debug.warn('snapshot', `Stored copy ${hash} is damaged, removing it:`, error);
 			await fs.rm(blobPath, { force: true }).catch(() => {});

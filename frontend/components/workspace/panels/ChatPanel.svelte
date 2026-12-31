@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { startNewChat as openNewChat } from '$frontend/services/project/project-actions';
 	import { sessionState, loadMessagesForSession } from '$frontend/stores/core/sessions.svelte';
+	import { resumeRestoreUndo } from '$frontend/services/snapshot/restore-flow';
 	import { projectState } from '$frontend/stores/core/projects.svelte';
 	import { appState } from '$frontend/stores/core/app.svelte';
 	import { addNotification } from '$frontend/stores/ui/notification.svelte';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import ChatMessages from '$frontend/components/chat/message/ChatMessages.svelte';
 	import ChatInput from '$frontend/components/chat/input/ChatInput.svelte';
@@ -166,6 +167,12 @@
 
 		await openNewChat(projectState.currentProject.id);
 	}
+
+	// A restore made before a reload can still be taken back.
+	$effect(() => {
+		const sessionId = sessionState.messagesSessionId;
+		if (sessionId) untrack(() => void resumeRestoreUndo(sessionId));
+	});
 
 	// Check for active stream on mount only if needed
 	onMount(async () => {

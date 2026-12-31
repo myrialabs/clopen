@@ -22,14 +22,15 @@ import { blobStore, type TreeMap } from './blob-store';
 import { scanSnapshotFiles } from './gitignore';
 import { CheckpointRules, CLOPENIGNORE_FILE, MAX_IGNORED_FILES } from './checkpoint-rules';
 import { ws } from '$backend/utils/ws';
-import { attributeGitChanges, committedPaths, readRepoHeads, trackedPaths, type RepoHeads } from './git-attribution';
-import { fileMoves, planRestore, previewOf, isChosen } from './restore-plan';
+import { attributeGitChanges, committedPaths, pathsGitCanRestore, readRepoHeads, type RepoHeads } from './git-attribution';
+import { fileMoves, planRestore, previewOf, isChosen, type FileMove } from './restore-plan';
 import { splitOwnWrites, type OwnWrite } from './user-writes';
-import type { DeletedItem, RestoreChoice, RestoreItem, RestoreOutcome, RestorePreview } from '$shared/types/restore';
+import { readEntry, writeEntry, type EntryWrite, type FileModes } from './file-entry';
+import type { DeletedItem, RestoreChoice, RestoreItem, RestoreOutcome, RestorePreview, UncoveredChange } from '$shared/types/restore';
 import { RESTORE_STATES } from '$shared/types/restore';
 import { TurnActivity, type ObservedOutput } from './turn-activity';
 import { fileWatcher } from '../files/file-watcher';
-import type { MessageSnapshot, SessionScopedChanges } from '$shared/types/database/schema';
+import type { FileMode, MessageSnapshot, SessionScopedChanges } from '$shared/types/database/schema';
 import { buildTurnFiles, summariseTurnFiles } from './turn-changes';
 import { blobFingerprints } from './blob-fingerprints';
 import { blobLineStats } from './line-stats';
@@ -43,10 +44,21 @@ interface SnapshotMetadata {
 	snapshotType: 'delta';
 	deltaSize?: number;
 	storageFormat: 'blob-store';
+	/** What the turn did to files a checkpoint does not keep. */
+	uncovered?: UncoveredChange[];
 }
 
-// Maximum file size to include (5MB)
-const MAX_FILE_SIZE = 5 * 1024 * 1024;
+/** Larger files are not kept. */
+const MAX_FILE_SIZE = 50 * 1024 * 1024;
+
+/** From here on files are read one at a time, and only while the budget lasts. */
+const LARGE_FILE_SIZE = 5 * 1024 * 1024;
+
+/** What the large files of one project may add up to; a folder of videos is not copied whole. */
+const LARGE_FILES_BUDGET = 500 * 1024 * 1024;
+
+/** A database git ignores: never kept, since a server may hold it open, but its loss matters. */
+const IGNORED_DATABASE = /\.(db|sqlite3?)$/i;
 
 /** Where a restore goes, as the way there from where the chat is. */
 export interface RestoreTarget {
@@ -66,6 +78,10 @@ export interface RestoreUndo {
 	previousHead: string | null;
 	/** Path → content before and after the restore ('' = the file did not exist). */
 	files: Map<string, OwnWrite>;
+	/** What the user did, which decides the words when it is offered again. */
+	kind: 'restore' | 'undo';
+	/** Epoch ms. */
+	at: number;
 }
 
 /** How long a restore waits for a stopped turn to finish being recorded. */
@@ -100,12 +116,29 @@ interface TurnState {
 	activity: TurnActivity;
 	/** What the scan before the turn left out; a file from here was not made by the turn. */
 	unseen: string[];
+	/** Files no checkpoint keeps, as they were before the turn. */
+	uncovered: Map<string, FileStamp>;
 	/** Writes by the user during the turn that passed through Clopen, per file. */
 	ownWrites: Map<string, OwnWrite[]>;
 	/** The message the turn answers, once saved. */
 	messageId: string | null;
 	/** Epoch ms the turn was last written down as working. */
 	notedAt: number;
+}
+
+/** How a file that is not kept can still be seen to have changed. */
+interface FileStamp {
+	size: number;
+	mtimeMs: number;
+}
+
+interface TreeScan {
+	tree: TreeMap;
+	modes: FileModes;
+	skipped: string[];
+	unseen: string[];
+	/** The files among `unseen`, or kept in an older version only, that are too large. */
+	oversized: Map<string, FileStamp>;
 }
 
 /** Whether `relativePath` is one of `entries`, or inside a folder of them. */
@@ -151,12 +184,29 @@ function parseChanges(json: string | null | undefined): SessionScopedChanges {
 	}
 }
 
-/** Remove `dir` and its parents while they are empty, never `root` itself. */
-async function removeEmptyParents(root: string, dir: string): Promise<void> {
+/** The changes a snapshot noted for files it does not keep. */
+function parseUncovered(metadata: string | null | undefined): UncoveredChange[] {
+	if (!metadata) return [];
+	try {
+		return (JSON.parse(metadata) as SnapshotMetadata).uncovered ?? [];
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Remove `dir` and its parents while they are empty, never `root` itself, and
+ * none that was there before `since` (epoch ms): an empty `uploads/` belongs to
+ * the project. Where the disk does not record when a folder was made, its
+ * answer is newer than that, and the folder goes.
+ */
+async function removeEmptyParents(root: string, dir: string, since: number): Promise<void> {
 	let current = dir;
 	while (current.startsWith(root + path.sep) && current !== root) {
 		try {
 			if ((await fs.readdir(current)).length > 0) return;
+			const made = (await fs.stat(current)).birthtimeMs;
+			if (made > 0 && made < since) return;
 			await fs.rmdir(current);
 		} catch {
 			return;
@@ -178,6 +228,17 @@ function diffTrees(before: TreeMap, after: TreeMap): SessionScopedChanges {
 	return changes;
 }
 
+/** Note on each change what the file was and is, where that is more than a plain file. */
+function withModes(changes: SessionScopedChanges, before: FileModes | null, after: FileModes): SessionScopedChanges {
+	for (const [filepath, change] of Object.entries(changes)) {
+		const oldMode = before?.[filepath];
+		const newMode = after[filepath];
+		if (oldMode !== undefined && change.oldHash) change.oldMode = oldMode;
+		if (newMode !== undefined && change.newHash) change.newMode = newMode;
+	}
+	return changes;
+}
+
 export class SnapshotService {
 	private static instance: SnapshotService;
 
@@ -186,6 +247,9 @@ export class SnapshotService {
 	 * turn, and after each capture and restore.
 	 */
 	private sessionBaselines = new Map<string, TreeMap>();
+
+	/** What the files of each session's tree are besides their content; null when not known. */
+	private sessionModes = new Map<string, FileModes | null>();
 
 	/** Turns currently running, by session. */
 	private activeTurns = new Map<string, TurnState>();
@@ -246,14 +310,29 @@ export class SnapshotService {
 	private async scanTree(
 		root: string,
 		previous: TreeMap
-	): Promise<{ tree: TreeMap; skipped: string[]; unseen: string[] }> {
+	): Promise<TreeScan> {
 		const scan = await scanSnapshotFiles(root, { pruneGenerated: true, checkpoint: await CheckpointRules.load(root) });
 		if (scan.incomplete.includes('')) {
 			throw new Error(`Could not list the files of ${root}`);
 		}
 
 		const tree: TreeMap = {};
+		const modes: FileModes = {};
 		const unseen = [...scan.unseen];
+		const oversized = new Map<string, FileStamp>();
+		const large: Array<{ filepath: string; relativePath: string; stat: FileStamp }> = [];
+
+		const take = async (filepath: string, relativePath: string): Promise<void> => {
+			try {
+				const entry = await readEntry(filepath);
+				if (!entry) return;
+				tree[relativePath] = entry.hash;
+				if (entry.mode !== undefined) modes[relativePath] = entry.mode;
+			} catch (error) {
+				if (isMissingFile(error)) return;
+				if (previous[relativePath]) tree[relativePath] = previous[relativePath];
+			}
+		};
 
 		if (scan.incomplete.length > 0) {
 			for (const [filepath, hash] of Object.entries(previous)) {
@@ -263,22 +342,28 @@ export class SnapshotService {
 
 		await forEachConcurrently(scan.files, SCAN_CONCURRENCY, async (filepath) => {
 			const relativePath = path.relative(root, filepath).replace(/\\/g, '/');
-			try {
-				const stat = await fs.stat(filepath);
-				if (!stat.isFile()) return;
-				if (stat.size > MAX_FILE_SIZE) {
-					if (previous[relativePath]) tree[relativePath] = previous[relativePath];
-					else unseen.push(relativePath);
-					return;
-				}
-
-				const result = await blobStore.hashFile(filepath);
-				tree[relativePath] = result.hash;
-			} catch (error) {
-				if (isMissingFile(error)) return;
-				if (previous[relativePath]) tree[relativePath] = previous[relativePath];
+			const stat = await fs.lstat(filepath).catch(() => null);
+			if (stat?.isFile() && stat.size > LARGE_FILE_SIZE) {
+				large.push({ filepath, relativePath, stat: { size: stat.size, mtimeMs: stat.mtimeMs } });
+				return;
 			}
+			await take(filepath, relativePath);
 		});
+
+		// Smallest first, so which ones the budget covers does not depend on the
+		// order the disk listed them in.
+		large.sort((a, b) => a.stat.size - b.stat.size || a.relativePath.localeCompare(b.relativePath));
+		let budget = LARGE_FILES_BUDGET;
+		for (const { filepath, relativePath, stat } of large) {
+			if (stat.size <= MAX_FILE_SIZE && stat.size <= budget && !scan.ignored.has(filepath)) {
+				budget -= stat.size;
+				await take(filepath, relativePath);
+				continue;
+			}
+			oversized.set(relativePath, stat);
+			if (previous[relativePath]) tree[relativePath] = previous[relativePath];
+			else unseen.push(relativePath);
+		}
 
 		const unlisted = Object.keys(previous).filter((relativePath) => !(relativePath in tree));
 		// On a disk that ignores letter case, `Foo.ts` is still found after it was
@@ -286,17 +371,51 @@ export class SnapshotService {
 		const listedByLowerCase = new Map(unlisted.length > 0 ? Object.keys(tree).map((name) => [name.toLowerCase(), name]) : []);
 		await forEachConcurrently(unlisted, SCAN_CONCURRENCY, async (relativePath) => {
 			try {
-				const stat = await fs.stat(path.join(root, relativePath));
+				const stat = await fs.lstat(path.join(root, relativePath));
 				const renamedTo = listedByLowerCase.get(relativePath.toLowerCase());
-				if (renamedTo && (await fs.stat(path.join(root, renamedTo))).ino === stat.ino) return;
-				if (stat.isFile()) tree[relativePath] = previous[relativePath];
+				if (renamedTo && (await fs.lstat(path.join(root, renamedTo))).ino === stat.ino) return;
+				if (stat.isFile() || stat.isSymbolicLink()) tree[relativePath] = previous[relativePath];
 			} catch (error) {
 				// Unreadable is not gone.
 				if (!isMissingFile(error)) tree[relativePath] = previous[relativePath];
 			}
 		});
 
-		return { tree, skipped: scan.skipped, unseen };
+		return { tree, modes, skipped: scan.skipped, unseen, oversized };
+	}
+
+	/** The files no checkpoint keeps whose loss is worth naming, as they are now. */
+	private async stampUncovered(root: string, scan: TreeScan): Promise<Map<string, FileStamp>> {
+		const stamps = new Map(scan.oversized);
+		for (const relativePath of scan.unseen) {
+			if (!IGNORED_DATABASE.test(relativePath) || stamps.has(relativePath)) continue;
+			const stat = await fs.stat(path.join(root, relativePath)).catch(() => null);
+			if (stat) stamps.set(relativePath, { size: stat.size, mtimeMs: stat.mtimeMs });
+		}
+		return stamps;
+	}
+
+	/** What the turn did to files no checkpoint keeps. */
+	private async uncoveredChanges(turn: TurnState, scan: TreeScan): Promise<UncoveredChange[]> {
+		const changes: UncoveredChange[] = [];
+		const note = async (filepath: string, change: UncoveredChange['change']) => {
+			const times = await this.changeTimes(turn, filepath, { oldHash: '', newHash: change === 'deleted' ? '' : 'on disk' });
+			const own = turn.ownWrites.has(filepath);
+			if (!own && times.some((time) => turn.activity.wasRunningAt(time))) changes.push({ path: filepath, change });
+		};
+		for (const [filepath, before] of turn.uncovered) {
+			const now = await fs.stat(path.join(turn.root, filepath)).catch(() => null);
+			if (!now) await note(filepath, 'deleted');
+			// A database is written by whatever uses it, all the time.
+			else if (scan.oversized.has(filepath) && (now.size !== before.size || now.mtimeMs !== before.mtimeMs)) await note(filepath, 'edited');
+		}
+		const known = new Set(turn.unseen);
+		for (const filepath of scan.oversized.keys()) {
+			if (turn.uncovered.has(filepath) || coveredBy(known, filepath)) continue;
+			// Still in the tree, as it was before it grew too large.
+			await note(filepath, filepath in scan.tree ? 'edited' : 'added');
+		}
+		return changes.sort((a, b) => a.path.localeCompare(b.path));
 	}
 
 	/** Tell the project, once per folder, that an ignored folder is too big to keep. */
@@ -333,31 +452,32 @@ export class SnapshotService {
 		projectPath: string,
 		sessionId: string,
 		recordOutside = false
-	): Promise<{ tree: TreeMap; heads: RepoHeads; unseen: string[] } | null> {
+	): Promise<{ heads: RepoHeads; scan: TreeScan } | null> {
 		try {
 			const known = fileHistoryQueries.getTree(sessionId);
 			const takenAt = new Date().toISOString();
-			const [heads, { tree, unseen }] = await Promise.all([
+			const [heads, scan] = await Promise.all([
 				readRepoHeads(projectPath).catch((error) => {
 					debug.warn('snapshot', 'Could not read repository HEADs:', error);
 					return new Map() as RepoHeads;
 				}),
 				this.scanTree(projectPath, this.sessionBaselines.get(sessionId) ?? known?.tree ?? {})
 			]);
-			if (recordOutside && known) await this.recordOutsideChanges(projectPath, sessionId, known, tree);
-			this.rememberTree(sessionId, tree, heads, takenAt);
-			debug.log('snapshot', `Session baseline taken: ${Object.keys(tree).length} files for session ${sessionId}`);
-			return { tree, heads, unseen };
+			if (recordOutside && known) await this.recordOutsideChanges(projectPath, sessionId, known, scan);
+			this.rememberTree(sessionId, scan, heads, takenAt);
+			debug.log('snapshot', `Session baseline taken: ${Object.keys(scan.tree).length} files for session ${sessionId}`);
+			return { heads, scan };
 		} catch (error) {
 			debug.error('snapshot', 'Error taking session baseline:', error);
 			return null;
 		}
 	}
 
-	private rememberTree(sessionId: string, tree: TreeMap, heads: RepoHeads, takenAt: string): void {
+	private rememberTree(sessionId: string, { tree, modes }: TreeScan, heads: RepoHeads, takenAt: string): void {
 		this.sessionBaselines.set(sessionId, tree);
+		this.sessionModes.set(sessionId, modes);
 		try {
-			fileHistoryQueries.saveTree(sessionId, { tree, heads: [...heads], takenAt });
+			fileHistoryQueries.saveTree(sessionId, { tree, heads: [...heads], takenAt, modes });
 		} catch (error) {
 			debug.warn('snapshot', 'Could not save the session\'s view of the files:', error);
 		}
@@ -378,9 +498,9 @@ export class SnapshotService {
 		projectPath: string,
 		sessionId: string,
 		known: SessionFileTree,
-		tree: TreeMap
+		scan: TreeScan
 	): Promise<void> {
-		const changes = diffTrees(known.tree, tree);
+		const changes = withModes(diffTrees(known.tree, scan.tree), known.modes, scan.modes);
 		if (Object.keys(changes).length === 0) return;
 		const git = await attributeGitChanges(projectPath, new Map(known.heads), Date.parse(known.takenAt), changes);
 		for (const filepath of git.explained) delete changes[filepath];
@@ -401,12 +521,13 @@ export class SnapshotService {
 		const baseline = this.sessionBaselines.get(sessionId);
 		if (baseline) return baseline;
 		// After a restart mid-turn the saved view is still the turn's "before".
-		const saved = fileHistoryQueries.getTree(sessionId)?.tree;
+		const saved = fileHistoryQueries.getTree(sessionId);
 		if (saved) {
-			this.sessionBaselines.set(sessionId, saved);
-			return saved;
+			this.sessionBaselines.set(sessionId, saved.tree);
+			this.sessionModes.set(sessionId, saved.modes);
+			return saved.tree;
 		}
-		return (await this.rescanBaseline(projectPath, sessionId))?.tree ?? {};
+		return (await this.rescanBaseline(projectPath, sessionId))?.scan.tree ?? {};
 	}
 
 	// ========================================================================
@@ -434,7 +555,7 @@ export class SnapshotService {
 			const startedAt = Date.now();
 			// A new turn moves on from the last restore: undoing it now would
 			// throw away what this turn is about to do.
-			this.undoRecords.delete(sessionId);
+			this.forgetUndo(sessionId);
 			let view = await this.rescanBaseline(projectPath, sessionId, true);
 			if (!view) {
 				// Usually another program holding the repository for a moment.
@@ -450,7 +571,8 @@ export class SnapshotService {
 				startedAt,
 				heads: view?.heads ?? this.savedHeads(sessionId) ?? new Map() as RepoHeads,
 				activity: new TurnActivity(startedAt),
-				unseen: view?.unseen ?? [],
+				unseen: view?.scan.unseen ?? [],
+				uncovered: view ? await this.stampUncovered(projectPath, view.scan) : new Map(),
 				ownWrites: new Map(),
 				messageId: null,
 				notedAt: startedAt
@@ -538,6 +660,7 @@ export class SnapshotService {
 		} catch { /* judged without it */ }
 		try {
 			this.sessionBaselines.delete(sessionId);
+			this.sessionModes.delete(sessionId);
 			await this.captureTurn(row.root, row.project_id, sessionId, row.message_id, {
 				root: row.root,
 				projectId: row.project_id,
@@ -547,6 +670,7 @@ export class SnapshotService {
 				heads: new Map(saved.heads) as RepoHeads,
 				activity: TurnActivity.between(row.started_at, row.last_active_at),
 				unseen,
+				uncovered: new Map(),
 				ownWrites: new Map(),
 				messageId: row.message_id,
 				notedAt: row.last_active_at
@@ -623,15 +747,15 @@ export class SnapshotService {
 			if (stat?.isDirectory()) {
 				if (['.git', 'node_modules'].includes(path.basename(target))) return;
 				for (const name of await fs.readdir(target).catch(() => [])) await collect(path.join(target, name));
-			} else if (stat && stat.size <= MAX_FILE_SIZE) {
+			} else if (stat && stat.size <= LARGE_FILE_SIZE) {
 				files.push(target);
 			}
 		};
 		for (const target of paths) await collect(target);
 		const hashes = new Map<string, string>();
 		await forEachConcurrently(files, SCAN_CONCURRENCY, async (file) => {
-			const hashed = await blobStore.hashFile(file).catch(() => null);
-			if (hashed) hashes.set(file, hashed.hash);
+			const entry = await readEntry(file).catch(() => null);
+			if (entry) hashes.set(file, entry.hash);
 		});
 		return hashes;
 	}
@@ -737,7 +861,7 @@ export class SnapshotService {
 		change: SessionScopedChanges[string]
 	): Promise<number[]> {
 		if (change.newHash) {
-			const stat = await fs.stat(path.join(turn.root, filepath)).catch(() => null);
+			const stat = await fs.lstat(path.join(turn.root, filepath)).catch(() => null);
 			return stat ? [stat.mtimeMs, stat.ctimeMs] : [];
 		}
 
@@ -850,12 +974,11 @@ export class SnapshotService {
 
 			const fullPath = path.join(projectPath, relativePath);
 			try {
-				const stat = await fs.stat(fullPath);
-				if (stat.size > MAX_FILE_SIZE) continue;
+				if ((await fs.lstat(fullPath)).size > LARGE_FILE_SIZE) continue;
 
-				const result = await blobStore.hashFile(fullPath);
-				if (result.hash !== oldHash) {
-					changes[relativePath] = { oldHash, newHash: result.hash };
+				const entry = await readEntry(fullPath);
+				if (entry && entry.hash !== oldHash) {
+					changes[relativePath] = { oldHash, newHash: entry.hash };
 				}
 			} catch (error) {
 				// Gone from disk: a deletion when we knew the file, nothing otherwise
@@ -975,12 +1098,21 @@ export class SnapshotService {
 			// always correct, and blobStore.hashFile's mtime+size cache keeps it
 			// cheap — only files that actually changed are re-read.
 			const takenAt = new Date().toISOString();
-			const [{ tree: currentTree, skipped }, headsNow] = await Promise.all([
+			const previousModes = this.sessionModes.get(sessionId) ?? null;
+			const [scan, headsNow] = await Promise.all([
 				this.scanTree(projectPath, previousTree),
 				readRepoHeads(projectPath).catch(() => new Map() as RepoHeads)
 			]);
-			this.announceSkippedFolders(projectId, projectPath, skipped);
-			const sessionChanges = diffTrees(previousTree, currentTree);
+			const currentTree = scan.tree;
+			this.announceSkippedFolders(projectId, projectPath, scan.skipped);
+			const sessionChanges = withModes(diffTrees(previousTree, currentTree), previousModes, scan.modes);
+			if (!previousModes) {
+				// The view before the turn is from a version that followed links: a link
+				// only looks different now.
+				for (const [filepath, change] of Object.entries(sessionChanges)) {
+					if (change.newMode === 'link') delete sessionChanges[filepath];
+				}
+			}
 
 			// A disk diff sees every writer. Take out what is not this turn's.
 			if (turn) {
@@ -1016,10 +1148,11 @@ export class SnapshotService {
 			// The next turn re-takes its own baseline; this keeps getBaselineHash
 			// honest in between, and is the view the next one is compared with to
 			// find what changed outside the chat meanwhile.
-			this.rememberTree(sessionId, currentTree, headsNow, takenAt);
+			this.rememberTree(sessionId, scan, headsNow, takenAt);
+			const uncovered = turn ? await this.uncoveredChanges(turn, scan) : [];
 
 			// No changes vs the baseline → reuse the existing head snapshot.
-			if (Object.keys(sessionChanges).length === 0 && previousSnapshot) {
+			if (Object.keys(sessionChanges).length === 0 && uncovered.length === 0 && previousSnapshot) {
 				debug.log('snapshot', 'No file changes detected (full scan), skipping snapshot');
 				return previousSnapshot;
 			}
@@ -1033,7 +1166,8 @@ export class SnapshotService {
 				capturedAt: new Date().toISOString(),
 				snapshotType: 'delta',
 				deltaSize: Object.keys(sessionChanges).length,
-				storageFormat: 'blob-store'
+				storageFormat: 'blob-store',
+				...(uncovered.length > 0 && { uncovered })
 			};
 
 			const snapshotId = `snapshot_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
@@ -1076,9 +1210,9 @@ export class SnapshotService {
 		return this.enqueue(sessionId, async () => {
 			await this.requireFolder(projectPath);
 			await this.catchUpOutside(projectPath, sessionId);
-			const { items, deleted, current } = await this.planFor(projectPath, sessionId, target, withDeleted);
+			const { items, deleted, current, uncovered } = await this.planFor(projectPath, sessionId, target, withDeleted);
 			await this.countLines(items.slice(0, MAX_COUNTED_ITEMS), current, target.leaving.length > 0);
-			return previewOf(items, deleted, target.historyCleared === true);
+			return previewOf(items, { deleted, uncovered, historyCleared: target.historyCleared === true });
 		});
 	}
 
@@ -1100,18 +1234,26 @@ export class SnapshotService {
 			await this.requireFolder(projectPath);
 			await this.catchUpOutside(projectPath, sessionId);
 			const chosenPaths = choice?.paths ? new Set(choice.paths) : null;
-			const { items, deleted, current } = await this.planFor(projectPath, sessionId, target, chosenPaths !== null);
+			const { items, deleted, current, modes, moves, goneModes, since } = await this.planFor(projectPath, sessionId, target, chosenPaths !== null);
 
 			const chosen = items.filter((item) => isChosen(item, choice, chosenPaths));
 			const back = deleted.filter((item) => chosenPaths?.has(item.path));
-			const writes = new Map([...chosen, ...back].map((item) => [item.path, item.targetHash]));
-			const { done, failed } = await this.writeFiles(projectPath, writes);
+			const writes = new Map<string, EntryWrite>();
+			for (const { path: filepath, targetHash: hash } of chosen) {
+				const move = moves.get(filepath);
+				writes.set(filepath, { hash, mode: move?.targetMode, replaces: move?.expectedMode });
+			}
+			for (const { path: filepath, targetHash: hash } of back) writes.set(filepath, { hash, mode: goneModes.get(filepath) });
+			const { done, failed } = await this.writeFiles(projectPath, writes, since);
 			if (writes.size > 0 && done.size === 0) {
 				throw new Error(`Nothing was changed: ${failed.length === 1 ? `${failed[0]} could not be written` : `none of the ${failed.length} files could be written`}.`);
 			}
 
 			const previous = new Map<string, OwnWrite>();
-			for (const filepath of done) previous.set(filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)! });
+			for (const filepath of done) {
+				const { hash, mode } = writes.get(filepath)!;
+				previous.set(filepath, { before: current.get(filepath) ?? '', after: hash, beforeMode: modes.get(filepath), afterMode: mode });
+			}
 			this.announceOwnWrites(projectPath, sessionId, previous);
 
 			// Re-take the baseline from actual disk state: files already at their
@@ -1133,14 +1275,33 @@ export class SnapshotService {
 		});
 	}
 
-	/** Keep what a restore replaced, so the user can take the restore back. */
+	/** Keep what a restore replaced, so the user can take the restore back — after a restart too. */
 	rememberUndo(sessionId: string, record: RestoreUndo): void {
 		this.undoRecords.set(sessionId, record);
+		try {
+			fileHistoryQueries.saveRestoreUndo(sessionId, JSON.stringify({ ...record, files: [...record.files] }));
+		} catch (error) {
+			debug.warn('snapshot', 'Could not store the undo of a restore:', error);
+		}
 	}
 
 	/** The last restore of this session, while it can still be undone. */
 	peekUndo(sessionId: string): RestoreUndo | null {
-		return this.undoRecords.get(sessionId) ?? null;
+		const held = this.undoRecords.get(sessionId);
+		if (held) return held;
+		const stored = fileHistoryQueries.getRestoreUndo(sessionId);
+		if (!stored) return null;
+		try {
+			const record = JSON.parse(stored) as Omit<RestoreUndo, 'files'> & { files: Array<[string, OwnWrite]> };
+			return { ...record, files: new Map(record.files) };
+		} catch {
+			return null;
+		}
+	}
+
+	private forgetUndo(sessionId: string): void {
+		this.undoRecords.delete(sessionId);
+		fileHistoryQueries.removeRestoreUndo(sessionId);
 	}
 
 	/**
@@ -1150,19 +1311,19 @@ export class SnapshotService {
 	undoRestoreFiles(projectPath: string, sessionId: string, record: RestoreUndo): Promise<{ filesRestored: number; kept: string[] }> {
 		return this.enqueue(sessionId, async () => {
 			await this.requireFolder(projectPath);
-			const current = await this.currentHashes(projectPath, new Set(record.files.keys()));
+			const { hashes: current } = await this.currentEntries(projectPath, new Set(record.files.keys()));
 			const kept: string[] = [];
-			const writes = new Map<string, string>();
-			for (const [filepath, { before, after }] of record.files) {
+			const writes = new Map<string, EntryWrite>();
+			for (const [filepath, { before, after, beforeMode, afterMode }] of record.files) {
 				const now = current.get(filepath);
 				if (now === before) continue;
-				if (now === after) writes.set(filepath, before);
+				if (now === after) writes.set(filepath, { hash: before, mode: beforeMode, replaces: afterMode });
 				else kept.push(filepath);
 			}
-			const { done, failed } = await this.writeFiles(projectPath, writes);
-			this.undoRecords.delete(sessionId);
+			const { done, failed } = await this.writeFiles(projectPath, writes, record.at);
+			this.forgetUndo(sessionId);
 			this.announceOwnWrites(projectPath, sessionId, new Map([...done].map((filepath) =>
-				[filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)! }])));
+				[filepath, { before: current.get(filepath) ?? '', after: writes.get(filepath)!.hash }])));
 			await this.rescanBaseline(projectPath, sessionId);
 			return { filesRestored: done.size, kept: [...kept, ...failed] };
 		});
@@ -1194,7 +1355,18 @@ export class SnapshotService {
 		sessionId: string,
 		target: RestoreTarget,
 		withDeleted: boolean
-	): Promise<{ items: RestoreItem[]; deleted: DeletedItem[]; current: Map<string, string> }> {
+	): Promise<{
+		items: RestoreItem[];
+		deleted: DeletedItem[];
+		moves: Map<string, FileMove>;
+		/** Hash and mode of each file on disk now. */
+		current: Map<string, string>;
+		modes: Map<string, FileMode>;
+		goneModes: Map<string, FileMode>;
+		uncovered: UncoveredChange[];
+		/** When the first of the turns being left began (epoch ms). */
+		since: number;
+	}> {
 		const snapshots = snapshotQueries.getBySessionId(sessionId);
 		const changesOf = (messageIds: string[]) => {
 			const order = new Map(messageIds.map((id, i) => [id, i]));
@@ -1209,16 +1381,19 @@ export class SnapshotService {
 		);
 
 		const gone = new Map<string, string>();
+		const goneModes = new Map<string, FileMode>();
 		if (withDeleted) {
 			for (const row of fileHistoryQueries.getOutsideChangesFrom(sessionId, target.time)) {
 				for (const [filepath, change] of Object.entries(row.changes)) {
 					// The first change from the target on says what the file was then.
-					if (!moves.has(filepath) && !gone.has(filepath)) gone.set(filepath, change.oldHash);
+					if (moves.has(filepath) || gone.has(filepath)) continue;
+					gone.set(filepath, change.oldHash);
+					if (change.oldMode !== undefined) goneModes.set(filepath, change.oldMode);
 				}
 			}
 		}
 
-		const current = await this.currentHashes(projectPath, new Set([...moves.keys(), ...gone.keys()]));
+		const { hashes: current, modes } = await this.currentEntries(projectPath, new Set([...moves.keys(), ...gone.keys()]));
 
 		const unavailable = new Set<string>();
 		await forEachConcurrently([...moves], SCAN_CONCURRENCY, async ([filepath, move]) => {
@@ -1230,21 +1405,28 @@ export class SnapshotService {
 		const asLeft = new Map([...moves]
 			.filter(([filepath, move]) => !move.forward && current.get(filepath) === move.expected)
 			.map(([filepath, move]) => [filepath, move.expected]));
-		const since = leaving.length > 0 ? messageQueries.getById(leaving[0].message_id)?.created_at ?? leaving[0].created_at : new Date().toISOString();
-		const committed = asLeft.size > 0 ? await committedPaths(projectPath, asLeft, Date.parse(since)) : new Set<string>();
+		const since = leaving.length > 0
+			? Date.parse(messageQueries.getById(leaving[0].message_id)?.created_at ?? leaving[0].created_at)
+			: 0;
+		const committed = asLeft.size > 0 ? await committedPaths(projectPath, asLeft, since) : new Set<string>();
 		const items = planRestore({ moves, current, committed, unavailable });
 
 		const missing = [...gone].filter(([filepath, hash]) => hash && current.get(filepath) === '').map(([filepath]) => filepath);
 		const byOthers = this.otherChatPaths(sessionId, target.time, new Set(missing));
-		const tracked = await trackedPaths(projectPath, missing);
+		const inGit = await pathsGitCanRestore(projectPath, new Map(missing.map((filepath) => [filepath, gone.get(filepath)!])));
 		const deleted = missing.filter((filepath) => !byOthers.has(filepath)).sort((a, b) => a.localeCompare(b)).map((filepath) => ({
 			path: filepath,
-			inGit: tracked.has(filepath),
-			checked: !tracked.has(filepath),
+			inGit: inGit.has(filepath),
+			checked: !inGit.has(filepath),
 			targetHash: gone.get(filepath)!
 		}));
 		debug.log('snapshot', `Restore plan: ${RESTORE_STATES.map((state) => `${items.filter((item) => item.state === state).length} ${state}`).join(', ')}`);
-		return { items, deleted, current };
+
+		const uncovered = new Map<string, UncoveredChange>();
+		for (const snap of leaving) {
+			for (const change of parseUncovered(snap.project_metadata)) uncovered.set(change.path, change);
+		}
+		return { items, deleted, moves, current, modes, goneModes, uncovered: [...uncovered.values()], since };
 	}
 
 	/** Fill in what the AI's change of each file added and removed. */
@@ -1273,9 +1455,13 @@ export class SnapshotService {
 		return found;
 	}
 
-	/** Each file's content hash on disk now; '' when absent, left out when unreadable. */
-	private async currentHashes(projectPath: string, paths: Set<string>): Promise<Map<string, string>> {
+	/** Each file as it is on disk now; hash '' when absent, left out when unreadable. */
+	private async currentEntries(
+		projectPath: string,
+		paths: Set<string>
+	): Promise<{ hashes: Map<string, string>; modes: Map<string, FileMode> }> {
 		const current = new Map<string, string>();
+		const modes = new Map<string, FileMode>();
 		// Two names that differ only in letter case are one file on many disks:
 		// which of them exists is then a question for the folder's listing.
 		const spellings = new Map<string, number>();
@@ -1288,19 +1474,17 @@ export class SnapshotService {
 					current.set(filepath, '');
 					return;
 				}
-				// A folder where the file was: the file itself is gone.
-				if ((await fs.stat(fullPath)).isDirectory()) {
-					current.set(filepath, '');
-					return;
-				}
-				// Through the blob store, so the content is kept for an undo.
-				current.set(filepath, (await blobStore.hashFile(fullPath)).hash);
+				// Through the blob store, so the content is kept for an undo. A folder
+				// where the file was: the file itself is gone.
+				const entry = await readEntry(fullPath);
+				current.set(filepath, entry?.hash ?? '');
+				if (entry?.mode !== undefined) modes.set(filepath, entry.mode);
 			} catch (error) {
 				if (isMissingFile(error)) current.set(filepath, '');
 				else debug.warn('snapshot', `Could not read ${filepath}; leaving it as it is:`, error);
 			}
 		});
-		return current;
+		return { hashes: current, modes };
 	}
 
 	/** Whether every part of the path exists under exactly this spelling. */
@@ -1317,7 +1501,7 @@ export class SnapshotService {
 	private async isWritable(projectPath: string, filepath: string): Promise<boolean> {
 		const fullPath = path.join(projectPath, filepath);
 		const can = (target: string) => fs.access(target, fs.constants.W_OK).then(() => true, () => false);
-		const stat = await fs.stat(fullPath).catch(() => null);
+		const stat = await fs.lstat(fullPath).catch(() => null);
 		if (stat?.isFile() && !(await can(fullPath))) return false;
 		let dir = path.dirname(fullPath);
 		while (dir !== projectPath && dir.startsWith(projectPath + path.sep)) {
@@ -1331,22 +1515,22 @@ export class SnapshotService {
 	/**
 	 * Write each file's content ('' = remove it, and any folder that leaves
 	 * empty). Removals go first: a file may have to go back where a folder is
-	 * now, or under a name that differs only in letter case.
+	 * now, or under a name that differs only in letter case. Folders older than
+	 * `since` (epoch ms) stay, empty or not.
 	 */
-	private async writeFiles(projectPath: string, writes: Map<string, string>): Promise<{ done: Set<string>; failed: string[] }> {
+	private async writeFiles(projectPath: string, writes: Map<string, EntryWrite>, since: number): Promise<{ done: Set<string>; failed: string[] }> {
 		const done = new Set<string>();
 		const failed: string[] = [];
-		const ordered = [...writes].sort(([, a], [, b]) => Number(!!a) - Number(!!b));
-		for (const [filepath, hash] of ordered) {
+		const ordered = [...writes].sort(([, a], [, b]) => Number(!!a.hash) - Number(!!b.hash));
+		for (const [filepath, write] of ordered) {
 			const fullPath = path.join(projectPath, filepath);
 			try {
-				if (hash) {
-					const content = await blobStore.readBlob(hash);
+				if (write.hash) {
 					await fs.mkdir(path.dirname(fullPath), { recursive: true });
-					await fs.writeFile(fullPath, content);
+					await writeEntry(fullPath, write);
 				} else {
 					await fs.rm(fullPath, { force: true });
-					await removeEmptyParents(projectPath, path.dirname(fullPath));
+					await removeEmptyParents(projectPath, path.dirname(fullPath), since);
 				}
 				done.add(filepath);
 			} catch (error) {
@@ -1420,6 +1604,7 @@ export class SnapshotService {
 	 */
 	clearSessionBaseline(sessionId: string): void {
 		this.sessionBaselines.delete(sessionId);
+		this.sessionModes.delete(sessionId);
 		this.activeTurns.delete(sessionId);
 		this.undoRecords.delete(sessionId);
 	}

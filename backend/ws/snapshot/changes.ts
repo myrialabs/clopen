@@ -37,7 +37,7 @@ import { makeScopeKey } from '$shared/utils/workspace-scope';
 import {
 	buildTurnFiles,
 	excerptPrompt,
-	isBinaryBuffer,
+	isOpaque,
 	statusOf,
 	summariseNetChanges
 } from '../../snapshot/turn-changes';
@@ -88,7 +88,7 @@ export async function readTextBlob(hash: string): Promise<string | null> {
 	if (!hash) return null;
 	try {
 		const buf = await blobStore.readBlob(hash);
-		return isBinaryBuffer(buf) ? null : buf.toString('utf8');
+		return isOpaque(buf) ? null : buf.toString('utf8');
 	} catch {
 		return null;
 	}
@@ -102,7 +102,7 @@ async function pathExists(path: string): Promise<boolean> {
 async function readDiskText(path: string): Promise<{ exists: boolean; text: string | null }> {
 	try {
 		const buf = await readFile(path);
-		return { exists: true, text: isBinaryBuffer(buf) ? null : buf.toString('utf8') };
+		return { exists: true, text: isOpaque(buf) ? null : buf.toString('utf8') };
 	} catch {
 		return { exists: false, text: null };
 	}

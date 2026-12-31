@@ -55,7 +55,16 @@ export interface SnapshotScan {
 	 * changed who decides, was here all along: nobody created it.
 	 */
 	unseen: string[];
+	/** Of `files`, those only a checkpoint keeps: git ignores them, or would. */
+	ignored: Set<string>;
 }
+
+/**
+ * Folders that are usually output but hold hand-written files often enough.
+ * Without git nothing says which; a small one is kept.
+ */
+const MAYBE_SOURCE_DIRS = new Set(['build', 'dist', 'vendor']);
+const MAX_MAYBE_SOURCE_FILES = 300;
 
 export interface SnapshotScanOptions {
 	/**
@@ -118,10 +127,10 @@ async function scanWithGit(dirPath: string, checkpoint?: CheckpointRules): Promi
 		// differ from git's, so switching strategy mid-session would report
 		// every file the two disagree on as added or deleted.
 		debug.warn('snapshot', 'git ls-files failed for the project root:', err);
-		return { files: [], incomplete: [''], skipped: [], unseen: [] };
+		return { files: [], incomplete: [''], skipped: [], unseen: [], ignored: new Set() };
 	}
 
-	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [], ignored: new Set() };
 	if (checkpoint) {
 		files = withoutUserExcluded(dirPath, files, checkpoint, scan);
 		await addIgnoredFiles(dirPath, dirPath, checkpoint, scan);
@@ -142,7 +151,8 @@ async function scanWithGit(dirPath: string, checkpoint?: CheckpointRules): Promi
 		files: allFiles,
 		incomplete: [...scan.incomplete, ...nested.incomplete],
 		skipped: [...scan.skipped, ...nested.skipped],
-		unseen: [...scan.unseen, ...nested.unseen]
+		unseen: [...scan.unseen, ...nested.unseen],
+		ignored: new Set([...scan.ignored, ...nested.ignored])
 	};
 }
 
@@ -195,6 +205,11 @@ function incompleteEntry(rootPath: string, dirPath: string): string {
 	return relative ? `${relative}/` : '';
 }
 
+/** A link counts as a file of its own, wherever it points. */
+function isFileOrLink(entry: Dirent): boolean {
+	return entry.isFile() || entry.isSymbolicLink();
+}
+
 function toRelative(rootPath: string, fullPath: string): string {
 	return path.relative(rootPath, fullPath).replace(/\\/g, '/');
 }
@@ -232,8 +247,10 @@ async function addIgnoredFiles(
 		if (relativePath.split('/').some((segment) => ALWAYS_EXCLUDE_DIRS.has(segment))) continue;
 
 		if (!isDirectory) {
-			if (rules.keepsIgnored(relativePath, false)) scan.files.push(fullPath);
-			else scan.unseen.push(relativePath);
+			if (rules.keepsIgnored(relativePath, false)) {
+				scan.files.push(fullPath);
+				scan.ignored.add(fullPath);
+			} else scan.unseen.push(relativePath);
 			continue;
 		}
 
@@ -254,13 +271,15 @@ async function addIgnoredFiles(
 /**
  * Walk one ignored folder for the files a checkpoint keeps. A folder past
  * MAX_IGNORED_FILES is left out whole and reported in `skipped` — keeping
- * part of it would keep a different part every turn.
+ * part of it would keep a different part every turn. With a limit of its own
+ * it is just left out: that it is large was the question.
  */
 async function addIgnoredDirectory(
 	projectRoot: string,
 	dirPath: string,
 	rules: CheckpointRules,
-	scan: SnapshotScan
+	scan: SnapshotScan,
+	limit = MAX_IGNORED_FILES
 ): Promise<void> {
 	const found: string[] = [];
 	const unseen: string[] = [];
@@ -295,11 +314,13 @@ async function addIgnoredDirectory(
 			if (entry.isDirectory()) {
 				if (rules.keepsIgnored(relativePath, true, names)) await walk(fullPath);
 				else unseen.push(`${relativePath}/`);
-			} else if (entry.isFile() && !rules.keepsIgnored(relativePath, false)) {
+			} else if (!isFileOrLink(entry)) {
+				continue;
+			} else if (!rules.keepsIgnored(relativePath, false)) {
 				unseen.push(relativePath);
-			} else if (entry.isFile()) {
+			} else {
 				found.push(fullPath);
-				if (found.length > MAX_IGNORED_FILES) {
+				if (found.length > limit) {
 					overflow = true;
 					return;
 				}
@@ -311,12 +332,16 @@ async function addIgnoredDirectory(
 
 	if (overflow) {
 		const entry = incompleteEntry(projectRoot, dirPath);
+		scan.unseen.push(entry);
+		if (limit !== MAX_IGNORED_FILES) return;
 		debug.warn('snapshot', `Leaving ${entry} out of checkpoints: more than ${MAX_IGNORED_FILES} ignored files`);
 		scan.skipped.push(entry);
-		scan.unseen.push(entry);
 		return;
 	}
-	scan.files.push(...found);
+	for (const file of found) {
+		scan.files.push(file);
+		scan.ignored.add(file);
+	}
 	scan.unseen.push(...unseen);
 	scan.incomplete.push(...incomplete);
 }
@@ -330,7 +355,7 @@ async function addIgnoredDirectory(
  * that repo's .gitignore rules.
  */
 async function findAndScanNestedRepos(rootPath: string, checkpoint?: CheckpointRules): Promise<SnapshotScan> {
-	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
+	const scan: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [], ignored: new Set() };
 	for (const repoPath of await findNestedRepoPaths(rootPath)) {
 		let files: string[];
 		try {
@@ -552,7 +577,7 @@ async function scanWithGitignoreParsing(
 	projectPath: string,
 	options: SnapshotScanOptions
 ): Promise<SnapshotScan> {
-	const result: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [] };
+	const result: SnapshotScan = { files: [], incomplete: [], skipped: [], unseen: [], ignored: new Set() };
 	const { files, incomplete } = result;
 	const checkpoint = options.checkpoint;
 	const filter = new GitignoreFilter();
@@ -623,7 +648,11 @@ async function scanWithGitignoreParsing(
 				}
 
 				if ((isIgnoredName(entry.name) || isMarkedOutputDir(entry.name, names)) && prunes(relativePath, true)) {
-					result.unseen.push(`${relativePath}/`);
+					if (checkpoint && MAYBE_SOURCE_DIRS.has(entry.name) && !isMarkedOutputDir(entry.name, names) && !filter.isIgnored(relativePath, true)) {
+						await addIgnoredDirectory(projectPath, fullPath, checkpoint, result, MAX_MAYBE_SOURCE_FILES);
+					} else {
+						result.unseen.push(`${relativePath}/`);
+					}
 					continue;
 				}
 
@@ -635,13 +664,17 @@ async function scanWithGitignoreParsing(
 				} else {
 					result.unseen.push(`${relativePath}/`);
 				}
-			} else if (entry.isFile()) {
+			} else if (isFileOrLink(entry)) {
+				const ignored = filter.isIgnored(relativePath, false);
 				const kept = isIgnoredName(entry.name) && prunes(relativePath, false)
 					? false
-					: !filter.isIgnored(relativePath, false)
+					: !ignored
 						? !checkpoint?.excludesKept(relativePath)
 						: checkpoint?.keepsIgnored(relativePath, false) === true;
-				if (kept) files.push(fullPath);
+				if (kept) {
+					files.push(fullPath);
+					if (ignored) result.ignored.add(fullPath);
+				}
 				else result.unseen.push(relativePath);
 			}
 		}
