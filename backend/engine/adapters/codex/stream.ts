@@ -228,6 +228,15 @@ export class CodexEngine implements AIEngine {
 
 	async dispose(): Promise<void> {
 		await this.stopRuns(this.runs.all());
+		this.releaseClient();
+		debug.log('engine', 'Codex engine disposed');
+	}
+
+	/**
+	 * Forget the client so the next turn builds its own. Runs in flight keep
+	 * the one they started with: it holds no process, only its settings.
+	 */
+	private releaseClient(): void {
 		this.codex = null;
 		this.currentAccountId = null;
 		this.currentMcpFilterKey = null;
@@ -236,7 +245,6 @@ export class CodexEngine implements AIEngine {
 		this.currentProjectId = null;
 		this.currentGitIdentityKey = null;
 		this._isInitialized = false;
-		debug.log('engine', 'Codex engine disposed');
 	}
 
 	/**
@@ -297,7 +305,12 @@ export class CodexEngine implements AIEngine {
 			this._isInitialized && gitIdentityKey(streamGitIdentityEnv) !== this.currentGitIdentityKey;
 		if (accountChanged || mcpChanged || projectChanged || identityChanged) {
 			debug.log('engine', `Codex re-initialising (accountChanged=${accountChanged}, mcpChanged=${mcpChanged}, projectChanged=${projectChanged}, identityChanged=${identityChanged})`);
-			await this.dispose();
+			// Other chats of this project may be mid-turn on this instance, and
+			// another Profile or identity here is no reason to stop them. Another
+			// account is: every run shares one auth.json, and a run still going
+			// would have its refreshed token saved to the wrong account.
+			if (accountChanged) await this.dispose();
+			else this.releaseClient();
 		}
 		this.pendingProjectId = streamProjectId;
 		this.pendingGitIdentityEnv = streamGitIdentityEnv;

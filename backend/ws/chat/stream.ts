@@ -475,8 +475,10 @@ export const streamHandler = createRouter()
 			reasoningEffort: t.Optional(t.Union([t.String(), t.Null()]))
 		})
 	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
-		const projectId = ws.getProjectId(conn);
+		// The chat's own project, never the one the sender has open: the two
+		// differ while a client is switching projects, and a turn filed under the
+		// wrong one runs with that project's engine, identity and tools.
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 
 		// The WS user id is server-trusted and routes background Web Push to
 		// the requester's devices. Missing
@@ -510,9 +512,8 @@ export const streamHandler = createRouter()
 		data: t.Object({
 			chatSessionId: t.String()
 		})
-	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
-		const projectId = ws.getProjectId(conn);
+	}, async ({ data }) => {
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 
 		try {
 			const chatSessionId = data.chatSessionId;
@@ -551,9 +552,8 @@ export const streamHandler = createRouter()
 			toolUseId: t.String(),
 			answers: t.Record(t.String(), t.String())
 		})
-	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
-		const projectId = ws.getProjectId(conn);
+	}, async ({ data }) => {
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 
 		try {
 			debug.log('chat', 'WS chat:ask-user-answer received:', {
@@ -605,15 +605,9 @@ export const streamHandler = createRouter()
 			startedAt: t.String(),
 			completedAt: t.Optional(t.String())
 		})
-	}, async ({ data, conn }) => {
-		const projectId = ws.getProjectId(conn);
-
-		if (data.chatSessionId) {
-			requireSessionAccess(data.chatSessionId);
-		}
-
+	}, async ({ data }) => {
 		const streamState = data.chatSessionId
-			? streamManager.getSessionStream(data.chatSessionId, projectId)
+			? streamManager.getSessionStream(data.chatSessionId, requireSessionAccess(data.chatSessionId).project_id)
 			: undefined;
 
 		// Return a "not found" response instead of throwing
@@ -657,9 +651,8 @@ export const streamHandler = createRouter()
 			sessionId: t.String(),
 			chatSessionId: t.String()
 		})
-	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
-		const projectId = ws.getProjectId(conn);
+	}, async ({ data }) => {
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 		const chatSessionId = data.chatSessionId;
 
 		try {

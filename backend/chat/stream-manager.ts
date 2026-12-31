@@ -54,6 +54,7 @@ import { deferEpisodicIngest, ingestTurn } from '../memory/extract';
 import { buildMemoryContext, withMemoryContext } from '../memory/context';
 import { buildEngineHandoff, resolveBranchEngine, withHandoff } from './engine-handoff';
 import { inlineAsFiles, labelAttachments, mentionedSkillSlugs, refusedInline, rememberRefused } from './attachments';
+import { resolveResumeSession } from './resume-session';
 import { resolveTranscriptAlias, transcriptExists } from '../storage/transcripts';
 import { resolveGitEnv } from '$backend/git/identity';
 import { debug } from '$shared/utils/logger';
@@ -1119,42 +1120,12 @@ class StreamManager extends EventEmitter {
 			const branchEngine = chatSessionId ? resolveBranchEngine(chatSessionId) : null;
 			const engineSwitched = branchEngine !== null && branchEngine !== requestEngine.type;
 
-			// Get resume session ID (branch-aware).
-			// Primary: use parentSessionId carried by the UserMessage — set by the
-			// frontend from the last assistant/reasoning sessionId in the current branch.
-			// Fallback: walk the HEAD chain in the DB (handles messages sent from
-			// older clients or tool-result user messages that lack parentSessionId).
-			let resumeSessionId: string | undefined = undefined;
-			if (chatSessionId && !engineSwitched) {
-				// Primary source: parent.sessionId on the raw prompt.
-				// Note this is client-supplied and engine-blind, which is why the
-				// engineSwitched guard above is authoritative — an older client will
-				// happily send the previous engine's id.
-				const promptParentSessionId = rawPrompt?.parent?.sessionId;
-				if (promptParentSessionId && promptParentSessionId !== chatSessionId) {
-					resumeSessionId = promptParentSessionId;
-				} else {
-					// Fallback: walk HEAD chain
-					try {
-						const head = sessionQueries.getHead(chatSessionId);
-						if (head) {
-							const chain = messageQueries.getPathToRoot(head);
-							for (let i = chain.length - 1; i >= 0; i--) {
-								try {
-									const msg = JSON.parse(chain[i].data) as UnifiedMessage;
-									if (msg.type === 'user') continue;
-									if (msg.sessionId && msg.sessionId !== chatSessionId) {
-										resumeSessionId = msg.sessionId;
-										break;
-									}
-								} catch { /* skip unparseable blobs */ }
-							}
-						}
-					} catch (error) {
-						debug.error('chat', 'Failed to get resume session ID from HEAD chain:', error);
-					}
-				}
-			}
+			// Get resume session ID (branch-aware). The composer names the one its
+			// transcript ends on; it only counts when this chat's branch has it
+			// (see resolveResumeSession).
+			const resumeSessionId = chatSessionId && !engineSwitched
+				? resolveResumeSession(chatSessionId, rawPrompt?.parent?.sessionId)
+				: undefined;
 			streamState.preStreamSessionId = resumeSessionId ?? null;
 
 			// Where that session lives now, and whether it still exists at all.

@@ -744,9 +744,10 @@ export const composerHandler = createRouter()
 			reasoningEffort: t.Optional(t.Union([t.String(), t.Null()]))
 		})
 	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
+		// The chat's own project, never the one the sender has open: the two
+		// differ while a client is switching projects.
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 		const userId = ws.getUserId(conn);
-		const projectId = ws.getProjectId(conn);
 
 		await submitPrompt({
 			request: {
@@ -822,9 +823,8 @@ export const composerHandler = createRouter()
 			chatSessionId: t.String(),
 			id: t.String()
 		})
-	}, async ({ data, conn }) => {
-		requireSessionAccess(data.chatSessionId);
-		const projectId = ws.getProjectId(conn);
+	}, async ({ data }) => {
+		const { project_id: projectId } = requireSessionAccess(data.chatSessionId);
 		const found = findWaiting(data.chatSessionId, data.id);
 		if (!found) return;
 		forgetPrepared(data.chatSessionId);

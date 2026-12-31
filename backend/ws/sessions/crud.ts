@@ -338,9 +338,8 @@ export const crudHandler = createRouter()
 		data: t.Object({
 			sessionId: t.String()
 		})
-	}, async ({ data, conn }) => {
-		const { projectId } = requireCurrentProjectAccess(conn);
-		requireSessionAccess(data.sessionId);
+	}, async ({ data }) => {
+		const { project_id: projectId } = requireSessionAccess(data.sessionId);
 		projectQueries.setCurrentSessionId(projectId, data.sessionId);
 		debug.log('session', `Current session set to ${data.sessionId} in project ${projectId}`);
 	})

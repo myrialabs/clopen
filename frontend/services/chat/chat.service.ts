@@ -736,9 +736,14 @@ class ChatService {
       // previous engine's id would name a session the new engine's store has
       // never heard of. The backend re-checks this (it must, for older clients),
       // but sending a foreign id here would also make the request misleading.
+      //
+      // Only this chat's transcript counts. Right after a switch the messages
+      // are still the previous chat's, and its id would continue THAT
+      // conversation here; without one the server reads it from the branch.
       const currentSessionId = sessionState.currentSession.id;
       let parentSessionId: string | null = null;
-      for (let i = sessionState.messages.length - 1; i >= 0; i--) {
+      const ownTranscript = sessionState.messagesSessionId === currentSessionId;
+      for (let i = ownTranscript ? sessionState.messages.length - 1 : -1; i >= 0; i--) {
         const m = sessionState.messages[i];
         if ((m.type === 'assistant' || m.type === 'reasoning') && 'sessionId' in m) {
           if ((m as any).engine?.type && (m as any).engine.type !== chatModelState.engine) break;

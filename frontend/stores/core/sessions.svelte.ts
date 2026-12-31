@@ -15,7 +15,7 @@ import { resetEditModeQuietly } from '$frontend/stores/ui/edit-mode.svelte';
 import { setupMessageQueueListener } from '$frontend/stores/ui/message-queue.svelte';
 import { markSessionUnread, markSessionRead, clearSessionState, syncGlobalStateFromSession, appState } from '$frontend/stores/core/app.svelte';
 import { debug } from '$shared/utils/logger';
-import { loadAiChanges, clearAiChanges } from '$frontend/stores/features/ai-changes.svelte';
+import { aiChangesState, loadAiChanges, clearAiChanges } from '$frontend/stores/features/ai-changes.svelte';
 
 /**
  * Frontend-only streaming message for assistant text or reasoning.
@@ -140,7 +140,24 @@ export function messageCount() {
 // SESSION MANAGEMENT
 // ========================================
 
+/**
+ * Bumped by every change of the chat on screen. Opening a chat takes several
+ * round trips, and an answer that arrives after the user moved on must be
+ * dropped: applied late, it put one project's chat — its messages, its changed
+ * files, and an Undo acting on them — inside another project.
+ */
+let viewGeneration = 0;
+
 export async function setCurrentSession(session: ChatSession | null, skipLoadMessages: boolean = false) {
+	// A chat is only ever shown in its own project. A caller that fetched it
+	// before the user opened another project has been overtaken.
+	const openProjectId = projectState.currentProject?.id;
+	if (session && openProjectId && session.project_id !== openProjectId) {
+		debug.warn('session', `Not opening chat ${session.id}: another project is open now`);
+		return;
+	}
+
+	const view = ++viewGeneration;
 	const previousSessionId = sessionState.currentSession?.id;
 	sessionState.currentSession = session;
 
@@ -154,25 +171,32 @@ export async function setCurrentSession(session: ChatSession | null, skipLoadMes
 	// session re-detects its state via catchupActiveStream on switch.
 	syncGlobalStateFromSession(session?.id ?? null);
 
+	// The changed files on screen are the previous chat's until this one's load.
+	if (aiChangesState.sessionId !== (session?.id ?? null)) clearAiChanges();
+
+	// Rooms move before anything is awaited, so a switch overtaken halfway
+	// never leaves this client in the room of a chat it passed through.
+	if (previousSessionId && previousSessionId !== session?.id) {
+		ws.emit('chat:leave-session', { chatSessionId: previousSessionId });
+	}
+	if (session) {
+		// Join new chat session room (receive session-scoped events)
+		ws.emit('chat:join-session', { chatSessionId: session.id });
+	}
+
 	// Point the workspace at the tree this session runs in, before anything else
 	// asks the server for files, terminals or preview tabs.
 	const { syncWorktreeContextFromSession } = await import('$frontend/stores/features/worktrees.svelte');
+	if (view !== viewGeneration) return;
 	await syncWorktreeContextFromSession(session);
+	if (view !== viewGeneration) return;
 
 	// Clear unread status when viewing a session
 	if (session) {
 		markSessionRead(session.id);
 	}
 
-	// Leave previous chat session room
-	if (previousSessionId && previousSessionId !== session?.id) {
-		ws.emit('chat:leave-session', { chatSessionId: previousSessionId });
-	}
-
 	if (session) {
-		// Join new chat session room (receive session-scoped events)
-		ws.emit('chat:join-session', { chatSessionId: session.id });
-
 		// Persist current session to server for refresh restore (server is single source of truth)
 		ws.emit('sessions:set-current', { sessionId: session.id });
 
@@ -180,6 +204,7 @@ export async function setCurrentSession(session: ChatSession | null, skipLoadMes
 		// (may have been set by a stream from another device or not yet synced)
 		try {
 			const response = await ws.http('sessions:get', { id: session.id });
+			if (view !== viewGeneration) return;
 			if (response?.session) {
 				const freshSession = response.session as ChatSession;
 				// Update local session list with fresh data
@@ -194,6 +219,7 @@ export async function setCurrentSession(session: ChatSession | null, skipLoadMes
 		} catch {
 			// Ignore - proceed with existing session data
 		}
+		if (view !== viewGeneration) return;
 
 		// Load messages for this session (skip if we're restoring and already have
 		// messages — those already belong to this session, so claim them).
@@ -300,6 +326,7 @@ export function removeSession(sessionId: string) {
 
 	// Clear current session if it's the one being removed
 	if (sessionState.currentSession?.id === sessionId) {
+		viewGeneration++;
 		sessionState.currentSession = null;
 		resetBranchExtras();
 		sessionState.messages = [];
@@ -463,11 +490,14 @@ export function isMessageLoaded(messageId: string): boolean {
 
 /**
  * Load a chat's latest page of messages (older ones are paged in on demand)
- * together with its prompt index and older task history.
+ * together with its prompt index and older task history. Does nothing when
+ * another chat was opened before the answer came.
  */
 export async function loadMessagesForSession(sessionId: string) {
+	const view = viewGeneration;
 	try {
 		const page = await ws.http('messages:list-page', { session_id: sessionId, limit: PAGE_SIZE });
+		if (view !== viewGeneration) return;
 		const response = page?.messages;
 
 		if (response && Array.isArray(response)) {
@@ -484,6 +514,7 @@ export async function loadMessagesForSession(sessionId: string) {
 			} else {
 				// HEAD might be null (restored to initial) — check if session has any messages at all
 				const allResponse = await ws.http('messages:list', { session_id: sessionId, include_all: true });
+				if (view !== viewGeneration) return;
 				sessionState.hasMessageHistory = Array.isArray(allResponse) && allResponse.length > 0;
 			}
 		} else {
@@ -493,6 +524,7 @@ export async function loadMessagesForSession(sessionId: string) {
 			sessionState.hasMessageHistory = false;
 		}
 	} catch (error) {
+		if (view !== viewGeneration) return;
 		debug.error('session', 'Error loading messages:', error);
 		resetBranchExtras();
 		sessionState.messages = [];
@@ -503,7 +535,7 @@ export async function loadMessagesForSession(sessionId: string) {
 		// includes a checkpoint restore — the restore moves HEAD, and the turns
 		// that are no longer on the active path describe files that no longer
 		// carry their changes.
-		void loadAiChanges(sessionId);
+		if (view === viewGeneration) void loadAiChanges(sessionId);
 	}
 }
 
@@ -560,7 +592,10 @@ export async function loadSessions() {
 						debug.log('session', 'Auto-restoring session for project:', targetSession.id);
 						// Messages first: adopting the session triggers catchupActiveStream,
 						// and loadMessagesForSession would overwrite what it injected.
+						const view = viewGeneration;
 						await loadMessagesForSession(targetSession.id);
+						// Another chat or project was opened meanwhile: that one stays.
+						if (view !== viewGeneration) return;
 						// Adopt via setCurrentSession, not a direct assignment: it re-points the
 						// workspace at the session's tree, joins the chat room and clears unread.
 						// Assigning skipped all three, so a refresh in a worktree returned to Main.
